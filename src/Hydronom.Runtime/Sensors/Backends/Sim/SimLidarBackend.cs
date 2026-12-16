@@ -112,13 +112,22 @@ public sealed class SimLidarBackend : ISensorBackend
             throw new InvalidOperationException("Sim LiDAR açık değil.");
         }
 
-        var receiveUtc = DateTime.UtcNow;
-        var captureUtc = _clock.NowUtc.UtcDateTime;
-
         try
         {
-            var pose = ResolvePose();
-            var scan = CreateScan(pose.X, pose.Y, pose.YawDeg, captureUtc).Sanitized();
+            var truth = SimTruthObservation.Require(_truthProvider);
+            if (!_options.UseWorldModel || _worldModel is null)
+                throw new InvalidOperationException("LIDAR_WORLD_UNAVAILABLE");
+
+            var world = _worldModel.Capture();
+            var worldCapturedUtc = DateTime.UtcNow;
+            var raycaster = new SimWorldRaycaster2D(world);
+            var captureUtc = truth.TimestampUtc;
+            var scan = CreateScan(truth.Position.X, truth.Position.Y, truth.Orientation.YawDeg,
+                captureUtc, truth.FrameId, raycaster, cancellationToken).Sanitized();
+            var receiveUtc = DateTime.UtcNow;
+            if ((receiveUtc - captureUtc).TotalMilliseconds > SimTruthObservation.MaxTruthAgeMs ||
+                !scan.IsValidObservation)
+                throw new InvalidOperationException("LIDAR_OBSERVATION_INVALID_OR_EXPIRED");
 
             var timing = SensorTiming.FromCapture(
                 captureUtc: captureUtc,
@@ -128,12 +137,21 @@ public sealed class SimLidarBackend : ISensorBackend
                 effectiveRateHz: _options.RateHz
             );
 
+            var provenance = SimTruthObservation.From(truth) with
+            {
+                WorldRevision = raycaster.WorldRevision,
+                WorldUpdatedUtc = world.Diagnostics.UpdatedUtc.UtcDateTime,
+                WorldCapturedUtc = worldCapturedUtc
+            };
+            if (!timing.HasOrderedUtc || !provenance.IsValidFor(timing))
+                throw new InvalidOperationException("LIDAR_EVIDENCE_INVALID");
+
             var quality = SensorQuality
                 .Good(
                     backendKind: SensorBackendKind.Sim,
                     backendName: "sim_lidar",
                     simulated: true,
-                    confidence: _worldModel is null ? 0.50 : 1.0
+                    confidence: 1.0
                 )
                 .WithTiming(
                     ageMs: timing.CaptureAgeMs,
@@ -143,8 +161,8 @@ public sealed class SimLidarBackend : ISensorBackend
                 );
 
             _sequence++;
-            _lastSampleUtc = DateTime.UtcNow;
-            _lastGoodSampleUtc = _lastSampleUtc;
+            _lastSampleUtc = captureUtc;
+            _lastGoodSampleUtc = captureUtc;
             _lastError = "";
             _consecutiveFailureCount = 0;
 
@@ -158,9 +176,13 @@ public sealed class SimLidarBackend : ISensorBackend
                 timing: timing,
                 calibrationId: _options.CalibrationId,
                 traceId: $"sim-lidar-{_sequence}"
-            ).WithTags("sim", "lidar", "laser_scan");
+            ).WithTags("sim", "lidar", "laser_scan") with { SimulationProvenance = provenance };
 
             return ValueTask.FromResult<SensorSample?>(sample);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -170,27 +192,16 @@ public sealed class SimLidarBackend : ISensorBackend
             _lastSampleUtc = DateTime.UtcNow;
             _lastError = ex.Message;
 
-            var timing = SensorTiming.Now(_options.RateHz, 0.0);
-            var quality = SensorQuality.Invalid($"Sim LiDAR read error: {ex.Message}");
-
-            var emptyScan = new LaserScan(
-                AngleMinDeg: -_options.FovDeg / 2.0,
-                AngleMaxDeg: _options.FovDeg / 2.0,
-                AngleIncrementDeg: ComputeAngleIncrementDeg(),
-                RangeMinMeters: _options.RangeMinMeters,
-                RangeMaxMeters: _options.RangeMaxMeters,
-                RangesMeters: Array.Empty<double>(),
-                Points: Array.Empty<LidarPoint2D>(),
-                ObstacleHints: Array.Empty<LidarObstacleHint>(),
-                TimestampUtc: DateTime.UtcNow
-            ).Sanitized();
+            var timing = SensorTiming.FromCapture(default, targetRateHz: _options.RateHz);
+            var quality = SensorQuality.Good(SensorBackendKind.Sim, "sim_lidar", simulated: true)
+                .WithError($"Sim LiDAR read error: {ex.Message}");
 
             var sample = SensorSample.Create(
                 sensor: Identity,
                 source: Source,
                 sequence: _sequence,
                 dataKind: SensorDataKind.Lidar,
-                data: emptyScan,
+                data: null,
                 quality: quality,
                 timing: timing,
                 calibrationId: _options.CalibrationId,
@@ -239,7 +250,8 @@ public sealed class SimLidarBackend : ISensorBackend
         return ValueTask.FromResult(GetHealthSnapshot());
     }
 
-    private LaserScan CreateScan(double originX, double originY, double yawDeg, DateTime captureUtc)
+    private LaserScan CreateScan(double originX, double originY, double yawDeg, DateTime captureUtc,
+        string truthFrameId, SimWorldRaycaster2D raycaster, CancellationToken cancellationToken)
     {
         var beamCount = Math.Max(2, _options.BeamCount);
         var angleMin = -_options.FovDeg / 2.0;
@@ -250,12 +262,11 @@ public sealed class SimLidarBackend : ISensorBackend
         var points = new List<LidarPoint2D>(beamCount);
         var hints = new List<LidarObstacleHint>();
 
-        var raycaster = _worldModel is null ? null : new SimWorldRaycaster2D(_worldModel);
-
         for (var i = 0; i < beamCount; i++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var localAngle = angleMin + i * increment;
-            var worldAngle = yawDeg + localAngle;
+            var worldAngle = (yawDeg % 360.0) + localAngle;
 
             var ray = SimRay2D.FromAngleDeg(
                 originX: originX,
@@ -264,7 +275,7 @@ public sealed class SimLidarBackend : ISensorBackend
                 maxDistanceMeters: _options.RangeMaxMeters
             );
 
-            var hit = raycaster?.Cast(ray) ?? SimRaycastHit2D.NoHit(_options.RangeMaxMeters);
+            var hit = raycaster.Cast(ray);
 
             var range = hit.Hit
                 ? hit.DistanceMeters + NoiseMeters()
@@ -311,26 +322,7 @@ public sealed class SimLidarBackend : ISensorBackend
                 .Select(g => g.OrderBy(x => x.RangeMeters).First())
                 .ToArray(),
             TimestampUtc: captureUtc
-        );
-    }
-
-    private (double X, double Y, double YawDeg) ResolvePose()
-    {
-        if (_truthProvider is not null && _truthProvider.IsAvailable)
-        {
-            var truth = _truthProvider.GetLatestTruth().Sanitized();
-
-            if (truth.IsFinite)
-            {
-                return (
-                    X: truth.Position.X,
-                    Y: truth.Position.Y,
-                    YawDeg: truth.Orientation.YawDeg
-                );
-            }
-        }
-
-        return (0.0, 0.0, 0.0);
+        ) { PointFrameId = truthFrameId, BearingFrameId = Identity.FrameId };
     }
 
     private double ComputeAngleIncrementDeg()
@@ -352,7 +344,7 @@ public sealed class SimLidarBackend : ISensorBackend
             return SensorHealthState.Failing;
         }
 
-        if (_consecutiveFailureCount >= 3)
+        if (_consecutiveFailureCount > 0)
         {
             return SensorHealthState.Degraded;
         }
@@ -391,9 +383,7 @@ public sealed class SimLidarBackend : ISensorBackend
     private static double Clamp(double value, double min, double max)
     {
         if (!double.IsFinite(value))
-        {
-            return max;
-        }
+            throw new InvalidOperationException("Invalid LiDAR range arithmetic.");
 
         if (value < min)
         {

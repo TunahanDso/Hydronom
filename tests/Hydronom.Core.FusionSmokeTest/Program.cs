@@ -19,6 +19,7 @@ var context = FusionContext.Create(
 );
 
 var now = DateTime.UtcNow;
+context = context with { TimestampUtc = now };
 
 var gpsSample = CreateGpsSample(now);
 var imuSample = CreateImuSample(now);
@@ -139,7 +140,7 @@ var cdseDegradedSamples = new[]
     depthLater
 };
 
-var cdseDegraded = cdse.Fuse(cdseDegradedSamples, context);
+var cdseDegraded = cdse.Fuse(cdseDegradedSamples, context with { TimestampUtc = later });
 
 if (cdseDegraded is null)
 {
@@ -167,7 +168,7 @@ var depthOnlySample = CreateDepthSample(now.AddMilliseconds(200.0), depthMeters:
 
 var cdseDepthOnlyResult = cdseDepthOnly.Fuse(
     new[] { depthOnlySample },
-    context
+    context with { TimestampUtc = depthOnlySample.TimestampUtc }
 );
 
 if (cdseDepthOnlyResult is null)
@@ -220,6 +221,23 @@ Require(safeCdseCandidate.VehicleId == context.VehicleId, "CDSE candidate vehicl
 Require(safeCdseCandidate.SourceKind == VehicleStateSourceKind.CSharpFusion, "CDSE candidate source CSharpFusion olmalı.");
 Require(safeCdseCandidate.InputSampleIds.Count == 3, "CDSE candidate üç input sample id taşımalı.");
 Require(safeCdseCandidate.Confidence >= 0.85, "CDSE candidate confidence yüksek olmalı.");
+
+// Raw observation timing and truth identity are admission constraints, not repairable defaults.
+var missingTime = (gpsSample with { TimestampUtc = default, Timing = default }).Sanitized();
+Require(!missingTime.IsValid, "Missing capture time must not become valid after sanitization.");
+var wrongVehicle = gpsSample with
+{
+    SimulationProvenance = new SimObservationProvenance("OTHER-VEHICLE", "map", "truth-regression", now)
+};
+Require(wrongVehicle.IsValid, "Well-formed observation from another vehicle is valid in its own context.");
+foreach (var rejected in new[] { CreateGpsSample(now.AddSeconds(1)), CreateGpsSample(now.AddSeconds(-3)), missingTime, wrongVehicle })
+{
+    Require(new CapabilityDrivenStateEstimator().Fuse(new[] { rejected }, context) is null,
+        "CDSE must reject unusable observation.");
+    Require(new GpsImuStateEstimator().Fuse(new[] { rejected }, context) is null,
+        "GPS/IMU estimator must reject unusable observation.");
+}
+Console.WriteLine("PASS: invalid, future, stale and cross-vehicle observations rejected.");
 
 Console.ForegroundColor = ConsoleColor.Green;
 Console.WriteLine();

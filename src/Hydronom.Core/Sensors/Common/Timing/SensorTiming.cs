@@ -19,6 +19,12 @@ namespace Hydronom.Core.Sensors.Common.Timing
         double EffectiveRateHz
     )
     {
+        public bool HasOrderedUtc =>
+            CaptureUtc != default && CaptureUtc.Kind == DateTimeKind.Utc &&
+            ReceiveUtc != default && ReceiveUtc.Kind == DateTimeKind.Utc &&
+            PublishUtc != default && PublishUtc.Kind == DateTimeKind.Utc &&
+            CaptureUtc <= ReceiveUtc && ReceiveUtc <= PublishUtc;
+
         public static SensorTiming Now(double targetRateHz = 0.0, double effectiveRateHz = 0.0)
         {
             var now = DateTime.UtcNow;
@@ -44,7 +50,7 @@ namespace Hydronom.Core.Sensors.Common.Timing
         {
             var receive = receiveUtc ?? DateTime.UtcNow;
             var publish = publishUtc ?? receive;
-            var capture = captureUtc == default ? receive : captureUtc;
+            var capture = captureUtc;
 
             return new SensorTiming(
                 CaptureUtc: capture,
@@ -59,16 +65,17 @@ namespace Hydronom.Core.Sensors.Common.Timing
 
         public SensorTiming Sanitized()
         {
-            var receive = ReceiveUtc == default ? DateTime.UtcNow : ReceiveUtc;
-            var capture = CaptureUtc == default ? receive : CaptureUtc;
-            var publish = PublishUtc == default ? receive : PublishUtc;
+            // Missing or unordered evidence remains missing/unordered, never restamped.
+            var receive = ReceiveUtc;
+            var capture = CaptureUtc;
+            var publish = PublishUtc;
 
             return new SensorTiming(
                 CaptureUtc: capture,
                 ReceiveUtc: receive,
                 PublishUtc: publish,
-                CaptureAgeMs: SafeNonNegative(CaptureAgeMs),
-                ReceiveToPublishMs: SafeNonNegative(ReceiveToPublishMs),
+                CaptureAgeMs: HasOrderedUtc ? (publish - capture).TotalMilliseconds : 0.0,
+                ReceiveToPublishMs: HasOrderedUtc ? (publish - receive).TotalMilliseconds : 0.0,
                 TargetRateHz: SafeNonNegative(TargetRateHz),
                 EffectiveRateHz: SafeNonNegative(EffectiveRateHz)
             );

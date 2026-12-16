@@ -33,7 +33,8 @@ public sealed class GpsImuStateEstimator : StateEstimator
         }
 
         var usableSamples = inputSamples
-            .Where(x => x.IsValid && !x.IsStale(safeContext.MaxSampleAgeMs, safeContext.TimestampUtc))
+            .Where(x => x.IsValid && !x.IsStale(safeContext.MaxSampleAgeMs, safeContext.TimestampUtc) &&
+                x.MatchesSimulationContext(safeContext.VehicleId, safeContext.FrameId))
             .Select(x => x.Sanitized())
             .ToArray();
 

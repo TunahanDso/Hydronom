@@ -1,5 +1,7 @@
 using Hydronom.Core.Domain;
 using Hydronom.Core.Sensors.Common.Models;
+using Hydronom.Core.Sensors.Common.Abstractions;
+using Hydronom.Runtime.Simulation.Raycasting;
 using Hydronom.Core.Sensors.Gps.Models;
 using Hydronom.Core.Sensors.Imu.Models;
 using Hydronom.Core.Sensors.Lidar.Models;
@@ -49,7 +51,7 @@ Console.WriteLine();
 Console.WriteLine("------------------------------------------------------------");
 Console.WriteLine();
 
-if (!defaultResult || !truthFedResult || !lidarResult)
+if (!defaultResult || !truthFedResult || !lidarResult || !await RunObservationAuthorityScenarioAsync())
 {
     Console.ForegroundColor = ConsoleColor.Red;
     Console.WriteLine("FAIL: Sensor smoke test başarısız.");
@@ -370,6 +372,17 @@ static async Task<bool> RunTruthFedLidarRaycastScenarioAsync()
     Console.WriteLine($"- Nearest range    : {scan.NearestRangeMeters?.ToString("F3") ?? "null"}");
     Console.WriteLine($"- Obstacle hints   : {scan.ObstacleHints.Count}");
 
+    if (!scan.IsValidObservation || lidarSample.TimestampUtc != truth.TimestampUtc ||
+        lidarSample.SimulationProvenance is not { } evidence || evidence.TruthTraceId != truth.TraceId ||
+        evidence.WorldRevision != worldModel.Capture().Revision || scan.PointFrameId != "map" || scan.BearingFrameId != "lidar_link")
+        return Fail("LiDAR observation evidence or frame is incorrect.");
+
+    var corruptRanges = scan.RangesMeters.ToArray();
+    corruptRanges[0] = double.NaN;
+    var corruptScan = (scan with { RangesMeters = corruptRanges }).Sanitized();
+    if (corruptScan.IsValidObservation || !double.IsNaN(corruptScan.RangesMeters[0]))
+        return Fail("Corrupt LiDAR range must not become a clear beam.");
+
     if (!scan.HasRanges)
         return Fail("LaserScan range üretmedi.");
 
@@ -399,6 +412,119 @@ static async Task<bool> RunTruthFedLidarRaycastScenarioAsync()
     Console.WriteLine("PASS: Truth-fed Sim LiDAR RuntimeWorldModel içindeki obstacle'ı raycast ile gördü.");
     Console.ResetColor();
 
+    return true;
+}
+
+static async Task<bool> RunObservationAuthorityScenarioAsync()
+{
+    var provider = new PhysicsTruthProvider("observation-regression");
+    var world = new RuntimeWorldModel();
+    var options = new SimLidarBackendOptions { BeamCount = 3, FovDeg = 20, NoiseMeters = 0 };
+    ISensorBackend[] backends =
+    [
+        new SimGpsSensor(truthProvider: provider),
+        new SimImuSensor(truthProvider: provider),
+        new SimDepthSensor(truthProvider: provider),
+        new SimLidarBackend(options, truthProvider: provider, worldModel: world)
+    ];
+    var stale = new PhysicsTruthState(
+        VehicleId: "OBSERVATION-VEHICLE", TimestampUtc: DateTime.UtcNow.AddSeconds(-3),
+        Position: Vec3.Zero, Velocity: Vec3.Zero, Acceleration: Vec3.Zero,
+        Orientation: new Orientation(0, 0, 0), AngularVelocityDegSec: Vec3.Zero,
+        AngularAccelerationDegSec: Vec3.Zero, LastAppliedLoads: PhysicsLoads.Zero,
+        EnvironmentSummary: "regression", FrameId: "map", TraceId: "stale-truth");
+
+    async Task AssertUnavailable()
+    {
+        foreach (var backend in backends)
+        {
+            var sample = await backend.ReadAsync();
+            if (sample is not { } value || value.IsValid || value.Data is not null ||
+                value.TimestampUtc != default || value.Quality.Valid)
+                throw new InvalidOperationException("Missing or stale truth produced a usable observation.");
+        }
+    }
+
+    foreach (var backend in backends)
+        await backend.OpenAsync();
+    try
+    {
+        await AssertUnavailable();
+        provider.Publish(stale);
+        await AssertUnavailable();
+
+        var truth = stale with { TimestampUtc = DateTime.UtcNow.AddMilliseconds(-100), TraceId = "fresh-truth" };
+        provider.Publish(truth);
+        foreach (var backend in backends)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                var sample = await backend.ReadAsync();
+                if (sample is not { } value || !value.IsValid ||
+                    value.TimestampUtc != truth.TimestampUtc || value.Timing.CaptureUtc != truth.TimestampUtc ||
+                    value.SimulationProvenance is not { } evidence || evidence.VehicleId != truth.VehicleId ||
+                    evidence.TruthTraceId != truth.TraceId ||
+                    (backend is SimLidarBackend && evidence.WorldRevision != world.Capture().Revision))
+                    return Fail("Repeated read failed to preserve truth time and provenance.");
+            }
+        }
+
+        foreach (var rejected in new[]
+        {
+            truth, stale, truth with { TimestampUtc = DateTime.UtcNow.AddSeconds(1) },
+            truth with { TimestampUtc = DateTime.UtcNow, Position = new Vec3(double.NaN, 0, 0) }
+        })
+        {
+            try
+            {
+                provider.Publish(rejected);
+                return Fail("Truth provider accepted duplicate, regressing, future or non-finite truth.");
+            }
+            catch (ArgumentException) { }
+        }
+        if (provider.GetLatestTruth() != truth)
+            return Fail("Rejected truth replaced the accepted observation.");
+
+        var noWorld = new SimLidarBackend(options, truthProvider: provider);
+        await noWorld.OpenAsync();
+        try
+        {
+            if (await noWorld.ReadAsync() is not { IsValid: false, Data: null })
+                return Fail("LiDAR without world must not generate a clear scan.");
+        }
+        finally { await noWorld.CloseAsync(); }
+
+        provider.Clear();
+        await AssertUnavailable();
+    }
+    finally
+    {
+        foreach (var backend in backends)
+            await backend.CloseAsync();
+    }
+
+    world.Upsert(new HydronomWorldObject
+    {
+        Id = "old", Kind = "obstacle", X = 10, Radius = 0.5, IsActive = true, IsBlocking = true
+    });
+    var captured = world.Capture();
+    var frozen = new SimWorldRaycaster2D(captured);
+    var ray = SimRay2D.FromAngleDeg(0, 0, 0, 30);
+    world.ReplaceAll(new[]
+    {
+        new HydronomWorldObject
+        {
+            Id = "new", Kind = "obstacle", X = 20, Radius = 0.5, IsActive = true, IsBlocking = true
+        }
+    });
+    var current = new SimWorldRaycaster2D(world.Capture());
+    if (frozen.WorldRevision == current.WorldRevision ||
+        frozen.Cast(ray).ObjectId != "old" || current.Cast(ray).ObjectId != "new" ||
+        !frozen.Cast(SimRay2D.FromAngleDeg(10, 0, 0, 30)).Hit ||
+        frozen.Cast(SimRay2D.FromAngleDeg(10, 0, 0, 30)).DistanceMeters != 0)
+        return Fail("Frozen world revision or occupied-origin raycast failed.");
+
+    Console.WriteLine("PASS: truth outage, stale/duplicate/future/non-finite truth, timestamp preservation and frozen world revision.");
     return true;
 }
 

@@ -45,104 +45,53 @@ public readonly record struct LaserScan(
         }
     }
 
-    public LaserScan Sanitized()
+    /// <summary>Points are expressed in this frame; bearing angles are relative to the sensor.</summary>
+    public string PointFrameId { get; init; } = "";
+    public string BearingFrameId { get; init; } = "";
+
+    public bool IsValidObservation
     {
-        var minRange = SafePositive(RangeMinMeters, 0.05);
-        var maxRange = SafePositive(RangeMaxMeters, 30.0);
-
-        if (maxRange < minRange)
+        get
         {
-            (minRange, maxRange) = (maxRange, minRange);
-        }
+            if (TimestampUtc == default || TimestampUtc.Kind != DateTimeKind.Utc ||
+                !double.IsFinite(AngleMinDeg) || !double.IsFinite(AngleMaxDeg) ||
+                !double.IsFinite(AngleIncrementDeg) || AngleIncrementDeg <= 0 ||
+                !double.IsFinite(RangeMinMeters) || !double.IsFinite(RangeMaxMeters) ||
+                RangeMinMeters < 0 || RangeMaxMeters < RangeMinMeters ||
+                RangesMeters is null || Points is null || ObstacleHints is null ||
+                BeamCount < 2 || Points.Count != BeamCount ||
+                string.IsNullOrWhiteSpace(PointFrameId) || string.IsNullOrWhiteSpace(BearingFrameId) ||
+                Math.Abs(AngleMinDeg + (BeamCount - 1) * AngleIncrementDeg - AngleMaxDeg) > 1e-6)
+                return false;
 
-        var ranges = NormalizeRanges(RangesMeters, minRange, maxRange);
-        var points = NormalizePoints(Points);
-        var hints = NormalizeHints(ObstacleHints);
-
-        return new LaserScan(
-            AngleMinDeg: Safe(AngleMinDeg),
-            AngleMaxDeg: Safe(AngleMaxDeg),
-            AngleIncrementDeg: SafePositive(AngleIncrementDeg, 1.0),
-            RangeMinMeters: minRange,
-            RangeMaxMeters: maxRange,
-            RangesMeters: ranges,
-            Points: points,
-            ObstacleHints: hints,
-            TimestampUtc: TimestampUtc == default ? DateTime.UtcNow : TimestampUtc
-        );
-    }
-
-    private static IReadOnlyList<double> NormalizeRanges(
-        IReadOnlyList<double>? ranges,
-        double minRange,
-        double maxRange)
-    {
-        if (ranges is null || ranges.Count == 0)
-        {
-            return Array.Empty<double>();
-        }
-
-        return ranges
-            .Select(x =>
+            for (int i = 0; i < BeamCount; i++)
             {
-                if (!double.IsFinite(x))
-                {
-                    return maxRange;
-                }
+                var range = RangesMeters[i];
+                var point = Points[i];
+                if (!double.IsFinite(range) || range < RangeMinMeters || range > RangeMaxMeters ||
+                    !point.IsFinite || point.RangeMeters != range ||
+                    Math.Abs(point.AngleDeg - (AngleMinDeg + i * AngleIncrementDeg)) > 1e-6 ||
+                    (point.Hit && string.IsNullOrWhiteSpace(point.ObjectId)) ||
+                    (!point.Hit && (range != RangeMaxMeters || !string.IsNullOrEmpty(point.ObjectId))))
+                    return false;
+            }
 
-                if (x < minRange)
-                {
-                    return minRange;
-                }
+            foreach (var hint in ObstacleHints)
+                if (string.IsNullOrWhiteSpace(hint.ObjectId) || !double.IsFinite(hint.RangeMeters) ||
+                    hint.RangeMeters < RangeMinMeters || hint.RangeMeters > RangeMaxMeters ||
+                    !double.IsFinite(hint.BearingDeg) || !double.IsFinite(hint.HitX) || !double.IsFinite(hint.HitY))
+                    return false;
 
-                if (x > maxRange)
-                {
-                    return maxRange;
-                }
-
-                return x;
-            })
-            .ToArray();
-    }
-
-    private static IReadOnlyList<LidarPoint2D> NormalizePoints(IReadOnlyList<LidarPoint2D>? points)
-    {
-        if (points is null || points.Count == 0)
-        {
-            return Array.Empty<LidarPoint2D>();
+            return true;
         }
-
-        return points
-            .Select(x => x.Sanitized())
-            .Where(x => x.IsFinite)
-            .ToArray();
     }
 
-    private static IReadOnlyList<LidarObstacleHint> NormalizeHints(IReadOnlyList<LidarObstacleHint>? hints)
+    // Preserve raw values and timestamps. Sanitizing a corrupt beam into max range
+    // would falsely mark unknown space clear; validation is a separate operation.
+    public LaserScan Sanitized() => this with
     {
-        if (hints is null || hints.Count == 0)
-        {
-            return Array.Empty<LidarObstacleHint>();
-        }
-
-        return hints
-            .Select(x => x.Sanitized())
-            .Where(x => !string.IsNullOrWhiteSpace(x.ObjectId))
-            .ToArray();
-    }
-
-    private static double Safe(double value, double fallback = 0.0)
-    {
-        return double.IsFinite(value) ? value : fallback;
-    }
-
-    private static double SafePositive(double value, double fallback)
-    {
-        if (!double.IsFinite(value))
-        {
-            return fallback;
-        }
-
-        return value <= 0.0 ? fallback : value;
-    }
+        RangesMeters = Array.AsReadOnly((RangesMeters ?? Array.Empty<double>()).ToArray()),
+        Points = Array.AsReadOnly((Points ?? Array.Empty<LidarPoint2D>()).ToArray()),
+        ObstacleHints = Array.AsReadOnly((ObstacleHints ?? Array.Empty<LidarObstacleHint>()).ToArray())
+    };
 }

@@ -123,6 +123,7 @@ partial class Program
 
         var sensorOptions = SensorRuntimeOptions.Default();
         sensorOptions.Mode = SensorRuntimeMode.CSharpPrimary;
+        sensorOptions.StaleSampleMs = maxSampleAgeMs;
         sensorOptions.EnableDefaultSimSensors = ReadBool(config, "Runtime:TelemetrySummary:EnableDefaultSimSensors", true);
         sensorOptions.EnableImu = ReadBool(config, "Runtime:TelemetrySummary:EnableImu", true);
         sensorOptions.EnableGps = ReadBool(config, "Runtime:TelemetrySummary:EnableGps", true);

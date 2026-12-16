@@ -35,6 +35,8 @@ public sealed class SimLidarBackendOptions
 
     public SimLidarBackendOptions Sanitized()
     {
+        if (BeamCount > 4096)
+            throw new ArgumentOutOfRangeException(nameof(BeamCount), "Simulation LiDAR supports at most 4096 beams per scan.");
         var rangeMin = SafePositive(RangeMinMeters, 0.05);
         var rangeMax = SafePositive(RangeMaxMeters, 30.0);
 

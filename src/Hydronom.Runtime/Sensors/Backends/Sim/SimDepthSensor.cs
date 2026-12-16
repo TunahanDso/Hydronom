@@ -57,7 +57,10 @@ public sealed class SimDepthSensor : ISensorBackend
             displayName: "Sim Depth"
         );
 
-        Source = SensorSourceInfo.Sim("sim_depth");
+        Source = SensorSourceInfo.Sim("sim_depth") with
+        {
+            Endpoint = truthProvider is null ? "procedural_sim" : "physics_truth"
+        };
 
         Capabilities = SensorCapabilitySet.Empty
             .AddOrUpdate(SensorCapability.Create(
@@ -120,13 +123,12 @@ public sealed class SimDepthSensor : ISensorBackend
         if (!_isOpen)
             throw new InvalidOperationException("Sim Depth açık değil.");
 
-        var receiveUtc = DateTime.UtcNow;
-        var captureUtc = _clock.NowUtc.UtcDateTime;
-
         try
         {
-            var measurement = TryReadTruthMeasurement(out var truthMeasurement)
-                ? truthMeasurement
+            PhysicsTruthState? truth = _truthProvider is null ? null : SimTruthObservation.Require(_truthProvider);
+            var captureUtc = truth?.TimestampUtc ?? DateTime.UtcNow;
+            var measurement = truth is { } current
+                ? ReadTruthMeasurement(current)
                 : CreateProceduralMeasurement();
 
             var data = new DepthSampleData(
@@ -137,6 +139,9 @@ public sealed class SimDepthSensor : ISensorBackend
                 Valid: true
             ).Sanitized();
 
+            var receiveUtc = DateTime.UtcNow;
+            if (truth is not null && (receiveUtc - captureUtc).TotalMilliseconds > SimTruthObservation.MaxTruthAgeMs)
+                throw new InvalidOperationException("PHYSICS_TRUTH_EXPIRED_DURING_READ");
             var timing = SensorTiming.FromCapture(
                 captureUtc: captureUtc,
                 receiveUtc: receiveUtc,
@@ -160,8 +165,8 @@ public sealed class SimDepthSensor : ISensorBackend
                 );
 
             _sequence++;
-            _lastSampleUtc = DateTime.UtcNow;
-            _lastGoodSampleUtc = _lastSampleUtc;
+            _lastSampleUtc = captureUtc;
+            _lastGoodSampleUtc = captureUtc;
             _lastError = "";
             _consecutiveFailureCount = 0;
 
@@ -175,7 +180,7 @@ public sealed class SimDepthSensor : ISensorBackend
                 timing: timing,
                 calibrationId: _options.CalibrationId,
                 traceId: $"sim-depth-{_sequence}"
-            );
+            ) with { SimulationProvenance = truth is { } observed ? SimTruthObservation.From(observed) : null };
 
             return ValueTask.FromResult<SensorSample?>(sample);
         }
@@ -187,15 +192,16 @@ public sealed class SimDepthSensor : ISensorBackend
             _lastSampleUtc = DateTime.UtcNow;
             _lastError = ex.Message;
 
-            var timing = SensorTiming.Now(_options.RateHz, 0.0);
-            var quality = SensorQuality.Invalid($"Sim Depth read error: {ex.Message}");
+            var timing = SensorTiming.FromCapture(default, targetRateHz: _options.RateHz);
+            var quality = SensorQuality.Good(SensorBackendKind.Sim, "sim_depth", simulated: true)
+                .WithError($"Sim Depth read error: {ex.Message}");
 
             var sample = SensorSample.Create(
                 sensor: Identity,
                 source: Source,
                 sequence: _sequence,
                 dataKind: SensorDataKind.Depth,
-                data: DepthSampleData.Empty,
+                data: null,
                 quality: quality,
                 timing: timing,
                 calibrationId: _options.CalibrationId,
@@ -244,27 +250,17 @@ public sealed class SimDepthSensor : ISensorBackend
         return ValueTask.FromResult(GetHealthSnapshot());
     }
 
-    private bool TryReadTruthMeasurement(out DepthMeasurement measurement)
+    private DepthMeasurement ReadTruthMeasurement(PhysicsTruthState truth)
     {
-        measurement = default;
-
-        if (_truthProvider is null || !_truthProvider.IsAvailable)
-            return false;
-
-        var truth = _truthProvider.GetLatestTruth().Sanitized();
-
-        if (!truth.IsFinite)
-            return false;
 
         var depthMeters = Math.Max(0.0, -truth.Position.Z) + NoiseMeters();
         depthMeters = Math.Max(0.0, depthMeters);
 
-        measurement = BuildMeasurement(
+        return BuildMeasurement(
             depthMeters: depthMeters,
             sourceName: "sim_depth_truth_fed"
         );
 
-        return true;
     }
 
     private DepthMeasurement CreateProceduralMeasurement()
@@ -301,7 +297,7 @@ public sealed class SimDepthSensor : ISensorBackend
         if (_consecutiveFailureCount >= 8)
             return SensorHealthState.Failing;
 
-        if (_consecutiveFailureCount >= 3)
+        if (_consecutiveFailureCount > 0)
             return SensorHealthState.Degraded;
 
         if (lastAgeMs > 1_500.0)
