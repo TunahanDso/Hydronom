@@ -1,5 +1,6 @@
 using Hydronom.Core.Domain;
 using Hydronom.Runtime.Lifecycle;
+using Hydronom.Runtime.Networking;
 using System;
 using System.IO;
 using System.Net;
@@ -20,8 +21,7 @@ public class TcpJsonServer
     private readonly Action<FusedFrame>? _onFrame;
     private readonly Action<bool, IReadOnlyList<CapabilitySensorInfo>>? _onCapability;
 
-    private readonly bool _sendDefaultSubscribe;
-    private readonly DefaultSubscribeOptions _defaultSub;
+    private readonly ReadOnlyMemory<byte> _defaultSubscribeFrame;
 
     private static bool VerboseCapabilityLogging =>
         Environment.GetEnvironmentVariable("HYDRONOM_VERBOSE_CAP") == "1";
@@ -29,12 +29,24 @@ public class TcpJsonServer
     private static bool VerboseObstacleDebug =>
         Environment.GetEnvironmentVariable("HYDRONOM_VERBOSE_OBS") == "1";
 
-    private readonly object _writersGate = new();
-    private readonly HashSet<StreamWriter> _writers = new();
+    private readonly object _peersGate = new();
+    private readonly HashSet<TcpEgressPeer> _peers = new();
+    private readonly TcpJsonTransportLimits _limits;
+    private long _rejectedConnections, _overflowDisconnects, _writeTimeoutDisconnects;
+    private long _invalidInboundDisconnects, _rejectedOutboundFrames, _writtenFrames;
+    private static readonly UTF8Encoding WireEncoding = new(false, true);
 
-    // Her writer için ayrı yazma kilidi
-    private readonly object _writerLocksGate = new();
-    private readonly Dictionary<StreamWriter, SemaphoreSlim> _writerLocks = new();
+    public TcpJsonTransportSnapshot TransportSnapshot
+    {
+        get
+        {
+            lock (_peersGate)
+                return new(_peers.Count, Interlocked.Read(ref _rejectedConnections),
+                    Interlocked.Read(ref _overflowDisconnects), Interlocked.Read(ref _writeTimeoutDisconnects),
+                    Interlocked.Read(ref _invalidInboundDisconnects), Interlocked.Read(ref _rejectedOutboundFrames),
+                    Interlocked.Read(ref _writtenFrames));
+        }
+    }
 
     // Runtime içine gelen ham satırları dosyaya dökmek için
     private static readonly object _ingressDumpGate = new();
@@ -71,23 +83,26 @@ public class TcpJsonServer
         Action<bool, IReadOnlyList<CapabilitySensorInfo>>? onCapability = null,
         bool logRawFrames = true,
         bool sendDefaultSubscribe = true,
-        DefaultSubscribeOptions? defaultSubscribe = null)
+        DefaultSubscribeOptions? defaultSubscribe = null,
+        TcpJsonTransportLimits? transportLimits = null)
     {
+        _limits = transportLimits ?? new();
+        _limits.Validate();
         _host = host;
         _port = port;
         _onFrame = onFrame;
         _onCapability = onCapability;
         _logRawFrames = logRawFrames;
 
-        _sendDefaultSubscribe = sendDefaultSubscribe;
-
-        _defaultSub = defaultSubscribe ?? new DefaultSubscribeOptions(
+        var subscription = defaultSubscribe ?? new DefaultSubscribeOptions(
             WantFusedState: true,
             WantExternalState: false,
             FusedHz: 10.0,
             ExternalHz: 10.0,
             PublishSamples: "imu-gps"
         );
+        if (sendDefaultSubscribe)
+            _defaultSubscribeFrame = EncodeFrame(BuildDefaultSubscribeLine(subscription));
     }
 
     public async Task StartAsync(CancellationToken ct)
@@ -116,6 +131,12 @@ public class TcpJsonServer
                     break;
                 }
 
+                if (sessions.ActiveCount >= _limits.MaxPeers)
+                {
+                    Interlocked.Increment(ref _rejectedConnections);
+                    client.Dispose();
+                    continue;
+                }
                 Console.WriteLine("[TCP] Client connected.");
                 sessions.Start(client, HandleClientAsync);
             }
@@ -131,43 +152,24 @@ public class TcpJsonServer
     {
         using (client)
         using (var stream = client.GetStream())
-        using (var reader = new StreamReader(
-            stream,
-            Encoding.UTF8,
-            detectEncodingFromByteOrderMarks: true,
-            bufferSize: 4096,
-            leaveOpen: true))
-        using (var writer = new StreamWriter(
-            stream,
-            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
-            4096,
-            leaveOpen: true)
-        { AutoFlush = true })
+        using (var peer = new TcpEgressPeer(client, _limits, ct, OnPeerStop,
+                   () => Interlocked.Increment(ref _writtenFrames)))
         {
-            RegisterWriter(writer);
-            DumpIngress("[TCP-DEBUG] HandleClientAsync started");
+            var reader = new BoundedNdjsonReader(stream, _limits.MaxFrameBytes);
+            // The greeting enters the FIFO before the peer becomes visible to publishers.
+            if (!_defaultSubscribeFrame.IsEmpty && !peer.TryEnqueue(_defaultSubscribeFrame))
+                return;
 
-            using var ctReg = ct.Register(() =>
-            {
-                try { client.Close(); } catch { }
-            });
+            lock (_peersGate) _peers.Add(peer);
+            var writerTask = peer.RunWriterAsync(stream);
+            DumpIngress("[TCP-DEBUG] HandleClientAsync started");
 
             try
             {
-                if (_sendDefaultSubscribe)
-                    await SendDefaultSubscribeAsync(writer, _defaultSub).ConfigureAwait(false);
-                while (!ct.IsCancellationRequested)
+                while (!peer.Token.IsCancellationRequested)
                 {
-                    string? line;
-                    try
-                    {
-                        line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
-                        DumpIngress($"[TCP-DEBUG] ReadLine returned null={line is null}");
-                    }
-                    catch
-                    {
-                        break;
-                    }
+                    string? line = await reader.ReadLineAsync(peer.Token).ConfigureAwait(false);
+                    DumpIngress($"[TCP-DEBUG] ReadLine returned null={line is null}");
 
                     if (line == null) break;
                     if (string.IsNullOrWhiteSpace(line)) continue;
@@ -184,8 +186,8 @@ public class TcpJsonServer
                     }
 
                     // 1) Önce bu satırı diğer bağlı client'lara aynala.
-                    //    Gönderen writer'a geri yollamıyoruz.
-                    await BroadcastExceptAsync(line, writer).ConfigureAwait(false);
+                    //    Gönderen bağlantıya geri yollamıyoruz.
+                    BroadcastFrame(EncodeFrame(line), peer);
 
                     // 2) Sonra runtime callback mantığını çalıştır.
                     var mtype = FastExtractType(line);
@@ -263,135 +265,86 @@ public class TcpJsonServer
                     }
                 }
             }
-            catch (IOException ex)
+            catch (InvalidDataException ex)
             {
-                Console.WriteLine($"[TCP] Client IO error: {ex.Message}");
-                DumpIngress($"[TCP-IO-ERROR] {ex.Message}");
+                peer.Stop(TcpPeerStopReason.InvalidInbound);
+                Console.WriteLine($"[TCP] Invalid inbound frame: {ex.Message}");
+            }
+            catch (OperationCanceledException) when (peer.Token.IsCancellationRequested) { }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
+            {
+                if (!peer.Token.IsCancellationRequested)
+                    Console.WriteLine($"[TCP] Client IO error: {ex.Message}");
             }
             finally
             {
-                UnregisterWriter(writer);
+                lock (_peersGate) _peers.Remove(peer);
+                peer.Stop();
+                await writerTask.ConfigureAwait(false);
                 Console.WriteLine("[TCP] Client disconnected.");
                 DumpIngress("[TCP-DEBUG] Client disconnected");
             }
         }
     }
 
+    /// <summary>Offers an NDJSON frame to registered peers without waiting for network delivery.
+    /// An overflowing peer is disconnected; this is not a remote acknowledgement.</summary>
     public Task BroadcastAsync(string jsonLine)
     {
-        var line = NormalizeNdjsonLine(jsonLine);
-
-        List<StreamWriter> snap;
-        lock (_writersGate)
-            snap = new List<StreamWriter>(_writers);
-
-        foreach (var w in snap)
-            _ = SafeWriteAsync(w, line);
-
+        ReadOnlyMemory<byte> frame;
+        try { frame = EncodeFrame(jsonLine); }
+        catch (ArgumentException)
+        {
+            Interlocked.Increment(ref _rejectedOutboundFrames);
+            throw;
+        }
+        BroadcastFrame(frame);
         return Task.CompletedTask;
     }
 
-    public Task BroadcastAsync(object obj)
+    public Task BroadcastAsync(object obj) => BroadcastAsync(JsonSerializer.Serialize(obj, JsonOpts));
+
+    private void BroadcastFrame(ReadOnlyMemory<byte> frame, TcpEgressPeer? except = null)
     {
-        var s = JsonSerializer.Serialize(obj, JsonOpts);
-        return BroadcastAsync(s);
+        TcpEgressPeer[] snapshot;
+        lock (_peersGate) snapshot = new List<TcpEgressPeer>(_peers).ToArray();
+        foreach (var peer in snapshot)
+            if (!ReferenceEquals(peer, except)) peer.TryEnqueue(frame);
     }
 
-    private Task BroadcastExceptAsync(string jsonLine, StreamWriter exceptWriter)
+    private ReadOnlyMemory<byte> EncodeFrame(string line)
     {
-        var line = NormalizeNdjsonLine(jsonLine);
-
-        List<StreamWriter> snap;
-        lock (_writersGate)
-            snap = new List<StreamWriter>(_writers);
-
-        foreach (var w in snap)
+        ArgumentNullException.ThrowIfNull(line);
+        // Accept a conventional final LF or CRLF, but do not silently rewrite multiline data.
+        if (line.EndsWith("\n", StringComparison.Ordinal))
         {
-            if (ReferenceEquals(w, exceptWriter))
-                continue;
-
-            _ = SafeWriteAsync(w, line);
+            line = line[..^1];
+            if (line.EndsWith("\r", StringComparison.Ordinal)) line = line[..^1];
         }
-
-        return Task.CompletedTask;
+        if (string.IsNullOrWhiteSpace(line) || line.IndexOfAny(new[] { '\r', '\n' }) >= 0)
+            throw new ArgumentException("Expected one nonempty NDJSON line.", nameof(line));
+        int length = WireEncoding.GetByteCount(line);
+        if (length >= _limits.MaxFrameBytes)
+            throw new ArgumentException("NDJSON frame exceeds the wire-byte limit.", nameof(line));
+        var bytes = new byte[length + 1];
+        WireEncoding.GetBytes(line.AsSpan(), bytes.AsSpan());
+        bytes[^1] = (byte)'\n';
+        return bytes;
     }
 
-    private static string NormalizeNdjsonLine(string line)
+    private void OnPeerStop(TcpPeerStopReason reason)
     {
-        if (string.IsNullOrEmpty(line)) return "\n";
-
-        if (line.Contains('\r'))
-            line = line.Replace("\r", "");
-
-        if (line.Contains('\n'))
-            line = line.Replace("\n", "\\n");
-
-        if (!line.EndsWith("\n", StringComparison.Ordinal))
-            line += "\n";
-
-        return line;
+        switch (reason)
+        {
+            case TcpPeerStopReason.Overflow: Interlocked.Increment(ref _overflowDisconnects); break;
+            case TcpPeerStopReason.WriteTimeout: Interlocked.Increment(ref _writeTimeoutDisconnects); break;
+            case TcpPeerStopReason.InvalidInbound: Interlocked.Increment(ref _invalidInboundDisconnects); break;
+        }
+        if (reason != TcpPeerStopReason.Closed)
+            Console.WriteLine($"[TCP] Peer closed: {reason}");
     }
 
-    private async Task SafeWriteAsync(StreamWriter w, string lineWithNewline)
-    {
-        SemaphoreSlim? sem;
-        lock (_writerLocksGate)
-        {
-            _writerLocks.TryGetValue(w, out sem);
-        }
-
-        if (sem is null)
-        {
-            UnregisterWriter(w);
-            return;
-        }
-
-        bool acquired = false;
-        try
-        {
-            await sem.WaitAsync().ConfigureAwait(false);
-            acquired = true;
-            lock (_writerLocksGate)
-                if (!_writerLocks.ContainsKey(w)) return;
-            await w.WriteAsync(lineWithNewline).ConfigureAwait(false);
-            await w.FlushAsync().ConfigureAwait(false);
-        }
-        catch
-        {
-            UnregisterWriter(w);
-        }
-        finally
-        {
-            try
-            {
-                if (acquired) sem.Release();
-            }
-            catch
-            {
-            }
-        }
-    }
-
-    private void RegisterWriter(StreamWriter w)
-    {
-        lock (_writersGate)
-            _writers.Add(w);
-
-        lock (_writerLocksGate)
-            _writerLocks[w] = new SemaphoreSlim(1, 1);
-    }
-
-    private void UnregisterWriter(StreamWriter w)
-    {
-        lock (_writersGate)
-            _writers.Remove(w);
-
-        // Pending writers can still hold a reference; do not dispose a semaphore with waiters.
-        lock (_writerLocksGate)
-            _writerLocks.Remove(w);
-    }
-
-    private static async Task SendDefaultSubscribeAsync(StreamWriter w, DefaultSubscribeOptions opt)
+    private static string BuildDefaultSubscribeLine(DefaultSubscribeOptions opt)
     {
         var streams = new List<string>();
         var rate = new Dictionary<string, double>();
@@ -417,20 +370,7 @@ public class TcpJsonServer
             external = opt.WantExternalState
         };
 
-        var line = JsonSerializer.Serialize(payload, JsonOpts);
-        try
-        {
-            await w.WriteAsync(NormalizeNdjsonLine(line)).ConfigureAwait(false);
-            await w.FlushAsync().ConfigureAwait(false);
-
-            Console.WriteLine(
-                $"[TCP] → sent StreamSubscribe ({string.Join(",", streams)} | " +
-                $"Fused={opt.FusedHz:0.#}Hz External={(opt.WantExternalState ? opt.ExternalHz.ToString("0.#") : "off")}Hz)"
-            );
-        }
-        catch
-        {
-        }
+        return JsonSerializer.Serialize(payload, JsonOpts);
     }
 
     private static string FastExtractType(string line)
