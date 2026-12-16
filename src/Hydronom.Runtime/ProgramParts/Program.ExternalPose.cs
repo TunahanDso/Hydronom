@@ -41,8 +41,15 @@ partial class Program
         if (!extProv.TryGetLatestExternal(out var extPose))
             return false;
 
-        if (extPose.AgeMs > extProv.FreshMs)
+        if (extPose.TimestampUtc.Kind != DateTimeKind.Utc ||
+            extPose.AgeMs < 0 || extPose.AgeMs > extProv.FreshMs ||
+            !double.IsFinite(extPose.X) || !double.IsFinite(extPose.Y) || !double.IsFinite(extPose.HeadingDeg) ||
+            (externalState.HasPrevious && extPose.TimestampUtc < externalState.PreviousUtc))
             return false;
+
+        // A cached observation holds the pose without a second velocity estimate.
+        if (externalState.HasPrevious && extPose.TimestampUtc == externalState.PreviousUtc)
+            return true;
 
         double newX = extPose.X;
         double newY = extPose.Y;
@@ -53,7 +60,7 @@ partial class Program
 
         if (externalState.HasPrevious)
         {
-            double extDt = (DateTime.UtcNow - externalState.PreviousUtc).TotalSeconds;
+            double extDt = (extPose.TimestampUtc - externalState.PreviousUtc).TotalSeconds;
 
             if (extDt > 1e-4 && extDt < 1.0)
             {
@@ -116,7 +123,7 @@ partial class Program
         externalState.PreviousX = newX;
         externalState.PreviousY = newY;
         externalState.PreviousYawDeg = newYawDeg;
-        externalState.PreviousUtc = DateTime.UtcNow;
+        externalState.PreviousUtc = extPose.TimestampUtc;
         externalState.HasPrevious = true;
 
         return true;

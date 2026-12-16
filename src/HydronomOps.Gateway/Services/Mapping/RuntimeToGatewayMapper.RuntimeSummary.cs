@@ -9,24 +9,42 @@ public sealed partial class RuntimeToGatewayMapper
 {
     public VehicleTelemetryDto MapVehicleTelemetryFromRuntimeTelemetry(JsonElement root)
     {
-        var now = _clock.UtcNow;
+        var timestampUtc = GetNullableDateTime(root, "timestampUtc", "TimestampUtc")
+            ?? throw new JsonException("Missing or invalid movement timestamp.");
+        if (timestampUtc == default || timestampUtc > _clock.UtcNow)
+            throw new JsonException("Invalid or future movement timestamp.");
+        if (!TryGetProperty(root, out var id, "vehicleId", "VehicleId") ||
+            id.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(id.GetString()))
+            throw new JsonException("Missing movement vehicle id.");
+        var vehicleId = id.GetString()!.Trim();
 
-        var timestampUtc =
-            GetNullableDateTime(root, "timestampUtc", "TimestampUtc") ??
-            now;
+        var mode = "Unknown";
+        var source = "Unknown";
+        if (TryGetProperty(root, out _, "executionMode", "ExecutionMode", "poseSource", "PoseSource"))
+        {
+            if (GetString(root, "executionMode", "ExecutionMode") != "Sim" ||
+                GetString(root, "poseSource", "PoseSource") is not ("SyntheticPhysics" or "ExternalXYHeading"))
+                throw new JsonException("Unsupported movement provenance.");
+            mode = "Sim";
+            source = GetString(root, "poseSource", "PoseSource")!;
+        }
 
-        var vehicleId =
-            GetString(root, "vehicleId", "VehicleId") ??
-            "hydronom-main";
+        double RequiredCoordinate(params string[] names)
+        {
+            if (!TryGetProperty(root, out var field, names) || field.ValueKind != JsonValueKind.Number ||
+                !field.TryGetDouble(out var value) || !double.IsFinite(value))
+                throw new JsonException($"Invalid movement coordinate {names[0]}.");
+            return value;
+        }
 
-        var x = GetDouble(root, "x", "X", "stateX", "StateX");
-        var y = GetDouble(root, "y", "Y", "stateY", "StateY");
-        var z = GetDouble(root, "z", "Z", "stateZ", "StateZ");
+        var x = RequiredCoordinate("x", "X", "stateX", "StateX");
+        var y = RequiredCoordinate("y", "Y", "stateY", "StateY");
+        var z = RequiredCoordinate("z", "Z", "stateZ", "StateZ");
 
         var rollDeg = GetDouble(root, "rollDeg", "RollDeg");
         var pitchDeg = GetDouble(root, "pitchDeg", "PitchDeg");
-        var yawDeg = GetDouble(root, "yawDeg", "YawDeg", "headingDeg", "HeadingDeg");
-        var headingDeg = GetDouble(root, "headingDeg", "HeadingDeg", "yawDeg", "YawDeg");
+        var yawDeg = RequiredCoordinate("yawDeg", "YawDeg", "headingDeg", "HeadingDeg");
+        var headingDeg = RequiredCoordinate("headingDeg", "HeadingDeg", "yawDeg", "YawDeg");
 
         var vx = GetDouble(root, "vx", "Vx");
         var vy = GetDouble(root, "vy", "Vy");
@@ -63,6 +81,8 @@ public sealed partial class RuntimeToGatewayMapper
         var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["origin"] = "runtime-telemetry",
+            ["runtime.executionMode"] = mode,
+            ["runtime.poseSource"] = source,
             ["runtime.messageType"] = "RuntimeTelemetry"
         };
 

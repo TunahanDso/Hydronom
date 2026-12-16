@@ -50,4 +50,6 @@
 
 | [0025](0025-2026-12-16-state-authority-acceptance.md) | 2026-12-16 | State authority acceptance / Durum doğrulama kabulü | Passed / Başarılı |
 
+| [0026](0026-2026-12-16-movement-provenance.md) | 2026-12-16 | Movement provenance / Hareket kaynağı | CI pending / CI bekliyor |
+
 New entries must accompany code updates (see [archive rules](../README.md)).
