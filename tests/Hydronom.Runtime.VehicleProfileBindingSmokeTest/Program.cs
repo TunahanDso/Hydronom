@@ -80,7 +80,12 @@ static void RunMiniRovBindingTest(string profilesRoot)
     Assert(binding.ActiveContext.IsUnderwater, "Mini ROV underwater=false geldi.");
     Assert(binding.ActiveContext.IsMiniRov, "Mini ROV IsMiniRov=false geldi.");
     Assert(binding.ActiveContext.CapabilityProfile.HasReverseAuthority, "Mini ROV reverse authority yok görünüyor.");
-    Assert(!binding.ActiveContext.CapabilityProfile.CanGenerateLateralForce, "Mini ROV lateral authority beklenmiyordu.");
+    // The current mini ROV uses opposed 45-degree canted reversible thrusters.
+    // Lateral force exists, but this does not assert independent sway/yaw authority.
+    Assert(binding.ActiveContext.CapabilityProfile.CanGenerateLateralForce, "Canted Mini ROV must report lateral force authority.");
+    Assert(binding.ActiveContext.CapabilityProfile.PositiveSwayAuthority > 0 &&
+        binding.ActiveContext.CapabilityProfile.NegativeSwayAuthority > 0,
+        "Canted Mini ROV must report bidirectional sway components.");
 }
 
 static void RunSurfaceFallbackTest(string profilesRoot)

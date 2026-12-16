@@ -13,6 +13,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -22,16 +23,10 @@ jobs:
         shell: pwsh
         run: ./scripts/check-repository.ps1
       - name: Build complete solution
-        run: dotnet build Hydronom.sln -c Release
-      - name: Sensor runtime and legacy ingress regression
+        run: dotnet build Hydronom.sln -c Release -warnaserror
+      - name: Complete standalone smoke inventory
         shell: pwsh
-        run: |
-          dotnet run --no-build -c Release --project tests/Hydronom.Runtime.SensorSmokeTest
-          if ($LASTEXITCODE -ne 0) { throw 'Sensor runtime smoke failed' }
-          dotnet run --no-build -c Release --project tests/HydronomOps.Gateway.RuntimeSummaryIngressSmokeTest
-          if ($LASTEXITCODE -ne 0) { throw 'Gateway ingress smoke failed' }
-          dotnet run --no-build -c Release --project tests/Hydronom.Runtime.PipelineSmokeTest
-          if ($LASTEXITCODE -ne 0) { throw 'State authority pipeline smoke failed' }
+        run: ./scripts/run-smoke-suite.ps1
       - name: Live Gateway contract and failure cases
         shell: pwsh
         run: |

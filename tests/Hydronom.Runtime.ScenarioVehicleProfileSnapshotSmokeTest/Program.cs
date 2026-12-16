@@ -109,7 +109,7 @@ static void RunMiniRovSnapshotTest(string profilesRoot)
     Assert(snapshot.VehicleIsMiniRov, "Mini ROV IsMiniRov=false geldi.");
     Assert(snapshot.VehicleHasThrusters, "Mini ROV thruster=false geldi.");
     Assert(snapshot.VehicleHasReverseAuthority, "Mini ROV reverse=false geldi.");
-    Assert(!snapshot.VehicleCanGenerateLateralForce, "Mini ROV lateral=true gelmemeliydi.");
+    Assert(snapshot.VehicleCanGenerateLateralForce, "Canted Mini ROV lateral capability must survive snapshot projection.");
     Assert(snapshot.VehicleCanGenerateYawMoment, "Mini ROV yaw=false geldi.");
 }
 

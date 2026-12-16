@@ -124,7 +124,6 @@ class Program
     {
         Console.WriteLine("Komutlar:");
         Console.WriteLine("  goto X Y [Z]               → hedef görev");
-        Console.WriteLine("  goto hold X Y [Z]          → hold hedef görev");
         Console.WriteLine("  stop                       → görevi temizle");
         Console.WriteLine("  arm                        → sistemi arm et");
         Console.WriteLine("  disarm                     → sistemi disarm et");
@@ -173,51 +172,24 @@ class Program
         if (parts.Length == 0) return null;
 
         // -----------------------------------------------------------------
-        // GOTO / GOTO HOLD
+        // GOTO (absolute point; no hold mode exists in the command contract)
         // -----------------------------------------------------------------
         if (parts[0].Equals("goto", StringComparison.OrdinalIgnoreCase))
         {
-            bool hold = false;
-            var nums = new List<double>();
+            // Reject unsupported modifiers, missing coordinates, and non-finite values.
+            if (parts.Length is not (3 or 4))
+                return null;
 
+            var nums = new List<double>();
             for (int i = 1; i < parts.Length; i++)
             {
-                if (parts[i].Equals("hold", StringComparison.OrdinalIgnoreCase))
-                {
-                    hold = true;
-                    continue;
-                }
-
-                if (double.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var v))
-                    nums.Add(v);
+                if (!double.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ||
+                    !double.IsFinite(value))
+                    return null;
+                nums.Add(value);
             }
 
-            double x, y, z = 0.0;
-
-            if (nums.Count >= 3)
-            {
-                x = nums[0];
-                y = nums[1];
-                z = nums[2];
-            }
-            else if (nums.Count >= 2)
-            {
-                x = nums[0];
-                y = nums[1];
-            }
-            else
-            {
-                Console.Write("Target X: ");
-                double.TryParse(Console.ReadLine(), NumberStyles.Float, CultureInfo.InvariantCulture, out x);
-
-                Console.Write("Target Y: ");
-                double.TryParse(Console.ReadLine(), NumberStyles.Float, CultureInfo.InvariantCulture, out y);
-
-                Console.Write("Target Z (opsiyonel): ");
-                var zStr = Console.ReadLine();
-                if (!string.IsNullOrWhiteSpace(zStr))
-                    double.TryParse(zStr, NumberStyles.Float, CultureInfo.InvariantCulture, out z);
-            }
+            double x = nums[0], y = nums[1], z = nums.Count == 3 ? nums[2] : 0.0;
 
             return
                 "{" +

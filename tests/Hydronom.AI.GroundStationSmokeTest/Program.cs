@@ -48,7 +48,10 @@ Console.WriteLine();
 
 try
 {
-    var snapshotJson = await TryReadGatewaySnapshotAsync(http, gatewaySnapshotUrl);
+    // Deterministic CI runs use explicit fixture data; no network request in fixture mode.
+    var snapshotJson = useLocalLlama ? await TryReadGatewaySnapshotAsync(http, gatewaySnapshotUrl) : null;
+    if (useLocalLlama && string.IsNullOrWhiteSpace(snapshotJson))
+        throw new InvalidOperationException("Local AI integration requires a live Gateway snapshot.");
 
     GroundAiRuntimeContext? liveContext = null;
 
@@ -63,7 +66,7 @@ try
     }
     else
     {
-        Console.WriteLine("Gateway snapshot okunamadı; fallback test context kullanılacak.");
+        Console.WriteLine("Explicit fixture context; no live Gateway or LLM validation.");
         Console.WriteLine();
     }
 
@@ -121,7 +124,11 @@ try
     var performanceState = liveContext?.OperatorSummary ?? fallbackPerformanceState;
 
     await RunCaseAsync(
-        "LIVE RUNTIME ANALYSIS",
+        "MISSION PLAN", GroundAiResultKind.MissionPlan, useLocalLlama,
+        () => assistant.CreateMissionPlanFromStoryAsync(story, runtimeContext, liveContext?.VehicleState ?? fallbackVehicleContext, CancellationToken.None));
+
+    await RunCaseAsync(
+        "RUNTIME ANALYSIS", GroundAiResultKind.RuntimeAnalysis, useLocalLlama,
         () => assistant.AnalyzeRuntimeAsync(
             runtimeContext,
             missionState,
@@ -132,7 +139,7 @@ try
             CancellationToken.None));
 
     await RunCaseAsync(
-        "LIVE MISSION SUMMARY",
+        "MISSION SUMMARY", GroundAiResultKind.MissionSummary, useLocalLlama,
         () => assistant.SummarizeMissionAsync(
             missionState,
             recentEvents,
@@ -141,7 +148,7 @@ try
             CancellationToken.None));
 
     await RunCaseAsync(
-        "LIVE FAULT / CONCERN EXPLANATION",
+        "FAULT / CONCERN EXPLANATION", GroundAiResultKind.FaultExplanation, useLocalLlama,
         () => assistant.ExplainFaultAsync(
             liveContext?.OperatorSummary ??
             "Vehicle speed remains zero because vehicle is DISARMED and operator approval has not been given.",
@@ -152,7 +159,7 @@ try
             CancellationToken.None));
 
     await RunCaseAsync(
-        "LIVE RISK ASSESSMENT",
+        "RISK ASSESSMENT", GroundAiResultKind.RiskAssessment, useLocalLlama,
         () => assistant.AssessRiskAsync(
             story,
             vehicleState,
@@ -194,6 +201,8 @@ static async Task<string?> TryReadGatewaySnapshotAsync(HttpClient http, string u
 
 static async Task RunCaseAsync(
     string title,
+    GroundAiResultKind expectedKind,
+    bool liveProvider,
     Func<Task<GroundAiMissionResult>> action)
 {
     Console.WriteLine();
@@ -205,7 +214,13 @@ static async Task RunCaseAsync(
     var result = await action().ConfigureAwait(false);
     var elapsedMs = (DateTime.UtcNow - started).TotalMilliseconds;
 
+    if (result.ResultKind != expectedKind || result.Plan.Steps.Count == 0 ||
+        (!liveProvider && result.Provider != "fake") ||
+        (liveProvider && !result.Provider.StartsWith("local-llama:", StringComparison.Ordinal)))
+        throw new InvalidOperationException($"Unexpected AI contract result for {title}.");
+
     PrintResult(result, elapsedMs);
+    Console.WriteLine($"PASS: {title} contract ({(liveProvider ? "local" : "fixture")}).");
 }
 
 static void PrintResult(GroundAiMissionResult result, double measuredLatencyMs)

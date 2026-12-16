@@ -24,4 +24,8 @@
 
 | [0012](0012-2026-12-16-cleanup-acceptance.md) | 2026-12-16 | Cleanup acceptance and main merge / Temizlik kabulü ve main birleşimi | Passed; hardware and remaining smoke suite pending / Başarılı; donanım ve kalan smoke testleri bekleniyor |
 
+| [0013](0013-2026-12-16-smoke-inventory.md) | 2026-12-16 | Warning cleanup and complete smoke inventory / Uyarı temizliği ve test envanteri | CI pending / CI bekleniyor |
+
+| [0014](0014-2026-12-16-smoke-contract-findings.md) | 2026-12-16 | Restore historical fixture; correct stale geometry tests / Tarihi test verisi ve geometri sözleşmesi | First suite 28/31; retest pending / İlk paket 28/31; tekrar test bekleniyor |
+
 New entries must accompany code updates (see [archive rules](../README.md)).
