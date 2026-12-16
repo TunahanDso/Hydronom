@@ -73,14 +73,19 @@ public sealed class RuntimeScenarioGeometryAuthority
         VehicleState state,
         Vec3 referenceTarget,
         long tickIndex,
-        DateTime timestampUtc)
+        DateTime timestampUtc) => Update(state, referenceTarget, tickIndex, timestampUtc, _worldModel.Capture());
+
+    public RuntimeScenarioGeometrySnapshot Update(VehicleState state, Vec3 referenceTarget, long tickIndex,
+        DateTime timestampUtc, RuntimeWorldSnapshot world)
     {
+        ArgumentNullException.ThrowIfNull(world);
         if (!_enabled)
         {
             return RuntimeScenarioGeometrySnapshot.Empty with
             {
                 TimestampUtc = timestampUtc == default ? DateTime.UtcNow : timestampUtc,
                 TickIndex = tickIndex,
+                WorldRevision = world.Revision,
                 Summary = "GEOMETRY_DISABLED"
             };
         }
@@ -89,7 +94,7 @@ public sealed class RuntimeScenarioGeometryAuthority
             ? DateTime.UtcNow
             : timestampUtc;
 
-        var activeObjects = _worldModel.ActiveObjects();
+        var activeObjects = world.ActiveObjects;
 
         if (activeObjects.Count == 0)
         {
@@ -97,6 +102,7 @@ public sealed class RuntimeScenarioGeometryAuthority
             {
                 TimestampUtc = now,
                 TickIndex = tickIndex,
+                WorldRevision = world.Revision,
                 Summary = "GEOMETRY_EMPTY"
             };
 
@@ -125,6 +131,7 @@ public sealed class RuntimeScenarioGeometryAuthority
             {
                 TimestampUtc = now,
                 TickIndex = tickIndex,
+                WorldRevision = world.Revision,
                 Summary = "GEOMETRY_EMPTY"
             };
 
@@ -187,6 +194,7 @@ public sealed class RuntimeScenarioGeometryAuthority
         {
             TimestampUtc = now,
             TickIndex = tickIndex,
+            WorldRevision = world.Revision,
 
             Obstacles = obstacles,
             ObstacleCount = obstacles.Count,

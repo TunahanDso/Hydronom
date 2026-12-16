@@ -12,7 +12,7 @@ public readonly record struct ControlAuthoritySnapshot(
     long HeartbeatTick, long ManualTick, CommandServer.ManualDriveState ManualDrive);
 
 public readonly record struct AutomaticControlCandidate(
-    DecisionCommand Command, long Epoch, long IntentTick, long OutputTick, long TaskRevision = 0);
+    DecisionCommand Command, long Epoch, long IntentTick, long OutputTick, long TaskRevision = 0, long WorldRevision = 0);
 
 public readonly record struct SimulationActuationResult(
     string Mode, string Reason, DecisionCommand Desired, SafetyLimitReport LimitReport,
@@ -31,6 +31,7 @@ public sealed class SimulationActuationGate
     private readonly int _manualTimeoutMs;
     private long? _appliedEpoch;
     private long? _appliedTaskRevision;
+    private long? _appliedWorldRevision;
     private SafetyLimitReport _lastLimit;
     private DecisionCommand _lastDesired = DecisionCommand.Zero;
 
@@ -56,7 +57,7 @@ public sealed class SimulationActuationGate
 
     public SimulationActuationResult Tick(ControlAuthoritySnapshot authority,
         SimulationControlSnapshot state, AutomaticControlCandidate? automatic, DecisionCommand manual,
-        long nowTick, DateTime nowUtc, double dt, bool applyDue, long? currentTaskRevision = null)
+        long nowTick, DateTime nowUtc, double dt, bool applyDue, long? currentTaskRevision = null, long? currentWorldRevision = null)
     {
         if (authority.EmergencyStop) return Neutral("ESTOP", "ESTOP");
         if (!authority.Armed) return Neutral("DISARMED", "DISARMED");
@@ -80,6 +81,7 @@ public sealed class SimulationActuationGate
         {
             if (automatic is not { } candidate || candidate.Epoch != authority.Epoch ||
                 (currentTaskRevision is { } revision && candidate.TaskRevision != revision) ||
+                (currentWorldRevision is { } worldRevision && candidate.WorldRevision != worldRevision) ||
                 !Fresh(candidate.IntentTick, nowTick, MaxControlAgeMs) ||
                 !Fresh(candidate.OutputTick, nowTick, MaxControlAgeMs))
                 return Neutral(mode, "AUTO_OUTPUT_UNAVAILABLE");
@@ -92,7 +94,9 @@ public sealed class SimulationActuationGate
             return Neutral(mode, "ZERO_WRENCH");
 
         long? taskRevision = authority.ManualMode ? null : currentTaskRevision;
-        bool transitioned = _appliedEpoch != authority.Epoch || _appliedTaskRevision != taskRevision;
+        long? world = authority.ManualMode ? null : currentWorldRevision;
+        bool transitioned = _appliedEpoch != authority.Epoch || _appliedTaskRevision != taskRevision ||
+            _appliedWorldRevision != world;
         if (transitioned && !applyDue)
             return Neutral(mode, "AWAITING_AUTHORIZED_ACTUATOR_TICK");
 
@@ -114,6 +118,7 @@ public sealed class SimulationActuationGate
                 _lastDesired = desired;
                 _appliedEpoch = authority.Epoch;
                 _appliedTaskRevision = taskRevision;
+                _appliedWorldRevision = world;
             }
             catch
             {
@@ -135,6 +140,7 @@ public sealed class SimulationActuationGate
     {
         _appliedEpoch = null;
         _appliedTaskRevision = null;
+        _appliedWorldRevision = null;
         _lastDesired = DecisionCommand.Zero;
         _limiter.Reset();
         _lastLimit = SafetyLimitReport.Empty;

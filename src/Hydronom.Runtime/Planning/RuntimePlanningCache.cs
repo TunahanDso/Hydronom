@@ -1,4 +1,5 @@
 using System;
+using Hydronom.Runtime.Control;
 
 namespace Hydronom.Runtime.Planning;
 
@@ -53,6 +54,13 @@ public sealed class RuntimePlanningCache
         lock (_gate)
             return _snapshot.TaskRevision == revision ? _snapshot :
                 RuntimePlanningSnapshot.Empty with { Summary = "PLAN_TASK_REVISION_MISMATCH" };
+    }
+
+    public RuntimePlanningSnapshot SnapshotFor(PerceptionEvidence evidence, DateTime nowUtc, long nowTick)
+    {
+        lock (_gate)
+            return _snapshot.CanSupport(evidence, nowUtc, nowTick) ? _snapshot :
+                RuntimePlanningSnapshot.Empty with { Summary = "PLAN_EVIDENCE_UNAVAILABLE" };
     }
 
     public RuntimePlanningSnapshot Snapshot()

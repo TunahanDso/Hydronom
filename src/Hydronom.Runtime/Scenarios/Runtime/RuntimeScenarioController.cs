@@ -53,6 +53,17 @@ public sealed partial class RuntimeScenarioController
         _runtimeVehicleId = RuntimeVehicleIdentity.Resolve(config, activeVehicleContext);
     }
 
+    // Joins the scenario task/world publication boundary. Do not enter the command lock here.
+    internal T WithAuthority<T>(Func<T> action)
+    {
+        lock (_gate) return action();
+    }
+
+    internal void WithAuthority(Action action)
+    {
+        lock (_gate) action();
+    }
+
     public bool IsRunning
     {
         get
@@ -141,11 +152,26 @@ public sealed partial class RuntimeScenarioController
             _lastReassertedObjectiveId = null;
             _lastReassertedTickIndex = -1;
 
-            startResult = _host.Start(_lastState);
-            _lastTick = startResult;
-
-            UpdateRuntimeWorldModelUnsafe();
-            accepted = StartResultUnsafe("Scenario started.", true);
+            try
+            {
+                startResult = _host.Start(_lastState);
+                _lastTick = startResult;
+                UpdateRuntimeWorldModelUnsafe();
+                accepted = StartResultUnsafe("Scenario started.", true);
+            }
+            catch
+            {
+                // A failed world publication cannot leave a partially started mission authorized.
+                _host = null;
+                _session = null;
+                _scenario = null;
+                _plan = null;
+                _adapter = null;
+                _lastTick = null;
+                _taskManager.ClearTask();
+                ClearRuntimeWorldUnsafe();
+                throw;
+            }
         }
 
         Console.WriteLine(

@@ -176,7 +176,8 @@ partial class Program
             config,
             runtimeWorldModel);
 
-        RuntimeScenarioGeometrySnapshot lastGeometrySnapshot = RuntimeScenarioGeometrySnapshot.Empty;
+        var loopWorld = runtimeWorldModel.Capture();
+        var loopTask = tasks.Snapshot();
 
         var cmdSrv = new CommandServer(
             cmdHost,
@@ -208,6 +209,7 @@ partial class Program
 
         var latestPerception = RuntimePerceptionSnapshot.Unavailable("NO_PERCEPTION");
         PerceptionEvidence? autoIntentEvidence = null;
+        RuntimePlanningSnapshot? autoIntentPlan = null;
         PerceptionEvidence? automaticEvidence = null;
 
         double currentDtSeconds = tickMs / 1000.0;
@@ -226,9 +228,11 @@ partial class Program
         string lastControlMode = "INIT";
         AdvancedDecisionReport lastDecisionReport = AdvancedDecisionReport.Empty;
 
-        SimulationActuationResult ApplyControlGate(bool due, double dt)
+        SimulationActuationResult ApplyControlGate(bool due, double dt, Action<SimulationActuationResult>? consume = null)
         {
-            var result = cmdSrv.WithControlAuthority(authority => tasks.WithAuthority((taskRevision, hasTask) =>
+            var result = cmdSrv.WithControlAuthority(authority =>
+                runtimeScenarioController.WithAuthority(() => tasks.WithAuthority((taskRevision, hasTask) =>
+                    runtimeWorldModel.WithRevision(worldRevision =>
             {
                 var md = authority.ManualDrive;
                 var manual = new DecisionCommand(
@@ -239,12 +243,16 @@ partial class Program
                 long nowTick = Stopwatch.GetTimestamp();
                 DateTime nowUtc = DateTime.UtcNow;
                 bool autoUsable = hasTask && autoIntentTick > 0 && latestPerception.Evidence is { } latest &&
-                    latest.TaskRevision == taskRevision &&
+                    latest.TaskRevision == taskRevision && latest.WorldRevision == worldRevision &&
+                    automaticCandidate is { } output && output.IntentTick == autoIntentTick &&
+                    autoIntentPlan is { } plan && plan.CanSupport(latest, nowUtc, nowTick) &&
                     automaticEvidence is { } outputEvidence && outputEvidence.CanSupport(latest, nowUtc, nowTick) &&
                     analysisCache.Snapshot().CanSupport(latestPerception, nowUtc, nowTick);
-                return actuationGate.Tick(authority, controlState.Current, autoUsable ? automaticCandidate : null, manual,
-                    nowTick, nowUtc, dt, due, taskRevision);
-            }));
+                var gated = actuationGate.Tick(authority, controlState.Current, autoUsable ? automaticCandidate : null, manual,
+                    nowTick, nowUtc, dt, due, taskRevision, worldRevision);
+                consume?.Invoke(gated);
+                return gated;
+            }))));
             lastControlMode = result.Mode;
             lastDesiredCommand = result.Desired;
             lastLimitReport = result.LimitReport;
@@ -296,10 +304,20 @@ partial class Program
             {
                 try
                 {
-                    var taskSnapshot = tasks.Snapshot();
-                    var snapshot = planningHost.Tick(state, DateTime.UtcNow,
-                        taskSnapshot.HasActiveTask ? taskSnapshot.Task : null)
-                        with { TaskRevision = taskSnapshot.Revision };
+                    if (latestPerception.Evidence is not { } input ||
+                        !input.IsFresh(DateTime.UtcNow, Stopwatch.GetTimestamp()))
+                    {
+                        planningCache.SetError("PLANNING_INPUT_UNAVAILABLE");
+                        return RuntimeModuleTickResult.Warn("PLANNING_INPUT_UNAVAILABLE");
+                    }
+
+                    var snapshot = planningHost.Tick(state, input.StateSampleUtc,
+                        loopTask.HasActiveTask ? loopTask.Task : null, loopWorld) with
+                    {
+                        TaskRevision = loopTask.Revision,
+                        Evidence = new RuntimePlanEvidence(input.StateRevision, input.StateSource,
+                            input.StateSampleUtc, input.CapturedTick)
+                    };
 
                     planningCache.Update(snapshot);
 
@@ -331,6 +349,7 @@ partial class Program
                 var analysisSnapshot = analysisCache.Snapshot();
                 autoIntentTick = 0;
                 autoIntentEvidence = null;
+                autoIntentPlan = null;
                 var authority = cmdSrv.GetControlAuthority();
                 var nowTick = Stopwatch.GetTimestamp();
 
@@ -425,9 +444,18 @@ partial class Program
 
                 var insights = analysisSnapshot.Insights;
                 if (analysisSnapshot.Evidence is not { } taskEvidence ||
-                    !tasks.TryUpdate(taskEvidence.TaskRevision, insights, state, out var taskSnapshot) ||
-                    !taskSnapshot.HasActiveTask || taskSnapshot.Revision != taskEvidence.TaskRevision ||
-                    lastGeometrySnapshot.TaskRevision != taskSnapshot.Revision)
+                    latestPerception.Evidence is not { } currentEvidence)
+                    return RuntimeModuleTickResult.Warn("TASK_EVIDENCE_UNAVAILABLE");
+
+                var (updated, taskSnapshot) = runtimeScenarioController.WithAuthority(() =>
+                {
+                    if (runtimeWorldModel.Capture().Revision != loopWorld.Revision)
+                        return (false, tasks.Snapshot());
+                    var ok = tasks.TryUpdate(taskEvidence.TaskRevision, insights, state, out var snapshot);
+                    return (ok, snapshot);
+                });
+                if (!updated || !taskSnapshot.HasActiveTask || taskSnapshot.Revision != taskEvidence.TaskRevision ||
+                    taskSnapshot.Revision != loopTask.Revision || taskEvidence.WorldRevision != loopWorld.Revision)
                 {
                     lastDecisionReport = AdvancedDecisionReport.Empty with { Reason = "TASK_AUTHORITY_UNAVAILABLE" };
                     intentCache.Update(ControlIntent.Idle, lastDecisionReport, DateTime.UtcNow);
@@ -437,8 +465,16 @@ partial class Program
                 if (decision is AdvancedDecision advancedDecision)
                 {
                     var taskForDecision = taskSnapshot.Task;
-                    var planningSnapshot = planningCache.SnapshotForTask(taskSnapshot.Revision);
-                    var geometrySnapshot = lastGeometrySnapshot.Sanitized();
+                    // Geometry and decision consume the exact same plan and world revision.
+                    var planningSnapshot = planningCache.SnapshotFor(currentEvidence, DateTime.UtcNow, nowTick);
+                    if (!planningSnapshot.HasPlan || !planningSnapshot.IsValid)
+                    {
+                        lastDecisionReport = AdvancedDecisionReport.Empty with { Reason = "PLAN_EVIDENCE_UNAVAILABLE" };
+                        intentCache.Update(ControlIntent.Idle, lastDecisionReport, DateTime.UtcNow);
+                        return RuntimeModuleTickResult.Warn("PLAN_EVIDENCE_UNAVAILABLE");
+                    }
+                    var geometrySnapshot = UpdateScenarioGeometrySnapshot(geometryAuthority, planningSnapshot,
+                        loopTask, loopWorld, state, loopState.TickIndex);
 
                     var planningRiskScore = ComputePlanningRiskScore(planningSnapshot);
                     var finalRiskScore = ComputeWorldAwareRiskScore(
@@ -638,7 +674,8 @@ partial class Program
 
                     var report = advancedDecision.LastDecisionReport;
                     if (!PerceptionValidation.ValidIntent(intent) ||
-                        !analysisSnapshot.CanSupport(latestPerception, DateTime.UtcNow, Stopwatch.GetTimestamp()))
+                        !analysisSnapshot.CanSupport(latestPerception, DateTime.UtcNow, Stopwatch.GetTimestamp()) ||
+                        !planningSnapshot.CanSupport(currentEvidence, DateTime.UtcNow, Stopwatch.GetTimestamp()))
                     {
                         lastDecisionReport = AdvancedDecisionReport.Empty with { Reason = "INVALID_OR_EXPIRED_INTENT" };
                         intentCache.Update(ControlIntent.Idle, lastDecisionReport, DateTime.UtcNow);
@@ -653,6 +690,7 @@ partial class Program
                     autoIntentEpoch = authority.Epoch;
                     autoIntentTick = nowTick;
                     autoIntentEvidence = analysisSnapshot.Evidence;
+                    autoIntentPlan = planningSnapshot;
 
                     lastControlMode = "AUTO";
                     lastDecisionReport = report;
@@ -700,7 +738,9 @@ partial class Program
                 long nowTick = Stopwatch.GetTimestamp();
                 if (!taskSnapshot.HasActiveTask || !intentSnapshot.HasValue || !PerceptionValidation.ValidIntent(intentSnapshot.Intent) ||
                     autoIntentEvidence is not { } evidence || evidence.TaskRevision != taskSnapshot.Revision || latestPerception.Evidence is not { } latest ||
-                    !evidence.CanSupport(latest, DateTime.UtcNow, nowTick) || autoIntentEpoch != authority.Epoch ||
+                    !evidence.CanSupport(latest, DateTime.UtcNow, nowTick) ||
+                    autoIntentPlan is not { } plan || !plan.CanSupport(latest, DateTime.UtcNow, nowTick) ||
+                    autoIntentEpoch != authority.Epoch ||
                     !SimulationActuationGate.Fresh(autoIntentTick, nowTick, SimulationActuationGate.MaxControlAgeMs) ||
                     !double.IsFinite(context.DtSeconds) || context.DtSeconds <= 0 || context.DtSeconds > 0.25)
                     return RuntimeModuleTickResult.Warn("CONTROL_INTENT_UNAVAILABLE");
@@ -708,7 +748,7 @@ partial class Program
                 controlModule.SetCapabilityProfile(controlCapability);
                 var controlOutput = controlModule.Update(intentSnapshot.Intent, state, context.DtSeconds);
                 automaticCandidate = new AutomaticControlCandidate(
-                    controlOutput.Command, authority.Epoch, autoIntentTick, nowTick, evidence.TaskRevision);
+                    controlOutput.Command, authority.Epoch, autoIntentTick, nowTick, evidence.TaskRevision, evidence.WorldRevision);
                 automaticEvidence = evidence;
 
                 return RuntimeModuleTickResult.Ok("CONTROL_OUTPUT_UPDATED", producedOutput: true);
@@ -775,8 +815,10 @@ partial class Program
             );
             state = controlState.Current.State;
 
+            // Scenario publication is atomic with respect to task/world reads.
+            (loopTask, loopWorld) = runtimeScenarioController.WithAuthority(() => (tasks.Snapshot(), runtimeWorldModel.Capture()));
             latestPerception = BuildRuntimeFrame(
-                frameSource, controlState.Current, tasks, runtimeWorldModel,
+                frameSource, controlState.Current, loopTask, loopWorld,
                 runtime.DevMode, runtime.LogVerbose, externalApplied);
 
             if (latestPerception.Evidence is null)
@@ -784,16 +826,10 @@ partial class Program
                 analysisCache.Invalidate();
                 autoIntentTick = 0;
                 autoIntentEvidence = null;
+                autoIntentPlan = null;
                 automaticCandidate = null;
                 automaticEvidence = null;
             }
-
-            lastGeometrySnapshot = UpdateScenarioGeometrySnapshot(
-                geometryAuthority,
-                planningCache,
-                tasks,
-                state,
-                loopState.TickIndex);
 
             await runtimeScheduler.TickDueAsync(ct);
             // A revoked lease or stopped model cannot keep applying the last cached wrench
@@ -843,31 +879,29 @@ partial class Program
                 );
             }
 
-            ApplyControlGate(false, actualLoopDt);
-            var candidate = IntegrateSyntheticStateIfNeeded(
-                state,
-                lastForceBody,
-                lastTorqueBody,
-                currentDtSeconds,
-                physics,
-                world,
-                runtime,
-                externalApplied,
-                ref loopState,
-                out var syntheticIntegrated
-            );
-            if (syntheticIntegrated)
-                controlState.CommitSynthetic(candidate, DateTime.UtcNow);
+            bool syntheticIntegrated = false;
+            // The final model wrench and physics commit share the same authority transaction.
+            ApplyControlGate(false, actualLoopDt, gated =>
+            {
+                var candidate = IntegrateSyntheticStateIfNeeded(
+                    state, gated.WrenchState.LinearForce, gated.WrenchState.AngularTorque,
+                    currentDtSeconds, physics, world, runtime, externalApplied,
+                    ref loopState, out syntheticIntegrated);
+                if (syntheticIntegrated)
+                    controlState.CommitSynthetic(candidate, DateTime.UtcNow);
+            });
 
             var committed = controlState.Current;
             state = committed.State;
             bool movementAvailable = externalApplied || syntheticIntegrated;
 
-            TickScenarioRuntimeWithGeometryGuard(
-                runtimeScenarioController,
-                state,
-                loopState.TickIndex,
-                lastGeometrySnapshot);
+            // Judge against post-physics pose and the current scenario world, not the pre-step guard.
+            runtimeScenarioController.WithAuthority(() =>
+            {
+                var guard = UpdateScenarioGeometrySnapshot(geometryAuthority, RuntimePlanningSnapshot.Empty,
+                    tasks.Snapshot(), runtimeWorldModel.Capture(), state, loopState.TickIndex);
+                TickScenarioRuntimeWithGeometryGuard(runtimeScenarioController, state, loopState.TickIndex, guard);
+            });
 
             await TryPublishOpsTelemetryFramesAsync(
                 tcpFrameSource,
