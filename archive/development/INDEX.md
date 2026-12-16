@@ -34,4 +34,6 @@
 
 | [0017](0017-2026-12-16-runtime-lifetime-acceptance.md) | 2026-12-16 | Runtime lifetime acceptance / Runtime yaşam döngüsü kabulü | Passed; egress queues and process/hardware acceptance pending / Başarılı; çıkış kuyrukları ve süreç/donanım kabulü açık |
 
+| [0018](0018-2026-12-16-bounded-tcp-transport.md) | 2026-12-16 | Bounded TCP transport / Sınırlı TCP taşıması | Implementation; CI pending / Uygulama; CI bekliyor |
+
 New entries must accompany code updates (see [archive rules](../README.md)).

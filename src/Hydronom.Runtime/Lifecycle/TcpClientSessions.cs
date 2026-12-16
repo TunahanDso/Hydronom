@@ -17,6 +17,16 @@ internal sealed class TcpClientSessions : IAsyncDisposable
 
     public CancellationToken Token => _stop.Token;
 
+    // Only the accept loop accesses this list.
+    public int ActiveCount
+    {
+        get
+        {
+            _sessions.RemoveAll(session => session.Handler.IsCompleted);
+            return _sessions.Count;
+        }
+    }
+
     public void Start(TcpClient client, Func<TcpClient, CancellationToken, Task> handler)
     {
         // Every completed task has already had its outcome handled in RunAsync.

@@ -152,7 +152,7 @@ Bu bölüm tek yetkili geliştirme kontrol listemizdir. İş kimlikleri ve kabul
 - [x] **M01.01** Aşamaları, iş kimliklerini, bağımlılıkları, kabul kapılarını ve değişiklik kayıt düzenini README'de tanımla ([0006](archive/development/0006-2026-12-16-roadmap.md)).
 - [x] **M01.02** Aktif kaynak ağacının modül envanterini ve hedefli sahiplik denetimini çıkar ([0007](archive/development/0007-2026-12-16-module-audit.md)); tam algoritma doğrulaması M01.04–M01.08'de.
 - [x] **M01.03** 43 proje referansını, sürümleri, döngü ve çözüm üyeliğini çıkar; 6 eksik projeyi ekle ve üyelik denetimini kur ([0007](archive/development/0007-2026-12-16-module-audit.md), [0008](archive/development/0008-2026-12-16-legacy-boundary-cleanup.md)).
-- [ ] 🟠 **M01.04 — ŞİMDİKİ İŞ:** Runtime'ın mevcut başlangıç/kapanış, sensör, karar, limiter, aktüatör ve simülasyon yollarını uçtan uca denetle. Başlatma/kapanma sahipliği, kritik servis hatası ve gerçek yerel soket regresyonları kabul edildi; TCP çıkış kuyrukları, gerçek süreç sinyali ve kalan kontrol/sensör incelemesi açık ([0017](archive/development/0017-2026-12-16-runtime-lifetime-acceptance.md)).
+- [ ] 🟠 **M01.04 — ŞİMDİKİ İŞ:** Runtime'ın mevcut başlangıç/kapanış, sensör, karar, limiter, aktüatör ve simülasyon yollarını uçtan uca denetle. Başlatma/kapanma sahipliği, kritik servis hatası ve gerçek yerel soket regresyonları kabul edildi; TCP giriş/çıkış kaynak sınırları ve tek yazıcı uygulaması [0018](archive/development/0018-2026-12-16-bounded-tcp-transport.md) ile eklendi (CI kabulü bekliyor); gerçek süreç sinyali ve kalan kontrol/sensör incelemesi açık ([0017](archive/development/0017-2026-12-16-runtime-lifetime-acceptance.md)).
 - [ ] 🟠 **M01.05** Gömülüye ait olup C# içinde kalan düşük seviyeli fiziksel sorumlulukları belirle; yalnızca güvenli geçiş planıyla taşı veya emekliye ayır.
 - [ ] **M01.06** Ulaşılmayan, mükerrer, geçici, sahte ve kullanılmayan kodları test/çağrı kanıtıyla ayır; çalışan yolu doğrulanmış alternatif olmadan kaldırma.
 - [ ] **M01.07** Konfigürasyon, araç profili, varsayılan değer ve simülasyon başlangıç koşullarını denetle.
@@ -268,7 +268,7 @@ Bu bölüm tek yetkili geliştirme kontrol listemizdir. İş kimlikleri ve kabul
 
 ## Bir sonraki güncelleme nasıl ilerleyecek?
 
-1. **M01.04–M01.05** gerçek Runtime akışını ve kalan gömülü sınırını denetle; envanter ve 44 proje grafiği güncel; sonraki iş TCP çıkış kuyruklarının sınırlandırılması ve gerçek/sim veri kökeninin denetimi.
+1. **M01.04–M01.05** gerçek Runtime akışını ve kalan gömülü sınırını denetle; envanter ve 44 proje grafiği güncel; TCP taşıma sınırlarının kabulünü tamamla; sonraki iş gerçek/sim veri kökeninin denetimi.
 2. **M01.06–M01.08** kalan kod/konfigürasyon borçlarını ve test sonuçlarını kaydet.
 3. Açık bulguları önceliklendir; küçük ve geri alınabilir değişiklikler tasarla.
 4. İlgili otomatik testleri ekle ve tam kabul testini çalıştır.
@@ -338,6 +338,7 @@ Her tutarlı güncelleme grubu, kaynak değişikliğiyle beraber [iki dilli geli
 | [0015](archive/development/0015-2026-12-16-smoke-suite-acceptance.md) | PR #10 kabulü, 43 proje 0 uyarı/0 hata, 32 yazılım smoke projesi Windows/Linux |
 | [0016](archive/development/0016-2026-12-16-runtime-lifetime.md) | Runtime kaynak sahipliği, kritik görev gözetimi ve TCP kapanış regresyonları |
 | [0017](archive/development/0017-2026-12-16-runtime-lifetime-acceptance.md) | PR #11 yaşam döngüsü kabulü; 44 proje, 33 yazılım smoke projesi Windows/Linux |
+| [0018](archive/development/0018-2026-12-16-bounded-tcp-transport.md) | TCP çerçeve/bayt/bağlantı limitleri, tek yazıcı ve gerçek soket regresyonları; kabul bekliyor |
 
 Her rapor: **tarih ve temel commit · neden · alternatifler · değişen dosyalar · mimari etkiler · kesin test komutları ve sonuçları · çalıştırılmayan kontroller · risk · geri dönüş · kabul edilen görevler · sonraki görev.**
 
