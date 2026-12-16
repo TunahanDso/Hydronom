@@ -58,7 +58,7 @@ namespace Hydronom.Runtime.Simulation.Physics
             lock (_lock)
             {
                 return _hasTruth
-                    ? _latestTruth.Sanitized()
+                    ? _latestTruth
                     : default;
             }
         }
@@ -76,7 +76,11 @@ namespace Hydronom.Runtime.Simulation.Physics
         {
             lock (_lock)
             {
-                _latestTruth = truth.Sanitized();
+                if (!truth.IsValidObservationAt(DateTime.UtcNow))
+                    throw new ArgumentException("Invalid physics truth observation.", nameof(truth));
+                if (_hasTruth && truth.TimestampUtc <= _latestTruth.TimestampUtc)
+                    throw new ArgumentException("Physics truth time must strictly increase.", nameof(truth));
+                _latestTruth = truth;
                 _hasTruth = true;
             }
         }
@@ -120,7 +124,7 @@ namespace Hydronom.Runtime.Simulation.Physics
                     IsAvailable: true,
                     LastTruthUtc: _latestTruth.TimestampUtc,
                     LastTruthAgeMs: ageMs,
-                    LatestTruth: _latestTruth.Sanitized(),
+                    LatestTruth: _latestTruth,
                     Summary: $"{ProviderName} available. Last truth age={ageMs:F1} ms."
                 );
             }

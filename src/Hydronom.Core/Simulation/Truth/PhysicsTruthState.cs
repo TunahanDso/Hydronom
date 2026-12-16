@@ -58,6 +58,14 @@ namespace Hydronom.Core.Simulation.Truth
             IsFiniteVec(AngularVelocityDegSec) &&
             IsFiniteVec(AngularAccelerationDegSec);
 
+        /// <summary>Validate source evidence before any diagnostic sanitization.</summary>
+        public bool IsValidObservationAt(DateTime utcNow) =>
+            utcNow.Kind == DateTimeKind.Utc &&
+            TimestampUtc != default && TimestampUtc.Kind == DateTimeKind.Utc && TimestampUtc <= utcNow &&
+            !string.IsNullOrWhiteSpace(VehicleId) && !string.IsNullOrWhiteSpace(FrameId) &&
+            !string.IsNullOrWhiteSpace(TraceId) && IsFinite &&
+            IsFiniteVec(LastAppliedLoads.ForceWorld) && IsFiniteVec(LastAppliedLoads.TorqueBody);
+
         public PhysicsTruthState Sanitized()
         {
             return new PhysicsTruthState(

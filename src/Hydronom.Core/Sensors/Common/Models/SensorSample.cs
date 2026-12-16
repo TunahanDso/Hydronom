@@ -29,6 +29,8 @@ namespace Hydronom.Core.Sensors.Common.Models
         IReadOnlyList<string> Tags
     )
     {
+        public SimObservationProvenance? SimulationProvenance { get; init; }
+
         public static SensorSample Create(
             SensorIdentity sensor,
             SensorSourceInfo source,
@@ -42,9 +44,7 @@ namespace Hydronom.Core.Sensors.Common.Models
         )
         {
             var safeTiming = timing.Sanitized();
-            var sampleTimestamp = safeTiming.CaptureUtc == default
-                ? DateTime.UtcNow
-                : safeTiming.CaptureUtc;
+            var sampleTimestamp = safeTiming.CaptureUtc;
 
             return new SensorSample(
                 SampleId: Guid.NewGuid().ToString("N"),
@@ -62,13 +62,24 @@ namespace Hydronom.Core.Sensors.Common.Models
             ).Sanitized();
         }
 
-        public bool IsValid => Quality.Valid && Data is not null;
+        public bool IsValid => Quality.Valid && Data is not null && HasCoherentTiming &&
+            (SimulationProvenance is not { } provenance ||
+             (Source.Simulated && Quality.Simulated && provenance.IsValidFor(Timing)));
+
+        private bool HasCoherentTiming => Timing.HasOrderedUtc && TimestampUtc == Timing.CaptureUtc &&
+            TimestampUtc.Kind == DateTimeKind.Utc;
+
+        public bool MatchesSimulationContext(string vehicleId, string frameId) =>
+            SimulationProvenance is not { } provenance ||
+            (string.Equals(provenance.VehicleId, vehicleId, StringComparison.Ordinal) &&
+             string.Equals(provenance.TruthFrameId, frameId, StringComparison.Ordinal));
 
         public bool IsStale(double staleAfterMs, DateTime? utcNow = null)
         {
             var now = utcNow ?? DateTime.UtcNow;
-            var ageMs = Math.Max(0.0, (now - TimestampUtc).TotalMilliseconds);
-            return ageMs > staleAfterMs;
+            return !HasCoherentTiming || now.Kind != DateTimeKind.Utc || Timing.PublishUtc > now ||
+                !double.IsFinite(staleAfterMs) || staleAfterMs <= 0 ||
+                (now - TimestampUtc).TotalMilliseconds > staleAfterMs;
         }
 
         public T? GetDataAs<T>() where T : struct
@@ -86,15 +97,15 @@ namespace Hydronom.Core.Sensors.Common.Models
                 Sensor: Sensor.Sanitized(),
                 Source: Source.Sanitized(),
                 Sequence: Sequence < 0 ? 0 : Sequence,
-                TimestampUtc: TimestampUtc == default ? DateTime.UtcNow : TimestampUtc,
+                TimestampUtc: TimestampUtc,
                 Timing: Timing.Sanitized(),
-                Quality: Quality.Sanitized(),
+                Quality: HasCoherentTiming || !Quality.Valid ? Quality.Sanitized() : Quality.WithError("INVALID_SENSOR_TIMING"),
                 DataKind: DataKind,
                 Data: Data,
                 CalibrationId: Normalize(CalibrationId, "uncalibrated"),
                 TraceId: Normalize(TraceId, Guid.NewGuid().ToString("N")),
                 Tags: NormalizeTags(Tags)
-            );
+            ) { SimulationProvenance = SimulationProvenance };
         }
 
         public SensorSample WithTags(params string[] tags)

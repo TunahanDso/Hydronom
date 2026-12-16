@@ -52,7 +52,10 @@ public readonly record struct SimRay2D(
         double angleDeg,
         double maxDistanceMeters)
     {
-        var rad = angleDeg * Math.PI / 180.0;
+        if (!double.IsFinite(originX) || !double.IsFinite(originY) || !double.IsFinite(angleDeg) ||
+            !double.IsFinite(maxDistanceMeters) || maxDistanceMeters <= 0)
+            throw new ArgumentException("Invalid simulated ray input.");
+        var rad = (angleDeg % 360.0) * Math.PI / 180.0;
 
         return new SimRay2D(
             OriginX: originX,

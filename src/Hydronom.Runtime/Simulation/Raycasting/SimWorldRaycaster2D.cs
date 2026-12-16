@@ -10,24 +10,29 @@ namespace Hydronom.Runtime.Simulation.Raycasting;
 /// </summary>
 public sealed class SimWorldRaycaster2D
 {
-    private readonly RuntimeWorldModel _worldModel;
+    private readonly HydronomWorldObject[] _candidates;
+    public long WorldRevision { get; }
 
-    public SimWorldRaycaster2D(RuntimeWorldModel worldModel)
+    /// <summary>Freeze candidate geometry once for a complete scan.</summary>
+    public SimWorldRaycaster2D(RuntimeWorldSnapshot world)
     {
-        _worldModel = worldModel ?? throw new ArgumentNullException(nameof(worldModel));
+        ArgumentNullException.ThrowIfNull(world);
+        WorldRevision = world.Revision;
+        _candidates = world.ActiveObjects.Where(x => x.IsObstacleLike || x.IsBlocking).ToArray();
     }
 
     public SimRaycastHit2D Cast(SimRay2D ray)
     {
+        double lengthSquared = ray.DirectionX * ray.DirectionX + ray.DirectionY * ray.DirectionY;
+        if (!double.IsFinite(ray.OriginX) || !double.IsFinite(ray.OriginY) ||
+            !double.IsFinite(lengthSquared) || lengthSquared <= 1e-18 ||
+            !double.IsFinite(ray.MaxDistanceMeters) || ray.MaxDistanceMeters <= 0)
+            throw new ArgumentException("Invalid simulation ray.", nameof(ray));
         var safeRay = ray.Sanitized();
-
-        var candidates = _worldModel.ActiveObjects()
-            .Where(x => x.IsObstacleLike || x.IsBlocking)
-            .ToArray();
 
         SimRaycastHit2D? nearest = null;
 
-        foreach (var candidate in candidates)
+        foreach (var candidate in _candidates)
         {
             var hit = IntersectObject(safeRay, candidate);
 
@@ -47,7 +52,10 @@ public sealed class SimWorldRaycaster2D
             }
         }
 
-        return nearest?.Sanitized() ?? SimRaycastHit2D.NoHit(safeRay.MaxDistanceMeters);
+        if (nearest is { } result &&
+            (!double.IsFinite(result.DistanceMeters) || !double.IsFinite(result.HitX) || !double.IsFinite(result.HitY)))
+            throw new InvalidOperationException("Invalid simulation ray hit.");
+        return nearest ?? SimRaycastHit2D.NoHit(safeRay.MaxDistanceMeters);
     }
 
     private static SimRaycastHit2D IntersectObject(SimRay2D ray, HydronomWorldObject obj)
@@ -79,7 +87,16 @@ public sealed class SimWorldRaycaster2D
         var b = 2.0 * (fx * dx + fy * dy);
         var c = fx * fx + fy * fy - radius * radius;
 
+        if (!double.IsFinite(a) || !double.IsFinite(b) || !double.IsFinite(c))
+            throw new InvalidOperationException("Invalid circle intersection arithmetic.");
+
+        // An origin in occupied geometry is a near-field hit, not the far exit point.
+        if (c <= 0)
+            return new SimRaycastHit2D(true, obj.Id, obj.Kind, 0, ox, oy);
+
         var discriminant = b * b - 4.0 * a * c;
+        if (!double.IsFinite(discriminant))
+            throw new InvalidOperationException("Invalid circle intersection discriminant.");
 
         if (discriminant < 0.0)
         {
@@ -120,6 +137,8 @@ public sealed class SimWorldRaycaster2D
         var minY = obj.Y - height / 2.0;
         var maxY = obj.Y + height / 2.0;
 
+        if (!double.IsFinite(minX) || !double.IsFinite(maxX) || !double.IsFinite(minY) || !double.IsFinite(maxY))
+            throw new InvalidOperationException("Invalid box bounds.");
         var tMin = 0.0;
         var tMax = ray.MaxDistanceMeters;
 
@@ -179,11 +198,8 @@ public sealed class SimWorldRaycaster2D
 
     private static double? ChooseNearestPositive(double a, double b)
     {
-        var candidates = new[] { a, b }
-            .Where(x => x >= 0.0 && double.IsFinite(x))
-            .OrderBy(x => x)
-            .ToArray();
-
-        return candidates.Length == 0 ? null : candidates[0];
+        bool first = a >= 0 && double.IsFinite(a);
+        bool second = b >= 0 && double.IsFinite(b);
+        return first && second ? Math.Min(a, b) : first ? a : second ? b : null;
     }
 }

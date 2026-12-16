@@ -56,7 +56,10 @@ public sealed class SimImuSensor : ISensorBackend
             displayName: "Sim IMU"
         );
 
-        Source = SensorSourceInfo.Sim("sim_imu");
+        Source = SensorSourceInfo.Sim("sim_imu") with
+        {
+            Endpoint = truthProvider is null ? "procedural_sim" : "physics_truth"
+        };
 
         Capabilities = SensorCapabilitySet.Empty
             .AddOrUpdate(SensorCapability.Create(
@@ -119,13 +122,12 @@ public sealed class SimImuSensor : ISensorBackend
         if (!_isOpen)
             throw new InvalidOperationException("Sim IMU açık değil.");
 
-        var receiveUtc = DateTime.UtcNow;
-        var captureUtc = _clock.NowUtc.UtcDateTime;
-
         try
         {
-            var measurement = TryReadTruthMeasurement(out var truthMeasurement)
-                ? truthMeasurement
+            PhysicsTruthState? truth = _truthProvider is null ? null : SimTruthObservation.Require(_truthProvider);
+            var captureUtc = truth?.TimestampUtc ?? DateTime.UtcNow;
+            var measurement = truth is { } current
+                ? ReadTruthMeasurement(current)
                 : CreateProceduralMeasurement();
 
             var data = new ImuSampleData(
@@ -144,6 +146,9 @@ public sealed class SimImuSensor : ISensorBackend
                 TemperatureC: _options.SimTemperatureC + Noise() * 2.0
             ).Sanitized();
 
+            var receiveUtc = DateTime.UtcNow;
+            if (truth is not null && (receiveUtc - captureUtc).TotalMilliseconds > SimTruthObservation.MaxTruthAgeMs)
+                throw new InvalidOperationException("PHYSICS_TRUTH_EXPIRED_DURING_READ");
             var timing = SensorTiming.FromCapture(
                 captureUtc: captureUtc,
                 receiveUtc: receiveUtc,
@@ -167,8 +172,8 @@ public sealed class SimImuSensor : ISensorBackend
                 );
 
             _sequence++;
-            _lastSampleUtc = DateTime.UtcNow;
-            _lastGoodSampleUtc = _lastSampleUtc;
+            _lastSampleUtc = captureUtc;
+            _lastGoodSampleUtc = captureUtc;
             _lastError = "";
             _consecutiveFailureCount = 0;
 
@@ -182,7 +187,7 @@ public sealed class SimImuSensor : ISensorBackend
                 timing: timing,
                 calibrationId: _options.CalibrationId,
                 traceId: $"sim-imu-{_sequence}"
-            );
+            ) with { SimulationProvenance = truth is { } observed ? SimTruthObservation.From(observed) : null };
 
             return ValueTask.FromResult<SensorSample?>(sample);
         }
@@ -194,15 +199,16 @@ public sealed class SimImuSensor : ISensorBackend
             _lastSampleUtc = DateTime.UtcNow;
             _lastError = ex.Message;
 
-            var timing = SensorTiming.Now(_options.RateHz, 0.0);
-            var quality = SensorQuality.Invalid($"Sim IMU read error: {ex.Message}");
+            var timing = SensorTiming.FromCapture(default, targetRateHz: _options.RateHz);
+            var quality = SensorQuality.Good(SensorBackendKind.Sim, "sim_imu", simulated: true)
+                .WithError($"Sim IMU read error: {ex.Message}");
 
             var sample = SensorSample.Create(
                 sensor: Identity,
                 source: Source,
                 sequence: _sequence,
                 dataKind: SensorDataKind.Imu,
-                data: ImuSampleData.Zero,
+                data: null,
                 quality: quality,
                 timing: timing,
                 calibrationId: _options.CalibrationId,
@@ -251,17 +257,8 @@ public sealed class SimImuSensor : ISensorBackend
         return ValueTask.FromResult(GetHealthSnapshot());
     }
 
-    private bool TryReadTruthMeasurement(out ImuMeasurement measurement)
+    private ImuMeasurement ReadTruthMeasurement(PhysicsTruthState truth)
     {
-        measurement = default;
-
-        if (_truthProvider is null || !_truthProvider.IsAvailable)
-            return false;
-
-        var truth = _truthProvider.GetLatestTruth().Sanitized();
-
-        if (!truth.IsFinite)
-            return false;
 
         /*
          * IMU truth-fed ölçüm:
@@ -274,7 +271,7 @@ public sealed class SimImuSensor : ISensorBackend
          * ölçtüğü basit varsayımıdır. Daha ileri pakette frame dönüşümü ve gravity compensation
          * ayrı fiziksel model olarak ele alınabilir.
          */
-        measurement = new ImuMeasurement(
+        return new ImuMeasurement(
             Ax: truth.Acceleration.X + Noise(),
             Ay: truth.Acceleration.Y + Noise(),
             Az: 9.80665 + truth.Acceleration.Z + Noise(),
@@ -287,7 +284,6 @@ public sealed class SimImuSensor : ISensorBackend
             SourceName: "sim_imu_truth_fed"
         );
 
-        return true;
     }
 
     private ImuMeasurement CreateProceduralMeasurement()
@@ -322,7 +318,7 @@ public sealed class SimImuSensor : ISensorBackend
         if (_consecutiveFailureCount >= 8)
             return SensorHealthState.Failing;
 
-        if (_consecutiveFailureCount >= 3)
+        if (_consecutiveFailureCount > 0)
             return SensorHealthState.Degraded;
 
         if (lastAgeMs > 1_500.0)

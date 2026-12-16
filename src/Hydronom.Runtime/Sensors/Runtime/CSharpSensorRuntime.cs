@@ -126,8 +126,13 @@ public sealed class CSharpSensorRuntime : ISensorRuntime
             {
                 var sample = await backend.ReadAsync(cancellationToken).ConfigureAwait(false);
 
-                if (sample.HasValue && sample.Value.IsValid)
+                if (sample.HasValue && sample.Value.IsValid &&
+                    !sample.Value.IsStale(_options.StaleSampleMs, DateTime.UtcNow))
                     samples.Add(sample.Value.Sanitized());
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch
             {

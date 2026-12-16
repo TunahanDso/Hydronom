@@ -59,7 +59,10 @@ public sealed class SimGpsSensor : ISensorBackend
             displayName: "Sim GPS"
         );
 
-        Source = SensorSourceInfo.Sim("sim_gps");
+        Source = SensorSourceInfo.Sim("sim_gps") with
+        {
+            Endpoint = truthProvider is null ? "procedural_sim" : "physics_truth"
+        };
 
         Capabilities = SensorCapabilitySet.Empty
             .AddOrUpdate(SensorCapability.Create(
@@ -122,13 +125,12 @@ public sealed class SimGpsSensor : ISensorBackend
         if (!_isOpen)
             throw new InvalidOperationException("Sim GPS açık değil.");
 
-        var receiveUtc = DateTime.UtcNow;
-        var captureUtc = _clock.NowUtc.UtcDateTime;
-
         try
         {
-            var measurement = TryReadTruthMeasurement(out var truthMeasurement)
-                ? truthMeasurement
+            PhysicsTruthState? truth = _truthProvider is null ? null : SimTruthObservation.Require(_truthProvider);
+            var captureUtc = truth?.TimestampUtc ?? DateTime.UtcNow;
+            var measurement = truth is { } current
+                ? ReadTruthMeasurement(current)
                 : CreateProceduralMeasurement();
 
             var cosLat = Math.Cos(_options.OriginLat * DegToRad);
@@ -149,6 +151,9 @@ public sealed class SimGpsSensor : ISensorBackend
                 Satellites: 14
             ).Sanitized();
 
+            var receiveUtc = DateTime.UtcNow;
+            if (truth is not null && (receiveUtc - captureUtc).TotalMilliseconds > SimTruthObservation.MaxTruthAgeMs)
+                throw new InvalidOperationException("PHYSICS_TRUTH_EXPIRED_DURING_READ");
             var timing = SensorTiming.FromCapture(
                 captureUtc: captureUtc,
                 receiveUtc: receiveUtc,
@@ -172,8 +177,8 @@ public sealed class SimGpsSensor : ISensorBackend
                 );
 
             _sequence++;
-            _lastSampleUtc = DateTime.UtcNow;
-            _lastGoodSampleUtc = _lastSampleUtc;
+            _lastSampleUtc = captureUtc;
+            _lastGoodSampleUtc = captureUtc;
             _lastError = "";
             _consecutiveFailureCount = 0;
 
@@ -187,7 +192,7 @@ public sealed class SimGpsSensor : ISensorBackend
                 timing: timing,
                 calibrationId: _options.CalibrationId,
                 traceId: $"sim-gps-{_sequence}"
-            );
+            ) with { SimulationProvenance = truth is { } observed ? SimTruthObservation.From(observed) : null };
 
             return ValueTask.FromResult<SensorSample?>(sample);
         }
@@ -199,15 +204,16 @@ public sealed class SimGpsSensor : ISensorBackend
             _lastSampleUtc = DateTime.UtcNow;
             _lastError = ex.Message;
 
-            var timing = SensorTiming.Now(_options.RateHz, 0.0);
-            var quality = SensorQuality.Invalid($"Sim GPS read error: {ex.Message}");
+            var timing = SensorTiming.FromCapture(default, targetRateHz: _options.RateHz);
+            var quality = SensorQuality.Good(SensorBackendKind.Sim, "sim_gps", simulated: true)
+                .WithError($"Sim GPS read error: {ex.Message}");
 
             var sample = SensorSample.Create(
                 sensor: Identity,
                 source: Source,
                 sequence: _sequence,
                 dataKind: SensorDataKind.Gps,
-                data: GpsSampleData.Empty,
+                data: null,
                 quality: quality,
                 timing: timing,
                 calibrationId: _options.CalibrationId,
@@ -256,17 +262,8 @@ public sealed class SimGpsSensor : ISensorBackend
         return ValueTask.FromResult(GetHealthSnapshot());
     }
 
-    private bool TryReadTruthMeasurement(out GpsMeasurement measurement)
+    private GpsMeasurement ReadTruthMeasurement(PhysicsTruthState truth)
     {
-        measurement = default;
-
-        if (_truthProvider is null || !_truthProvider.IsAvailable)
-            return false;
-
-        var truth = _truthProvider.GetLatestTruth().Sanitized();
-
-        if (!truth.IsFinite)
-            return false;
 
         /*
          * GPS local position:
@@ -287,7 +284,7 @@ public sealed class SimGpsSensor : ISensorBackend
             ? NormalizeDeg(Math.Atan2(vy, vx) * 180.0 / Math.PI)
             : 0.0;
 
-        measurement = new GpsMeasurement(
+        return new GpsMeasurement(
             X: x,
             Y: y,
             Z: z,
@@ -296,7 +293,6 @@ public sealed class SimGpsSensor : ISensorBackend
             SourceName: "sim_gps_truth_fed"
         );
 
-        return true;
     }
 
     private GpsMeasurement CreateProceduralMeasurement()
@@ -334,7 +330,7 @@ public sealed class SimGpsSensor : ISensorBackend
         if (_consecutiveFailureCount >= 8)
             return SensorHealthState.Failing;
 
-        if (_consecutiveFailureCount >= 3)
+        if (_consecutiveFailureCount > 0)
             return SensorHealthState.Degraded;
 
         if (lastAgeMs > 2_000.0)

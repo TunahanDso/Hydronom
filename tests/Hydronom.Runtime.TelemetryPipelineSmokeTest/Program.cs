@@ -22,7 +22,7 @@ var truthProvider = new PhysicsTruthProvider("TelemetryPipelineSmokeTruthProvide
 
 var truth = new PhysicsTruthState(
     VehicleId: vehicleId,
-    TimestampUtc: DateTime.UtcNow,
+    TimestampUtc: DateTime.UtcNow.AddMilliseconds(-200),
     Position: new Vec3(21.40, -8.20, 0.90),
     Velocity: new Vec3(1.10, 0.35, 0.0),
     Acceleration: Vec3.Zero,
@@ -228,7 +228,7 @@ Require(summary1.RejectedStateUpdateCount == 0, "Summary #1 rejected count 0 olm
 
 var truth2 = truth with
 {
-    TimestampUtc = DateTime.UtcNow.AddMilliseconds(200),
+    TimestampUtc = DateTime.UtcNow,
     Position = new Vec3(22.10, -8.00, 0.90),
     Velocity = new Vec3(1.20, 0.25, 0.0),
     Orientation = new Orientation(4.0, -2.0, 74.0),
