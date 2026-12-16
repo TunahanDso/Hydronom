@@ -23,11 +23,6 @@ public sealed class StateUpdatePipeline
         StateUpdateCandidate candidate,
         DateTime? utcNow = null)
     {
-        var current = _store.Current;
-        var result = _authorityManager.Evaluate(current, candidate, utcNow);
-
-        _store.Apply(result);
-
-        return result;
+        return _store.EvaluateAndApply(_authorityManager, candidate, utcNow);
     }
 }

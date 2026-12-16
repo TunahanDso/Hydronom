@@ -161,6 +161,60 @@ foreach (var inactiveMode in new[] { StateAuthorityMode.Disabled, StateAuthority
         $"Inactive or retired mode {inactiveMode} must reject authority updates.");
 }
 
+var nextTime = validCandidateTime.AddMilliseconds(100);
+var next = validCandidate with { TimestampUtc = nextTime };
+foreach (var malformed in new[]
+{
+    next with { Pose = next.Pose with { X = double.NaN } },
+    next with { Twist = next.Twist with { Vx = double.PositiveInfinity } },
+    next with { Attitude = next.Attitude with { RollDeg = double.NegativeInfinity } },
+    next with { Pose = next.Pose with { X = double.MaxValue } },
+    next with { Confidence = 1.01 },
+    next with { TimestampUtc = default },
+    next with { TimestampUtc = DateTime.SpecifyKind(nextTime, DateTimeKind.Unspecified) },
+    next with { TimestampUtc = nextTime.AddTicks(1) },
+    next with { VehicleId = " " },
+    next with { FrameId = "" },
+    next with { Pose = next.Pose with { FrameId = "body" } }
+})
+{
+    Require(pipeline.Submit(malformed, nextTime).Decision == StateUpdateDecision.RejectedInvalidData,
+        "Malformed candidate must be rejected even when normalization would repair it.");
+    Require(store.Current == afterAccept, "Rejected data must preserve committed state.");
+}
+
+foreach (var offset in new[] { 0, -1 })
+    Require(pipeline.Submit(validCandidate with { TimestampUtc = validCandidateTime.AddTicks(offset) }, nextTime)
+        .Decision == StateUpdateDecision.RejectedStaleTimestamp, "Duplicate and older timestamps must fail.");
+
+var replay = next with { SourceKind = VehicleStateSourceKind.ReplayEstimate };
+var replayLeak = new StateAuthorityManager(policy with
+{
+    ExplicitAllowedSources = new HashSet<VehicleStateSourceKind> { VehicleStateSourceKind.ReplayEstimate }
+});
+Require(!replayLeak.Evaluate(initial, replay, nextTime).Accepted, "Replay cannot cross into primary mode.");
+Require(new StateAuthorityManager(StateAuthorityPolicy.Replay).Evaluate(initial, replay, nextTime).Accepted,
+    "Explicit replay remains available.");
+foreach (var restricted in new[] { StateAuthorityPolicy.Replay, StateAuthorityPolicy.Simulation })
+{
+    var gate = new StateAuthorityManager(restricted with { ExplicitAllowedSources = new HashSet<VehicleStateSourceKind>() });
+    var source = restricted.Mode == StateAuthorityMode.Replay
+        ? VehicleStateSourceKind.ReplayEstimate : VehicleStateSourceKind.PhysicsTruth;
+    Require(!gate.Evaluate(initial, next with { SourceKind = source }, nextTime).Accepted,
+        "Empty source allowlist denies even mode-specific sources.");
+}
+
+var secondPipeline = new StateUpdatePipeline(authority, store);
+var acceptedBefore = store.AcceptedUpdateCount;
+var rejectedBefore = store.RejectedUpdateCount;
+Parallel.For(0, 64, i =>
+{
+    var writer = i % 2 == 0 ? pipeline : secondPipeline;
+    writer.Submit(next with { CandidateId = $"writer-{i}" }, nextTime);
+});
+Require(store.AcceptedUpdateCount == acceptedBefore + 1 && store.RejectedUpdateCount == rejectedBefore + 63 &&
+    store.Current.TimestampUtc == nextTime, "Concurrent submissions of one timestamp commit exactly once.");
+
 Console.ForegroundColor = ConsoleColor.Green;
 Console.WriteLine("PASS: StateAuthority + VehicleStateStore pipeline valid update'i kabul etti, teleport update'i reddetti.");
 Console.ResetColor();

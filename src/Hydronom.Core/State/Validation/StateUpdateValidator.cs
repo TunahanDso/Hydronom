@@ -28,7 +28,7 @@ namespace Hydronom.Core.State.Validation
             var safeCurrent = current.Sanitized();
             var safeCandidate = candidate.Sanitized();
 
-            if (!safeCandidate.IsFinite)
+            if (!candidate.IsFinite)
             {
                 issues.Add(StateValidationIssue.Critical(
                     "STATE_CANDIDATE_NON_FINITE",
@@ -55,7 +55,7 @@ namespace Hydronom.Core.State.Validation
                 ));
             }
 
-            if (safeCandidate.TimestampUtc == default)
+            if (candidate.TimestampUtc == default)
             {
                 issues.Add(StateValidationIssue.Error(
                     "STATE_CANDIDATE_DEFAULT_TIMESTAMP",
@@ -84,7 +84,7 @@ namespace Hydronom.Core.State.Validation
                 ));
             }
 
-            if (string.IsNullOrWhiteSpace(safeCandidate.FrameId))
+            if (string.IsNullOrWhiteSpace(candidate.FrameId) || string.IsNullOrWhiteSpace(candidate.Pose.FrameId))
             {
                 issues.Add(StateValidationIssue.Error(
                     "STATE_CANDIDATE_EMPTY_FRAME",
