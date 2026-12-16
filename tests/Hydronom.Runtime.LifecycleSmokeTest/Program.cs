@@ -10,6 +10,9 @@ using System.Text.Json;
 using System.Diagnostics;
 using Hydronom.Runtime.Control;
 using Hydronom.Runtime.StateRuntime;
+using Hydronom.Core.Control;
+using Hydronom.Runtime.World.Runtime;
+using System.Reflection;
 
 await NormalShutdown();
 await FailedCleanupStillReleasesOthers();
@@ -23,8 +26,126 @@ await TcpSlowPeerIsolation();
 HostActuatorNeutralization();
 SimulationControlGate();
 await CommandAuthorityTransitions();
+PerceptionValidationContracts();
+await FrameIngressAndExpiry();
 
 Console.WriteLine("PASS: Runtime lifetime, service failure and real loopback shutdown contracts.");
+
+static void PerceptionValidationContracts()
+{
+    var owner = new SimulationControlState("perception-test", true);
+    DateTime now = DateTime.UtcNow;
+    long tick = Stopwatch.GetTimestamp();
+    var external = new FusedFrame(now.AddMilliseconds(-100), Vec2.Zero, 0,
+        new[] { new Obstacle(new Vec2(3, 4), 0.5) }, null);
+    Check(!PerceptionValidation.TryEvidence(owner.Current, null, false, 300, now, tick, out _),
+        "Uncommitted initial state cannot produce valid perception.");
+    owner.CommitSynthetic(VehicleState.Zero, now);
+    Check(PerceptionValidation.TryEvidence(owner.Current, null, false, 300, now, tick, out var world),
+        "Known simulation world is valid without an external session.");
+    Check(!PerceptionValidation.TryEvidence(owner.Current, null, true, 300, now, tick, out _),
+        "An established external feed cannot expire into world-only clear space.");
+    Check(PerceptionValidation.TryEvidence(owner.Current, external, true, 300, now, tick, out var mixed),
+        "Valid external observation contributes original timing.");
+    Check(!world.CanSupport(mixed, now, tick), "World-only analysis cannot authorize a mixed-source decision.");
+    owner.CommitSynthetic(VehicleState.Zero, now.AddMilliseconds(250));
+    var later = external with { TimestampUtc = now.AddMilliseconds(250) };
+    Check(PerceptionValidation.TryEvidence(owner.Current, later, true, 300, now.AddMilliseconds(250), tick + Stopwatch.Frequency / 4, out var updated),
+        "New mixed observation accepted.");
+    Check(!mixed.CanSupport(updated, now.AddMilliseconds(250), tick + Stopwatch.Frequency / 4),
+        "Fresh analysis publication cannot renew an expired external sample.");
+    Check(!PerceptionValidation.ValidFrame(external with { Obstacles = new[] { new Obstacle(new Vec2(double.NaN, 1), 1) } }) &&
+        !PerceptionValidation.ValidFrame(external with { Obstacles = new[] { new Obstacle(Vec2.Zero, -1) } }),
+        "NaN geometry and negative radius are invalid.");
+    Check(!PerceptionValidation.ValidAnalysis(new Insights(false, double.NaN, 0), AdvancedAnalysisReport.Empty, DecisionAdviceProfile.Neutral),
+        "NaN clearance cannot authorize decision.");
+    Check(!PerceptionValidation.ValidIntent(ControlIntent.Idle with { RiskLevel = double.NaN }) &&
+        !PerceptionValidation.ValidIntent(ControlIntent.Idle with { DesiredDepthMeters = double.PositiveInfinity }),
+        "Invalid intent rejected before controller.");
+    var externalOwner = new SimulationControlState("external-perception-test", true);
+    Check(externalOwner.TryCommitExternal(VehicleState.Zero, external.TimestampUtc, now, TimeSpan.FromMilliseconds(300)) &&
+        !PerceptionValidation.TryEvidence(externalOwner.Current, external with { TimestampUtc = now }, true, 300, now, tick, out _) &&
+        PerceptionValidation.TryEvidence(externalOwner.Current, external, true, 300, now, tick, out _),
+        "An external pose must match the obstacle sample used by the same control observation.");
+    Console.WriteLine("PASS: Perception evidence, provenance, expiry and raw decision validity.");
+}
+
+static async Task FrameIngressAndExpiry()
+{
+    // Pure parsing checks before exercising the actual TCP source cache.
+    static bool Parse(string name, string json)
+    {
+        var method = typeof(TcpJsonServer).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static)
+            ?? throw new MissingMethodException(name);
+        object?[] arguments = { json, null };
+        return (bool)method.Invoke(null, arguments)!;
+    }
+    static string Frame(DateTime utc, double x) => JsonSerializer.Serialize(new
+    {
+        TimestampUtc = utc, Position = new { X = x, Y = 0 }, HeadingDeg = 0,
+        Obstacles = Array.Empty<object>()
+    });
+    DateTime sample = DateTime.UtcNow.AddMilliseconds(-10);
+    Check(Parse("TryDeserializeFrame", Frame(sample, 1)), "Explicit empty legacy observation is accepted.");
+    Check(!Parse("TryDeserializeFrame", JsonSerializer.Serialize(new { TimestampUtc = sample, Position = new { X = 1 }, HeadingDeg = 0, Obstacles = Array.Empty<object>() })),
+        "Missing planar coordinate is rejected.");
+    Check(!Parse("TryDeserializeFrame", JsonSerializer.Serialize(new { TimestampUtc = sample, Position = new { X = 1, Y = 0 }, HeadingDeg = 0 })),
+        "Missing obstacle collection is not clear space.");
+    Check(!Parse("TryDeserializeFrame", JsonSerializer.Serialize(new { TimestampUtc = sample, Position = new { X = 1, Y = 0 }, HeadingDeg = 0,
+        Obstacles = new[] { new { Position = new { X = 2, Y = 0 }, RadiusM = -1 } } })),
+        "Malformed obstacle rejects the whole frame.");
+    double seconds = new DateTimeOffset(sample).ToUnixTimeMilliseconds() / 1000.0;
+    Check(Parse("TryTranslateFusedStateToFrame", JsonSerializer.Serialize(new { Type = "FusedState", T = seconds, Pose = new { X = 1, Y = 0, HeadingDeg = 0 }, Obstacles = Array.Empty<object>() })),
+        "FusedState explicit empty observation accepted.");
+    Check(!Parse("TryTranslateFusedStateToFrame", JsonSerializer.Serialize(new { Type = "FusedState", T = seconds, Pose = new { X = 1, Y = 0, HeadingDeg = 0 } })),
+        "FusedState without perception observation rejected.");
+
+    int port = ReserveLocalPort();
+    await using var source = new TcpJsonFrameSource("127.0.0.1", port, TimeSpan.FromMilliseconds(2000));
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    var running = source.StartAsync(timeout.Token);
+    using var client = new TcpClient();
+    await client.ConnectAsync(IPAddress.Loopback, port, timeout.Token);
+    using var writer = new StreamWriter(client.GetStream()) { AutoFlush = true };
+
+    // Test the actual Runtime builder, not only the validator.
+    var builder = typeof(SimulationControlState).Assembly.GetType("Program")!
+        .GetMethod("BuildRuntimeFrame", BindingFlags.NonPublic | BindingFlags.Static)!;
+    var owner = new SimulationControlState("frame-boundary-test", false);
+    var tasks = new SimpleTaskManager();
+    var world = new RuntimeWorldModel();
+    RuntimePerceptionSnapshot Build()
+    {
+        owner.CommitSynthetic(VehicleState.Zero, DateTime.UtcNow);
+        return (RuntimePerceptionSnapshot)builder.Invoke(null,
+            new object?[] { source, owner.Current, tasks, world, false, false, false })!;
+    }
+
+    Check(Build().Evidence?.Source == PerceptionSource.SimulationWorld,
+        "Runtime self-contained simulation begins with explicit world evidence.");
+    sample = DateTime.UtcNow.AddMilliseconds(-20);
+    await writer.WriteLineAsync(Frame(sample, 1).AsMemory(), timeout.Token);
+    await Until(() => source.TryGetLatestFrame(out var frame) && frame?.Position.X == 1, timeout.Token);
+    Check(Build().Evidence?.Source == PerceptionSource.SimulationWorldAndExternal, "Live TCP frame contributes mixed evidence.");
+    await writer.WriteLineAsync(Frame(sample, 99).AsMemory(), timeout.Token);
+    await writer.WriteLineAsync(Frame(sample.AddTicks(-1), 98).AsMemory(), timeout.Token);
+    // Capability is processed by the same TCP reader, after the two ordering candidates.
+    await writer.WriteLineAsync(JsonSerializer.Serialize(new { Type = "Capability", PreferExternalState = false }).AsMemory(), timeout.Token);
+    await Until(() => !source.PreferExternal, timeout.Token);
+    Check(source.TryGetLatestFrame(out var retained) && retained is { } current && current.Position.X == 1 && current.TimestampUtc == sample,
+        "Duplicate and older external samples cannot replace current observation.");
+    await Until(() => !source.TryGetLatestFrame(out _), timeout.Token);
+    Check(source.HasEverReceivedFrame && !source.TryGetLatestExternal(out _),
+        "Expired TCP sample cannot supply either frame or external pose.");
+    Check(Build().Evidence is null, "Runtime builder cannot silently fall back after established external source expires.");
+    var recoveredTime = DateTime.UtcNow.AddMilliseconds(-10);
+    await writer.WriteLineAsync(Frame(recoveredTime, 2).AsMemory(), timeout.Token);
+    await Until(() => source.TryGetLatestFrame(out var frame) && frame?.Position.X == 2, timeout.Token);
+    Check(Build().Evidence?.Source == PerceptionSource.SimulationWorldAndExternal, "New valid observation restores mixed perception.");
+    await source.StopAsync();
+    await running;
+    Console.WriteLine("PASS: Raw TCP observation rejection, source ordering and runtime degraded-perception boundary.");
+}
 
 static void SimulationControlGate()
 {

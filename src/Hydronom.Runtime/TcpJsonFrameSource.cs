@@ -1,5 +1,7 @@
 using System;
 using System.Threading;
+using System.Diagnostics;
+using Hydronom.Runtime.Control;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 using Hydronom.Core.Domain;
@@ -53,7 +55,8 @@ public sealed class TcpJsonFrameSource : IFrameSource, IExternalPoseProvider, IA
     /// <summary>
     /// DÄ±ÅŸ durumu tercih et bayraÄŸÄ±. Capability geldikÃ§e gÃ¼ncellenebilir.
     /// </summary>
-    public bool PreferExternal { get; private set; } = true;
+    private volatile bool _preferExternal = true;
+    public bool PreferExternal => _preferExternal;
 
     // ----------------------------------------------------------------
     // Ä°Ã‡ BÄ°LEÅENLER
@@ -69,11 +72,12 @@ public sealed class TcpJsonFrameSource : IFrameSource, IExternalPoseProvider, IA
     private readonly object _gate = new();
     private FusedFrame? _lastFrame = null;
     private ExternalPose? _lastExternalPose = null;
+    private long _receivedTick;
 
     /// <summary>
     /// Bu kaynak Ã¼zerinden en az bir kere frame alÄ±ndÄ± mÄ±?
     /// </summary>
-    public bool HasEverReceivedFrame { get; private set; } = false;
+    public bool HasEverReceivedFrame { get { lock (_gate) return _lastFrame is not null; } }
 
     /// <summary>
     /// Åu anda FreshnessWindow iÃ§inde taze bir frame var mÄ±?
@@ -99,6 +103,8 @@ public sealed class TcpJsonFrameSource : IFrameSource, IExternalPoseProvider, IA
         _host = host;
         _port = port;
         FreshnessWindow = freshnessWindow ?? TimeSpan.FromMilliseconds(300);
+        if (FreshnessWindow <= TimeSpan.Zero || FreshnessWindow.TotalMilliseconds > int.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(freshnessWindow));
 
         // Ham frame loglarÄ±nÄ± kapalÄ± tutuyoruz; parse edilenleri callback ile alÄ±yoruz.
         _server = new TcpJsonServer(
@@ -139,13 +145,23 @@ public sealed class TcpJsonFrameSource : IFrameSource, IExternalPoseProvider, IA
         ExternalPose? poseSnapshot = null;
         DateTime nowUtc = DateTime.UtcNow;
 
-        // Frame timestamp'i default ise fallback olarak now kullan
-        var frameTs = frame.TimestampUtc == default ? nowUtc : frame.TimestampUtc;
+        if (!PerceptionValidation.ValidFrame(frame) ||
+            !PerceptionEvidence.FreshUtc(frame.TimestampUtc, nowUtc, FreshnessWindow.TotalMilliseconds))
+            return;
+        var frameTs = frame.TimestampUtc;
 
         lock (_gate)
         {
-            _lastFrame = frame;
-            HasEverReceivedFrame = true;
+            if (_lastFrame is not null && frameTs <= _lastFrame.TimestampUtc)
+                return;
+
+            // Own the received collections; callers cannot alter cached samples.
+            _lastFrame = frame with
+            {
+                Obstacles = Array.AsReadOnly(frame.Obstacles.ToArray()),
+                SpatialObstacles = Array.AsReadOnly(frame.SpatialObstacles.ToArray())
+            };
+            _receivedTick = Stopwatch.GetTimestamp();
 
             // XY + heading bilgisinden external pose tÃ¼ret
             var p = frame.Position;
@@ -239,46 +255,33 @@ public sealed class TcpJsonFrameSource : IFrameSource, IExternalPoseProvider, IA
     /// </summary>
     public bool TryGetLatestFrame(out FusedFrame? frame)
     {
-        frame = null;
-
-        FusedFrame? snap;
         lock (_gate)
-            snap = _lastFrame;
-
-        if (snap is null)
-            return false;
-
-        var ts = snap.TimestampUtc == default ? DateTime.UtcNow : snap.TimestampUtc;
-        var isFresh = (DateTime.UtcNow - ts) <= FreshnessWindow;
-
-        if (!isFresh)
-            return false;
-
-        frame = snap;
-        return true;
+        {
+            frame = IsFresh_NoLock() ? _lastFrame : null;
+            return frame is not null;
+        }
     }
+
+    private bool IsFresh_NoLock() =>
+        _lastFrame is { } sample &&
+        PerceptionEvidence.FreshUtc(sample.TimestampUtc, DateTime.UtcNow, FreshnessWindow.TotalMilliseconds) &&
+        SimulationActuationGate.Fresh(_receivedTick, Stopwatch.GetTimestamp(), FreshnessWindow.TotalMilliseconds);
 
     /// <summary>
     /// IExternalPoseProvider: Son dÄ±ÅŸ poz varsa dÃ¶ndÃ¼rÃ¼r.
     /// </summary>
     public bool TryGetLatestExternal(out ExternalPose pose)
     {
-        ExternalPose? p;
         lock (_gate)
-            p = _lastExternalPose;
-
-        if (p is ExternalPose v)
         {
-            var ts = v.TimestampUtc == default ? DateTime.UtcNow : v.TimestampUtc;
-            if ((DateTime.UtcNow - ts) <= FreshnessWindow)
+            if (IsFresh_NoLock() && _lastExternalPose is { } value)
             {
-                pose = v;
+                pose = value;
                 return true;
             }
+            pose = default;
+            return false;
         }
-
-        pose = default;
-        return false;
     }
 
     /// <summary>
@@ -339,7 +342,7 @@ public sealed class TcpJsonFrameSource : IFrameSource, IExternalPoseProvider, IA
     /// </summary>
     public void ApplyCapability(bool preferExternalState, IReadOnlyList<CapSensor>? sensors)
     {
-        PreferExternal = preferExternalState;
+        _preferExternal = preferExternalState;
 
         if (_capabilityLogged)
             return;

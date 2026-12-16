@@ -5,6 +5,7 @@ using Hydronom.Core.Domain;
 using Hydronom.Core.Modules;
 using Hydronom.Runtime.Actuators;
 using Hydronom.Runtime.Planning;
+using Hydronom.Runtime.Control;
 
 partial class Program
 {
@@ -244,59 +245,38 @@ partial class Program
     private sealed class RuntimeAnalysisCache
     {
         private readonly object _lock = new();
+        private RuntimeAnalysisSnapshot _snapshot = new(
+            new Insights(true, 0, 0), AdvancedAnalysisReport.Empty,
+            DecisionAdviceProfile.Neutral, null, 0);
 
-        private Insights _insights = Insights.Clear;
-        private AdvancedAnalysisReport _report = AdvancedAnalysisReport.Empty;
-        private DateTime _timestampUtc = DateTime.MinValue;
-        private long _version;
+        public void Invalidate()
+        {
+            lock (_lock) _snapshot = _snapshot with { Evidence = null };
+        }
 
-        public void Update(
-            Insights insights,
-            AdvancedAnalysisReport report,
-            DateTime timestampUtc)
+        public void Update(Insights insights, AdvancedAnalysisReport report,
+            DecisionAdviceProfile advice, PerceptionEvidence evidence)
         {
             lock (_lock)
-            {
-                _insights = insights;
-                _report = report;
-                _timestampUtc = timestampUtc == default
-                    ? DateTime.UtcNow
-                    : timestampUtc;
-
-                _version++;
-            }
+                _snapshot = new RuntimeAnalysisSnapshot(insights, report, advice, evidence, checked(_snapshot.Version + 1));
         }
 
         public RuntimeAnalysisSnapshot Snapshot()
         {
-            lock (_lock)
-            {
-                return new RuntimeAnalysisSnapshot(
-                    _insights,
-                    _report,
-                    _timestampUtc,
-                    _version
-                );
-            }
+            lock (_lock) return _snapshot;
         }
     }
 
-    /// <summary>
-    /// Analysis cache immutable snapshot modeli.
-    /// </summary>
     private readonly record struct RuntimeAnalysisSnapshot(
         Insights Insights,
         AdvancedAnalysisReport Report,
-        DateTime TimestampUtc,
-        long Version
-    )
+        DecisionAdviceProfile Advice,
+        PerceptionEvidence? Evidence,
+        long Version)
     {
-        public bool HasValue => Version > 0;
-
-        public double AgeMs =>
-            HasValue
-                ? (DateTime.UtcNow - TimestampUtc).TotalMilliseconds
-                : double.PositiveInfinity;
+        public bool CanSupport(RuntimePerceptionSnapshot current, DateTime nowUtc, long nowTick) =>
+            Evidence is { } evidence && current.Evidence is { } latest &&
+            evidence.CanSupport(latest, nowUtc, nowTick);
     }
 
     /// <summary>

@@ -1,6 +1,7 @@
 using Hydronom.Core.Domain;
 using Hydronom.Runtime.Lifecycle;
 using Hydronom.Runtime.Networking;
+using Hydronom.Runtime.Control;
 using System;
 using System.IO;
 using System.Net;
@@ -486,29 +487,30 @@ public class TcpJsonServer
         try
         {
             var dto = JsonSerializer.Deserialize<FusedStateDto>(line, JsonOpts);
-            if (dto is null || dto.Pose is null) return false;
+            if (dto is null || dto.Pose is null ||
+                (dto.Pose.YawDeg ?? dto.Pose.Yaw ?? dto.Pose.HeadingDeg ?? dto.Pose.Heading) is null) return false;
 
             var position3D = new Vec3(
-                Sanitize(dto.Pose.X),
-                Sanitize(dto.Pose.Y),
-                Sanitize(dto.Pose.Z)
+                RequireFinite(dto.Pose.X),
+                RequireFinite(dto.Pose.Y),
+                RequireFinite(dto.Pose.Z)
             );
 
             var pos2D = new Vec2(position3D.X, position3D.Y);
 
-            var rollDeg = PickFirstFinite(
+            var rollDeg = ReadFirstAngle(
                 dto.Pose.RollDeg,
                 dto.Pose.Roll,
                 dto.Pose.R
             );
 
-            var pitchDeg = PickFirstFinite(
+            var pitchDeg = ReadFirstAngle(
                 dto.Pose.PitchDeg,
                 dto.Pose.Pitch,
                 dto.Pose.P
             );
 
-            var yawDeg = PickFirstFinite(
+            var yawDeg = ReadFirstAngle(
                 dto.Pose.YawDeg,
                 dto.Pose.Yaw,
                 dto.Pose.HeadingDeg,
@@ -520,17 +522,17 @@ public class TcpJsonServer
             var linearVelocity = dto.Twist is null
                 ? Vec3.Zero
                 : new Vec3(
-                    Sanitize(dto.Twist.Vx),
-                    Sanitize(dto.Twist.Vy),
-                    Sanitize(dto.Twist.Vz)
+                    RequireFinite(dto.Twist.Vx),
+                    RequireFinite(dto.Twist.Vy),
+                    RequireFinite(dto.Twist.Vz)
                 );
 
             var angularVelocityDegSec = dto.Twist is null
                 ? Vec3.Zero
                 : new Vec3(
-                    PickFirstFinite(dto.Twist.RollRateDegSec, dto.Twist.Roll_Rate_Deg_Sec, dto.Twist.Roll_Rate, dto.Twist.Wx),
-                    PickFirstFinite(dto.Twist.PitchRateDegSec, dto.Twist.Pitch_Rate_Deg_Sec, dto.Twist.Pitch_Rate, dto.Twist.Wy),
-                    PickFirstFinite(dto.Twist.YawRateDegSec, dto.Twist.Yaw_Rate_Deg_Sec, dto.Twist.Yaw_Rate, dto.Twist.Wz)
+                    ReadFirstAngle(dto.Twist.RollRateDegSec, dto.Twist.Roll_Rate_Deg_Sec, dto.Twist.Roll_Rate, dto.Twist.Wx),
+                    ReadFirstAngle(dto.Twist.PitchRateDegSec, dto.Twist.Pitch_Rate_Deg_Sec, dto.Twist.Pitch_Rate, dto.Twist.Wy),
+                    ReadFirstAngle(dto.Twist.YawRateDegSec, dto.Twist.Yaw_Rate_Deg_Sec, dto.Twist.Yaw_Rate, dto.Twist.Wz)
                 );
 
             if (dto.T is not double seconds || !double.IsFinite(seconds) || seconds <= 0)
@@ -540,15 +542,15 @@ public class TcpJsonServer
 
             var obstacles = new List<Obstacle>();
             var spatialObstacles = new List<SpatialObstacle>();
+            bool hasObstacleObservation = dto.Obstacles is not null;
 
             if (dto.Obstacles is not null)
             {
                 foreach (var o in dto.Obstacles)
                 {
-                    if (o is null) continue;
-
-                    if (!TryBuildSpatialObstacle(o, "fused-state", out var spatial))
-                        continue;
+                    if (o is null || !TryBuildSpatialObstacle(o, "fused-state", out var spatial) ||
+                        spatialObstacles.Count >= PerceptionValidation.MaxObstacleCount)
+                        return false;
 
                     spatialObstacles.Add(spatial);
                     obstacles.Add(spatial.ToLegacy2D());
@@ -567,21 +569,23 @@ public class TcpJsonServer
                         continue;
 
                     var obs = input.Data?.Obstacles;
-                    if (obs is null) continue;
+                    if (obs is null) return false;
+                    hasObstacleObservation = true;
 
                     foreach (var ro in obs)
                     {
-                        if (ro is null) continue;
+                        if (ro is null || spatialObstacles.Count >= PerceptionValidation.MaxObstacleCount)
+                            return false;
 
                         var roPosition = new Vec3(
-                            Sanitize(ro.X),
-                            Sanitize(ro.Y),
-                            Sanitize(ro.Z)
+                            RequireFinite(ro.X),
+                            RequireFinite(ro.Y),
+                            RequireFinite(ro.Z)
                         );
 
                         var spatial = new SpatialObstacle(
                             Position: roPosition,
-                            RadiusM: SafeRadius(ro.R),
+                            RadiusM: RequireRadius(ro.R),
                             SizeM: null,
                             Orientation: null,
                             Kind: ro.Kind ?? "RuntimeObstacle",
@@ -595,6 +599,7 @@ public class TcpJsonServer
                 }
             }
 
+            if (!hasObstacleObservation) return false;
             spatialObstacles = DeduplicateSpatialObstacles(spatialObstacles, 0.15);
             obstacles = new List<Obstacle>(spatialObstacles.Count);
             foreach (var so in spatialObstacles)
@@ -647,7 +652,7 @@ public class TcpJsonServer
                 Target3D = target3D
             };
 
-            return true;
+            return PerceptionValidation.ValidFrame(frame);
         }
         catch (Exception ex)
         {
@@ -722,7 +727,7 @@ public class TcpJsonServer
 
                     outList[i] = new SpatialObstacle(
                         Position: mergedPosition,
-                        RadiusM: Math.Max(o.RadiusM, k.RadiusM),
+                        RadiusM: Math.Max(o.RadiusM, k.RadiusM) + d * 0.5,
                         SizeM: o.SizeM ?? k.SizeM,
                         Orientation: o.Orientation ?? k.Orientation,
                         Kind: o.Kind ?? k.Kind,
@@ -748,7 +753,8 @@ public class TcpJsonServer
         try
         {
             var dto = JsonSerializer.Deserialize<FusedFrameDto>(line, JsonOpts);
-            if (dto == null || dto.Position is null || dto.TimestampUtc == default ||
+            if (dto == null || dto.Position is null || dto.Obstacles is null ||
+                (dto.YawDeg ?? dto.HeadingDeg) is null || dto.TimestampUtc == default ||
                 dto.TimestampUtc.Kind != DateTimeKind.Utc || dto.TimestampUtc > DateTime.UtcNow) return false;
 
             var position3D = ReadVec3(dto.Position);
@@ -766,19 +772,18 @@ public class TcpJsonServer
             {
                 foreach (var o in dto.Obstacles)
                 {
-                    if (o is null) continue;
-
-                    if (!TryBuildSpatialObstacle(o, "legacy-frame", out var spatial))
-                        continue;
+                    if (o is null || !TryBuildSpatialObstacle(o, "legacy-frame", out var spatial) ||
+                        spatialList.Count >= PerceptionValidation.MaxObstacleCount)
+                        return false;
 
                     spatialList.Add(spatial);
                     obsList.Add(spatial.ToLegacy2D());
                 }
             }
 
-            var rollDeg = PickFirstFinite(dto.RollDeg);
-            var pitchDeg = PickFirstFinite(dto.PitchDeg);
-            var yawDeg = PickFirstFinite(dto.YawDeg, dto.HeadingDeg);
+            var rollDeg = ReadFirstAngle(dto.RollDeg);
+            var pitchDeg = ReadFirstAngle(dto.PitchDeg);
+            var yawDeg = ReadFirstAngle(dto.YawDeg, dto.HeadingDeg);
 
             frame = new FusedFrame(
                 TimestampUtc: dto.TimestampUtc,
@@ -790,13 +795,13 @@ public class TcpJsonServer
             {
                 Position3D = position3D,
                 Orientation = new Orientation(rollDeg, pitchDeg, yawDeg),
-                LinearVelocity = dto.LinearVelocity is null ? Vec3.Zero : ReadVec3(dto.LinearVelocity),
-                AngularVelocityDegSec = dto.AngularVelocityDegSec is null ? Vec3.Zero : ReadVec3(dto.AngularVelocityDegSec),
+                LinearVelocity = dto.LinearVelocity is null ? Vec3.Zero : ReadVec3(dto.LinearVelocity, requirePlanar: false),
+                AngularVelocityDegSec = dto.AngularVelocityDegSec is null ? Vec3.Zero : ReadVec3(dto.AngularVelocityDegSec, requirePlanar: false),
                 SpatialObstacles = spatialList,
                 Target3D = target3D
             };
 
-            return true;
+            return PerceptionValidation.ValidFrame(frame);
         }
         catch
         {
@@ -825,15 +830,17 @@ public class TcpJsonServer
         Orientation? orientation = dto.Orientation is null
             ? null
             : new Orientation(
-                PickFirstFinite(dto.Orientation.RollDeg, dto.Orientation.Roll),
-                PickFirstFinite(dto.Orientation.PitchDeg, dto.Orientation.Pitch),
-                PickFirstFinite(dto.Orientation.YawDeg, dto.Orientation.Yaw, dto.Orientation.HeadingDeg)
+                ReadFirstAngle(dto.Orientation.RollDeg, dto.Orientation.Roll),
+                ReadFirstAngle(dto.Orientation.PitchDeg, dto.Orientation.Pitch),
+                ReadFirstAngle(dto.Orientation.YawDeg, dto.Orientation.Yaw, dto.Orientation.HeadingDeg)
             );
 
+        var size = dto.SizeM is null ? (Vec3?)null : ReadVec3(dto.SizeM, requirePlanar: false);
+        if (size is { } dims && (dims.X < 0 || dims.Y < 0 || dims.Z < 0)) return false;
         spatial = new SpatialObstacle(
             Position: position,
-            RadiusM: SafeRadius(dto.RadiusM),
-            SizeM: dto.SizeM is null ? null : ReadVec3(dto.SizeM),
+            RadiusM: RequireRadius(dto.RadiusM),
+            SizeM: size,
             Orientation: orientation,
             Kind: dto.Kind,
             Medium: dto.Medium,
@@ -843,34 +850,36 @@ public class TcpJsonServer
         return true;
     }
 
-    private static Vec3 ReadVec3(Vec3Dto dto)
+    private static Vec3 ReadVec3(Vec3Dto dto, bool requirePlanar = true)
     {
         return new Vec3(
-            Sanitize(dto.X),
-            Sanitize(dto.Y),
-            Sanitize(dto.Z)
-        );
+            RequireFinite(requirePlanar ? dto.X : dto.X ?? 0.0),
+            RequireFinite(requirePlanar ? dto.Y : dto.Y ?? 0.0),
+            RequireFinite(dto.Z));
     }
 
-    private static double Sanitize(double value, double fallback = 0.0)
+    private static double RequireFinite(double? value)
     {
-        return double.IsFinite(value) ? value : fallback;
+        if (value is not { } number || !double.IsFinite(number))
+            throw new FormatException("Missing or non-finite numeric observation.");
+        return number;
     }
 
-    private static double SafeRadius(double value)
+    private static double RequireRadius(double? value)
     {
-        value = Sanitize(value, 0.0);
-        return value < 0.0 ? 0.0 : value;
+        double radius = RequireFinite(value);
+        if (radius < 0) throw new FormatException("Negative obstacle radius.");
+        return radius;
     }
 
-    private static double PickFirstFinite(params double?[] values)
+    private static double ReadFirstAngle(params double?[] values)
     {
+        // Missing optional axes are zero; any supplied non-finite axis rejects the frame.
         foreach (var value in values)
-        {
-            if (value.HasValue && double.IsFinite(value.Value))
-                return value.Value;
-        }
-
+            if (value.HasValue && !double.IsFinite(value.Value))
+                throw new FormatException("Non-finite observation angle.");
+        foreach (var value in values)
+            if (value.HasValue) return value.Value;
         return 0.0;
     }
 
@@ -943,18 +952,18 @@ public class TcpJsonServer
 
     private sealed class RuntimeObstacleDto
     {
-        public double X { get; set; }
-        public double Y { get; set; }
+        public double? X { get; set; }
+        public double? Y { get; set; }
         public double Z { get; set; }
-        public double R { get; set; }
+        public double? R { get; set; }
         public string? Kind { get; set; }
         public string? Medium { get; set; }
     }
 
     private sealed class PoseDto
     {
-        public double X { get; set; }
-        public double Y { get; set; }
+        public double? X { get; set; }
+        public double? Y { get; set; }
         public double Z { get; set; }
 
         public double? Roll { get; set; }
@@ -1001,7 +1010,7 @@ public class TcpJsonServer
 
         public Vec3Dto? Position { get; set; }
 
-        public double HeadingDeg { get; set; }
+        public double? HeadingDeg { get; set; }
 
         public double? RollDeg { get; set; }
         public double? PitchDeg { get; set; }
@@ -1017,8 +1026,8 @@ public class TcpJsonServer
 
     private sealed class Vec3Dto
     {
-        public double X { get; set; }
-        public double Y { get; set; }
+        public double? X { get; set; }
+        public double? Y { get; set; }
         public double Z { get; set; }
     }
 
@@ -1027,7 +1036,7 @@ public class TcpJsonServer
         public Vec3Dto? Position { get; set; }
         public Vec3Dto? Position3D { get; set; }
 
-        public double RadiusM { get; set; }
+        public double? RadiusM { get; set; }
 
         public Vec3Dto? SizeM { get; set; }
         public OrientationDto? Orientation { get; set; }

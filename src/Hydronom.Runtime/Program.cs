@@ -205,7 +205,9 @@ partial class Program
         long previousLoopStart = 0;
         double actualLoopDt = tickMs / 1000.0;
 
-        FusedFrame? latestFrameForAnalysis = null;
+        var latestPerception = RuntimePerceptionSnapshot.Unavailable("NO_PERCEPTION");
+        PerceptionEvidence? autoIntentEvidence = null;
+        PerceptionEvidence? automaticEvidence = null;
 
         double currentDtSeconds = tickMs / 1000.0;
 
@@ -233,8 +235,13 @@ partial class Program
                     fz: md.Heave * manualLimits.MaxFzN, tx: md.Roll * manualLimits.MaxTxNm,
                     ty: md.Pitch * manualLimits.MaxTyNm, tz: md.Yaw * manualLimits.MaxTzNm);
                 if (invertRudder) manual = manual with { Tz = -manual.Tz };
-                return actuationGate.Tick(authority, controlState.Current, autoIntentTick > 0 ? automaticCandidate : null, manual,
-                    Stopwatch.GetTimestamp(), DateTime.UtcNow, dt, due);
+                long nowTick = Stopwatch.GetTimestamp();
+                DateTime nowUtc = DateTime.UtcNow;
+                bool autoUsable = autoIntentTick > 0 && latestPerception.Evidence is { } latest &&
+                    automaticEvidence is { } outputEvidence && outputEvidence.CanSupport(latest, nowUtc, nowTick) &&
+                    analysisCache.Snapshot().CanSupport(latestPerception, nowUtc, nowTick);
+                return actuationGate.Tick(authority, controlState.Current, autoUsable ? automaticCandidate : null, manual,
+                    nowTick, nowUtc, dt, due);
             });
             lastControlMode = result.Mode;
             lastDesiredCommand = result.Desired;
@@ -258,16 +265,20 @@ partial class Program
                 maxCatchUpTicks: 0.0),
             _ =>
             {
-                if (latestFrameForAnalysis is null)
-                    return RuntimeModuleTickResult.Warn("NO_FRAME");
+                // Failure or a stale input must not leave the prior analysis authoritative.
+                analysisCache.Invalidate();
+                if (latestPerception.Frame is not { } frame || latestPerception.Evidence is not { } evidence ||
+                    !evidence.IsFresh(DateTime.UtcNow, Stopwatch.GetTimestamp()))
+                    return RuntimeModuleTickResult.Warn(latestPerception.Reason);
 
-                var scheduledInsights = analysis.Analyze(latestFrameForAnalysis);
+                var scheduledInsights = analysis.Analyze(frame);
                 var scheduledReport = analysisImpl.LastReport;
+                var advice = analysisImpl.LastOperationalContext.Advice;
+                if (!PerceptionValidation.ValidAnalysis(scheduledInsights, scheduledReport, advice) ||
+                    !evidence.IsFresh(DateTime.UtcNow, Stopwatch.GetTimestamp()))
+                    return RuntimeModuleTickResult.Fail("INVALID_OR_EXPIRED_ANALYSIS");
 
-                analysisCache.Update(
-                    scheduledInsights,
-                    scheduledReport,
-                    DateTime.UtcNow);
+                analysisCache.Update(scheduledInsights, scheduledReport, advice, evidence);
 
                 return RuntimeModuleTickResult.Ok("ANALYSIS_UPDATED", producedOutput: true);
             });
@@ -315,11 +326,8 @@ partial class Program
             _ =>
             {
                 var analysisSnapshot = analysisCache.Snapshot();
-                var insights = analysisSnapshot.HasValue
-                    ? analysisSnapshot.Insights
-                    : Insights.Clear;
-
                 autoIntentTick = 0;
+                autoIntentEvidence = null;
                 var authority = cmdSrv.GetControlAuthority();
                 var nowTick = Stopwatch.GetTimestamp();
 
@@ -396,8 +404,6 @@ partial class Program
 
                 loopState.EstopTaskCleared = false;
 
-                tasks.Update(insights, state);
-
                 if (!authority.Armed)
                 {
                     var report = AdvancedDecisionReport.Empty with
@@ -415,6 +421,17 @@ partial class Program
 
                     return RuntimeModuleTickResult.Ok("DISARMED_INTENT", producedOutput: true);
                 }
+
+                if (!analysisSnapshot.CanSupport(latestPerception, DateTime.UtcNow, nowTick))
+                {
+                    var report = AdvancedDecisionReport.Empty with { Reason = "ANALYSIS_UNAVAILABLE" };
+                    intentCache.Update(ControlIntent.Idle, report, DateTime.UtcNow);
+                    lastDecisionReport = report;
+                    return RuntimeModuleTickResult.Warn("ANALYSIS_UNAVAILABLE");
+                }
+
+                var insights = analysisSnapshot.Insights;
+                tasks.Update(insights, state);
 
                 if (decision is AdvancedDecision advancedDecision)
                 {
@@ -442,7 +459,7 @@ partial class Program
                         geometrySnapshot.HardBlocked;
 
                     var worldAwareAdvice = BuildWorldAwareDecisionAdvice(
-                        analysisImpl.LastOperationalContext.Advice,
+                        analysisSnapshot.Advice,
                         planningSnapshot,
                         geometrySnapshot);
 
@@ -619,6 +636,13 @@ partial class Program
                     }
 
                     var report = advancedDecision.LastDecisionReport;
+                    if (!PerceptionValidation.ValidIntent(intent) ||
+                        !analysisSnapshot.CanSupport(latestPerception, DateTime.UtcNow, Stopwatch.GetTimestamp()))
+                    {
+                        lastDecisionReport = AdvancedDecisionReport.Empty with { Reason = "INVALID_OR_EXPIRED_INTENT" };
+                        intentCache.Update(ControlIntent.Idle, lastDecisionReport, DateTime.UtcNow);
+                        return RuntimeModuleTickResult.Fail("INVALID_OR_EXPIRED_INTENT");
+                    }
 
                     intentCache.Update(
                         intent,
@@ -627,6 +651,7 @@ partial class Program
 
                     autoIntentEpoch = authority.Epoch;
                     autoIntentTick = nowTick;
+                    autoIntentEvidence = analysisSnapshot.Evidence;
 
                     lastControlMode = "AUTO";
                     lastDecisionReport = report;
@@ -664,13 +689,16 @@ partial class Program
             context =>
             {
                 automaticCandidate = null;
+                automaticEvidence = null;
                 var authority = cmdSrv.GetControlAuthority();
                 if (authority.ManualMode || authority.EmergencyStop || !authority.Armed)
                     return RuntimeModuleTickResult.Ok("CONTROL_NOT_AUTHORIZED");
 
                 var intentSnapshot = intentCache.Snapshot();
                 long nowTick = Stopwatch.GetTimestamp();
-                if (!intentSnapshot.HasValue || autoIntentEpoch != authority.Epoch ||
+                if (!intentSnapshot.HasValue || !PerceptionValidation.ValidIntent(intentSnapshot.Intent) ||
+                    autoIntentEvidence is not { } evidence || latestPerception.Evidence is not { } latest ||
+                    !evidence.CanSupport(latest, DateTime.UtcNow, nowTick) || autoIntentEpoch != authority.Epoch ||
                     !SimulationActuationGate.Fresh(autoIntentTick, nowTick, SimulationActuationGate.MaxControlAgeMs) ||
                     !double.IsFinite(context.DtSeconds) || context.DtSeconds <= 0 || context.DtSeconds > 0.25)
                     return RuntimeModuleTickResult.Warn("CONTROL_INTENT_UNAVAILABLE");
@@ -679,6 +707,7 @@ partial class Program
                 var controlOutput = controlModule.Update(intentSnapshot.Intent, state, context.DtSeconds);
                 automaticCandidate = new AutomaticControlCandidate(
                     controlOutput.Command, authority.Epoch, autoIntentTick, nowTick);
+                automaticEvidence = evidence;
 
                 return RuntimeModuleTickResult.Ok("CONTROL_OUTPUT_UPDATED", producedOutput: true);
             });
@@ -744,19 +773,18 @@ partial class Program
             );
             state = controlState.Current.State;
 
-            var frameToUse = BuildRuntimeFrame(
-                frameSource,
-                state,
-                tasks,
-                runtimeWorldModel,
-                runtime.DevMode,
-                runtime.LogVerbose,
-                externalApplied,
-                out _,
-                out _
-            );
+            latestPerception = BuildRuntimeFrame(
+                frameSource, controlState.Current, tasks, runtimeWorldModel,
+                runtime.DevMode, runtime.LogVerbose, externalApplied);
 
-            latestFrameForAnalysis = frameToUse;
+            if (latestPerception.Evidence is null)
+            {
+                analysisCache.Invalidate();
+                autoIntentTick = 0;
+                autoIntentEvidence = null;
+                automaticCandidate = null;
+                automaticEvidence = null;
+            }
 
             lastGeometrySnapshot = UpdateScenarioGeometrySnapshot(
                 geometryAuthority,
@@ -772,13 +800,9 @@ partial class Program
 
             var analysisSnapshot = analysisCache.Snapshot();
 
-            var insights = analysisSnapshot.HasValue
-                ? analysisSnapshot.Insights
-                : Insights.Clear;
-
-            var analysisReport = analysisSnapshot.HasValue
-                ? analysisSnapshot.Report
-                : AdvancedAnalysisReport.Empty;
+            bool analysisUsable = analysisSnapshot.CanSupport(latestPerception, DateTime.UtcNow, Stopwatch.GetTimestamp());
+            var insights = analysisUsable ? analysisSnapshot.Insights : new Insights(true, 0, 0);
+            var analysisReport = analysisUsable ? analysisSnapshot.Report : AdvancedAnalysisReport.Empty;
 
             var intentSnapshotForDiagnostics = intentCache.Snapshot();
 
@@ -863,7 +887,8 @@ partial class Program
 
             EmitVerboseModuleReports(runtime, state, diagnostics);
 
-            feedback.Record(new FeedbackRecord(
+            if (analysisUsable && latestPerception.Frame is { } frameToUse)
+                feedback.Record(new FeedbackRecord(
                 timestampUtc: DateTime.UtcNow,
                 frame: frameToUse,
                 insights: insights,
