@@ -1,4 +1,5 @@
 using Hydronom.Core.Domain;
+using Hydronom.Runtime.Lifecycle;
 using System;
 using System.IO;
 using System.Net;
@@ -91,6 +92,7 @@ public class TcpJsonServer
 
     public async Task StartAsync(CancellationToken ct)
     {
+        await using var sessions = new TcpClientSessions("TCP", ct);
         var ip = IPAddress.Parse(_host);
         var listener = new TcpListener(ip, _port);
         listener.Start();
@@ -105,22 +107,22 @@ public class TcpJsonServer
                 {
                     client = await listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
                     break;
                 }
-                catch (ObjectDisposedException)
+                catch (ObjectDisposedException) when (ct.IsCancellationRequested)
                 {
                     break;
                 }
 
                 Console.WriteLine("[TCP] Client connected.");
-                _ = Task.Run(() => HandleClientAsync(client, ct), ct);
+                sessions.Start(client, HandleClientAsync);
             }
         }
         finally
         {
-            try { listener.Stop(); } catch { }
+            listener.Stop();
             Console.WriteLine("[TCP] Listener stopped.");
         }
     }
@@ -150,19 +152,16 @@ public class TcpJsonServer
                 try { client.Close(); } catch { }
             });
 
-            if (_sendDefaultSubscribe)
-            {
-                await SendDefaultSubscribeAsync(writer, _defaultSub).ConfigureAwait(false);
-            }
-
             try
             {
+                if (_sendDefaultSubscribe)
+                    await SendDefaultSubscribeAsync(writer, _defaultSub).ConfigureAwait(false);
                 while (!ct.IsCancellationRequested)
                 {
                     string? line;
                     try
                     {
-                        line = await reader.ReadLineAsync().ConfigureAwait(false);
+                        line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
                         DumpIngress($"[TCP-DEBUG] ReadLine returned null={line is null}");
                     }
                     catch
@@ -347,9 +346,13 @@ public class TcpJsonServer
             return;
         }
 
-        await sem.WaitAsync().ConfigureAwait(false);
+        bool acquired = false;
         try
         {
+            await sem.WaitAsync().ConfigureAwait(false);
+            acquired = true;
+            lock (_writerLocksGate)
+                if (!_writerLocks.ContainsKey(w)) return;
             await w.WriteAsync(lineWithNewline).ConfigureAwait(false);
             await w.FlushAsync().ConfigureAwait(false);
         }
@@ -361,7 +364,7 @@ public class TcpJsonServer
         {
             try
             {
-                sem.Release();
+                if (acquired) sem.Release();
             }
             catch
             {
@@ -383,20 +386,9 @@ public class TcpJsonServer
         lock (_writersGate)
             _writers.Remove(w);
 
-        SemaphoreSlim? sem = null;
+        // Pending writers can still hold a reference; do not dispose a semaphore with waiters.
         lock (_writerLocksGate)
-        {
-            if (_writerLocks.TryGetValue(w, out sem))
-                _writerLocks.Remove(w);
-        }
-
-        try
-        {
-            sem?.Dispose();
-        }
-        catch
-        {
-        }
+            _writerLocks.Remove(w);
     }
 
     private static async Task SendDefaultSubscribeAsync(StreamWriter w, DefaultSubscribeOptions opt)

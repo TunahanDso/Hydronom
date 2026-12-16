@@ -33,7 +33,7 @@ namespace Hydronom.Runtime.Actuators
         private readonly IMotorController? _motorController;
 
         private readonly object _stateLock = new();
-        private bool _disposed;
+        private volatile bool _disposed;
 
         private ControlAuthorityProfile _authorityProfile = ControlAuthorityProfile.Empty;
 
