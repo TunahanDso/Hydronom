@@ -2,6 +2,8 @@ using System.Reflection;
 using System.Text.Json;
 using Hydronom.Core.Domain;
 using Hydronom.Runtime.Scenarios.Runtime;
+using Hydronom.Runtime.StateRuntime;
+using Hydronom.Core.State.Authority;
 
 Console.OutputEncoding = System.Text.Encoding.UTF8;
 
@@ -93,29 +95,70 @@ var snapshot = new RuntimeScenarioSnapshot
 
 var state = VehicleState.Zero;
 
-var telemetryFrame = InvokePrivateStatic(
-    programType!,
-    "BuildRuntimeTelemetryFrame",
-    snapshot,
-    state,
-    now,
-    "hydronom-uuv-main", null, true);
+var owner = new SimulationControlState("hydronom-uuv-main", allowExternalPose: true);
+var initial = owner.Current;
+Assert(initial.Source == VehicleStateSourceKind.Unknown && initial.Revision == 0 &&
+    !initial.TryCreatePhysicsTruth(out _), "Initial placeholder must not become sensor truth.");
+var builder = programType!.GetMethod("BuildRuntimeTelemetryFrame", BindingFlags.NonPublic | BindingFlags.Static)!;
+Assert(builder.Invoke(null, new object?[] { snapshot, initial, now }) is null,
+    "Initial placeholder produces no movement.");
+
+var sampleTime = now.AddMilliseconds(-100);
+var synthetic = state with { Position = new Vec3(1, 2, 3) };
+owner.CommitSynthetic(synthetic, sampleTime);
+var committed = owner.Current;
+Assert(committed.Revision == 1 && committed.TryCreatePhysicsTruth(out var truth) &&
+    truth.TimestampUtc == sampleTime && truth.Position == synthetic.Position &&
+    truth.VehicleId == committed.VehicleId, "Diagnostic truth must use the committed state and original time.");
+
+var telemetryFrame = InvokePrivateStatic(programType!, "BuildRuntimeTelemetryFrame", snapshot, committed, now);
+using (var doc = JsonDocument.Parse(ToJson(telemetryFrame)))
+{
+    var root = doc.RootElement;
+    Assert(root.GetProperty("poseSource").GetString() == "SyntheticPhysics" &&
+        root.GetProperty("stateRevision").GetInt64() == 1 &&
+        root.GetProperty("timestampUtc").GetDateTime() == sampleTime &&
+        root.GetProperty("publishedUtc").GetDateTime() == now, "Synthetic movement must carry committed revision and time.");
+}
 
 var externalTime = now.AddMilliseconds(-80);
-var externalFrame = InvokePrivateStatic(programType!, "BuildRuntimeTelemetryFrame",
-    snapshot, state, now, "hydronom-uuv-main", externalTime, false);
+var external = synthetic with { Position = new Vec3(4, 5, 3) };
+var fresh = TimeSpan.FromMilliseconds(300);
+Assert(owner.TryCommitExternal(external, externalTime, now, fresh), "Fresh opt-in external pose accepted.");
+Assert(owner.Current.Revision == 2 && owner.IsCurrentExternalObservation(externalTime) &&
+    !owner.Current.TryCreatePhysicsTruth(out _), "External observation must never become simulated sensor truth.");
+var externalFrame = InvokePrivateStatic(programType!, "BuildRuntimeTelemetryFrame", snapshot, owner.Current, now);
 using (var doc = JsonDocument.Parse(ToJson(externalFrame)))
 {
     var root = doc.RootElement;
     Assert(root.GetProperty("executionMode").GetString() == "Sim" &&
         root.GetProperty("poseSource").GetString() == "ExternalXYHeading" &&
+        root.GetProperty("stateRevision").GetInt64() == 2 &&
         root.GetProperty("timestampUtc").GetDateTime() == externalTime &&
         root.GetProperty("publishedUtc").GetDateTime() == now, "External sample time and source must survive publication.");
 }
-AssertJsonContains(telemetryFrame, "\"poseSource\":\"SyntheticPhysics\"", "Synthetic source missing.");
-var builder = programType!.GetMethod("BuildRuntimeTelemetryFrame", BindingFlags.NonPublic | BindingFlags.Static)!;
-Assert(builder.Invoke(null, new object?[] { snapshot, state, now, "hydronom-uuv-main", null, false }) is null,
-    "No movement frame without a state update.");
+var saved = owner.Current;
+Assert(!owner.TryCommitExternal(external, externalTime, now, fresh) &&
+    !owner.TryCommitExternal(external, externalTime.AddTicks(-1), now, fresh) &&
+    !owner.TryCommitExternal(external, now.AddTicks(1), now, fresh) &&
+    !owner.TryCommitExternal(external with { Position = new Vec3(double.NaN, 0, 0) }, now, now, fresh) &&
+    owner.Current == saved, "Rejected candidates must preserve the committed state.");
+var disabled = new SimulationControlState("hydronom-uuv-main", allowExternalPose: false);
+Assert(!disabled.TryCommitExternal(external, externalTime, now, fresh), "External source must require opt-in.");
+Assert(!owner.TryCommitExternal(external, now, now.AddSeconds(1), fresh), "Expired external pose rejected.");
+owner.CommitSynthetic(synthetic, now);
+Assert(owner.Current.Revision == 3 && !owner.IsCurrentExternalObservation(externalTime) &&
+    !owner.TryCommitExternal(external, externalTime, now, fresh), "Cached external pose cannot reassert after simulation resumes.");
+try
+{
+    owner.CommitSynthetic(synthetic with { Position = new Vec3(double.NaN, 0, 0) }, now.AddMilliseconds(1));
+    throw new Exception("Invalid integration accepted.");
+}
+catch (InvalidOperationException)
+{
+    Assert(owner.Current.Revision == 3, "Invalid integration must not change revision.");
+}
+Console.WriteLine("PASS: Simulation state ownership, provenance, revision and truth isolation.");
 
 var missionFrame = InvokePrivateStatic(
     programType!,

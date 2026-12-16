@@ -43,6 +43,11 @@ partial class Program
             loopState.LoggedSyntheticStateNotice = true;
         }
 
+        // Do not allow invalid model inputs to be silently repaired by the integrator.
+        var loadedState = state with { LinearForce = forceBody, AngularTorque = torqueBody };
+        if (!state.IsFinite || !loadedState.IsFinite || !double.IsFinite(dtMeasured) || dtMeasured <= 0)
+            throw new InvalidOperationException("Invalid synthetic physics input.");
+
         var withForces = state.ClearForces();
         withForces = withForces with
         {

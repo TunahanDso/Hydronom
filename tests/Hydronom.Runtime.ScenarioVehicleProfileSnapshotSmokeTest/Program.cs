@@ -168,6 +168,17 @@ static void RunNoProfileSnapshotTest()
     Assert(!snapshot.VehicleProfileActive, "No-profile snapshot active=true gelmemeliydi.");
     Assert(snapshot.VehicleProfileId is null, "No-profile profile id null olmalıydı.");
     Assert(snapshot.VehicleId == "hydronom-test", "No-profile runtime vehicle id yanlış.");
+    var conflicting = BuildConfig(new Dictionary<string, string?>
+    {
+        ["ScenarioRuntime:VehicleId"] = "scenario-first",
+        ["Runtime:TelemetrySummary:VehicleId"] = "diagnostic-second"
+    });
+    var sharedId = Hydronom.Runtime.Vehicles.RuntimeVehicleIdentity.Resolve(conflicting, null);
+    var identityController = new RuntimeScenarioController(conflicting, new FakeTaskManager());
+    Assert(sharedId == "scenario-first" && identityController.GetSnapshot().VehicleId == sharedId,
+        "Control and diagnostic identity must use scenario precedence.");
+    conflicting["ScenarioRuntime:VehicleId"] = "changed-in-flight";
+    Assert(identityController.GetSnapshot().VehicleId == sharedId, "Scenario identity must remain fixed through its runtime.");
     Assert(!snapshot.VehicleHasThrusters, "No-profile thruster=true gelmemeliydi.");
     Assert(!snapshot.VehicleHasReverseAuthority, "No-profile reverse=true gelmemeliydi.");
     Assert(!snapshot.VehicleCanGenerateLateralForce, "No-profile lateral=true gelmemeliydi.");

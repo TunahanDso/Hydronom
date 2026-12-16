@@ -86,6 +86,18 @@ public sealed partial class RuntimeToGatewayMapper
             ["runtime.messageType"] = "RuntimeTelemetry"
         };
 
+        // New Runtime instances publish a revision and an explicit map frame together.
+        if (TryGetProperty(root, out _, "stateRevision", "StateRevision", "frameId", "FrameId"))
+        {
+            if (mode != "Sim" ||
+                !TryGetProperty(root, out var revision, "stateRevision", "StateRevision") ||
+                revision.ValueKind != JsonValueKind.Number || !revision.TryGetInt64(out var value) || value <= 0 ||
+                GetString(root, "frameId", "FrameId") != "map")
+                throw new JsonException("Invalid committed state metadata.");
+            fields["runtime.stateRevision"] = value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            fields["runtime.frameId"] = "map";
+        }
+
         return new VehicleTelemetryDto
         {
             TimestampUtc = timestampUtc,

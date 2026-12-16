@@ -2,6 +2,7 @@ using System;
 using Hydronom.Core.Domain;
 using Hydronom.Core.Interfaces;
 using Hydronom.Runtime.Buses;
+using Hydronom.Runtime.StateRuntime;
 partial class Program
 {
     /// <summary>
@@ -18,7 +19,7 @@ partial class Program
         RuntimeOptions runtime,
         ExternalPoseOptions options,
         ref ExternalPoseState externalState,
-        ref VehicleState state,
+        SimulationControlState controlState,
         long tickIndex)
     {
         if (runtime.SimMode && !runtime.AllowExternalPoseOverrideInSim)
@@ -49,8 +50,9 @@ partial class Program
 
         // A cached observation holds the pose without a second velocity estimate.
         if (externalState.HasPrevious && extPose.TimestampUtc == externalState.PreviousUtc)
-            return true;
+            return controlState.IsCurrentExternalObservation(extPose.TimestampUtc);
 
+        var state = controlState.Current.State;
         double newX = extPose.X;
         double newY = extPose.Y;
         double newYawDeg = extPose.HeadingDeg;
@@ -109,16 +111,17 @@ partial class Program
             }
         }
 
-        state = state.WithExternalPose(
-            x: newX,
-            y: newY,
-            z: state.Position.Z,
-            yawDeg: newYawDeg,
-            rollDeg: state.Orientation.RollDeg,
-            pitchDeg: state.Orientation.PitchDeg,
-            linearVelocity: linearVelocityToApply,
-            angularVelocity: angularVelocityToApply
-        );
+        var candidate = state with
+        {
+            Position = new Vec3(newX, newY, state.Position.Z),
+            Orientation = new Orientation(state.Orientation.RollDeg, state.Orientation.PitchDeg,
+                NormalizeAngleDeg(newYawDeg)),
+            LinearVelocity = linearVelocityToApply,
+            AngularVelocity = angularVelocityToApply
+        };
+        if (!controlState.TryCommitExternal(candidate, extPose.TimestampUtc, DateTime.UtcNow,
+                TimeSpan.FromMilliseconds(extProv.FreshMs)))
+            return false;
 
         externalState.PreviousX = newX;
         externalState.PreviousY = newY;

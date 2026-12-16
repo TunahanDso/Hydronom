@@ -4,6 +4,7 @@ using System.Linq;
 using Hydronom.Core.Scenarios.Models;
 using Hydronom.Core.World.Models;
 using Hydronom.Runtime.Scenarios.Mission;
+using Hydronom.Runtime.Vehicles;
 
 namespace Hydronom.Runtime.Scenarios.Runtime;
 
@@ -496,7 +497,7 @@ public sealed partial class RuntimeScenarioController
             ["type"] = NormalizeTagValue(obj.Type, "object"),
             ["kind"] = kind,
             ["layer"] = layer,
-            ["runtimeVehicleId"] = NormalizeTagValue(runtimeVehicleId, DefaultRuntimeVehicleId),
+            ["runtimeVehicleId"] = NormalizeTagValue(runtimeVehicleId, RuntimeVehicleIdentity.DefaultVehicleId),
             ["isBlocking"] = obj.IsBlocking ? "true" : "false",
             ["isDetectable"] = obj.IsDetectable ? "true" : "false",
             ["isCompleted"] = obj.IsCompleted ? "true" : "false",

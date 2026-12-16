@@ -54,24 +54,14 @@ partial class Program
 
         public int LogEveryTicks { get; }
 
-        public void PublishTruthFromVehicleState(VehicleState state, long tickIndex)
+        public bool TryPublishSimulationTruth(SimulationControlSnapshot committed)
         {
-            var truth = new PhysicsTruthState(
-                VehicleId: VehicleId,
-                TimestampUtc: DateTime.UtcNow,
-                Position: state.Position,
-                Velocity: state.LinearVelocity,
-                Acceleration: Vec3.Zero,
-                Orientation: state.Orientation,
-                AngularVelocityDegSec: state.AngularVelocity,
-                AngularAccelerationDegSec: Vec3.Zero,
-                LastAppliedLoads: PhysicsLoads.Zero,
-                EnvironmentSummary: "RUNTIME_MAIN_LOOP",
-                FrameId: "map",
-                TraceId: $"runtime-main-loop-{tickIndex}"
-            );
+            if (!string.Equals(committed.VehicleId, VehicleId, StringComparison.Ordinal) ||
+                !committed.TryCreatePhysicsTruth(out var truth))
+                return false;
 
             _truthProvider.Publish(truth);
+            return true;
         }
 
         public async ValueTask DisposeAsync()
@@ -100,22 +90,16 @@ partial class Program
     private static RuntimeTelemetryRuntime CreateRuntimeTelemetryRuntime(
         IConfiguration config,
         TcpJsonServer tcpJsonServer,
-        VehicleState initialState,
-        RuntimeWorldModel? runtimeWorldModel = null,
-        ActiveVehicleContext? activeVehicleContext = null)
+        string vehicleId,
+        RuntimeWorldModel? runtimeWorldModel = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(tcpJsonServer);
 
         var runtimeId = ReadString(config, "Runtime:TelemetrySummary:RuntimeId", "hydronom_runtime");
-                var configuredVehicleId = ReadString(config, "Runtime:TelemetrySummary:VehicleId", "hydronom-main");
-
-        var vehicleId =
-            activeVehicleContext?.HasProfile == true &&
-            !string.IsNullOrWhiteSpace(activeVehicleContext.VehicleId)
-                ? activeVehicleContext.VehicleId
-                : configuredVehicleId;
-        var frameId = ReadString(config, "Runtime:TelemetrySummary:FrameId", "map");
+        var frameId = ReadString(config, "Runtime:TelemetrySummary:FrameId", SimulationControlSnapshot.FrameId);
+        if (!string.Equals(frameId, SimulationControlSnapshot.FrameId, StringComparison.Ordinal))
+            throw new InvalidOperationException("Simulation diagnostic frame must be map until frame transforms are implemented.");
 
         var everyTicks = ReadInt(config, "Runtime:TelemetrySummary:Every", 10);
         if (everyTicks <= 0)
@@ -260,11 +244,9 @@ partial class Program
             logEveryTicks: logEveryTicks
         );
 
-        runtime.PublishTruthFromVehicleState(initialState, tickIndex: 0);
-
         Console.WriteLine(
             "[RT-TEL] Enabled Ã¢â€ â€™ " +
-            $"runtimeId={runtimeId} vehicleId={vehicleId} vehicleSource={(activeVehicleContext?.HasProfile == true ? "activeVehicleProfile" : "config")} every={everyTicks} ticks " +
+            $"runtimeId={runtimeId} vehicleId={vehicleId} vehicleSource=control-state every={everyTicks} ticks " +
             $"estimator={estimator.Name} " +
             $"sensors=imu:{sensorOptions.EnableImu},gps:{sensorOptions.EnableGps},depth:{sensorOptions.EnableDepth},lidar:{sensorOptions.EnableLidar},camera:{sensorOptions.EnableCamera} " +
             $"worldModel={(runtimeWorldModel is null ? "none" : "shared")}"
@@ -302,7 +284,7 @@ partial class Program
     private static async Task TryTickRuntimeTelemetryPipelineAsync(
         RuntimeTelemetryRuntime? telemetryRuntime,
         RuntimeOptions runtime,
-        VehicleState state,
+        SimulationControlSnapshot? committed,
         long tickIndex,
         CancellationToken cancellationToken)
     {
@@ -318,7 +300,9 @@ partial class Program
 
         try
         {
-            telemetryRuntime.PublishTruthFromVehicleState(state, tickIndex);
+            // A paused loop or external pose must not manufacture fresh simulated sensor data.
+            if (committed is not { } snapshot || !telemetryRuntime.TryPublishSimulationTruth(snapshot))
+                return;
 
             var result = await telemetryRuntime.Pipeline
                 .TickAsync(cancellationToken)
