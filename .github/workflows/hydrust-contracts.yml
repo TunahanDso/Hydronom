@@ -1,0 +1,32 @@
+name: HydRust contracts
+on:
+  push:
+    branches: [main, 'development/hydrust-*']
+  pull_request:
+    paths:
+      - 'hydrust/**'
+      - 'src/Hydronom.Core/**'
+      - 'src/Hydronom.Runtime/**'
+      - 'tests/Hydronom.HydRust.ContractSmokeTest/**'
+      - '.github/workflows/hydrust-contracts.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --target armv7r-none-eabi
+      - run: cargo +stable test --manifest-path hydrust/Cargo.toml --locked
+      - run: cargo +stable run --manifest-path hydrust/Cargo.toml --example host_link --locked
+      - run: cargo +stable check --manifest-path hydrust/Cargo.toml --target armv7r-none-eabi --locked
+  dotnet:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet run --project tests/Hydronom.HydRust.ContractSmokeTest
+      - run: dotnet build src/Hydronom.Runtime/Hydronom.Runtime.csproj --configuration Release

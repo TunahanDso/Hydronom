@@ -52,15 +52,10 @@ partial class Program
         Console.WriteLine(vehicleProfileBinding.BuildSummary());
         var runtimeWorldModel = new RuntimeWorldModel();
 
-        Process? pythonProc = null;
+        // Python sensor hub retired: do not launch archived code.
         if (ReadBool(config, "Python:AutoStart", false))
-        {
-            pythonProc = MaybeStartPythonSensorHub(config);
-        }
-        else
-        {
-            Console.WriteLine("[PY] Python sensor hub auto-start devre dÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â±ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¸ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â± veya belirtilmedi.");
-        }
+            throw new InvalidOperationException("Python sensor hub is archived. Use the C# sensor runtime.");
+        Process? pythonProc = null; // Kept until the legacy shutdown signature is retired.
 
         var analysisImpl = CreateAnalysisModule(config);
         IAnalysisModule analysis = analysisImpl;
