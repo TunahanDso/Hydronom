@@ -24,10 +24,9 @@ var scenarioPath = Path.GetFullPath(
         "..",
         "..",
         "..",
-        "src",
-        "Hydronom.Runtime",
-        "Scenarios",
-        "Samples",
+        "tests",
+        "Hydronom.Runtime.ScenarioSmokeTest",
+        "Fixtures",
         "teknofest_2026_parkur_1_point_tracking.json"));
 
 Console.WriteLine($"Legacy scenario path: {scenarioPath}");
@@ -305,7 +304,7 @@ static async Task RunRuntimeScenarioControllerScenarioIdPackageSmokeTest(string 
 
 static async Task RunRuntimeScenarioControllerSlalomUTurnPackageSmokeTest()
 {
-    const string scenarioId = "teknofest_2026_parkur_1_point_tracking";
+    const string scenarioId = "teknofest_2026_parkur_s_slalom_uturn";
 
     var config = BuildRuntimeScenarioControllerConfig(scenarioId);
     var taskManager = new InMemoryScenarioTaskManager();

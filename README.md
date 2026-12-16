@@ -334,6 +334,7 @@ Her tutarlı güncelleme grubu, kaynak değişikliğiyle beraber [iki dilli geli
 | [0011](archive/development/0011-2026-12-16-telemetry-contract-regression.md) | Hareket telemetrisi ve sağlık özeti ayrımını regresyonla koruma |
 | [0012](archive/development/0012-2026-12-16-cleanup-acceptance.md) | PR #9 temizlik kabulü; Windows/Linux, Rust ve web CI; main birleşimi |
 | [0013](archive/development/0013-2026-12-16-smoke-inventory.md) | Derleyici uyarıları ve 34 smoke projesi için otomatik envanter |
+| [0014](archive/development/0014-2026-12-16-smoke-contract-findings.md) | İlk geniş testte ortaya çıkan üç eski sözleşmenin düzeltilmesi |
 
 Her rapor: **tarih ve temel commit · neden · alternatifler · değişen dosyalar · mimari etkiler · kesin test komutları ve sonuçları · çalıştırılmayan kontroller · risk · geri dönüş · kabul edilen görevler · sonraki görev.**
 

@@ -22,10 +22,9 @@ var scenarioPath = Path.GetFullPath(
         "..",
         "..",
         "..",
-        "src",
-        "Hydronom.Runtime",
-        "Scenarios",
-        "Samples",
+        "tests",
+        "Hydronom.Runtime.ScenarioSmokeTest",
+        "Fixtures",
         "teknofest_2026_parkur_1_point_tracking.json"));
 
 Console.WriteLine($"Scenario path: {scenarioPath}");
