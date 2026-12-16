@@ -93,7 +93,7 @@ Ayrıntı: [ARCHITECTURE.md](ARCHITECTURE.md) · [HydRust](hydrust/README.md) ·
 
 [0022](archive/development/0022-2026-12-16-runtime-mode-boundary.md) ile ana Runtime executable yalnız açıkça seçilmiş `Simulation:Mode=Sim` modunda çalışacak biçimde sınırlandırıldı; Real, Hybrid, Replay ve eksik/bilinmeyen modlar reddedilir. Bağımsız replay araçları korunur. CI kabulü [0023](archive/development/0023-2026-12-16-runtime-mode-boundary-acceptance.md) ile tamamlandı.
 
-**Doğrulama sınırı:** Son kabul edilen kod `690ccb3d95074a204f94b6d2607ab747dfffd61a`, [PR #16](https://github.com/TunahanDso/Hydronom/pull/16) ile main'e `2a65f24c0b91a6619c8c3da1cd62b3a7d54b83ee` olarak alındı. [0029](archive/development/0029-2026-12-17-simulation-control-state-acceptance.md) test ve merge ağaçlarını doğrular. Önceki hareket kabulü [0027](archive/development/0027-2026-12-16-movement-acceptance.md). Önceki TCP kabulü [0019](archive/development/0019-2026-12-16-bounded-tcp-transport-acceptance.md). Önceki kabuller [0017](archive/development/0017-2026-12-16-runtime-lifetime-acceptance.md), [0015](archive/development/0015-2026-12-16-smoke-suite-acceptance.md), [0012](archive/development/0012-2026-12-16-cleanup-acceptance.md) ve [0005](archive/development/0005-2026-12-16-foundation-acceptance.md). README yol haritası, mevcut kodda yeni yetenek oluşturmaz.
+**Doğrulama sınırı:** Son kabul edilen kod `dae46fff59a580c9515082aaef5650c5c73604db`, [PR #17](https://github.com/TunahanDso/Hydronom/pull/17) ile main'e `6daeaffe55194703cb3ea241fe9d4f138f20f258` olarak alındı. [0031](archive/development/0031-2026-12-17-simulation-actuation-gate-acceptance.md) test ve merge ağaçlarını doğrular. Önceki durum sahipliği kabulü [0029](archive/development/0029-2026-12-17-simulation-control-state-acceptance.md). Önceki hareket kabulü [0027](archive/development/0027-2026-12-16-movement-acceptance.md). Önceki TCP kabulü [0019](archive/development/0019-2026-12-16-bounded-tcp-transport-acceptance.md). Önceki kabuller [0017](archive/development/0017-2026-12-16-runtime-lifetime-acceptance.md), [0015](archive/development/0015-2026-12-16-smoke-suite-acceptance.md), [0012](archive/development/0012-2026-12-16-cleanup-acceptance.md) ve [0005](archive/development/0005-2026-12-16-foundation-acceptance.md). README yol haritası, mevcut kodda yeni yetenek oluşturmaz.
 
 | Doğrulama | Son kayıt |
 |---|---|
@@ -115,7 +115,7 @@ Ayrıntı: [ARCHITECTURE.md](ARCHITECTURE.md) · [HydRust](hydrust/README.md) ·
 | Canlı HydRust–Runtime taşıma, Jetson BSP, HIL | ⬜ Bekliyor |
 | Fiziksel sensörler, çıkışlar, zamanlama ve saha kabulü | ⬜ Bekliyor |
 
-CI kanıtı: [Foundation and Studio](https://github.com/TunahanDso/Hydronom/actions/runs/49906638882) · [HydRust contracts](https://github.com/TunahanDso/Hydronom/actions/runs/49906638762).
+CI kanıtı: [Foundation and Studio](https://github.com/TunahanDso/Hydronom/actions/runs/49909050812) · [HydRust contracts](https://github.com/TunahanDso/Hydronom/actions/runs/49909050901).
 
 **Şu anda gerçek bir araca bağlanmaya hazır bir ürün veya güvenlik sertifikalı denetleyici değildir.** Studio yerel ve salt okunurdur. Gateway kimlik doğrulamasına sahip değildir; güvenilmeyen ağlara açılmamalıdır. HR/1 CRC hata tespiti sağlar, kimlik doğrulaması sağlamaz. HR/1'de aktüatör komut mesajı henüz yoktur.
 
@@ -277,7 +277,7 @@ Bu bölüm tek yetkili geliştirme kontrol listemizdir. İş kimlikleri ve kabul
 
 ## Bir sonraki güncelleme nasıl ilerleyecek?
 
-1. **M01.04–M01.05** gerçek Runtime akışını ve kalan gömülü sınırını denetle; envanter ve 44 proje grafiği güncel; TCP taşıma sınırları kabul edildi; Sim dışı ana executable modlarının startup reddi kabul edildi; ham aday ve eşzamanlı kayıt kontrolleri [0025](archive/development/0025-2026-12-16-state-authority-acceptance.md) ile kabul edildi. [0026](archive/development/0026-2026-12-16-movement-provenance.md) hareket kaynağı ve zamanını Gateway'e taşır. [0027](archive/development/0027-2026-12-16-movement-acceptance.md) ile kabul edildi. Sim kontrol durumunun tek yazarlı sahipliği [0028](archive/development/0028-2026-12-17-simulation-control-state.md) ile ayrıştırıldı ve [0029](archive/development/0029-2026-12-17-simulation-control-state-acceptance.md) ile CI kabulü tamamlandı; tanısal füzyon ayrı kalır. Scheduler/limiter/aktüatör son yetki kapısı [0030](archive/development/0030-2026-12-17-simulation-actuation-gate.md) ile ayrıştırılıyor; CI bekleniyor.
+1. **M01.04–M01.05** gerçek Runtime akışını ve kalan gömülü sınırını denetle; envanter ve 44 proje grafiği güncel; TCP taşıma sınırları kabul edildi; Sim dışı ana executable modlarının startup reddi kabul edildi; ham aday ve eşzamanlı kayıt kontrolleri [0025](archive/development/0025-2026-12-16-state-authority-acceptance.md) ile kabul edildi. [0026](archive/development/0026-2026-12-16-movement-provenance.md) hareket kaynağı ve zamanını Gateway'e taşır. [0027](archive/development/0027-2026-12-16-movement-acceptance.md) ile kabul edildi. Sim kontrol durumunun tek yazarlı sahipliği [0028](archive/development/0028-2026-12-17-simulation-control-state.md) ile ayrıştırıldı ve [0029](archive/development/0029-2026-12-17-simulation-control-state-acceptance.md) ile CI kabulü tamamlandı; tanısal füzyon ayrı kalır. Scheduler/limiter/aktüatör son yetki kapısı [0030](archive/development/0030-2026-12-17-simulation-actuation-gate.md) ile ayrıştırıldı ve [0031](archive/development/0031-2026-12-17-simulation-actuation-gate-acceptance.md) ile CI kabul edildi. Sırada upstream sensor/analysis/intent geçerliliği ve görev komut otoritesi.
 2. **M01.06–M01.08** kalan kod/konfigürasyon borçlarını ve test sonuçlarını kaydet.
 3. Açık bulguları önceliklendir; küçük ve geri alınabilir değişiklikler tasarla.
 4. İlgili otomatik testleri ekle ve tam kabul testini çalıştır.
@@ -362,7 +362,9 @@ Her tutarlı güncelleme grubu, kaynak değişikliğiyle beraber [iki dilli geli
 
 | [0029](archive/development/0029-2026-12-17-simulation-control-state-acceptance.md) | PR #16 durum sahipliği kabulü; Windows/Linux, HydRust ve web başarılı |
 
-| [0030](archive/development/0030-2026-12-17-simulation-actuation-gate.md) | Sim kontrol komutu yetki kapısı ve doğrudan nötrleme; CI bekleniyor |
+| [0030](archive/development/0030-2026-12-17-simulation-actuation-gate.md) | Sim kontrol komutu yetki kapısı ve doğrudan nötrleme |
+
+| [0031](archive/development/0031-2026-12-17-simulation-actuation-gate-acceptance.md) | PR #17 aktüasyon kapısı kabulü; Windows/Linux, HydRust ve web başarılı |
 
 Her rapor: **tarih ve temel commit · neden · alternatifler · değişen dosyalar · mimari etkiler · kesin test komutları ve sonuçları · çalıştırılmayan kontroller · risk · geri dönüş · kabul edilen görevler · sonraki görev.**
 
@@ -381,7 +383,7 @@ Hydronom is an independent civilian, platform-neutral autonomy research stack. C
 
 **Accepted (M00):** structural cleanup, no_std Rust foundation, bounded HR/1 codec and link supervision, cross-language contract smoke test, read-only Studio/Gateway status, Windows/Linux Release builds and live local HTTP checks. No physical board, firmware, HIL, graphical desktop session or certification is claimed.
 
-**Current (M01):** module inventory and declared project graph recorded; retired device-specific serial and Python ingress removed; Runtime lifetime and bounded TCP transport accepted; simulation-only executable boundary accepted (0023); raw candidate validation and atomic submission passed CI (0025). Movement provenance through Gateway passed CI (0027). Simulation control state ownership accepted (0029); diagnostic fusion remains separate. The final simulation actuation authority gate is under review (0030, CI pending). **Upcoming:** shared contracts and simulation/physical separation (M02); portable HydRust host and target adapters (M03); authorization and safety gates (M04); sensing and estimation (M05); digital twin, missions and control (M06); Studio operations (M07); hardware/HIL and portability (M08); fleet/AI and deployment maturity (M09).
+**Current (M01):** module inventory and declared project graph recorded; retired device-specific serial and Python ingress removed; Runtime lifetime and bounded TCP transport accepted; simulation-only executable boundary accepted (0023); raw candidate validation and atomic submission passed CI (0025). Movement provenance through Gateway passed CI (0027). Simulation control state ownership accepted (0029); diagnostic fusion remains separate. The final simulation actuation authority gate passed CI (0031). Next: upstream sensor/analysis/intent validity and task command authority. **Upcoming:** shared contracts and simulation/physical separation (M02); portable HydRust host and target adapters (M03); authorization and safety gates (M04); sensing and estimation (M05); digital twin, missions and control (M06); Studio operations (M07); hardware/HIL and portability (M08); fleet/AI and deployment maturity (M09).
 
 The Turkish checklist above is the single canonical backlog: task IDs, milestone dependencies and acceptance evidence govern completion. English and Turkish development records preserve the decision, implementation, test evidence, limitations and next step of every increment. An item is never complete solely because corresponding files exist.
 
