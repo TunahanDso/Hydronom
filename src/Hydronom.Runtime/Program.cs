@@ -6,6 +6,7 @@ using Hydronom.Runtime.Planning;
 using Hydronom.Runtime.Lifecycle;
 using Hydronom.Runtime.Actuators;
 using Hydronom.Runtime.Control;
+using Hydronom.Runtime.Tasks;
 using Hydronom.AI.Orchestration;
 using Hydronom.Core.Control;
 using Hydronom.Core.Domain;
@@ -61,7 +62,7 @@ partial class Program
         var decision = CreateDecisionModule(config);
         var controlModule = new PlatformControlModule();
 
-        ITaskManager tasks = CreateTaskManager(config);
+        var tasks = new RuntimeTaskAuthority(CreateTaskManager(config));
 
         var planningHost = new RuntimePlanningHost(
             config,
@@ -227,7 +228,7 @@ partial class Program
 
         SimulationActuationResult ApplyControlGate(bool due, double dt)
         {
-            var result = cmdSrv.WithControlAuthority(authority =>
+            var result = cmdSrv.WithControlAuthority(authority => tasks.WithAuthority((taskRevision, hasTask) =>
             {
                 var md = authority.ManualDrive;
                 var manual = new DecisionCommand(
@@ -237,12 +238,13 @@ partial class Program
                 if (invertRudder) manual = manual with { Tz = -manual.Tz };
                 long nowTick = Stopwatch.GetTimestamp();
                 DateTime nowUtc = DateTime.UtcNow;
-                bool autoUsable = autoIntentTick > 0 && latestPerception.Evidence is { } latest &&
+                bool autoUsable = hasTask && autoIntentTick > 0 && latestPerception.Evidence is { } latest &&
+                    latest.TaskRevision == taskRevision &&
                     automaticEvidence is { } outputEvidence && outputEvidence.CanSupport(latest, nowUtc, nowTick) &&
                     analysisCache.Snapshot().CanSupport(latestPerception, nowUtc, nowTick);
                 return actuationGate.Tick(authority, controlState.Current, autoUsable ? automaticCandidate : null, manual,
-                    nowTick, nowUtc, dt, due);
-            });
+                    nowTick, nowUtc, dt, due, taskRevision);
+            }));
             lastControlMode = result.Mode;
             lastDesiredCommand = result.Desired;
             lastLimitReport = result.LimitReport;
@@ -294,9 +296,10 @@ partial class Program
             {
                 try
                 {
-                    var snapshot = planningHost.Tick(
-                        state,
-                        DateTime.UtcNow);
+                    var taskSnapshot = tasks.Snapshot();
+                    var snapshot = planningHost.Tick(state, DateTime.UtcNow,
+                        taskSnapshot.HasActiveTask ? taskSnapshot.Task : null)
+                        with { TaskRevision = taskSnapshot.Revision };
 
                     planningCache.Update(snapshot);
 
@@ -333,12 +336,6 @@ partial class Program
 
                 if (authority.EmergencyStop)
                 {
-                    if (!loopState.EstopTaskCleared)
-                    {
-                        tasks.ClearTask();
-                        loopState.EstopTaskCleared = true;
-                    }
-
                     var report = AdvancedDecisionReport.Empty with
                     {
                         Reason = "ESTOP_INTENT"
@@ -368,8 +365,6 @@ partial class Program
 
                 if (authority.ManualMode)
                 {
-                    loopState.EstopTaskCleared = false;
-
                     var reason = !authority.Armed ? "DISARMED" :
                         SimulationActuationGate.Fresh(authority.HeartbeatTick, nowTick, heartbeatTimeoutMs) &&
                         SimulationActuationGate.Fresh(authority.ManualTick, nowTick, manualCommandTimeoutMs)
@@ -402,8 +397,6 @@ partial class Program
                     return RuntimeModuleTickResult.Ok(reason, producedOutput: true);
                 }
 
-                loopState.EstopTaskCleared = false;
-
                 if (!authority.Armed)
                 {
                     var report = AdvancedDecisionReport.Empty with
@@ -431,12 +424,20 @@ partial class Program
                 }
 
                 var insights = analysisSnapshot.Insights;
-                tasks.Update(insights, state);
+                if (analysisSnapshot.Evidence is not { } taskEvidence ||
+                    !tasks.TryUpdate(taskEvidence.TaskRevision, insights, state, out var taskSnapshot) ||
+                    !taskSnapshot.HasActiveTask || taskSnapshot.Revision != taskEvidence.TaskRevision ||
+                    lastGeometrySnapshot.TaskRevision != taskSnapshot.Revision)
+                {
+                    lastDecisionReport = AdvancedDecisionReport.Empty with { Reason = "TASK_AUTHORITY_UNAVAILABLE" };
+                    intentCache.Update(ControlIntent.Idle, lastDecisionReport, DateTime.UtcNow);
+                    return RuntimeModuleTickResult.Warn("TASK_AUTHORITY_UNAVAILABLE");
+                }
 
                 if (decision is AdvancedDecision advancedDecision)
                 {
-                    var taskForDecision = tasks.CurrentTask;
-                    var planningSnapshot = planningCache.Snapshot();
+                    var taskForDecision = taskSnapshot.Task;
+                    var planningSnapshot = planningCache.SnapshotForTask(taskSnapshot.Revision);
                     var geometrySnapshot = lastGeometrySnapshot.Sanitized();
 
                     var planningRiskScore = ComputePlanningRiskScore(planningSnapshot);
@@ -538,7 +539,7 @@ partial class Program
                                 $"traj={planningSnapshot.Trajectory.Summary}");
                     }
                     else if (ShouldBindPlanReferenceToIntent(
-                                 tasks.CurrentTask,
+                                 taskForDecision,
                                  planningSnapshot,
                                  geometrySnapshot,
                                  finalRiskScore,
@@ -694,10 +695,11 @@ partial class Program
                 if (authority.ManualMode || authority.EmergencyStop || !authority.Armed)
                     return RuntimeModuleTickResult.Ok("CONTROL_NOT_AUTHORIZED");
 
+                var taskSnapshot = tasks.Snapshot();
                 var intentSnapshot = intentCache.Snapshot();
                 long nowTick = Stopwatch.GetTimestamp();
-                if (!intentSnapshot.HasValue || !PerceptionValidation.ValidIntent(intentSnapshot.Intent) ||
-                    autoIntentEvidence is not { } evidence || latestPerception.Evidence is not { } latest ||
+                if (!taskSnapshot.HasActiveTask || !intentSnapshot.HasValue || !PerceptionValidation.ValidIntent(intentSnapshot.Intent) ||
+                    autoIntentEvidence is not { } evidence || evidence.TaskRevision != taskSnapshot.Revision || latestPerception.Evidence is not { } latest ||
                     !evidence.CanSupport(latest, DateTime.UtcNow, nowTick) || autoIntentEpoch != authority.Epoch ||
                     !SimulationActuationGate.Fresh(autoIntentTick, nowTick, SimulationActuationGate.MaxControlAgeMs) ||
                     !double.IsFinite(context.DtSeconds) || context.DtSeconds <= 0 || context.DtSeconds > 0.25)
@@ -706,7 +708,7 @@ partial class Program
                 controlModule.SetCapabilityProfile(controlCapability);
                 var controlOutput = controlModule.Update(intentSnapshot.Intent, state, context.DtSeconds);
                 automaticCandidate = new AutomaticControlCandidate(
-                    controlOutput.Command, authority.Epoch, autoIntentTick, nowTick);
+                    controlOutput.Command, authority.Epoch, autoIntentTick, nowTick, evidence.TaskRevision);
                 automaticEvidence = evidence;
 
                 return RuntimeModuleTickResult.Ok("CONTROL_OUTPUT_UPDATED", producedOutput: true);

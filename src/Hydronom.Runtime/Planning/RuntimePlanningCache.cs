@@ -23,8 +23,7 @@ public sealed class RuntimePlanningCache
 
             _snapshot = (snapshot ?? RuntimePlanningSnapshot.Empty) with
             {
-                Version = _version,
-                TimestampUtc = DateTime.UtcNow
+                Version = _version
             };
 
             _snapshot = _snapshot.Sanitized();
@@ -47,6 +46,13 @@ public sealed class RuntimePlanningCache
                 Error = string.IsNullOrWhiteSpace(error) ? "Unknown planning error." : error.Trim()
             };
         }
+    }
+
+    public RuntimePlanningSnapshot SnapshotForTask(long revision)
+    {
+        lock (_gate)
+            return _snapshot.TaskRevision == revision ? _snapshot :
+                RuntimePlanningSnapshot.Empty with { Summary = "PLAN_TASK_REVISION_MISMATCH" };
     }
 
     public RuntimePlanningSnapshot Snapshot()

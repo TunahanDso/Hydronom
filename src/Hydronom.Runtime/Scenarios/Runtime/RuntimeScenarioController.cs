@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Hydronom.Core.Domain;
 using Hydronom.Core.Interfaces;
 using Hydronom.Core.Scenarios.Models;
+using Hydronom.Core.Scenarios.Loading;
 using Hydronom.Runtime.Scenarios.Mission;
 using Hydronom.Runtime.Vehicles;
 using Hydronom.Runtime.World.Runtime;
@@ -23,6 +24,8 @@ public sealed partial class RuntimeScenarioController
     private readonly RuntimeWorldModel? _runtimeWorld;
     private readonly ActiveVehicleContext? _activeVehicleContext;
     private readonly object _gate = new();
+    private readonly IScenarioLoader _loader;
+    private long _startRevision;
 
     private RuntimeScenarioExecutionHost? _host;
     private RuntimeScenarioSession? _session;
@@ -39,8 +42,10 @@ public sealed partial class RuntimeScenarioController
         IConfiguration config,
         ITaskManager taskManager,
         RuntimeWorldModel? runtimeWorld = null,
-        ActiveVehicleContext? activeVehicleContext = null)
+        ActiveVehicleContext? activeVehicleContext = null,
+        IScenarioLoader? scenarioLoader = null)
     {
+        _loader = scenarioLoader ?? new ScenarioLoader();
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _taskManager = taskManager ?? throw new ArgumentNullException(nameof(taskManager));
         _runtimeWorld = runtimeWorld;
@@ -64,7 +69,7 @@ public sealed partial class RuntimeScenarioController
         VehicleState initialState,
         CancellationToken cancellationToken = default)
     {
-        _lastState = initialState;
+        lock (_gate) _lastState = initialState;
 
         if (!ReadBool("ScenarioRuntime:Enabled", false))
             return GetSnapshot("Scenario runtime auto-start disabled.");
@@ -82,13 +87,21 @@ public sealed partial class RuntimeScenarioController
         string requestedBy = "command",
         CancellationToken cancellationToken = default)
     {
+        long request;
+        lock (_gate)
+        {
+            if (_session?.State is RuntimeScenarioSessionState.Running or RuntimeScenarioSessionState.Paused)
+                return StartResultUnsafe("Scenario already running.", false);
+            request = _startRevision = checked(_startRevision + 1);
+        }
         var resolvedPath = ResolveScenarioPath(scenarioPath);
 
         if (!ScenarioPathExists(resolvedPath))
-            return GetSnapshot($"Scenario file/package not found: {resolvedPath}");
+        {
+            lock (_gate) return StartResultUnsafe($"Scenario file/package not found: {resolvedPath}", false);
+        }
 
-        var loader = new ScenarioLoader();
-        var scenario = await loader.LoadAsync(resolvedPath).ConfigureAwait(false);
+        var scenario = await _loader.LoadAsync(resolvedPath, cancellationToken).ConfigureAwait(false);
 
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -96,7 +109,9 @@ public sealed partial class RuntimeScenarioController
         var plan = adapter.BuildPlan(scenario);
 
         if (!plan.HasTargets)
-            return GetSnapshot($"Scenario has no mission targets: {scenario.Id}");
+        {
+            lock (_gate) return StartResultUnsafe($"Scenario has no mission targets: {scenario.Id}", false);
+        }
 
         var options = ReadOptions();
         var session = new RuntimeScenarioSession(plan);
@@ -108,11 +123,15 @@ public sealed partial class RuntimeScenarioController
             adapter);
 
         RuntimeScenarioTickResult startResult;
+        RuntimeScenarioSnapshot accepted;
 
         lock (_gate)
         {
-            if (_session?.State == RuntimeScenarioSessionState.Running)
-                return GetSnapshotUnsafe("Scenario already running.");
+            cancellationToken.ThrowIfCancellationRequested();
+            if (request != _startRevision)
+                return StartResultUnsafe("Scenario start superseded.", false);
+            if (_session?.State is RuntimeScenarioSessionState.Running or RuntimeScenarioSessionState.Paused)
+                return StartResultUnsafe("Scenario already running.", false);
 
             _scenario = scenario;
             _plan = plan;
@@ -126,6 +145,7 @@ public sealed partial class RuntimeScenarioController
             _lastTick = startResult;
 
             UpdateRuntimeWorldModelUnsafe();
+            accepted = StartResultUnsafe("Scenario started.", true);
         }
 
         Console.WriteLine(
@@ -139,7 +159,14 @@ public sealed partial class RuntimeScenarioController
             $"appliedTask={startResult.AppliedNewTask}"
         );
 
-        return GetSnapshot("Scenario started.");
+        return accepted;
+    }
+
+    private RuntimeScenarioSnapshot StartResultUnsafe(string message, bool accepted)
+    {
+        var snapshot = GetSnapshotUnsafe(message);
+        snapshot.StartAccepted = accepted;
+        return snapshot;
     }
 
     public RuntimeScenarioSnapshot StopScenario(string reason = "Stopped by command.")
@@ -149,13 +176,16 @@ public sealed partial class RuntimeScenarioController
 
         lock (_gate)
         {
+            _startRevision = checked(_startRevision + 1);
             host = _host;
             session = _session;
 
             if (host is null || session is null)
             {
                 _scenario = null;
-                _taskManager.ClearTask();
+                if (_taskManager.CurrentTask is { CompletionAuthority: TaskCompletionAuthority.ExternalScenario } task &&
+                    _plan?.ScenarioId == task.ExternalOwnerId)
+                    _taskManager.ClearTask();
                 ClearRuntimeWorldUnsafe();
                 return GetSnapshotUnsafe("No active scenario.");
             }
@@ -184,21 +214,15 @@ public sealed partial class RuntimeScenarioController
 
     public RuntimeScenarioTickResult? Tick(VehicleState state, long tickIndex)
     {
-        RuntimeScenarioExecutionHost? host;
+        RuntimeScenarioTickResult tick;
 
         lock (_gate)
         {
             _lastState = state;
-            host = _host;
-        }
+            if (_host is null)
+                return null;
+            tick = _host.Tick(state);
 
-        if (host is null)
-            return null;
-
-        var tick = host.Tick(state);
-
-        lock (_gate)
-        {
             _lastTick = tick;
 
             if (tick.SessionState is RuntimeScenarioSessionState.Completed or
@@ -400,6 +424,9 @@ public sealed partial class RuntimeScenarioController
             return false;
 
         return
+            task.CompletionAuthority == TaskCompletionAuthority.ExternalScenario &&
+            string.Equals(task.ExternalOwnerId, target.ScenarioId, StringComparison.Ordinal) &&
+            string.Equals(task.ExternalObjectiveId, target.ObjectiveId, StringComparison.Ordinal) &&
             Math.Abs(taskTarget.X - target.Target.X) <= 0.0001 &&
             Math.Abs(taskTarget.Y - target.Target.Y) <= 0.0001 &&
             Math.Abs(taskTarget.Z - target.Target.Z) <= 0.0001;

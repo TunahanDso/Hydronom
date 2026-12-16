@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using Hydronom.Runtime.Control;
+using Hydronom.Runtime.Tasks;
 using Hydronom.Runtime.StateRuntime;
 using System.Linq;
 using Hydronom.Core.Domain;
@@ -26,6 +27,8 @@ partial class Program
         bool logVerbose,
         bool externalApplied)
     {
+        var taskSnapshot = (tasks as RuntimeTaskAuthority)?.Snapshot();
+        var taskForFrame = taskSnapshot is { } snapshot ? snapshot.Task : tasks.CurrentTask;
         bool hasFreshFrame = frameSource.TryGetLatestFrame(out var latestFrame) && latestFrame is not null;
         var tcp = frameSource as TcpJsonFrameSource;
         bool externalRequired = tcp?.HasEverReceivedFrame == true;
@@ -33,12 +36,12 @@ partial class Program
 
         if (runtimeWorldModel is null ||
             !PerceptionValidation.TryEvidence(committed, hasFreshFrame ? latestFrame : null, externalRequired,
-                externalMaxAgeMs, DateTime.UtcNow, Stopwatch.GetTimestamp(), out var evidence))
+                externalMaxAgeMs, DateTime.UtcNow, Stopwatch.GetTimestamp(), out var evidence, taskSnapshot?.Revision ?? -1))
             return RuntimePerceptionSnapshot.Unavailable("PERCEPTION_SOURCE_UNAVAILABLE");
 
         var state = committed.State;
         Vec2? target2D = null;
-        if (tasks.CurrentTask?.Target is Vec3 tg3Target)
+        if (taskForFrame?.Target is Vec3 tg3Target)
         {
             if (!double.IsFinite(tg3Target.X) || !double.IsFinite(tg3Target.Y) || !double.IsFinite(tg3Target.Z))
                 return RuntimePerceptionSnapshot.Unavailable("INVALID_TASK_TARGET");
@@ -77,7 +80,7 @@ partial class Program
 
         if (devMode && logVerbose)
         {
-            string targetText = tasks.CurrentTask?.Target is Vec3 tg3Log
+            string targetText = taskForFrame?.Target is Vec3 tg3Log
                 ? $"({tg3Log.X:F1},{tg3Log.Y:F1},{tg3Log.Z:F1})"
                 : "none";
 
@@ -235,7 +238,9 @@ partial class Program
         var taskInfoInline = DescribeTaskInline(tasks.CurrentTask);
 
         AdvancedTaskReport taskReport = AdvancedTaskReport.Empty;
-        if (tasks is AdvancedTaskManager advancedTaskManager)
+        if (tasks is RuntimeTaskAuthority authority)
+            taskReport = authority.LastReport;
+        else if (tasks is AdvancedTaskManager advancedTaskManager)
             taskReport = advancedTaskManager.LastReport;
 
         return new TargetTelemetrySnapshot(
