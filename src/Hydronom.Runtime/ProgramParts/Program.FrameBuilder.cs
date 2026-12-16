@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using Hydronom.Runtime.Control;
+using Hydronom.Runtime.StateRuntime;
 using System.Linq;
 using Hydronom.Core.Domain;
 using Hydronom.Core.Interfaces;
@@ -13,36 +16,34 @@ partial class Program
     private const double RuntimeWorldObstacleMinRadiusMeters = 0.25;
     private const double RuntimeWorldObstacleMergeDistanceMeters = 0.35;
 
-    /// <summary>
-    /// Runtime döngüsünde kullanılacak frame bilgisini üretir.
-    ///
-    /// İlke:
-    /// - Öncelik varsa IFrameSource üzerinden gelen fresh obstacle bilgisindedir.
-    /// - C# Primary / scenario simülasyonunda RuntimeWorldModel içindeki aktif engeller de frame'e eklenir.
-    /// - Position ve heading runtime'ın güncel VehicleState değerinden alınır.
-    /// - Target, aktif task hedefinden 2D izdüşüm olarak frame'e eklenir.
-    ///
-    /// Not:
-    /// - Bu köprü özellikle Parkur-2 için gereklidir.
-    /// - Sim LiDAR/world tarafı OK görünse bile ana analiz döngüsü FusedFrame okuduğu için,
-    ///   world engelleri burada FusedFrame.Obstacles içine aktarılır.
-    /// </summary>
-    private static FusedFrame BuildRuntimeFrame(
+    /// <summary>Build the simulation observation without treating an expired external feed as clear space.</summary>
+    private static RuntimePerceptionSnapshot BuildRuntimeFrame(
         IFrameSource frameSource,
-        VehicleState state,
+        SimulationControlSnapshot committed,
         ITaskManager tasks,
         RuntimeWorldModel? runtimeWorldModel,
         bool devMode,
         bool logVerbose,
-        bool externalApplied,
-        out bool hasFreshFrame,
-        out FusedFrame? latestFrame)
+        bool externalApplied)
     {
-        hasFreshFrame = frameSource.TryGetLatestFrame(out latestFrame) && latestFrame is not null;
+        bool hasFreshFrame = frameSource.TryGetLatestFrame(out var latestFrame) && latestFrame is not null;
+        var tcp = frameSource as TcpJsonFrameSource;
+        bool externalRequired = tcp?.HasEverReceivedFrame == true;
+        double externalMaxAgeMs = tcp?.FreshnessWindow.TotalMilliseconds ?? SimulationActuationGate.MaxControlAgeMs;
 
+        if (runtimeWorldModel is null ||
+            !PerceptionValidation.TryEvidence(committed, hasFreshFrame ? latestFrame : null, externalRequired,
+                externalMaxAgeMs, DateTime.UtcNow, Stopwatch.GetTimestamp(), out var evidence))
+            return RuntimePerceptionSnapshot.Unavailable("PERCEPTION_SOURCE_UNAVAILABLE");
+
+        var state = committed.State;
         Vec2? target2D = null;
         if (tasks.CurrentTask?.Target is Vec3 tg3Target)
+        {
+            if (!double.IsFinite(tg3Target.X) || !double.IsFinite(tg3Target.Y) || !double.IsFinite(tg3Target.Z))
+                return RuntimePerceptionSnapshot.Unavailable("INVALID_TASK_TARGET");
             target2D = new Vec2(tg3Target.X, tg3Target.Y);
+        }
 
         var obstacles = new List<Obstacle>();
 
@@ -56,19 +57,21 @@ partial class Program
             state,
             obstacles);
 
+        if (runtimeWorldObstacleCount < 0)
+            return RuntimePerceptionSnapshot.Unavailable("INVALID_WORLD_OBSERVATION");
+
         obstacles = DeduplicateRuntimeFrameObstacles(
             obstacles,
             RuntimeWorldObstacleMergeDistanceMeters);
 
-        var timestampUtc = hasFreshFrame && latestFrame is not null
-            ? latestFrame.TimestampUtc
-            : DateTime.UtcNow;
+        var timestampUtc = evidence.ExternalSampleUtc is { } external && external < evidence.StateSampleUtc
+            ? external : evidence.StateSampleUtc;
 
         var frameToUse = new FusedFrame(
             TimestampUtc: timestampUtc,
             Position: new Vec2(state.Position.X, state.Position.Y),
             HeadingDeg: state.Orientation.YawDeg,
-            Obstacles: obstacles,
+            Obstacles: obstacles.AsReadOnly(),
             Target: target2D
         );
 
@@ -84,7 +87,9 @@ partial class Program
             );
         }
 
-        return frameToUse;
+        return PerceptionValidation.ValidFrame(frameToUse)
+            ? new RuntimePerceptionSnapshot(frameToUse, evidence, "PERCEPTION_READY")
+            : RuntimePerceptionSnapshot.Unavailable("INVALID_ANALYSIS_FRAME");
     }
 
     /// <summary>
@@ -117,8 +122,13 @@ partial class Program
             var dy = obj.Y - vehicleY;
             var distance = Math.Sqrt(dx * dx + dy * dy);
 
-            if (!double.IsFinite(distance) || distance > RuntimeWorldObstacleMaxDistanceMeters)
+            if (!double.IsFinite(distance) || !double.IsFinite(obj.Radius) || !double.IsFinite(obj.Width) ||
+                !double.IsFinite(obj.Height) || obj.Radius < 0 || obj.Width < 0 || obj.Height < 0)
+                return -1;
+            if (distance > RuntimeWorldObstacleMaxDistanceMeters)
                 continue;
+            if (output.Count >= PerceptionValidation.MaxObstacleCount)
+                return -1;
 
             var radius = ResolveRuntimeWorldObstacleRadius(obj.Radius, obj.Width, obj.Height);
 
@@ -182,7 +192,7 @@ partial class Program
 
                 var mergedX = (obstacle.Position.X + existing.Position.X) * 0.5;
                 var mergedY = (obstacle.Position.Y + existing.Position.Y) * 0.5;
-                var mergedRadius = Math.Max(obstacle.RadiusM, existing.RadiusM);
+                var mergedRadius = Math.Max(obstacle.RadiusM, existing.RadiusM) + distance * 0.5;
 
                 result[i] = new Obstacle(
                     Position: new Vec2(mergedX, mergedY),
