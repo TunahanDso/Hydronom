@@ -1,0 +1,172 @@
+[
+  {
+    "project": "tests/Hydronom.AI.GroundStationSmokeTest/Hydronom.AI.GroundStationSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Explicit deterministic fixture, not local LLM validation / Deterministik test verisi, yerel LLM doğrulaması değil"
+  },
+  {
+    "project": "tests/Hydronom.Communication.SerialRfSmokeTest/Hydronom.Communication.SerialRfSmokeTest.csproj",
+    "mode": "hardware",
+    "reason": "Requires explicitly selected physical serial RF hardware / Fiziksel seri RF donanımı gerekir"
+  },
+  {
+    "project": "tests/Hydronom.Core.CommandAuthoritySmokeTest/Hydronom.Core.CommandAuthoritySmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Core.CommunicationPipelineSmokeTest/Hydronom.Core.CommunicationPipelineSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Core.CommunicationQueueSmokeTest/Hydronom.Core.CommunicationQueueSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Core.CommunicationSmokeTest/Hydronom.Core.CommunicationSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Core.CompactTelemetrySmokeTest/Hydronom.Core.CompactTelemetrySmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Core.FusionSmokeTest/Hydronom.Core.FusionSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Core.RuntimeCommandBridgeAckSmokeTest/Hydronom.Core.RuntimeCommandBridgeAckSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Core.SecureCommandReceiverSmokeTest/Hydronom.Core.SecureCommandReceiverSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Core.SecureCommandSmokeTest/Hydronom.Core.SecureCommandSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Core.TcpTransportSmokeTest/Hydronom.Core.TcpTransportSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Core.TelemetryDeltaSmokeTest/Hydronom.Core.TelemetryDeltaSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Core.TelemetryEnvelopeSmokeTest/Hydronom.Core.TelemetryEnvelopeSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Core.TransportSmokeTest/Hydronom.Core.TransportSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.GroundStation.SmokeTest/Hydronom.GroundStation.SmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.HydRust.ContractSmokeTest/Hydronom.HydRust.ContractSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Runtime.CdseDegradedSmokeTest/Hydronom.Runtime.CdseDegradedSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Runtime.DiagnosticsSmokeTest/Hydronom.Runtime.DiagnosticsSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Runtime.OpsVehicleProfileTelemetrySmokeTest/Hydronom.Runtime.OpsVehicleProfileTelemetrySmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Runtime.PipelineSmokeTest/Hydronom.Runtime.PipelineSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Runtime.RuntimePipelineSmokeTest/Hydronom.Runtime.RuntimePipelineSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Runtime.ScenarioSmokeTest/Hydronom.Runtime.ScenarioSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Runtime.ScenarioTcpReplaySmokeTest/Hydronom.Runtime.ScenarioTcpReplaySmokeTest.csproj",
+    "mode": "replay",
+    "reason": "Interactive publisher requires separately started TCP consumer and receipt verification / Ayrı TCP tüketicisi ve alım doğrulaması gerekir"
+  },
+  {
+    "project": "tests/Hydronom.Runtime.ScenarioVehicleProfileSnapshotSmokeTest/Hydronom.Runtime.ScenarioVehicleProfileSnapshotSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Runtime.SensorSmokeTest/Hydronom.Runtime.SensorSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Runtime.TeknofestAdvancedFullScenarioSmokeTest/Hydronom.Runtime.TeknofestAdvancedFullScenarioSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Runtime.TelemetryHostSmokeTest/Hydronom.Runtime.TelemetryHostSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Runtime.TelemetryPipelineSmokeTest/Hydronom.Runtime.TelemetryPipelineSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Runtime.VehicleProfileBindingSmokeTest/Hydronom.Runtime.VehicleProfileBindingSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Studio.ContractSmokeTest/Hydronom.Studio.ContractSmokeTest.csproj",
+    "mode": "gateway",
+    "reason": "Run with actual localhost Gateway in workflow / CI'da gerçek yerel Gateway"
+  },
+  {
+    "project": "tests/Hydronom.VehicleProfile.SmokeTest/Hydronom.VehicleProfile.SmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/HydronomOps.Gateway.RuntimeOpsSmokeTest/HydronomOps.Gateway.RuntimeOpsSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/HydronomOps.Gateway.RuntimeSummaryIngressSmokeTest/HydronomOps.Gateway.RuntimeSummaryIngressSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  }
+]
