@@ -7,4 +7,6 @@
 
 | [0003](0003-2026-12-16-foundation-studio.md) | 2026-12-16 | Structural cleanup, retired C bridge, Studio / Yapısal temizlik ve Studio | CI pending / CI bekleniyor |
 
+| [0004](0004-2026-12-16-guard-finding.md) | 2026-12-16 | Guard finds retired controller / Eski karar modülü | Retest pending / Tekrar test bekleniyor |
+
 New entries must accompany code updates (see [archive rules](../README.md)).
