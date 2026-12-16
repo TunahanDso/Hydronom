@@ -85,11 +85,11 @@ Ayrıntı: [ARCHITECTURE.md](ARCHITECTURE.md) · [HydRust](hydrust/README.md) ·
 
 ## Mevcut durum
 
-**Doğrulama sınırı:** Kabul edilmiş kod `f6111587f4f7cfed70a6d4541873d287eed96b99`, [PR #8](https://github.com/TunahanDso/Hydronom/pull/8) ile main'e alındı. [0005 kabul raporu](archive/development/0005-2026-12-16-foundation-acceptance.md) test edilen kod ile merge ağacının aynı olduğunu kaydeder. README yol haritası, mevcut kodda yeni yetenek oluşturmaz.
+**Doğrulama sınırı:** Son kabul edilen kod `64805b409ebeff235630657d37b49b132e25e779`, [PR #9](https://github.com/TunahanDso/Hydronom/pull/9) ile main'e `1c7e6efe456906e0d6dcc532e2fcb0da8c681366` olarak alındı. [0012 kabul raporu](archive/development/0012-2026-12-16-cleanup-acceptance.md) test edilen ve merge edilen Git ağaçlarının birebir aynı olduğunu kaydeder. Önceki kabul [0005](archive/development/0005-2026-12-16-foundation-acceptance.md). README yol haritası, mevcut kodda yeni yetenek oluşturmaz.
 
 | Doğrulama | Son kayıt |
 |---|---|
-| Depo politika denetimi | ✅ Windows + Linux; kabul anında 937 aktif takip edilen yol |
+| Depo politika denetimi | ✅ Windows + Linux; kabul anında 928 aktif takip edilen yol |
 | .NET Runtime Release | ✅ Windows + Linux |
 | GroundStation Release | ✅ Windows + Linux |
 | Studio Release | ✅ Windows + Linux |
@@ -98,12 +98,15 @@ Ayrıntı: [ARCHITECTURE.md](ARCHITECTURE.md) · [HydRust](hydrust/README.md) ·
 | HydRust host testleri (9 test) ve host-link örneği | ✅ Ubuntu CI |
 | ARMv7-R no_std hedef kontrolü | ✅ Derleme kontrolü; firmware/flash doğrulaması değil |
 | C#–Rust HR/1 protokol sözleşmesi | ✅ Ortak smoke testi |
-| Tam çözüm derlemesi ve tüm eski testlerin kabulü | ⬜ Bekliyor |
+| Tam çözüm Release derlemesi (43 proje) | ✅ Windows + Linux; 0 hata, 4 uyarı |
+| Sensör, Gateway ingress, durum yetkisi, Studio HTTP regresyonları | ✅ Windows + Linux; her işletim sisteminde 98 PASS satırı |
+| Ops web temiz kurulum ve derleme | ✅ Ubuntu CI |
+| Tüm eski smoke testlerinin ayrı ayrı çalıştırılması | 🟠 Kısmen; kalan envanter M01.08 |
 | Gerçek Studio pencere/grafik oturumu | ⬜ Bekliyor |
 | Canlı HydRust–Runtime taşıma, Jetson BSP, HIL | ⬜ Bekliyor |
 | Fiziksel sensörler, çıkışlar, zamanlama ve saha kabulü | ⬜ Bekliyor |
 
-CI kanıtı: [Foundation and Studio](https://github.com/TunahanDso/Hydronom/actions/runs/49684138667) · [HydRust contracts](https://github.com/TunahanDso/Hydronom/actions/runs/49684138634).
+CI kanıtı: [Foundation and Studio](https://github.com/TunahanDso/Hydronom/actions/runs/49806040787) · [HydRust contracts](https://github.com/TunahanDso/Hydronom/actions/runs/49806040856).
 
 **Şu anda gerçek bir araca bağlanmaya hazır bir ürün veya güvenlik sertifikalı denetleyici değildir.** Studio yerel ve salt okunurdur. Gateway kimlik doğrulamasına sahip değildir; güvenilmeyen ağlara açılmamalıdır. HR/1 CRC hata tespiti sağlar, kimlik doğrulaması sağlamaz. HR/1'de aktüatör komut mesajı henüz yoktur.
 
@@ -153,7 +156,7 @@ Bu bölüm tek yetkili geliştirme kontrol listemizdir. İş kimlikleri ve kabul
 - [ ] 🟠 **M01.05** Gömülüye ait olup C# içinde kalan düşük seviyeli fiziksel sorumlulukları belirle; yalnızca güvenli geçiş planıyla taşı veya emekliye ayır.
 - [ ] **M01.06** Ulaşılmayan, mükerrer, geçici, sahte ve kullanılmayan kodları test/çağrı kanıtıyla ayır; çalışan yolu doğrulanmış alternatif olmadan kaldırma.
 - [ ] **M01.07** Konfigürasyon, araç profili, varsayılan değer ve simülasyon başlangıç koşullarını denetle.
-- [ ] **M01.08** Tam çözümü ve dışarıda kalan aktif projeleri Windows/Linux'ta derle; eski smoke testleri envanterle, çalıştır ve her sonucunu kaydet.
+- [ ] 🟠 **M01.08** Tam çözümü ve dışarıda kalan aktif projeleri Windows/Linux'ta derle; eski smoke testleri envanterle, çalıştır ve her sonucunu kaydet. 43 proje Windows/Linux Release derlemesi ve seçili dört regresyon uygulaması başarılı; kalan testler ve 4 derleyici uyarısı açık ([0012](archive/development/0012-2026-12-16-cleanup-acceptance.md)).
 - [ ] **M01.09** Katman bağımlılığı ve sahte başarı davranışları için otomatik mimari regresyon kuralları ekle.
 - [ ] **M01.10** Kalan borçları önem ve bağımlılık sırasına koy; mimari kararlar ve doğrulama raporuyla main'e kabul et.
 
@@ -329,6 +332,7 @@ Her tutarlı güncelleme grubu, kaynak değişikliğiyle beraber [iki dilli geli
 | [0009](archive/development/0009-2026-12-16-legacy-authority-cleanup.md) | Eski sensör kaynakları ve durum yetkisini kaldırma; regresyon testi |
 | [0010](archive/development/0010-2026-12-16-retired-twin-cleanup.md) | Eski dijital ikiz köprüsü ve Python arayüz etiketlerinin kaldırılması |
 | [0011](archive/development/0011-2026-12-16-telemetry-contract-regression.md) | Hareket telemetrisi ve sağlık özeti ayrımını regresyonla koruma |
+| [0012](archive/development/0012-2026-12-16-cleanup-acceptance.md) | PR #9 temizlik kabulü; Windows/Linux, Rust ve web CI; main birleşimi |
 
 Her rapor: **tarih ve temel commit · neden · alternatifler · değişen dosyalar · mimari etkiler · kesin test komutları ve sonuçları · çalıştırılmayan kontroller · risk · geri dönüş · kabul edilen görevler · sonraki görev.**
 
