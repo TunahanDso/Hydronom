@@ -51,14 +51,20 @@ public sealed class RuntimePlanningHost
         VehicleState state,
         DateTime timestampUtc) => Tick(state, timestampUtc, _taskManager.CurrentTask);
 
-    public RuntimePlanningSnapshot Tick(VehicleState state, DateTime timestampUtc, TaskDefinition? task)
+    public RuntimePlanningSnapshot Tick(VehicleState state, DateTime timestampUtc, TaskDefinition? task) =>
+        Tick(state, timestampUtc, task, _worldModel.Capture());
+
+    public RuntimePlanningSnapshot Tick(VehicleState state, DateTime timestampUtc, TaskDefinition? task,
+        RuntimeWorldSnapshot world)
     {
+        ArgumentNullException.ThrowIfNull(world);
 
         if (task is null || !task.HasTarget)
         {
             return RuntimePlanningSnapshot.Empty with
             {
                 TimestampUtc = timestampUtc == default ? DateTime.UtcNow : timestampUtc,
+                WorldRevision = world.Revision,
                 Summary = "NO_ACTIVE_TASK"
             };
         }
@@ -66,13 +72,14 @@ public sealed class RuntimePlanningHost
         var context = BuildContext(
             task,
             state,
-            timestampUtc);
+            timestampUtc, world);
 
         if (context.Goal.PreferredMode == PlanningMode.Idle)
         {
             return RuntimePlanningSnapshot.Empty with
             {
                 Context = context,
+                WorldRevision = world.Revision,
                 TimestampUtc = timestampUtc == default ? DateTime.UtcNow : timestampUtc,
                 Summary = "IDLE_GOAL"
             };
@@ -85,6 +92,7 @@ public sealed class RuntimePlanningHost
         return new RuntimePlanningSnapshot
         {
             Context = context,
+            WorldRevision = world.Revision,
             GlobalPath = globalPath,
             LocalPath = localPath,
             Trajectory = trajectory,
@@ -106,10 +114,10 @@ public sealed class RuntimePlanningHost
     private PlanningContext BuildContext(
         TaskDefinition task,
         VehicleState state,
-        DateTime timestampUtc)
+        DateTime timestampUtc, RuntimeWorldSnapshot world)
     {
-        var worldObjects = _worldModel.ActiveObjects();
-        var diagnostics = _worldModel.GetDiagnostics();
+        var worldObjects = world.ActiveObjects;
+        var diagnostics = world.Diagnostics;
 
         return new PlanningContext
         {

@@ -14,6 +14,9 @@ using Hydronom.Runtime.Planning;
 using Hydronom.Runtime.StateRuntime;
 using Hydronom.Core.Control;
 using Hydronom.Runtime.World.Runtime;
+using Hydronom.Core.World.Models;
+using Hydronom.Runtime.Scenarios.Runtime;
+using Microsoft.Extensions.Configuration;
 using System.Reflection;
 
 await NormalShutdown();
@@ -28,6 +31,7 @@ await TcpSlowPeerIsolation();
 HostActuatorNeutralization();
 SimulationControlGate();
 TaskAuthorityContracts();
+await WorldAuthorityContracts();
 await CommandAuthorityTransitions();
 PerceptionValidationContracts();
 await FrameIngressAndExpiry();
@@ -51,6 +55,7 @@ static void PerceptionValidationContracts()
     Check(PerceptionValidation.TryEvidence(owner.Current, external, true, 300, now, tick, out var mixed),
         "Valid external observation contributes original timing.");
     Check(!world.CanSupport(world with { TaskRevision = 2 }, now, tick), "Evidence cannot cross task revisions.");
+    Check(!world.CanSupport(world with { WorldRevision = 2 }, now, tick), "Evidence cannot cross world revisions.");
     Check(!world.CanSupport(mixed, now, tick), "World-only analysis cannot authorize a mixed-source decision.");
     owner.CommitSynthetic(VehicleState.Zero, now.AddMilliseconds(250));
     var later = external with { TimestampUtc = now.AddMilliseconds(250) };
@@ -116,13 +121,13 @@ static async Task FrameIngressAndExpiry()
     var builder = typeof(SimulationControlState).Assembly.GetType("Program")!
         .GetMethod("BuildRuntimeFrame", BindingFlags.NonPublic | BindingFlags.Static)!;
     var owner = new SimulationControlState("frame-boundary-test", false);
-    var tasks = new SimpleTaskManager();
+    var tasks = new RuntimeTaskAuthority(new AdvancedTaskManager());
     var world = new RuntimeWorldModel();
     RuntimePerceptionSnapshot Build()
     {
         owner.CommitSynthetic(VehicleState.Zero, DateTime.UtcNow);
         return (RuntimePerceptionSnapshot)builder.Invoke(null,
-            new object?[] { source, owner.Current, tasks, world, false, false, false })!;
+            new object?[] { source, owner.Current, tasks.Snapshot(), world.Capture(), false, false, false })!;
     }
 
     Check(Build().Evidence?.Source == PerceptionSource.SimulationWorld,
@@ -149,6 +154,94 @@ static async Task FrameIngressAndExpiry()
     await source.StopAsync();
     await running;
     Console.WriteLine("PASS: Raw TCP observation rejection, source ordering and runtime degraded-perception boundary.");
+}
+
+static async Task WorldAuthorityContracts()
+{
+    static HydronomWorldObject Obstacle(string id, double x) => new()
+    {
+        Id = id, Kind = "obstacle", X = x, Radius = 0.5, IsBlocking = true,
+        Tags = new Dictionary<string, string> { ["test"] = "original" }
+    };
+    var model = new RuntimeWorldModel();
+    var old = Obstacle("old", 8);
+    model.ReplaceAll(new[] { old });
+    var captured = model.Capture();
+    old.Tags["test"] = "caller mutation";
+    captured.ActiveObjects.Single().Tags["test"] = "reader mutation";
+    Check(model.Capture().ActiveObjects.Single().Tags["test"] == "original" &&
+        captured.ActiveObjects.Single().Tags["test"] == "original",
+        "World publication and captured readers own detached mutable tags.");
+    model.ReplaceAll(new[] { Obstacle("old", 8) });
+    Check(model.Capture().Revision == captured.Revision &&
+        model.UpdatedUtc == captured.Diagnostics.UpdatedUtc,
+        "Identical world publication preserves revision and original content update time.");
+
+    var staging = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    IEnumerable<HydronomWorldObject> NextWorld()
+    {
+        yield return Obstacle("new-a", 15);
+        staging.SetResult();
+        release.Task.Wait(TimeSpan.FromSeconds(5));
+        yield return Obstacle("new-b", 25);
+    }
+    var replace = Task.Run(() => model.ReplaceAll(NextWorld()));
+    try
+    {
+        await staging.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Check(model.Capture().Revision == captured.Revision && model.Count == 1,
+            "Incomplete batch is not visible to readers.");
+    }
+    finally { release.TrySetResult(); }
+    await replace.WaitAsync(TimeSpan.FromSeconds(5));
+    var current = model.Capture();
+    Check(current.Revision == captured.Revision + 1 &&
+        current.Objects.Select(x => x.Id).OrderBy(x => x).SequenceEqual(new[] { "new-a", "new-b" }) &&
+        current.Diagnostics.ObjectCount == 2 && captured.Diagnostics.ObjectCount == 1,
+        "Atomic replacement removes absent objects and preserves prior capture.");
+    bool rejected = false;
+    try { model.UpsertMany(new[] { Obstacle("valid", 2), Obstacle("invalid", double.NaN) }); }
+    catch (ArgumentException) { rejected = true; }
+    Check(rejected && model.Capture().Revision == current.Revision && model.Count == 2,
+        "Invalid batch is rejected without partial publication.");
+
+    var configuration = new ConfigurationBuilder().Build();
+    var tasks = new RuntimeTaskAuthority(new AdvancedTaskManager());
+    tasks.SetTask(TaskDefinition.GoTo("target", new Vec3(30, 0, 0)));
+    var task = tasks.Snapshot();
+    var owner = new SimulationControlState("world-test", false);
+    DateTime now = DateTime.UtcNow;
+    long tick = Stopwatch.GetTimestamp();
+    owner.CommitSynthetic(VehicleState.Zero, now);
+    Check(PerceptionValidation.TryEvidence(owner.Current, null, false, 300, now, tick, out var observation,
+        task.Revision, captured.Revision), "Captured world evidence accepted.");
+    var host = new RuntimePlanningHost(configuration, tasks, model);
+    var plan = host.Tick(VehicleState.Zero, now, task.Task, captured) with
+    {
+        TaskRevision = task.Revision,
+        Evidence = new RuntimePlanEvidence(observation.StateRevision, observation.StateSource, now, tick)
+    };
+    var geometry = new RuntimeScenarioGeometryAuthority(configuration, model)
+        .Update(VehicleState.Zero, new Vec3(30, 0, 0), 1, now, captured);
+    Check(plan.WorldRevision == captured.Revision && plan.Context.WorldObjects.Single().Id == "old" &&
+        plan.Context.Diagnostics?.ObjectCount == 1 && geometry.WorldRevision == captured.Revision &&
+        geometry.NearestObstacleId == "old",
+        "Planner, diagnostics and geometry consume the supplied capture, not the newer live store.");
+    var cache = new RuntimePlanningCache();
+    cache.Update(plan);
+    Check(cache.SnapshotFor(observation, now, tick).WorldRevision == captured.Revision,
+        "Matching world and pose evidence admits the plan.");
+    Check(cache.SnapshotFor(observation with { WorldRevision = current.Revision }, now, tick).WorldRevision is null &&
+        cache.SnapshotFor(observation, now.AddSeconds(1), tick + Stopwatch.Frequency).WorldRevision is null &&
+        cache.SnapshotFor(observation with { StateRevision = 0 }, now, tick).WorldRevision is null,
+        "World mismatch, stale pose and invalid observation cannot authorize cached planning.");
+    model.Clear();
+    var cleared = model.Capture();
+    Check(cleared.Revision == current.Revision + 1 && model.Count == 0, "Clear revokes prior world.");
+    model.Clear();
+    Check(model.Capture().Revision == cleared.Revision, "Repeated clear is a no-op.");
+    Console.WriteLine("PASS: Atomic world ownership, immutable capture, planner/geometry revision and expiry.");
 }
 
 static void TaskAuthorityContracts()
@@ -225,6 +318,15 @@ static void SimulationControlGate()
     Check(gate.Tick(authority, owner.Current, bound, command, tick, now, 0.1, true, 10).Reason ==
         "ACTUATOR_COMMAND_APPLIED", "Reapply authorized task.");
     Neutral(gate.Tick(authority, owner.Current, bound with { TaskRevision = 11 }, command, tick, now, 0.1, false, 11),
+        "AWAITING_AUTHORIZED_ACTUATOR_TICK");
+    var worldBound = bound with { WorldRevision = 4 };
+    Check(gate.Tick(authority, owner.Current, worldBound, command, tick, now, 0.1, true, 10, 4).Reason ==
+        "ACTUATOR_COMMAND_APPLIED", "Matching world revision applies.");
+    Neutral(gate.Tick(authority, owner.Current, worldBound, command, tick, now, 0.1, false, 10, 5),
+        "AUTO_OUTPUT_UNAVAILABLE");
+    Check(gate.Tick(authority, owner.Current, worldBound, command, tick, now, 0.1, true, 10, 4).Reason ==
+        "ACTUATOR_COMMAND_APPLIED", "Reapply world-bound output.");
+    Neutral(gate.Tick(authority, owner.Current, worldBound with { WorldRevision = 5 }, command, tick, now, 0.1, false, 10, 5),
         "AWAITING_AUTHORIZED_ACTUATOR_TICK");
     manager.OutputSlewRatePerSec = 0.001;
     Neutral(Run(authority with { EmergencyStop = true, Armed = false, Epoch = 2 }, candidate, due: false), "ESTOP");

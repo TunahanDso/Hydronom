@@ -1,5 +1,7 @@
 using System;
 using Hydronom.Core.Planning.Models;
+using Hydronom.Runtime.Control;
+using Hydronom.Core.State.Authority;
 
 namespace Hydronom.Runtime.Planning;
 
@@ -31,6 +33,12 @@ public sealed record RuntimePlanningSnapshot
     public long Version { get; init; }
 
     public long? TaskRevision { get; init; }
+    public long? WorldRevision { get; init; }
+    public RuntimePlanEvidence? Evidence { get; init; }
+
+    public bool CanSupport(PerceptionEvidence current, DateTime nowUtc, long nowTick) =>
+        TaskRevision == current.TaskRevision && WorldRevision == current.WorldRevision &&
+        Evidence is { } evidence && evidence.CanSupport(current, nowUtc, nowTick);
 
     public bool HasPlan { get; init; }
 
@@ -89,4 +97,14 @@ public sealed record RuntimePlanningSnapshot
             Error = string.IsNullOrWhiteSpace(Error) ? null : Error.Trim()
         };
     }
+}
+/// <summary>Planning uses committed pose and simulation world, not the external obstacle stream.</summary>
+public readonly record struct RuntimePlanEvidence(long StateRevision, VehicleStateSourceKind StateSource,
+    DateTime StateSampleUtc, long CapturedTick)
+{
+    public bool CanSupport(PerceptionEvidence current, DateTime nowUtc, long nowTick) =>
+        current.IsFresh(nowUtc, nowTick) && StateRevision > 0 && StateRevision <= current.StateRevision &&
+        StateSource == current.StateSource && StateSampleUtc <= current.StateSampleUtc &&
+        PerceptionEvidence.FreshUtc(StateSampleUtc, nowUtc, SimulationActuationGate.MaxControlAgeMs) &&
+        SimulationActuationGate.Fresh(CapturedTick, nowTick, SimulationActuationGate.MaxControlAgeMs);
 }

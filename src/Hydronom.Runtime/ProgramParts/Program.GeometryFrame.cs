@@ -20,41 +20,21 @@ partial class Program
 
     private static RuntimeScenarioGeometrySnapshot UpdateScenarioGeometrySnapshot(
         RuntimeScenarioGeometryAuthority geometryAuthority,
-        RuntimePlanningCache planningCache,
-        ITaskManager tasks,
+        RuntimePlanningSnapshot planningSnapshot,
+        RuntimeTaskSnapshot taskSnapshot,
+        RuntimeWorldSnapshot worldSnapshot,
         VehicleState state,
         long tickIndex)
     {
-        if (geometryAuthority is null)
-            return BuildGeometryUnavailableSnapshot(tickIndex);
-
-        var taskSnapshot = (tasks as RuntimeTaskAuthority)?.Snapshot();
-        var planningSnapshot = taskSnapshot is { } snapshot
-            ? planningCache.SnapshotForTask(snapshot.Revision)
-            : planningCache.Snapshot();
-
         var referenceTarget = ResolveGeometryReferenceTarget(
-            planningSnapshot,
-            taskSnapshot is { } current ? current.Task : tasks.CurrentTask,
-            state);
+            planningSnapshot, taskSnapshot.Task, state);
 
         return geometryAuthority
-            .Update(
-                state,
-                referenceTarget,
-                tickIndex,
-                DateTime.UtcNow)
-            .Sanitized() with { TaskRevision = taskSnapshot?.Revision };
-    }
-
-    private static RuntimeScenarioGeometrySnapshot BuildGeometryUnavailableSnapshot(
-        long tickIndex)
-    {
-        return RuntimeScenarioGeometrySnapshot.Empty with
-        {
-            TimestampUtc = DateTime.UtcNow,
-            TickIndex = tickIndex,
-            Summary = "GEOMETRY_AUTHORITY_UNAVAILABLE"
-        };
+            .Update(state, referenceTarget, tickIndex, DateTime.UtcNow, worldSnapshot)
+            .Sanitized() with
+            {
+                TaskRevision = taskSnapshot.Revision,
+                PlanVersion = planningSnapshot.HasPlan ? planningSnapshot.Version : null
+            };
     }
 }

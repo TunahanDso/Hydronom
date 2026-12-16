@@ -4,101 +4,91 @@ using Hydronom.Core.World.Models;
 namespace Hydronom.Runtime.World.Runtime;
 
 /// <summary>
-/// Runtime tarafında kullanılan canlı dünya modeli.
-/// Şimdilik thread-safe basit object store görevi görür.
+/// Single simulation world store. A content revision is independent of scheduler
+/// cadence; readers can retain an isolated revision while producers publish another.
 /// </summary>
 public sealed class RuntimeWorldModel
 {
     private readonly object _gate = new();
-    private readonly Dictionary<string, HydronomWorldObject> _objects = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, HydronomWorldObject> _objects = new(StringComparer.OrdinalIgnoreCase);
+    private RuntimeWorldSnapshot _current = new(0, DateTimeOffset.UtcNow, Array.Empty<HydronomWorldObject>());
 
-    public DateTimeOffset UpdatedUtc { get; private set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset UpdatedUtc => Capture().Diagnostics.UpdatedUtc;
+    public int Count => Capture().Diagnostics.ObjectCount;
 
-    public int Count
+    public RuntimeWorldSnapshot Capture()
     {
-        get
-        {
-            lock (_gate)
-            {
-                return _objects.Count;
-            }
-        }
+        lock (_gate) return _current;
     }
 
-    public void Clear()
+    // Final synchronous host-model commit only; caller holds command, scenario and task authority first.
+    internal T WithRevision<T>(Func<long, T> action)
     {
-        lock (_gate)
-        {
-            _objects.Clear();
-            UpdatedUtc = DateTimeOffset.UtcNow;
-        }
+        lock (_gate) return action(_current.Revision);
     }
 
-    public void Upsert(HydronomWorldObject worldObject)
-    {
-        if (string.IsNullOrWhiteSpace(worldObject.Id))
-        {
-            throw new ArgumentException("World object Id boş olamaz.", nameof(worldObject));
-        }
+    public void Clear() => ReplaceAll(Array.Empty<HydronomWorldObject>());
 
-        lock (_gate)
-        {
-            _objects[worldObject.Id] = worldObject;
-            UpdatedUtc = DateTimeOffset.UtcNow;
-        }
-    }
+    public void Upsert(HydronomWorldObject worldObject) => UpsertMany(new[] { worldObject });
 
     public void UpsertMany(IEnumerable<HydronomWorldObject> objects)
     {
+        var incoming = Prepare(objects);
         lock (_gate)
         {
-            foreach (var worldObject in objects)
-            {
-                if (string.IsNullOrWhiteSpace(worldObject.Id))
-                {
-                    continue;
-                }
-
-                _objects[worldObject.Id] = worldObject;
-            }
-
-            UpdatedUtc = DateTimeOffset.UtcNow;
+            var next = new Dictionary<string, HydronomWorldObject>(_objects, StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in incoming)
+                next[entry.Key] = entry.Value;
+            PublishIfChanged(next);
         }
     }
 
-    public IReadOnlyList<HydronomWorldObject> Snapshot()
+    /// <summary>Replace a complete simulation world in one publication, including removals.</summary>
+    public void ReplaceAll(IEnumerable<HydronomWorldObject> objects)
     {
-        lock (_gate)
-        {
-            return _objects.Values
-                .OrderBy(x => x.Layer, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(x => x.Id, StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-        }
+        var next = Prepare(objects);
+        lock (_gate) PublishIfChanged(next);
     }
 
-    public IReadOnlyList<HydronomWorldObject> ActiveObjects()
+    public IReadOnlyList<HydronomWorldObject> Snapshot() => Capture().Objects;
+    public IReadOnlyList<HydronomWorldObject> ActiveObjects() => Capture().ActiveObjects;
+    public WorldDiagnostics GetDiagnostics() => Capture().Diagnostics;
+
+    private void PublishIfChanged(Dictionary<string, HydronomWorldObject> next)
     {
-        lock (_gate)
-        {
-            return _objects.Values
-                .Where(x => x.IsActive)
-                .OrderBy(x => x.Id, StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-        }
+        if (next.Count == _objects.Count && next.All(entry =>
+                _objects.TryGetValue(entry.Key, out var old) && Equivalent(old, entry.Value)))
+            return;
+
+        var snapshot = new RuntimeWorldSnapshot(checked(_current.Revision + 1),
+            DateTimeOffset.UtcNow, next.Values);
+        _objects = next;
+        _current = snapshot;
     }
 
-    public WorldDiagnostics GetDiagnostics()
+    private static Dictionary<string, HydronomWorldObject> Prepare(IEnumerable<HydronomWorldObject> objects)
     {
-        lock (_gate)
+        ArgumentNullException.ThrowIfNull(objects);
+        var result = new Dictionary<string, HydronomWorldObject>(StringComparer.OrdinalIgnoreCase);
+        foreach (var obj in objects)
         {
-            return new WorldDiagnostics
-            {
-                ObjectCount = _objects.Count,
-                ActiveObjectCount = _objects.Values.Count(x => x.IsActive),
-                BlockingObjectCount = _objects.Values.Count(x => x.IsActive && x.IsObstacleLike),
-                UpdatedUtc = UpdatedUtc
-            };
+            ArgumentNullException.ThrowIfNull(obj);
+            if (string.IsNullOrWhiteSpace(obj.Id) || obj.Kind is null || obj.Name is null ||
+                obj.Layer is null || obj.Tags is null || !double.IsFinite(obj.X) ||
+                !double.IsFinite(obj.Y) || !double.IsFinite(obj.Z) || !double.IsFinite(obj.YawDeg) ||
+                !ValidSize(obj.Radius) || !ValidSize(obj.Width) || !ValidSize(obj.Height))
+                throw new ArgumentException("Invalid simulation world object.", nameof(objects));
+
+            if (!result.TryAdd(obj.Id, RuntimeWorldSnapshot.Copy(obj)))
+                throw new ArgumentException($"Duplicate world object ID: {obj.Id}", nameof(objects));
         }
+        return result;
     }
+
+    private static bool ValidSize(double value) => double.IsFinite(value) && value >= 0;
+
+    private static bool Equivalent(HydronomWorldObject left, HydronomWorldObject right) =>
+        (left with { Tags = right.Tags }) == right &&
+        left.Tags.Count == right.Tags.Count &&
+        left.Tags.All(pair => right.Tags.TryGetValue(pair.Key, out var value) && value == pair.Value);
 }

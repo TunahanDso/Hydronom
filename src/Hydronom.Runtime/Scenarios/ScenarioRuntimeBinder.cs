@@ -26,11 +26,9 @@ public sealed class ScenarioRuntimeBinder
             .ToArray();
 
         if (clearBeforeBind)
-        {
-            worldModel.Clear();
-        }
-
-        worldModel.UpsertMany(worldObjects);
+            worldModel.ReplaceAll(worldObjects);
+        else
+            worldModel.UpsertMany(worldObjects);
 
         return worldObjects;
     }

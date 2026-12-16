@@ -473,7 +473,7 @@ public sealed partial class RuntimeScenarioController
             .Select(obj => ToHydronomWorldObject(obj, _plan, _session, ResolveRuntimeVehicleId()))
             .ToArray();
 
-        _runtimeWorld.UpsertMany(worldObjects);
+        _runtimeWorld.ReplaceAll(worldObjects);
     }
 
     private void ClearRuntimeWorldUnsafe()

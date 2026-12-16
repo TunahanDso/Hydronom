@@ -21,22 +21,20 @@ partial class Program
     private static RuntimePerceptionSnapshot BuildRuntimeFrame(
         IFrameSource frameSource,
         SimulationControlSnapshot committed,
-        ITaskManager tasks,
-        RuntimeWorldModel? runtimeWorldModel,
+        RuntimeTaskSnapshot taskSnapshot,
+        RuntimeWorldSnapshot worldSnapshot,
         bool devMode,
         bool logVerbose,
         bool externalApplied)
     {
-        var taskSnapshot = (tasks as RuntimeTaskAuthority)?.Snapshot();
-        var taskForFrame = taskSnapshot is { } snapshot ? snapshot.Task : tasks.CurrentTask;
+        var taskForFrame = taskSnapshot.Task;
         bool hasFreshFrame = frameSource.TryGetLatestFrame(out var latestFrame) && latestFrame is not null;
         var tcp = frameSource as TcpJsonFrameSource;
         bool externalRequired = tcp?.HasEverReceivedFrame == true;
         double externalMaxAgeMs = tcp?.FreshnessWindow.TotalMilliseconds ?? SimulationActuationGate.MaxControlAgeMs;
 
-        if (runtimeWorldModel is null ||
-            !PerceptionValidation.TryEvidence(committed, hasFreshFrame ? latestFrame : null, externalRequired,
-                externalMaxAgeMs, DateTime.UtcNow, Stopwatch.GetTimestamp(), out var evidence, taskSnapshot?.Revision ?? -1))
+        if (!PerceptionValidation.TryEvidence(committed, hasFreshFrame ? latestFrame : null, externalRequired,
+                externalMaxAgeMs, DateTime.UtcNow, Stopwatch.GetTimestamp(), out var evidence, taskSnapshot.Revision, worldSnapshot.Revision))
             return RuntimePerceptionSnapshot.Unavailable("PERCEPTION_SOURCE_UNAVAILABLE");
 
         var state = committed.State;
@@ -56,7 +54,7 @@ partial class Program
         }
 
         var runtimeWorldObstacleCount = AddRuntimeWorldObstacles(
-            runtimeWorldModel,
+            worldSnapshot,
             state,
             obstacles);
 
@@ -100,14 +98,11 @@ partial class Program
     /// Bu metot fiziksel collision çözmez; sadece analiz/karar modülünün engeli görmesini sağlar.
     /// </summary>
     private static int AddRuntimeWorldObstacles(
-        RuntimeWorldModel? runtimeWorldModel,
+        RuntimeWorldSnapshot worldSnapshot,
         VehicleState state,
         List<Obstacle> output)
     {
-        if (runtimeWorldModel is null)
-            return 0;
-
-        var activeObjects = runtimeWorldModel.ActiveObjects();
+        var activeObjects = worldSnapshot.ActiveObjects;
 
         if (activeObjects.Count == 0)
             return 0;
@@ -167,7 +162,7 @@ partial class Program
     }
 
     /// <summary>
-    /// Aynı engelin hem Python/TCP frame'den hem de RuntimeWorldModel'dan gelmesi durumunda çift sayımı azaltır.
+    /// Aynı engelin hem external TCP frame'den hem de RuntimeWorldModel'dan gelmesi durumunda çift sayımı azaltır.
     /// </summary>
     private static List<Obstacle> DeduplicateRuntimeFrameObstacles(
         List<Obstacle> src,
