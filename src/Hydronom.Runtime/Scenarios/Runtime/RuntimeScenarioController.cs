@@ -424,7 +424,7 @@ public sealed partial class RuntimeScenarioController
         }.Sanitized();
     }
 
-        private string ResolveRuntimeVehicleId() => _runtimeVehicleId;
+    private string ResolveRuntimeVehicleId() => _runtimeVehicleId;
 
     private bool ReadBool(string key, bool fallback)
     {

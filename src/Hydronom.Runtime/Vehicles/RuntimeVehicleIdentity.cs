@@ -5,6 +5,8 @@ namespace Hydronom.Runtime.Vehicles;
 /// <summary>Shared startup identity for scenario, control and diagnostic telemetry.</summary>
 public static class RuntimeVehicleIdentity
 {
+    public const string DefaultVehicleId = "hydronom-main";
+
     public static string Resolve(IConfiguration config, ActiveVehicleContext? activeVehicle)
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -18,6 +20,6 @@ public static class RuntimeVehicleIdentity
                 return value.Trim();
         }
 
-        return "hydronom-main";
+        return DefaultVehicleId;
     }
 }

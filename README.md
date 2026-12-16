@@ -9,7 +9,7 @@
 [![Foundation and Studio](https://github.com/TunahanDso/Hydronom/actions/workflows/foundation.yml/badge.svg?branch=main)](https://github.com/TunahanDso/Hydronom/actions/workflows/foundation.yml)
 [![HydRust contracts](https://github.com/TunahanDso/Hydronom/actions/workflows/hydrust-contracts.yml/badge.svg?branch=main)](https://github.com/TunahanDso/Hydronom/actions/workflows/hydrust-contracts.yml)
 
-**Son yol haritası güncellemesi:** 16 Aralık 2026 · **Kabul edilmiş temel:** M00 · **Aktif aşama:** M01 — mimari ve sorumluluk denetimi (kod denetimi sürüyor).
+**Son yol haritası güncellemesi:** 17 Aralık 2026 · **Kabul edilmiş temel:** M00 · **Aktif aşama:** M01 — mimari ve sorumluluk denetimi (kod denetimi sürüyor).
 
 [Proje vizyonu](#proje-vizyonu) · [Mimari](#mimari) · [Mevcut durum](#mevcut-durum) · [Yol haritası](#yol-haritası) · [Çalıştırma](#çalıştırma-ve-doğrulama) · [Arşiv](#mühendislik-arşivi) · [English](#english-overview)
 
