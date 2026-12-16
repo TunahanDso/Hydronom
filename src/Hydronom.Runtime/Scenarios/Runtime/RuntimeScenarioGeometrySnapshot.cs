@@ -11,6 +11,8 @@ public sealed record RuntimeScenarioGeometrySnapshot
 
     public DateTime TimestampUtc { get; init; } = DateTime.MinValue;
 
+    public long? TaskRevision { get; init; }
+
     public long TickIndex { get; init; } = -1;
 
     public IReadOnlyList<RuntimeScenarioGeometryObstacle> Obstacles { get; init; } =

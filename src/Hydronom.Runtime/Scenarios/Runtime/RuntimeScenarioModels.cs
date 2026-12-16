@@ -6,6 +6,7 @@ namespace Hydronom.Runtime.Scenarios.Runtime;
 public sealed class RuntimeScenarioSnapshot
 {
     public string? Message { get; set; }
+    public bool? StartAccepted { get; set; }
     public bool HasActiveScenario { get; set; }
     public bool IsRunning { get; set; }
     public string? ScenarioId { get; set; }

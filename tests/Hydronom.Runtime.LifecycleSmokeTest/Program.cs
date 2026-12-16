@@ -9,6 +9,8 @@ using System.Text;
 using System.Text.Json;
 using System.Diagnostics;
 using Hydronom.Runtime.Control;
+using Hydronom.Runtime.Tasks;
+using Hydronom.Runtime.Planning;
 using Hydronom.Runtime.StateRuntime;
 using Hydronom.Core.Control;
 using Hydronom.Runtime.World.Runtime;
@@ -25,6 +27,7 @@ await TcpFrameTransport();
 await TcpSlowPeerIsolation();
 HostActuatorNeutralization();
 SimulationControlGate();
+TaskAuthorityContracts();
 await CommandAuthorityTransitions();
 PerceptionValidationContracts();
 await FrameIngressAndExpiry();
@@ -47,6 +50,7 @@ static void PerceptionValidationContracts()
         "An established external feed cannot expire into world-only clear space.");
     Check(PerceptionValidation.TryEvidence(owner.Current, external, true, 300, now, tick, out var mixed),
         "Valid external observation contributes original timing.");
+    Check(!world.CanSupport(world with { TaskRevision = 2 }, now, tick), "Evidence cannot cross task revisions.");
     Check(!world.CanSupport(mixed, now, tick), "World-only analysis cannot authorize a mixed-source decision.");
     owner.CommitSynthetic(VehicleState.Zero, now.AddMilliseconds(250));
     var later = external with { TimestampUtc = now.AddMilliseconds(250) };
@@ -147,6 +151,46 @@ static async Task FrameIngressAndExpiry()
     Console.WriteLine("PASS: Raw TCP observation rejection, source ordering and runtime degraded-perception boundary.");
 }
 
+static void TaskAuthorityContracts()
+{
+    var authority = new RuntimeTaskAuthority(new AdvancedTaskManager());
+    var route = TaskDefinition.Route("route", new[] { new Vec3(10, 0, 0), new Vec3(20, 0, 0) });
+    route.Tags["owner"] = "original";
+    authority.SetTask(route);
+    var first = authority.Snapshot();
+    route.Waypoints[0] = Vec3.Zero;
+    route.Tags["owner"] = "mutated";
+    first.Task!.Waypoints.Clear();
+    first.Task.Tags.Clear();
+    var detached = authority.Snapshot();
+    Check(detached.Task!.Target == new Vec3(10, 0, 0) &&
+        detached.Task.Waypoints.Count == 2 && detached.Task.Tags["owner"] == "original",
+        "Task authority detaches caller and reader collections.");
+    Check(authority.TryUpdate(first.Revision, Insights.Clear, VehicleState.Zero, out var stable) &&
+        stable.Revision == first.Revision, "Ordinary progress report does not replace task authority.");
+    var plan = new RuntimePlanningCache();
+    plan.Update(RuntimePlanningSnapshot.Empty with { TaskRevision = first.Revision, Summary = "FIRST" });
+    Check(plan.SnapshotForTask(first.Revision).Summary == "FIRST", "Plan bound to its task revision.");
+    var atFirst = VehicleState.Zero with { Position = new Vec3(10, 0, 0) };
+    Check(authority.TryUpdate(first.Revision, Insights.Clear, atFirst, out var arrived) &&
+        arrived.Revision > first.Revision && arrived.Task?.Target == new Vec3(10, 0, 0),
+        "Arrival phase changes authority before advancing.");
+    Check(authority.TryUpdate(arrived.Revision, Insights.Clear, atFirst, out var next) &&
+        next.Revision > arrived.Revision && next.Task?.Target == new Vec3(20, 0, 0),
+        "Waypoint progression changes authority and projects the next target.");
+    Check(plan.SnapshotForTask(next.Revision).Summary == "PLAN_TASK_REVISION_MISMATCH",
+        "Previous waypoint plan cannot authorize new waypoint.");
+    Check(!authority.TryUpdate(first.Revision, Insights.Clear, VehicleState.Zero, out _),
+        "Old analysis cannot update a replacement task.");
+    authority.SetTask(TaskDefinition.GoTo("same", new Vec3(20, 0, 0)));
+    var replacement = authority.Snapshot();
+    authority.SetTask(TaskDefinition.GoTo("same", new Vec3(20, 0, 0)));
+    Check(authority.Snapshot().Revision > replacement.Revision, "Identical explicit replacement revokes old authority.");
+    authority.ClearTask();
+    Check(!authority.Snapshot().HasActiveTask && authority.CurrentTask is null, "Clear revokes active task.");
+    Console.WriteLine("PASS: Runtime task ownership, revision and waypoint projection.");
+}
+
 static void SimulationControlGate()
 {
     using var manager = new ActuatorManager();
@@ -173,6 +217,15 @@ static void SimulationControlGate()
     var active = Run(authority, candidate);
     Check(active.Reason == "ACTUATOR_COMMAND_APPLIED" && !active.LimitReport.Output.IsZero &&
         active.WrenchState.LinearForce != Vec3.Zero, "Valid auto command creates nonzero host wrench.");
+    var bound = candidate with { TaskRevision = 10 };
+    Check(gate.Tick(authority, owner.Current, bound, command, tick, now, 0.1, true, 10).Reason ==
+        "ACTUATOR_COMMAND_APPLIED", "Matching task revision applies.");
+    Neutral(gate.Tick(authority, owner.Current, bound, command, tick, now, 0.1, false, 11),
+        "AUTO_OUTPUT_UNAVAILABLE");
+    Check(gate.Tick(authority, owner.Current, bound, command, tick, now, 0.1, true, 10).Reason ==
+        "ACTUATOR_COMMAND_APPLIED", "Reapply authorized task.");
+    Neutral(gate.Tick(authority, owner.Current, bound with { TaskRevision = 11 }, command, tick, now, 0.1, false, 11),
+        "AWAITING_AUTHORIZED_ACTUATOR_TICK");
     manager.OutputSlewRatePerSec = 0.001;
     Neutral(Run(authority with { EmergencyStop = true, Armed = false, Epoch = 2 }, candidate, due: false), "ESTOP");
     Neutral(Run(authority with { Epoch = 3 }, candidate), "AUTO_OUTPUT_UNAVAILABLE");
@@ -195,7 +248,8 @@ static void SimulationControlGate()
 static async Task CommandAuthorityTransitions()
 {
     int port = ReserveLocalPort();
-    var server = new CommandServer("127.0.0.1", port, new SimpleTaskManager());
+    var tasks = new RuntimeTaskAuthority(new AdvancedTaskManager());
+    var server = new CommandServer("127.0.0.1", port, tasks);
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
     using var shutdown = new CancellationTokenSource();
     var running = server.StartAsync(shutdown.Token);
@@ -216,6 +270,11 @@ static async Task CommandAuthorityTransitions()
         Check(await Send(new { Type = "Arm" }), "Arm accepted from disarmed state.");
         var armed = server.GetControlAuthority();
         Check(armed.Armed && armed.HeartbeatTick == 0, "Startup does not invent a manual heartbeat.");
+        Check(!await Send(new { Type = "GoToPoint", Target = new { X = 4.0 } }), "Incomplete target rejected.");
+        Check(await Send(new { Type = "GoToPoint", Target = new { X = 4.0, Y = 2.0 } }), "Valid task accepted.");
+        long revision = tasks.Snapshot().Revision;
+        Check(await Send(new { Type = "GoToPoint", Target = new { X = 4.0, Y = 2.0 } }) &&
+            tasks.Snapshot().Revision > revision, "Repeated task advances revision.");
         Check(await Send(new { Type = "Heartbeat" }), "Heartbeat accepted.");
         Check(await Send(new { Type = "ManualDrive", Manual = new { Surge = 0.5 } }), "Manual drive accepted.");
         var manual = server.GetControlAuthority();
@@ -225,6 +284,8 @@ static async Task CommandAuthorityTransitions()
         var stopped = server.GetControlAuthority();
         Check(stopped.EmergencyStop && !stopped.Armed && stopped.ManualTick == 0 && stopped.Epoch > manual.Epoch,
             "EStop revokes cached authority and manual lease.");
+        Check(tasks.CurrentTask is null, "EStop atomically revokes task.");
+        Check(!await Send(new { Type = "GoToPoint", Target = new { X = 4.0, Y = 2.0 } }), "EStop rejects mission replacement.");
         Check(!await Send(new { Type = "Arm" }), "Arm cannot implicitly clear EStop.");
         Check(await Send(new { Type = "ClearEmergencyStop" }), "Explicit EStop clear accepted.");
         Check(!server.GetControlAuthority().Armed, "Clearing EStop alone does not arm.");

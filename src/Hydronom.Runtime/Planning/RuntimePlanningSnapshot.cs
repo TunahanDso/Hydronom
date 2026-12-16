@@ -30,6 +30,8 @@ public sealed record RuntimePlanningSnapshot
 
     public long Version { get; init; }
 
+    public long? TaskRevision { get; init; }
+
     public bool HasPlan { get; init; }
 
     public bool IsValid { get; init; }

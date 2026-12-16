@@ -11,7 +11,7 @@ public enum PerceptionSource { SimulationWorld, SimulationWorldAndExternal }
 /// <summary>Original observation timing, distinct from analysis/decision publication time.</summary>
 public readonly record struct PerceptionEvidence(
     PerceptionSource Source, VehicleStateSourceKind StateSource, long StateRevision,
-    DateTime StateSampleUtc, DateTime? ExternalSampleUtc, double ExternalMaxAgeMs, long CapturedTick)
+    DateTime StateSampleUtc, DateTime? ExternalSampleUtc, double ExternalMaxAgeMs, long CapturedTick, long TaskRevision = -1)
 {
     public static bool FreshUtc(DateTime sample, DateTime now, double maxAgeMs) =>
         sample != default && sample.Kind == DateTimeKind.Utc && now.Kind == DateTimeKind.Utc &&
@@ -27,7 +27,7 @@ public readonly record struct PerceptionEvidence(
 
     public bool CanSupport(PerceptionEvidence current, DateTime nowUtc, long nowTick) =>
         IsFresh(nowUtc, nowTick) && current.IsFresh(nowUtc, nowTick) &&
-        Source == current.Source && StateSource == current.StateSource &&
+        Source == current.Source && StateSource == current.StateSource && TaskRevision == current.TaskRevision &&
         StateRevision <= current.StateRevision;
 }
 
@@ -61,7 +61,7 @@ public static class PerceptionValidation
 
     public static bool TryEvidence(SimulationControlSnapshot state, FusedFrame? external,
         bool externalRequired, double externalMaxAgeMs, DateTime nowUtc, long nowTick,
-        out PerceptionEvidence evidence)
+        out PerceptionEvidence evidence, long taskRevision = -1)
     {
         evidence = default;
         if (!state.State.IsFinite || state.Revision <= 0 || state.SampleUtc is not { } sample ||
@@ -79,7 +79,7 @@ public static class PerceptionValidation
             return false;
 
         evidence = new(external is null ? PerceptionSource.SimulationWorld : PerceptionSource.SimulationWorldAndExternal,
-            state.Source, state.Revision, sample, external?.TimestampUtc, limit, nowTick);
+            state.Source, state.Revision, sample, external?.TimestampUtc, limit, nowTick, taskRevision);
         return evidence.IsFresh(nowUtc, nowTick);
     }
 

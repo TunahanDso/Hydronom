@@ -2,6 +2,9 @@ using Hydronom.Core.Domain;
 using Hydronom.Core.Interfaces;
 using Hydronom.Core.Modules;
 using Hydronom.Runtime.Scenarios;
+using Hydronom.Runtime.Tasks;
+using Hydronom.Core.Scenarios.Loading;
+using Hydronom.Core.Scenarios.Models;
 using Hydronom.Runtime.Scenarios.Execution;
 using Hydronom.Runtime.Scenarios.Mission;
 using Hydronom.Runtime.Scenarios.Replay;
@@ -65,6 +68,7 @@ RunRuntimeScenarioExecutionHostSmokeTest(scenario);
 RunRuntimeScenarioExecutionHostSmokeTest(packageScenario);
 
 await RunRuntimeScenarioControllerPackagePathSmokeTest(packagePath);
+await RunScenarioStartCancellationSmokeTest(packagePath, packageScenario);
 
 await RunRuntimeScenarioControllerScenarioIdPackageSmokeTest(scenarioPath);
 await RunRuntimeScenarioControllerSlalomUTurnPackageSmokeTest();
@@ -81,6 +85,27 @@ await RunScenarioTelemetryReplayPublisherSmokeTest(executionResult);
 
 Console.WriteLine();
 Console.WriteLine("=== Scenario smoke test passed ===");
+
+static async Task RunScenarioStartCancellationSmokeTest(string path, ScenarioDefinition scenario)
+{
+    var tasks = new RuntimeTaskAuthority(new AdvancedTaskManager());
+    var loader = new DelayedScenarioLoader();
+    var controller = new RuntimeScenarioController(BuildRuntimeScenarioControllerConfig(), tasks, scenarioLoader: loader);
+    var pending = controller.StartScenarioAsync(path);
+    await loader.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    controller.StopScenario("STOP while loading");
+    tasks.SetTask(TaskDefinition.GoTo("replacement", new Vec3(123, 45, 0)));
+    var replacement = tasks.Snapshot();
+    loader.Result.SetResult(scenario);
+    var result = await pending.WaitAsync(TimeSpan.FromSeconds(5));
+    if (result.StartAccepted != false || result.IsRunning || controller.Tick(VehicleState.Zero, 1) is not null ||
+        tasks.Snapshot().Revision != replacement.Revision)
+        throw new InvalidOperationException("A superseded scenario start must not overwrite the replacement task.");
+    controller.StopScenario("No active scenario");
+    if (tasks.Snapshot().Revision != replacement.Revision)
+        throw new InvalidOperationException("Stopping an absent scenario must preserve a direct task.");
+    Console.WriteLine("PASS: Delayed scenario start revoked; replacement task preserved.");
+}
 
 static void PrintLoadedScenario(
     string title,
@@ -1391,5 +1416,16 @@ public sealed class InMemoryScenarioTaskManager : ITaskManager
             Phase = TaskPhase.None;
 
         ClearTaskCount++;
+    }
+}
+sealed class DelayedScenarioLoader : IScenarioLoader
+{
+    public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public TaskCompletionSource<ScenarioDefinition> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public Task<ScenarioDefinition> LoadAsync(string path, CancellationToken cancellationToken = default)
+    {
+        Entered.TrySetResult();
+        return Result.Task.WaitAsync(cancellationToken);
     }
 }

@@ -49,9 +49,10 @@ public sealed class RuntimePlanningHost
 
     public RuntimePlanningSnapshot Tick(
         VehicleState state,
-        DateTime timestampUtc)
+        DateTime timestampUtc) => Tick(state, timestampUtc, _taskManager.CurrentTask);
+
+    public RuntimePlanningSnapshot Tick(VehicleState state, DateTime timestampUtc, TaskDefinition? task)
     {
-        var task = _taskManager.CurrentTask;
 
         if (task is null || !task.HasTarget)
         {

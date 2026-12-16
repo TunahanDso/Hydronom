@@ -2,6 +2,7 @@ using System;
 using Hydronom.Core.Domain;
 using Hydronom.Core.Interfaces;
 using Hydronom.Runtime.Planning;
+using Hydronom.Runtime.Tasks;
 using Hydronom.Runtime.Scenarios.Runtime;
 using Hydronom.Runtime.World.Runtime;
 using Microsoft.Extensions.Configuration;
@@ -27,11 +28,14 @@ partial class Program
         if (geometryAuthority is null)
             return BuildGeometryUnavailableSnapshot(tickIndex);
 
-        var planningSnapshot = planningCache.Snapshot();
+        var taskSnapshot = (tasks as RuntimeTaskAuthority)?.Snapshot();
+        var planningSnapshot = taskSnapshot is { } snapshot
+            ? planningCache.SnapshotForTask(snapshot.Revision)
+            : planningCache.Snapshot();
 
         var referenceTarget = ResolveGeometryReferenceTarget(
             planningSnapshot,
-            tasks.CurrentTask,
+            taskSnapshot is { } current ? current.Task : tasks.CurrentTask,
             state);
 
         return geometryAuthority
@@ -40,7 +44,7 @@ partial class Program
                 referenceTarget,
                 tickIndex,
                 DateTime.UtcNow)
-            .Sanitized();
+            .Sanitized() with { TaskRevision = taskSnapshot?.Revision };
     }
 
     private static RuntimeScenarioGeometrySnapshot BuildGeometryUnavailableSnapshot(

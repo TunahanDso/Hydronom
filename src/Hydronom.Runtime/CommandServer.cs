@@ -83,8 +83,21 @@ public class CommandServer
     {
         lock (_controlLock)
         {
-            change();
             _controlEpoch = checked(_controlEpoch + 1);
+            change();
+        }
+    }
+
+    private bool TryMissionCommand(Action change)
+    {
+        lock (_controlLock)
+        {
+            if (_emergencyStop) return false;
+            _controlEpoch = checked(_controlEpoch + 1);
+            _manualMode = false;
+            ResetManual();
+            change();
+            return true;
         }
     }
 
@@ -309,9 +322,9 @@ public class CommandServer
                                 _armed = false;
                                 _manualMode = false;
                                 ResetManual();
+                                try { _scenarioController?.StopScenario($"Emergency stop by client#{clientId}"); }
+                                finally { _taskManager.ClearTask(); }
                             });
-                            _scenarioController?.StopScenario($"Emergency stop by client#{clientId}");
-                            _taskManager.ClearTask();
 
                             Console.WriteLine("[CMD] Emergency stop activated. Task cleared.");
                             await SendAckAsync(writer, ok: true, msg: "EmergencyStop active").ConfigureAwait(false);
@@ -366,23 +379,25 @@ public class CommandServer
                             Console.WriteLine("[CMD] ManualDrive zeroed.");
                             await SendAckAsync(writer, ok: true, msg: "ManualDrive zeroed").ConfigureAwait(false);
                         }
-                        else if (type.Equals("GoToPoint", StringComparison.OrdinalIgnoreCase) && cmd.Target != null)
+                        else if (type.Equals("GoToPoint", StringComparison.OrdinalIgnoreCase))
                         {
-                            if (_emergencyStop)
+                            if (cmd.Target is not { X: double x, Y: double y } target ||
+                                !double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(target.Z))
+                            {
+                                await SendAckAsync(writer, ok: false, msg: "Finite target X/Y/Z required").ConfigureAwait(false);
+                                continue;
+                            }
+
+                            var target3d = new Vec3(x, y, target.Z);
+                            if (!TryMissionCommand(() =>
+                            {
+                                _scenarioController?.StopScenario($"GoToPoint overrides scenario by client#{clientId}");
+                                _taskManager.SetTask(new TaskDefinition("GoToPoint", target3d));
+                            }))
                             {
                                 await SendAckAsync(writer, ok: false, msg: "EmergencyStop active").ConfigureAwait(false);
                                 continue;
                             }
-
-                            _scenarioController?.StopScenario($"GoToPoint overrides scenario by client#{clientId}");
-
-                            var target3d = new Vec3(cmd.Target.X, cmd.Target.Y, cmd.Target.Z);
-                            ChangeControlAuthority(() =>
-                            {
-                                _manualMode = false;
-                                ResetManual();
-                            });
-                            _taskManager.SetTask(new TaskDefinition("GoToPoint", target3d));
 
                             Console.WriteLine($"[CMD] Task set → GoToPoint {target3d.X:F1},{target3d.Y:F1},{target3d.Z:F1}");
 
@@ -401,18 +416,6 @@ public class CommandServer
                                 continue;
                             }
 
-                            if (_emergencyStop)
-                            {
-                                await SendAckAsync(writer, ok: false, msg: "EmergencyStop active").ConfigureAwait(false);
-                                continue;
-                            }
-
-                            ChangeControlAuthority(() =>
-                            {
-                                _manualMode = false;
-                                ResetManual();
-                            });
-
                             var scenarioPath = ResolveScenarioPathFromCommand(cmd);
 
                             Console.WriteLine(
@@ -421,14 +424,18 @@ public class CommandServer
                                     : $"[CMD] StartScenario requested. scenarioPath={scenarioPath}"
                             );
 
-                            var snapshot = await _scenarioController.StartScenarioAsync(
-                                scenarioPath,
-                                requestedBy: $"client#{clientId}",
-                                cancellationToken: ct).ConfigureAwait(false);
+                            Task<RuntimeScenarioSnapshot>? operation = null;
+                            if (!TryMissionCommand(() => operation = _scenarioController.StartScenarioAsync(
+                                scenarioPath, requestedBy: $"client#{clientId}", cancellationToken: ct)))
+                            {
+                                await SendAckAsync(writer, ok: false, msg: "EmergencyStop active").ConfigureAwait(false);
+                                continue;
+                            }
+                            var snapshot = await operation!.ConfigureAwait(false);
 
                             var lineOut = JsonSerializer.Serialize(new ScenarioStatusResultDto
                             {
-                                ok = snapshot.IsRunning,
+                                ok = snapshot.StartAccepted == true && snapshot.IsRunning,
                                 type = "ScenarioStatus",
                                 scenario = snapshot
                             }, JsonOpts);
@@ -437,7 +444,7 @@ public class CommandServer
 
                             await SendAckAsync(
                                 writer,
-                                ok: snapshot.IsRunning,
+                                ok: snapshot.StartAccepted == true && snapshot.IsRunning,
                                 msg: snapshot.Message ?? $"Scenario state={snapshot.State}"
                             ).ConfigureAwait(false);
                         }
@@ -450,7 +457,8 @@ public class CommandServer
                                 continue;
                             }
 
-                            var snapshot = _scenarioController.StopScenario($"Stopped by client#{clientId}");
+                            RuntimeScenarioSnapshot snapshot = null!;
+                            ChangeControlAuthority(() => snapshot = _scenarioController.StopScenario($"Stopped by client#{clientId}"));
 
                             var lineOut = JsonSerializer.Serialize(new ScenarioStatusResultDto
                             {
@@ -484,9 +492,12 @@ public class CommandServer
                         }
                         else if (type.Equals("Stop", StringComparison.OrdinalIgnoreCase))
                         {
-                            _scenarioController?.StopScenario($"STOP by client#{clientId}");
-                            _taskManager.ClearTask();
-                            ChangeControlAuthority(ResetManual);
+                            ChangeControlAuthority(() =>
+                            {
+                                ResetManual();
+                                try { _scenarioController?.StopScenario($"STOP by client#{clientId}"); }
+                                finally { _taskManager.ClearTask(); }
+                            });
                             Console.WriteLine("[CMD] Task cleared (STOP).");
                             await SendAckAsync(writer, ok: true, msg: "Stopped").ConfigureAwait(false);
                         }
@@ -922,8 +933,8 @@ public class CommandServer
 
     private sealed class TargetDto
     {
-        public double X { get; set; }
-        public double Y { get; set; }
+        public double? X { get; set; }
+        public double? Y { get; set; }
         public double Z { get; set; } = 0.0;
     }
 

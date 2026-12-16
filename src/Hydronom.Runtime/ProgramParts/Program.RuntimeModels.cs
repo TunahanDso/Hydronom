@@ -75,7 +75,6 @@ partial class Program
         public long PeriodTicks;
         public long NextLoopTicks;
         public bool LoggedSyntheticStateNotice;
-        public bool EstopTaskCleared;
         public string? LastTaskSignature;
 
         public static LoopRuntimeState Create(int tickMs)
@@ -86,7 +85,6 @@ partial class Program
                 PeriodTicks = ComputePeriodTicks(tickMs),
                 NextLoopTicks = Stopwatch.GetTimestamp(),
                 LoggedSyntheticStateNotice = false,
-                EstopTaskCleared = false,
                 LastTaskSignature = null
             };
         }
