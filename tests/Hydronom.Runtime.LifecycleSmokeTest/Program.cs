@@ -171,9 +171,12 @@ static void TaskAuthorityContracts()
     var plan = new RuntimePlanningCache();
     plan.Update(RuntimePlanningSnapshot.Empty with { TaskRevision = first.Revision, Summary = "FIRST" });
     Check(plan.SnapshotForTask(first.Revision).Summary == "FIRST", "Plan bound to its task revision.");
-    Check(authority.TryUpdate(first.Revision, Insights.Clear,
-        VehicleState.Zero with { Position = new Vec3(10, 0, 0) }, out var next) &&
-        next.Revision > first.Revision && next.Task?.Target == new Vec3(20, 0, 0),
+    var atFirst = VehicleState.Zero with { Position = new Vec3(10, 0, 0) };
+    Check(authority.TryUpdate(first.Revision, Insights.Clear, atFirst, out var arrived) &&
+        arrived.Revision > first.Revision && arrived.Task?.Target == new Vec3(10, 0, 0),
+        "Arrival phase changes authority before advancing.");
+    Check(authority.TryUpdate(arrived.Revision, Insights.Clear, atFirst, out var next) &&
+        next.Revision > arrived.Revision && next.Task?.Target == new Vec3(20, 0, 0),
         "Waypoint progression changes authority and projects the next target.");
     Check(plan.SnapshotForTask(next.Revision).Summary == "PLAN_TASK_REVISION_MISMATCH",
         "Previous waypoint plan cannot authorize new waypoint.");
