@@ -15,7 +15,7 @@ var parser = new RuntimeFrameParser(stateStore, mapper);
 var projection = new GatewayRuntimeOpsProjectionService();
 
 // Retired and unknown frames must not fabricate a connected Runtime or vehicle.
-foreach (var type in new[] { "FusedState", "ExternalState", "Sample", "Health", "Event", "Capability", "Unknown", "StreamSubscribe" })
+foreach (var type in new[] { "FusedState", "ExternalState", "Sample", "Health", "Event", "Capability", "TwinImu", "TwinGps", "Unknown", "StreamSubscribe" })
     parser.ProcessLine(JsonSerializer.Serialize(new { type }));
 var before = stateStore.GetCurrent();
 Require(!before.RuntimeConnected && before.TotalMessagesReceived == 0 && before.VehicleTelemetry is null,
@@ -76,30 +76,50 @@ Console.WriteLine();
 
 Require(state.RuntimeConnected, "RuntimeConnected true olmalı.");
 Require(state.TotalMessagesReceived == 1, "Ingress message count 1 olmalı.");
-Require(state.VehicleTelemetry is not null, "Vehicle telemetry oluşmalı.");
+Require(state.VehicleTelemetry is null, "Health summary must not fabricate vehicle telemetry.");
 Require(state.SensorState is not null, "Sensor state oluşmalı.");
 Require(state.DiagnosticsState is not null, "Diagnostics state oluşmalı.");
 
+var movement = new
+{
+    type = "RuntimeTelemetry",
+    vehicleId = "RUNTIME-SUMMARY-INGRESS-001",
+    timestampUtc,
+    x = 18.75,
+    y = -6.50,
+    z = 0.35,
+    yawDeg = 64.0,
+    headingDeg = 64.0,
+    vx = 1.5,
+    vy = -0.25,
+    vz = 0.1,
+    yawRateDeg = 2.0
+};
+parser.ProcessLine(JsonSerializer.Serialize(movement));
+Require(stateStore.GetCurrent().VehicleTelemetry is not null, "Actual movement telemetry must create vehicle telemetry.");
+// A subsequent summary with distinct pose fields must not overwrite movement.
+parser.ProcessLine(JsonSerializer.Serialize(runtimeSummary with { stateX = 999.0, stateY = 999.0 }));
+state = stateStore.GetCurrent();
+Require(state.TotalMessagesReceived == 3, "Only the three legitimate runtime frames count.");
 var vehicle = state.VehicleTelemetry!;
 
-Console.WriteLine("[3] Vehicle telemetry from runtime summary");
+Console.WriteLine("[3] Vehicle telemetry from movement frame");
 Console.WriteLine($"VehicleId : {vehicle.VehicleId}");
 Console.WriteLine($"Pose      : X={vehicle.X:F3}, Y={vehicle.Y:F3}, Z={vehicle.Z:F3}, Yaw={vehicle.YawDeg:F3}");
 Console.WriteLine($"Heading   : {vehicle.HeadingDeg:F3}");
 Console.WriteLine($"Origin    : {vehicle.Fields?["origin"]}");
 Console.WriteLine();
 
-Require(vehicle.VehicleId == "RUNTIME-SUMMARY-INGRESS-001", "Vehicle id runtime summary'den gelmeli.");
+Require(vehicle.VehicleId == "RUNTIME-SUMMARY-INGRESS-001", "Vehicle id movement frame’den gelmeli.");
 Require(Math.Abs(vehicle.X - 18.75) < 0.001, "Vehicle X doğru map edilmeli.");
 Require(Math.Abs(vehicle.Y - -6.50) < 0.001, "Vehicle Y doğru map edilmeli.");
 Require(Math.Abs(vehicle.Z - 0.35) < 0.001, "Vehicle Z doğru map edilmeli.");
 Require(Math.Abs(vehicle.YawDeg - 64.0) < 0.001, "Vehicle yaw doğru map edilmeli.");
 Require(Math.Abs(vehicle.HeadingDeg - 64.0) < 0.001, "Heading yaw ile eşlenmeli.");
-Require(vehicle.Fields is not null && vehicle.Fields["origin"] == "runtime-telemetry-summary", "Vehicle telemetry origin runtime-telemetry-summary olmalı.");
-Require(vehicle.Fields is not null && vehicle.Fields["runtime.overallHealth"] == "Healthy", "Vehicle fields overall health taşımalı.");
-Require(vehicle.Fields is not null && vehicle.Fields["runtime.lastStateDecision"] == "Accepted", "Vehicle fields last decision taşımalı.");
-Require(vehicle.Metrics is not null && Math.Abs(vehicle.Metrics["runtime.fusionConfidence"] - 0.95) < 0.001, "Vehicle metrics fusion confidence taşımalı.");
-Require(vehicle.Metrics is not null && Math.Abs(vehicle.Metrics["runtime.acceptedStateUpdateCount"] - 3.0) < 0.001, "Vehicle metrics accepted count taşımalı.");
+Require(vehicle.Fields is not null && vehicle.Fields["origin"] == "runtime-telemetry", "Vehicle telemetry must retain movement origin.");
+Require(Math.Abs(vehicle.Vx - 1.5) < 0.001 && Math.Abs(vehicle.Vy + 0.25) < 0.001 &&
+        Math.Abs(vehicle.Vz - 0.1) < 0.001 && Math.Abs(vehicle.YawRateDeg - 2.0) < 0.001,
+        "Health summary must not overwrite velocities or yaw rate.");
 
 var sensor = state.SensorState!;
 

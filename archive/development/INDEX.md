@@ -20,4 +20,6 @@
 
 | [0010](0010-2026-12-16-retired-twin-cleanup.md) | 2026-12-16 | Retired twin bridge and UI claims / Eski ikiz köprüsü ve arayüz iddiaları | CI pending / CI bekleniyor |
 
+| [0011](0011-2026-12-16-telemetry-contract-regression.md) | 2026-12-16 | Separate movement from health; retire twin ingress / Hareket ve sağlık ayrımı; eski ikiz girişi | Retest pending / Tekrar test bekleniyor |
+
 New entries must accompany code updates (see [archive rules](../README.md)).

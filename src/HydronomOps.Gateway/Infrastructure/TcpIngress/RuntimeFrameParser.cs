@@ -12,29 +12,8 @@ public sealed partial class RuntimeFrameParser
     private readonly IGatewayStateStore _stateStore;
     private readonly RuntimeToGatewayMapper _mapper;
 
-    private readonly object _twinGate = new();
-
     private readonly ConcurrentDictionary<string, int> _debugLogCounts = new();
     private const int MaxDebugLogsPerType = 5;
-
-    private DateTime _lastImuTimestampUtc = DateTime.UtcNow;
-    private DateTime _lastGpsTimestampUtc = DateTime.UtcNow;
-    private bool _hasLastGpsSample;
-
-    private double _lastX;
-    private double _lastY;
-    private double _lastZ;
-    private double _lastRollDeg;
-    private double _lastPitchDeg;
-    private double _lastYawDeg;
-    private double _lastHeadingDeg;
-    private double _lastRollRateDeg;
-    private double _lastPitchRateDeg;
-    private double _lastYawRateDeg;
-
-    private bool _gpsOriginInitialized;
-    private double _originLatDeg;
-    private double _originLonDeg;
 
     public RuntimeFrameParser(
         IGatewayStateStore stateStore,
@@ -93,14 +72,6 @@ public sealed partial class RuntimeFrameParser
 
                 case "RuntimeWorldObjects":
                     ProcessRuntimeWorldObjects(root);
-                    break;
-
-                case "TwinImu":
-                    ProcessTwinImu(root);
-                    break;
-
-                case "TwinGps":
-                    ProcessTwinGps(root);
                     break;
 
                 case "StreamSubscribe":
