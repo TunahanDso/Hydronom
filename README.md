@@ -1,164 +1,348 @@
-# 🌊 Hydronom
+# HYDRONOM
 
-> **Platform bağımsız, modüler ve açık kaynak bir otonom sistem çekirdeği.**  
-> Autonomous Core • Sensor Fusion • Decision • Mission • Control • Secure Communication • Telemetry • Simulation • Ground Station
+**Platform bağımsız sivil otonomi araştırma ve geliştirme platformu**
 
-## Hydronom Nedir?
+*Hydronom Runtime · HydRust · Hydronom Studio · Gateway · GroundStation*
 
-**Hydronom**, başlangıçta otonom deniz araçları üzerine yürütülen araştırmalar sırasında doğmuş; zamanla tek bir araçtan bağımsız, platform bağımsız ve modüler bir otonom sistem çekirdeğine dönüşmüş açık kaynaklı bir Ar-Ge projesidir.
+> Build the core once. Adapt it everywhere.
 
-Bugün Hydronom yalnızca bir deniz aracı yazılımı değildir.
+[![Foundation and Studio](https://github.com/TunahanDso/Hydronom/actions/workflows/foundation.yml/badge.svg?branch=main)](https://github.com/TunahanDso/Hydronom/actions/workflows/foundation.yml)
+[![HydRust contracts](https://github.com/TunahanDso/Hydronom/actions/workflows/hydrust-contracts.yml/badge.svg?branch=main)](https://github.com/TunahanDso/Hydronom/actions/workflows/hydrust-contracts.yml)
 
-Sensör füzyonu, durum kestirimi, görev yönetimi, karar verme, güvenli haberleşme, telemetri, simülasyon, yer istasyonu ve gömülü sistemlerden oluşan genişletilebilir bir otonomi platformudur.
+**Son yol haritası güncellemesi:** 16 Aralık 2026 · **Kabul edilmiş temel:** M00 · **Aktif aşama:** M01 — mimari ve sorumluluk denetimi (planlama başladı; kod denetimi henüz tamamlanmadı).
 
-Hydronom'un temel amacı yalnızca bir aracı hareket ettirmek değildir.
-
-Amaç; farklı platformlara uyarlanabilen, güvenli, gözlemlenebilir, ölçeklenebilir ve uzun yıllar boyunca geliştirilebilecek ortak bir otonom sistem altyapısı oluşturmaktır.
+[Proje vizyonu](#proje-vizyonu) · [Mimari](#mimari) · [Mevcut durum](#mevcut-durum) · [Yol haritası](#yol-haritası) · [Çalıştırma](#çalıştırma-ve-doğrulama) · [Arşiv](#mühendislik-arşivi) · [English](#english-overview)
 
 ---
 
-# 🎯 Vizyon
+## Proje vizyonu
 
-Hydronom'un vizyonu tek bir yarışma kazanmak veya tek bir araç geliştirmek değildir.
+Hydronom, farklı fiziksel yapılara ve görev türlerine uyarlanabilen ortak bir otonomi yazılımı oluşturmaya yönelik bağımsız bir Ar-Ge projesidir. Amaç her araç için sıfırdan otonomi kodu yazmak değil; algılama, durum kestirimi, dünya modeli, görev, karar, kontrol, güvenlik, haberleşme, simülasyon ve operasyon yönetimi için yeniden kullanılabilir bir çekirdek geliştirmektir.
 
-Vizyon;
+Hedef uygulamalar:
 
-- farklı araç tiplerinde çalışabilen,
-- modüler mimariye sahip,
-- güvenli haberleşme kullanan,
-- yapay zekâ destekli karar sistemleriyle genişleyebilen,
-- gerçek dünya operasyonlarına uyarlanabilir
+- Su üstü: araştırma, çevresel ölçüm, uzun süreli gözlem ve otonom seyir (USV).
+- Su altı: gözlem, haritalama, araştırma ve ROV/AUV uygulamaları.
+- Kara: arazi, tarım, mobil robotik ve endüstriyel otomasyon.
+- Hava: sivil gözlem ve araştırma platformları.
+- Deneysel uzay robotikleri ile benzer kontrol ve simülasyon araştırmaları.
 
-ortak bir otonomi çekirdeği oluşturmaktır.
+Bunlar mimari hedeflerdir; tamamının fiziksel olarak çalıştığı iddia edilmez. Araç profili, koordinat sistemi, dinamik model, sensörler, aktüatörler, kısıtlar ve görev davranışları değişebilir. Ortak çekirdek bu farklılıkları açık sözleşmeler üzerinden taşımalıdır. Her yeni araç sınıfı ayrı doğrulama ve kabul gerektirir.
 
-Bugün geliştirilen her bileşen, geleceğin daha büyük otonom sistemlerinin temelini oluşturmayı hedeflemektedir.
+Hydronom, herhangi bir üniversite kulübünün veya yarışma organizasyonunun resmi ürünü olmayan bağımsız bir araştırma projesidir. **TYDRONOM** ile aynı proje değildir: Hydronom araştırma çekirdeği ve teknoloji geliştirme ortamı; TYDRONOM ise ayrı bir profesyonel ürün vizyonudur. Kodun görünür olması tek başına kullanım veya katkı izni anlamına gelmez; [katkı kuralları](CONTRIBUTING.md) ve [güvenlik politikası](SECURITY.md) geçerlidir.
 
----
+## Mimari
 
-# 🔬 Açık Kaynak Ar-Ge Platformu
+```mermaid
+flowchart TB
+    Studio["Hydronom Studio<br/>Windows / Linux · Salt okunur v1"]
+    Ops["Ops / GroundStation<br/>Mevcut istemciler"]
+    Gateway["Gateway<br/>Gözlem ve sürümlü API"]
+    Runtime["Hydronom Runtime · C# / .NET<br/>Algı · Füzyon · Dünya · Görev · Karar · Kontrol"]
+    Contracts["Hydronom.Contracts<br/>Sürümlü veri sözleşmeleri"]
+    HR["HR/1 codec<br/>Canlı taşıma henüz yok"]
+    Rust["HydRust · Rust no_std<br/>Çerçeve + bağlantı gözetimi"]
+    Adapter["Rust hedef / RTOS adaptörleri<br/>Planlanıyor"]
+    Physical["Fiziksel sensörler ve çıkışlar<br/>Donanım kabulü bekleniyor"]
+    Sim["Simülasyon / Replay<br/>Mevcut araştırma yolları · denetlenecek"]
+    Studio --> Gateway
+    Ops --> Gateway
+    Gateway --- Contracts
+    Runtime --- Contracts
+    Gateway --- Runtime
+    Sim --> Runtime
+    Runtime -. "Hedef bağlantı" .-> HR
+    HR --- Rust
+    Rust -. "Planlanan" .-> Adapter
+    Adapter -. "Ayrı kabul gerekir" .-> Physical
+```
 
-Hydronom tamamen açık mühendislik anlayışıyla geliştirilmektedir.
+Kesikli çizgiler tamamlanmamış hedef entegrasyonlarıdır. Gateway–Runtime mevcut gözlem mimarisini gösterir; yukarıdaki çizim tam uçtan uca donanım doğrulaması değildir.
 
-Bu proje;
+| Katman | Sorumluluk | Güncel durum |
+|---|---|---|
+| [Hydronom.Core](src/Hydronom.Core) | Ortak durum, görev, kontrol, füzyon, iletişim ve alan modelleri | Mevcut kod; modül bazında denetlenecek |
+| [Hydronom.Runtime](src/Hydronom.Runtime) | Üst seviye otonomi ve çalışma zamanı orkestrasyonu | Release derlemesi doğrulandı; davranış ve fiziksel/sim ayrımı denetlenecek |
+| [HydRust](hydrust) | Taşınabilir Rust gömülü çekirdek; gelecekte fiziksel I/O, yerel gözetim ve hedef zamanlaması | no_std çekirdek ve HR/1 testli; gerçek adaptörler yok |
+| [Hydronom.Contracts](src/Hydronom.Contracts) | UI ve Gateway uygulamasından bağımsız, sürümlü veri sözleşmeleri | Runtime durum sözleşmesi v1 mevcut |
+| [HydronomOps.Gateway](src/HydronomOps.Gateway) | Runtime gözlemini operasyon istemcilerine sunar | Yerel HTTP durum endpoint'i testli; kimlik doğrulaması bekliyor |
+| [Hydronom.Studio.Client](src/Hydronom.Studio.Client) | Sözleşme, bağlantı ve veri tazeliği doğrulaması | Windows/Linux HTTP sözleşme testleri geçti |
+| [Hydronom Studio](src/Hydronom.Studio) | Windows ve Linux masaüstü gözlem/operasyon uygulaması | Salt okunur ilk temel derlendi; gerçek grafik oturumu kabulü bekliyor |
+| [GroundStation](src/Hydronom.GroundStation) · [ControlApp](src/Hydronom.ControlApp) · [Ops web](hydronom-ops) | Mevcut operasyon araçları | GroundStation derlendi; tüm işlevler ve alan sınırları yeniden incelenecek |
+| [Hydronom.AI](src/Hydronom.AI) | AI destekli araştırma ve üst seviye karar yetenekleri | Mevcut kaynak; yetenekler doğrulanmış kabul edilmez |
+| [Testler](tests) | Sözleşme, entegrasyon, regresyon ve smoke senaryoları | Seçilmiş temel testler geçti; tüm suite kabulü M01'de |
 
-- yeni mimarilerin denenmesi,
-- algoritmaların doğrulanması,
-- sensör füzyonu araştırmaları,
-- güvenli haberleşme altyapılarının geliştirilmesi,
-- görev planlama sistemlerinin tasarlanması,
-- yapay zekâ destekli karar mekanizmalarının araştırılması
+### Değişmez mühendislik kararları
 
-amacıyla yaşayan bir mühendislik laboratuvarı olarak geliştirilmektedir.
+1. Üst seviye sistem C#/.NET; yeni gömülü kontrol, yerel sürücüler ve fiziksel I/O Rust/HydRust tarafında geliştirilir. İşletim sistemi ve üçüncü taraf bağımlılıkları için bu dil kararı bir yeniden yazma talebi değildir.
+2. Pico, Python hub ve eski C/native köprüleri emekliye ayrılmıştır. Yeni aktif proje bu eski bileşenleri kaynak hedefi olarak kullanmaz; geçmiş [arşivde](archive/legacy) korunur.
+3. Referans donanım, çekirdeğin zorunlu bağımlılığı değildir. [D315-1 / Jetson AGX Orin 64GB](hydrust/docs/reference-d315.md) yalnızca ilk hedef adayımızdır. Linux ve SPE/FreeRTOS ayrı çalışma alanlarıdır; özel BSP, pin erişimi, firmware ve IVC doğrulaması yapılmadan fiziksel I/O hazır sayılmaz.
+4. UI, Gateway ve AI fiziksel çıkışın otoritesi değildir. Üst seviye komut yetkisi, gömülü yerel koşullar ve bağımsız güvenlik kabulü tasarlanıp doğrulanmadan gerçek çıkış etkinleştirilmez.
+5. Simülasyon, replay ve fiziksel operasyon açıkça ayrılır. Sentetik veya eski veri fiziksel ölçüm gibi gösterilemez.
+6. Bir bileşenin klasörünün, arayüzünün veya ekranının var olması o işlevin tamamlandığı anlamına gelmez. Aktif kaynakta boş/yorumdan ibaret modüller ve geçici sahte başarı yolları tutulmaz.
 
-Burada geliştirilen teknolojiler, uzun vadeli araştırma ve ürün geliştirme çalışmalarına temel oluşturmaktadır.
+Ayrıntı: [ARCHITECTURE.md](ARCHITECTURE.md) · [HydRust](hydrust/README.md) · [HR/1](hydrust/docs/hr1.md) · [Studio](src/Hydronom.Studio/README.md)
 
----
+## Mevcut durum
 
-# 🌍 Desteklenen Platformlar
+**Doğrulama sınırı:** Kabul edilmiş kod `f6111587f4f7cfed70a6d4541873d287eed96b99`, [PR #8](https://github.com/TunahanDso/Hydronom/pull/8) ile main'e alındı. [0005 kabul raporu](archive/development/0005-2026-12-16-foundation-acceptance.md) test edilen kod ile merge ağacının aynı olduğunu kaydeder. README yol haritası, mevcut kodda yeni yetenek oluşturmaz.
 
-Hydronom tek bir araç tipine bağlı değildir.
+| Doğrulama | Son kayıt |
+|---|---|
+| Depo politika denetimi | ✅ Windows + Linux; kabul anında 937 aktif takip edilen yol |
+| .NET Runtime Release | ✅ Windows + Linux |
+| GroundStation Release | ✅ Windows + Linux |
+| Studio Release | ✅ Windows + Linux |
+| Gateway ve Studio sözleşme derlemesi | ✅ Windows + Linux |
+| Gerçek yerel Gateway HTTP entegrasyonu | ✅ Her işletim sisteminde 14 koşul |
+| HydRust host testleri (9 test) ve host-link örneği | ✅ Ubuntu CI |
+| ARMv7-R no_std hedef kontrolü | ✅ Derleme kontrolü; firmware/flash doğrulaması değil |
+| C#–Rust HR/1 protokol sözleşmesi | ✅ Ortak smoke testi |
+| Tam çözüm derlemesi ve tüm eski testlerin kabulü | ⬜ Bekliyor |
+| Gerçek Studio pencere/grafik oturumu | ⬜ Bekliyor |
+| Canlı HydRust–Runtime taşıma, Jetson BSP, HIL | ⬜ Bekliyor |
+| Fiziksel sensörler, çıkışlar, zamanlama ve saha kabulü | ⬜ Bekliyor |
 
-Mimari;
+CI kanıtı: [Foundation and Studio](https://github.com/TunahanDso/Hydronom/actions/runs/49684138667) · [HydRust contracts](https://github.com/TunahanDso/Hydronom/actions/runs/49684138634).
 
-- 🚤 Otonom su üstü araçları (USV)
-- 🌊 Otonom su altı araçları (AUV/ROV)
-- ⛵ Uzun menzilli görev platformları
-- 🤖 Kara robotları
-- 🚁 VTOL ve hava araçları
-- 🚀 Deneysel otonom platformlar
-
-için ortak bir çekirdek oluşturacak şekilde tasarlanmaktadır.
-
-Araç değişebilir.
-
-Fizik değişebilir.
-
-Görev değişebilir.
-
-Ancak otonomi çekirdeği aynı kalabilir.
-
----
-
-# 🧬 TYDRONOM ile İlişkisi
-
-Hydronom ve **TYDRONOM** aynı proje değildir.
-
-Hydronom;
-
-- araştırma,
-- mimari geliştirme,
-- algoritma tasarımı,
-- deneysel çalışmalar,
-- yeni teknolojilerin doğrulanması
-
-için geliştirilen açık kaynaklı otonom sistem platformudur.
-
-TYDRONOM ise bu araştırmalar üzerine inşa edilen profesyonel mühendislik ekosistemi ve ticari ürün ailesidir.
-
-Başka bir ifadeyle;
-
-> **Hydronom, TYDRONOM ekosisteminin teknolojik atasıdır.**
-
-Yeni nesil kontrol algoritmaları, güvenli haberleşme katmanları, görev mimarileri ve diğer çekirdek teknolojiler önce Hydronom içerisinde araştırılır, geliştirilir ve doğrulanır.
-
-Olgunlaşan teknolojiler uygun görüldüğünde TYDRONOM ekosistemine aktarılır.
-
-Bu yaklaşım sayesinde araştırma ile ürün geliştirme süreçleri birbirinden ayrılırken, aynı zamanda birbirini besleyen sürdürülebilir bir mühendislik ekosistemi oluşturulur.
-
----
-
-# 🤝 Bağımsız Proje Bildirimi
-
-Hydronom bağımsız bir açık kaynak yazılım ve araştırma projesidir.
-
-Projenin geliştirme süreci, teknik kararları, yol haritası ve mimari evrimi tamamen kendi geliştirici ekibi tarafından yürütülmektedir.
-
-Hydronom geçmişte farklı araştırma çalışmaları veya öğrenci projelerinde kullanılabilecek fikirlerden doğmuş olsa da, bugün herhangi bir öğrenci takımı, üniversite kulübü veya yarışma organizasyonunun resmi bir parçası değildir.
-
-Hydronom kendi teknik vizyonu doğrultusunda geliştirilmeye devam eden bağımsız bir mühendislik projesidir.
+**Şu anda gerçek bir araca bağlanmaya hazır bir ürün veya güvenlik sertifikalı denetleyici değildir.** Studio yerel ve salt okunurdur. Gateway kimlik doğrulamasına sahip değildir; güvenilmeyen ağlara açılmamalıdır. HR/1 CRC hata tespiti sağlar, kimlik doğrulaması sağlamaz. HR/1'de aktüatör komut mesajı henüz yoktur.
 
 ---
 
-# 🚀 Gelecek
+## Yol haritası
 
-Hydronom'un hedefi yalnızca çalışan bir yazılım geliştirmek değildir.
+Bu bölüm tek yetkili geliştirme kontrol listemizdir. İş kimlikleri ve kabul ölçütleri sonraki güncellemelerde korunur. Bir iş parçalara ayrılırsa yeni kimlik eklenir; geçmişteki kabul kanıtı değiştirilmez.
 
-Hedef;
+**Durum anahtarı:** ✅ `[x]` tamamlandı ve belirtilen kapsamda doğrulandı · 🟠 `[ ]` yapılıyor (gerçekten başlamış çalışma) · ⬜ `[ ]` yapılacak · ⛔ `[ ]` bağımlılık/donanım nedeniyle bloke. Aşama etiketi, altındaki tüm maddelerin başladığı anlamına gelmez. Yüzde veya bitiş tarihi, ölçülmüş iş kapsamı yokken verilmez.
 
-- açıklanabilir otonomi,
-- platform bağımsız kontrol sistemleri,
-- güvenli dağıtık haberleşme,
-- çoklu araç koordinasyonu,
-- dijital ikiz (Digital Twin),
-- yapay zekâ destekli görev planlama,
-- tam otonom operasyon altyapıları
+| Aşama | Odak | Durum | Başlama koşulu |
+|---|---|---|---|
+| M00 | Temel yeniden yapılanma | ✅ Kabul edildi | — |
+| M01 | Mimari, bağımlılık ve test denetimi | 🟠 Yapılıyor — planlama | M00 |
+| M02 | Ortak veri sözleşmeleri ve sim/fiziksel ayrımı | ⬜ Yapılacak | M01 |
+| M03 | HydRust platform bağımsız çalışma ve taşıma | ⬜ Yapılacak | M02 |
+| M04 | Yetki, bağlantı güvenliği ve emniyet | ⬜ Yapılacak | M02–M03 |
+| M05 | Sensörler, zaman ve durum kestirimi | ⬜ Yapılacak | M02–M04 |
+| M06 | Dijital ikiz, görev, karar ve kontrol | ⬜ Yapılacak | M02–M05 |
+| M07 | Studio operasyon merkezi | ⬜ Yapılacak (ilk temel M00'da) | M02; kontrol için M04 ve M06 |
+| M08 | HIL, referans donanım ve alternatif hedef | ⛔ Fiziksel kabul bekliyor | M03–M06 ve donanım |
+| M09 | Çoklu araç, AI, dağıtım ve saha olgunluğu | ⬜ Yapılacak | Önceki kabul kapıları |
 
-gibi geleceğin mühendislik problemlerini çözebilecek sağlam bir temel oluşturmaktır.
+### M00 — Sağlam temel | ✅ Kabul edildi
 
-Hydronom yaşamaya devam edecek.
+- [x] **M00.01** Aktif ve tarihsel kodu ayır; Pico/Python/C native kaynaklarını arşivle.
+- [x] **M00.02** 166 tamamen yorumdan oluşan C# dosyasını aktif ağaçtan çıkar; eski algoritmaları tarihsel kayıtta koru.
+- [x] **M00.03** Eski C sensör köprüsü ve PCA doğrudan donanım yolunu kaldır; gereksiz bağımlılıkları temizle.
+- [x] **M00.04** Takip edilen bağımlılık, IDE ve derleme çıktılarını temizle; depo denetimi ekle.
+- [x] **M00.05** HydRust no_std temelini, sınırlandırılmış HR/1 codec'ini ve yerel link gözetimini kur.
+- [x] **M00.06** Rust ve C# ortak protokol vektörünü ve smoke testini doğrula.
+- [x] **M00.07** D315 referansını, Linux/SPE ayrımını ve donanım kabul koşullarını belgele.
+- [x] **M00.08** Gateway durum sözleşmesi v1 ve Studio.Client salt okunur HTTP yolunu oluştur.
+- [x] **M00.09** Studio'nun Windows/Linux masaüstü temelini oluştur; bağlantı, veri yokluğu, tazelik ve hata durumlarını gerçek sözleşmeden göster.
+- [x] **M00.10** İki işletim sisteminde derleme, Gateway entegrasyonu ve Rust/.NET testlerini geçir.
+- [x] **M00.11** Test edilen ağacı main'e birleştir; arşivde kabul kanıtlarını sakla.
 
-Gelişecek.
+**Kabul:** [0001–0005 kayıtları](archive/development/INDEX.md). Bu aşama yalnızca yazılım temeli kabulüdür; fiziksel sistem ve tüm eski modüller kabul edilmiş değildir.
 
-Değişecek.
+### M01 — Mimari ve sorumluluk denetimi | 🟠 Yapılıyor
 
-Ve gelecekte geliştirilecek daha büyük sistemlerin üzerine inşa edileceği açık kaynak bir otonom sistem platformu olmayı sürdürecektir.
+- [x] **M01.01** Aşamaları, iş kimliklerini, bağımlılıkları, kabul kapılarını ve değişiklik kayıt düzenini README'de tanımla ([0006](archive/development/0006-2026-12-16-roadmap.md)).
+- [ ] 🟠 **M01.02 — ŞİMDİKİ İŞ:** Aktif kaynak ağacının modül envanterini çıkar; Core, Runtime, AI, GroundStation, Gateway, ControlApp, Studio ve HydRust için gerçek sorumluluk/çağrı yönlerini belgeleyen denetimi başlat. Bu kayıt ile kapsam tanımlanmıştır; ayrıntılı kaynak incelemesi henüz yapılacaktır.
+- [ ] **M01.03** Çözüm ve proje referanslarını, bağımlılık sürümlerini, döngüleri ve ters katman bağımlılıklarını çıkar; gereksiz/kopya projeleri kanıtla.
+- [ ] **M01.04** Runtime'ın mevcut başlangıç/kapanış, sensör, karar, limiter, aktüatör ve simülasyon yollarını uçtan uca denetle.
+- [ ] **M01.05** Gömülüye ait olup C# içinde kalan düşük seviyeli fiziksel sorumlulukları belirle; yalnızca güvenli geçiş planıyla taşı veya emekliye ayır.
+- [ ] **M01.06** Ulaşılmayan, mükerrer, geçici, sahte ve kullanılmayan kodları test/çağrı kanıtıyla ayır; çalışan yolu doğrulanmış alternatif olmadan kaldırma.
+- [ ] **M01.07** Konfigürasyon, araç profili, varsayılan değer ve simülasyon başlangıç koşullarını denetle.
+- [ ] **M01.08** Tam çözümü ve dışarıda kalan aktif projeleri Windows/Linux'ta derle; eski smoke testleri envanterle, çalıştır ve her sonucunu kaydet.
+- [ ] **M01.09** Katman bağımlılığı ve sahte başarı davranışları için otomatik mimari regresyon kuralları ekle.
+- [ ] **M01.10** Kalan borçları önem ve bağımlılık sırasına koy; mimari kararlar ve doğrulama raporuyla main'e kabul et.
+
+**Kabul kapısı:** Aktif proje/modül envanteri, çağrı ve bağımlılık haritası, donanım sahipliği matrisi, tam derleme/test sonucu ve gerekçeli açık borç listesi mevcut olmalı. Çözülmemiş kritik hata üzerine yeni fiziksel işlev kurulmaz.
+
+### M02 — Ortak veri sözleşmeleri ve operasyon ayrımı | ⬜ Yapılacak
+
+- [ ] **M02.01** Sürümlü ölçüm, sağlık, zaman, durum, kaynak kimliği ve kalite sözleşmelerini C# ve Rust için tanımla.
+- [ ] **M02.02** SI birimleri, referans çerçeveleri, eksen yönleri, koordinat dönüşümleri, belirsizlik ve eksik veri anlamını açıkça belirle.
+- [ ] **M02.03** Simülasyon, replay ve gerçek cihaz modları için birbirinden ayrılmış giriş/çıkış yolu ve açık kaynak işaretlemesi kur.
+- [ ] **M02.04** Araç profilini yetenek, sensör, aktüatör, geometri, dinamik, limit ve emniyet yapılandırmalarına ayır; şema doğrulaması ekle.
+- [ ] **M02.05** HR/1 status ve sensor sample yük biçimlerini, boyut sınırlarını ve sürüm uyumluluğunu belirle.
+- [ ] **M02.06** İki dilde aynı golden vector, bozuk veri, sınır değer, zaman ve sürüm testleri geliştir.
+- [ ] **M02.07** Eski mesaj yolları için açık uyumluluk/geçiş planı oluştur; aynı verinin birden çok gerçeğe dönüşmesini engelle.
+
+**Kabul kapısı:** İki dilde ortak şema ve regresyon testleri; geçersiz veya belirsiz verinin otomatik reddi, kaynak modunun doğru taşınması ve belgeyle uyum.
+
+### M03 — HydRust çalışma ortamı ve taşıma | ⬜ Yapılacak
+
+- [ ] **M03.01** no_std çekirdeğinde hedef bağımsız saat, yerel durum, zaman bütçesi, hata ve yaşam döngüsü arayüzlerini olgunlaştır.
+- [ ] **M03.02** Sınırlı kuyruk/tampon, taşma politikası, deterministik hata davranışı ve bellek bütçesi testlerini oluştur.
+- [ ] **M03.03** Fiziksel I/O yerine önce Rust host test adaptörüyle Runtime–HydRust çift yönlü gözlem ve replay entegrasyonu yap.
+- [ ] **M03.04** Linux AArch64 adaptörü için cihaz keşfi, zaman damgası, taşıma, kopma/yeniden bağlanma ve teşhis yaşam döngüsünü uygula.
+- [ ] **M03.05** IVC, UART veya CAN gibi farklı taşıma türlerinin çekirdeği değiştirmeden eklenebileceği sınırlı adaptör sınırlarını doğrula.
+- [ ] ⛔ **M03.06** D315/SPE için kesin BSP sürümü, IVC örneği, açılış, linker/ABI, pin yetkisi ve kurtarma koşullarını gerçek donanımda incele.
+- [ ] **M03.07** FreeRTOS/SPE adaptörünü ancak M03.06 kabulünden sonra geliştir; fiziksel çıkış erişimi bu aşamada verilmez.
+- [ ] **M03.08** Hata, restart, gecikme, sıra, kayıp ve yük senaryolarını ölç; çekirdeğin hedefe bağımlı hâle gelmediğini test et.
+
+**Kabul kapısı:** Host üzerinde gerçek sözleşmeli Runtime–HydRust veri akışı, sınırlandırılmış kaynak kullanımı, hata/restart testi. Fiziksel BSP işi ayrı kanıtlanır; no_std cross-check bir firmware kabulü sayılmaz.
+
+### M04 — Bağlantı güvenliği, komut otoritesi ve emniyet | ⬜ Yapılacak
+
+- [ ] **M04.01** Tehdit modeli, güven sınırları ve yerel/uzak kimlik doğrulama gereksinimlerini tanımla.
+- [ ] **M04.02** Gateway erişim politikasını, yetkileri ve güvenli oturum/taşıma kurallarını uygula; güvenilmeyen erişimi reddet.
+- [ ] **M04.03** Runtime–HydRust için doğrulanmış oturum, mesaj bütünlüğü ve yeniden oynatma/oturum yenileme politikası belirle.
+- [ ] **M04.04** Komut yaşam döngüsü, tek yetki kaynağı, zaman sınırı, iptal ve onay/ret sözleşmelerini oluştur; önce simülasyonda doğrula.
+- [ ] **M04.05** Yerel gözetim, watchdog, bağlantı kaybı, güvensiz durum, arming/disarming ve bağımsız durdurma gereksinimlerini araç bazında tasarla.
+- [ ] **M04.06** Hatalı giriş, kopma, eski veri, yetkisizlik, süreç çökmesi ve yeniden başlatma testlerini ekle.
+- [ ] **M04.07** Fiziksel çıkış yetkisi için bağımsız risk incelemesi ve donanım güvenlik kabul kapısını tanımla; bu kabul tamamlanmadan gerçek çıkış kapalı kalır.
+
+**Kabul kapısı:** Denetlenebilir yetki zinciri; yetkisiz, geçersiz, eski veya kayıp veri fiziksel çıktı yetkisi vermez. Simülasyon regresyonu ve bağımsız güvenlik incelemesi gerekir; fiziksel kabul M08'de.
+
+### M05 — Sensör, zaman eşleme, füzyon ve dünya modeli | ⬜ Yapılacak
+
+- [ ] **M05.01** Sensör veri sözleşmelerine göre IMU/GNSS ve uygun ölçüm adaptörlerini önce kayıt/replay ile doğrula.
+- [ ] **M05.02** Hedefin sunduğu zaman, örnekleme, kalibrasyon, birim dönüşümü ve doğruluk kaynaklarını ayrı ayrı belgeleyip test et.
+- [ ] **M05.03** Sağlık, veri kaybı, gecikme, stale, kalite ve sensör ayrışması durumlarını hesapla; otomatik uydurma değeri kaldır.
+- [ ] **M05.04** Füzyon ve durum kestirimi için mevcut algoritmaları deterministik senaryolar ve ölçülebilir hata metrikleriyle denetle.
+- [ ] **M05.05** LiDAR, görüntü, sonar veya diğer algı kaynaklarını hedefin gerçekten sunduğu yetenekler doğrultusunda ekle.
+- [ ] **M05.06** Dünya modelinde gözlem kaynağı, zaman, belirsizlik, engeller ve geçerlilik ayrımını açıkça taşı.
+- [ ] **M05.07** Sensör arızası ve kısıtlı veri koşullarında güvenli gerileme davranışını test et.
+
+**Kabul kapısı:** Gerçek kayıt veya bağımsız simülasyon gerçeği ile karşılaştırılabilir kestirim sonuçları; veri kaybında açık sağlık durumu; testle kanıtlanmamış sensör destek iddiası yok.
+
+### M06 — Simülasyon, görev, karar, kontrol ve dijital ikiz | ⬜ Yapılacak
+
+- [ ] **M06.01** Simülasyon saatini ve deney tekrarlanabilirliğini belirle; replay ile fiziksel zamanı ayır.
+- [ ] **M06.02** Araç profilleriyle dinamik/kinematik modelini değiştirilebilir hâle getir; 6-DoF, kara ve farklı araç ihtiyaçlarını ayrı değerlendir.
+- [ ] **M06.03** Görev yaşam döngüsü, bağımlılıklar, öncelik, başarısızlık, duraklama ve güvenli iptal davranışını doğrula.
+- [ ] **M06.04** Yol/görev planlama ve karar katmanında açık kısıtlar, ölçülebilir sonuçlar ve neden kayıtlarını oluştur.
+- [ ] **M06.05** Üst seviye kontrol, aktüatör tahsisi, limitler ve araç dinamiği sorumluluklarını ayrı tut; geri besleme ve sınır testlerini yap.
+- [ ] **M06.06** Dijital ikiz ile gerçek kayıt/replay verisi arasındaki farkları ve model doğrulama metriklerini çıkar.
+- [ ] **M06.07** Sivil görev senaryoları, rastlantısal hata koşulları, uzun süreli simülasyon ve regresyon suite'ini oluştur.
+
+**Kabul kapısı:** Tanımlı araç/senaryo bazında tekrar üretilebilir SIL sonuçları ve hata durumları; kontrol yetkisi fiziksel kabul verilmedikçe simülasyonla sınırlı.
+
+### M07 — Hydronom Studio operasyon merkezi | ⬜ Yapılacak
+
+İlk salt okunur ekran M00'da tamamlandı; aşağıdaki özellikler henüz geliştirilmiş değildir.
+
+- [ ] **M07.01** Gerçek Windows/Linux grafik oturumu ve erişilebilirlik, boyutlandırma, hata durumları, klavye kullanımını test et.
+- [ ] **M07.02** Bağlantı ve araç keşfi/kimliği, veri tazeliği ve telemetri oturumları için yalnızca gerçek sözleşmeli ekranlar ekle.
+- [ ] **M07.03** Durum/geometri, sensör sağlık ve teşhis ekranlarını gerçek veriye bağla.
+- [ ] **M07.04** Zaman serisi, log, olay, senaryo replay ve veri dışa aktarma yeteneklerini sınırlandırılmış kaynak bütçesiyle ekle.
+- [ ] **M07.05** Araç profili ve konfigürasyon inceleme, doğrulama ve değişiklik farkı gösterimini oluştur.
+- [ ] **M07.06** Dünya/simülasyon görünümü, görev akışı, telemetri ve dijital ikiz ekranlarını doğrulanmış sözleşmelerle birleştir.
+- [ ] **M07.07** M04 ve M06 kabulünden sonra yetki denetimli görev/komut işlemlerini önce simülasyon için sun; fiziksel yetkiyi ayrı tut.
+- [ ] **M07.08** Windows/Linux sürüm paketleme, güncelleme, sürüm uyumluluğu ve kurulum kabulü oluştur.
+- [ ] **M07.09** Ops web, GroundStation ve ControlApp yeteneklerini karşılaştır; yalnızca doğrulanmış ikame sonrası birleştir veya arşivle.
+
+**Kabul kapısı:** Her ekran gerçek kaynak/sözleşmeye dayanır; bağlantı ve yetki durumunu doğru gösterir. İşlevin gerçek entegrasyon testi ve iki işletim sisteminde UI kabulü bulunur.
+
+### M08 — Referans donanım, HIL ve taşınabilirlik | ⛔ Donanım kabulü bekliyor
+
+- [ ] **M08.01** D315-1 donanım revizyonu, Jetson modül SKU'su, BSP, desteklenen çevre birimleri ve güvenlik gereksinimlerini kesinleştir.
+- [ ] **M08.02** Rust firmware/host adaptör entegrasyonunu, yeniden başlatma ve geri dönüş yolunu gerçek hedefte doğrula.
+- [ ] **M08.03** İlk read-only canlı sensör/sağlık veri zincirini ayrı bir kontrollü test ortamında doğrula.
+- [ ] **M08.04** Ölçümlü zamanlama, yük, bellek, kuyruk, gecikme dağılımı, güç ve sıcaklık davranışını kaydet.
+- [ ] **M08.05** Bağımsız emniyet gereksinimleri ve test tezgâhı kabulünü tamamla; güvenli donanım interlock'ları doğrulanmadan çıkış testi yapılmaz.
+- [ ] **M08.06** Kontrollü HIL ve cihaz bazında kabul testleri; yalnızca yetkili ve emniyetli test planı kapsamında fiziksel çıkış doğrulaması.
+- [ ] **M08.07** Jetson olmayan ikinci bir Linux/RTOS hedef adaptöründe çekirdek değişmeden aynı sözleşme testlerini çalıştır.
+- [ ] **M08.08** Tüm sistem için kayıtlı donanım, firmware, konfigürasyon, test sonuçları ve kabul sınırları matrisi oluştur.
+
+**Kabul kapısı:** Gerçek referans cihaz ve en az bir alternatif hedef için ayrı doğrulama; fiziksel çıkış yalnızca kabul edilen cihaz/araç kapsamında. Bir hedefin kabulü tüm platformları kapsamaz.
+
+### M09 — Çoklu araç, AI ve ürün olgunluğu | ⬜ Yapılacak
+
+- [ ] **M09.01** Çoklu araç kimliği, ayrı oturumlar, yetki, telemetri ve ortak zaman politikası.
+- [ ] **M09.02** Paylaşılan görev ve dünya bilgisi için açık dağıtık haberleşme, bağlantı kaybı ve çelişki davranışları.
+- [ ] **M09.03** AI yeteneklerini açık veri sözleşmeleri, ölçülebilir doğrulama ve açıklanabilir karar desteğiyle olgunlaştır; doğrudan fiziksel çıkış yetkisi verme.
+- [ ] **M09.04** Gerekli olduğunda GPU hızlandırmasını hedefe özgü adaptörle değerlendir; CPU geri dönüş ve ölçümlü performans karşılaştırması.
+- [ ] **M09.05** Sivil uçtan uca görev senaryoları, uzun süreli çalışma, gözlemlenebilirlik ve güncelleme/geri dönüş testleri.
+- [ ] **M09.06** Platform ve sürüm destek matrisi, API/firmware uyumluluğu, dağıtım belgeleri ve bilinen kısıtları yayımla.
+- [ ] **M09.07** Her desteklenen kullanım için belgeli saha kabulü ve bakım süreci; olgunlaşan araştırma yeteneklerini ayrı ürün kararlarıyla ilişkilendir.
+
+**Kabul kapısı:** Ölçülmüş saha ve laboratuvar sonuçları, izlenebilir sürüm/konfigürasyon ve geri dönüş. Araştırma prototipi, kabul edilmiş ürün ve güvenlik sertifikası terminolojik olarak ayrı tutulur.
 
 ---
 
-> **Build the core once. Adapt it everywhere.**
->
-> **One autonomous architecture. Unlimited platforms.**
+## Bir sonraki güncelleme nasıl ilerleyecek?
 
+1. **M01.02** envanter ve mimari sahiplik denetimini tamamla.
+2. **M01.03–M01.05** bağımlılıkları, gerçek Runtime akışını ve gömülü sınırını kanıtla.
+3. Açık bulguları önceliklendir; küçük ve geri alınabilir değişiklikler tasarla.
+4. İlgili otomatik testleri ekle ve tam kabul testini çalıştır.
+5. README'de yalnızca kabul edilen işlerin kutusunu işaretle. Bir sonraki işe geçildiğini gerçek durumuyla belirt.
+6. Türkçe + İngilizce numaralı arşiv raporunu commit'e dahil et; başarı koşulları geçince main'e birleştir.
 
-## HydRust ve geliştirme arşivi
+Bir aşama büyükse birden fazla PR ile parçalanabilir. Aynı anda birbirinden bağımsız araştırma işleri yapılabilir; ancak bağımlı işin kabul kapısı atlanmaz. Donanım yokluğunda host/SIL araştırması devam edebilir, fiziksel kabul bayrağı yeşile dönmez.
 
-16.12.2026 itibarıyla referans hedef D315-1 / Jetson AGX Orin 64GB; çekirdek donanımdan bağımsızdır. Pico ve Python sensör hub kaynakları aktif hedef değildir. [HydRust](hydrust/README.md) • [Geliştirme arşivi](archive/README.md) • [Donanım doğrulama kapıları](hydrust/docs/reference-d315.md).
+## Çalıştırma ve doğrulama
 
+### Gereksinimler
 
-## Active development foundation / Aktif geliştirme temeli
+- .NET SDK 8 ve Rust stable/Cargo; PowerShell 7 depo denetimi için.
+- Studio'nun gerçek masaüstü çalışması için desteklenen Windows/Linux grafik ortamı (Linux'ta X11/XWayland).
+- Test veya salt okunur gözlem için Jetson kartı gerekmez.
 
-- [HydRust (Rust embedded)](hydrust/README.md)
-- [Hydronom Studio (Windows/Linux)](src/Hydronom.Studio/README.md) — read-only status, not a physical controller.
-- [Architecture / Mimari](ARCHITECTURE.md)
-- [Bilingual engineering archive / İki dilli mühendislik arşivi](archive/development/INDEX.md)
-- Retired Pico/Python/native C sources are historical only; not active build or deployment targets.
+**Gateway ve Studio:** İki terminalde, depo kökünden:
+
+```sh
+dotnet run --project src/HydronomOps.Gateway -- --urls http://127.0.0.1:5186
+```
+
+```sh
+dotnet run --project src/Hydronom.Studio
+```
+
+Studio'da Monitor düğmesine bas. Varsayılan yerel Gateway çalışmıyorsa veri yokluğu/hata gösterilir; Runtime yoksa bağlı araç raporlanmaz. Bu komutlar fiziksel kontrol başlatmaz. Sadece yerel erişim kullan; Gateway'i güvenilmeyen ağa açma.
+
+### Mevcut kabul kontrolleri
+
+```sh
+pwsh -File scripts/check-repository.ps1
+dotnet build src/Hydronom.Runtime/Hydronom.Runtime.csproj -c Release
+dotnet build src/Hydronom.GroundStation/Hydronom.GroundStation.csproj -c Release
+dotnet build src/Hydronom.Studio/Hydronom.Studio.csproj -c Release
+dotnet build tests/Hydronom.Studio.ContractSmokeTest/Hydronom.Studio.ContractSmokeTest.csproj -c Release
+dotnet run --project tests/Hydronom.Studio.ContractSmokeTest -- http://127.0.0.1:5186
+dotnet run --project tests/Hydronom.HydRust.ContractSmokeTest
+cargo test --manifest-path hydrust/Cargo.toml --locked
+cargo run --manifest-path hydrust/Cargo.toml --example host_link --locked
+rustup target add armv7r-none-eabi
+cargo check --manifest-path hydrust/Cargo.toml --target armv7r-none-eabi --locked
+```
+
+Studio HTTP testi için yerel Gateway ayrı terminalde çalışıyor olmalıdır. ARMv7-R kontrolü yalnızca hedef derleme uyumluluğunu test eder; firmware oluşturma, flash veya gerçek zaman testi değildir. Kalan testlerin çalıştırılması ve raporlanması M01'in işidir.
+
+## Mühendislik arşivi
+
+Her tutarlı güncelleme grubu, kaynak değişikliğiyle beraber [iki dilli geliştirme arşivine](archive/development/INDEX.md) yazılır.
+
+| Kayıt | Ne değişti? |
+|---|---|
+| [0001](archive/development/0001-2026-12-16-hydrust-foundation.md) | HydRust taşınabilir temel, HR/1, D315 referansı, Pico/Python emekliliği |
+| [0002](archive/development/0002-2026-12-16-ci-validation.md) | Rust, ARMv7-R ve C# CI kanıtı |
+| [0003](archive/development/0003-2026-12-16-foundation-studio.md) | Yapısal temizlik, C köprüsünün emekliliği, Studio |
+| [0004](archive/development/0004-2026-12-16-guard-finding.md) | Kalite denetiminin yakaladığı tarihsel karar modülü |
+| [0005](archive/development/0005-2026-12-16-foundation-acceptance.md) | Windows/Linux, HydRust kabulü ve main birleşimi |
+| [0006](archive/development/0006-2026-12-16-roadmap.md) | README ve kimliklendirilmiş aşamalı yol haritası |
+
+Her rapor: **tarih ve temel commit · neden · alternatifler · değişen dosyalar · mimari etkiler · kesin test komutları ve sonuçları · çalıştırılmayan kontroller · risk · geri dönüş · kabul edilen görevler · sonraki görev.**
+
+Her işin bitiş koşulu: uygulanmış kaynak + doğrulama kanıtı + güncellenmiş kontrol listesi + iki dilli rapor. Kod değişikliği gerektiren PR'lar geçerli kabul kontrolleri başarılı olmadan main'e girmez. Sadece belge güncellemeleri de bağlantı/tutarlılık kontrolüyle ve ayrı raporla kaydedilir. Geçmiş raporlar başarısızlıkları gizlemek için değiştirilmez.
+
+[Arşiv ilkeleri](archive/README.md) · [Tarihsel kod](archive/legacy) · [Katkı kuralları](CONTRIBUTING.md) · [Güvenlik](SECURITY.md)
+
+---
+
+## English overview
+
+Hydronom is an independent civilian, platform-neutral autonomy research stack. C#/.NET owns high-level autonomy; Rust/HydRust owns the future portable embedded and physical I/O layer. D315-1/Jetson AGX Orin 64GB is a reference target, not a required hardware dependency. Pico, Python and retired native C sources are archived, not active targets.
+
+**Accepted (M00):** structural cleanup, no_std Rust foundation, bounded HR/1 codec and link supervision, cross-language contract smoke test, read-only Studio/Gateway status, Windows/Linux Release builds and live local HTTP checks. No physical board, firmware, HIL, graphical desktop session or certification is claimed.
+
+**Current (M01):** roadmap established; audit of active modules, dependency graph, actual Runtime paths, ownership and test inventory is next. **Upcoming:** shared contracts and simulation/physical separation (M02); portable HydRust host and target adapters (M03); authorization and safety gates (M04); sensing and estimation (M05); digital twin, missions and control (M06); Studio operations (M07); hardware/HIL and portability (M08); fleet/AI and deployment maturity (M09).
+
+The Turkish checklist above is the single canonical backlog: task IDs, milestone dependencies and acceptance evidence govern completion. English and Turkish development records preserve the decision, implementation, test evidence, limitations and next step of every increment. An item is never complete solely because corresponding files exist.
+
+**Hydronom is not a finished physical controller.** Studio currently observes a loopback Gateway only; the Gateway does not yet authenticate clients. Live output authority and physical acceptance are deliberately gated.
+
+> One autonomous architecture. Many platforms. Evidence before capability.
