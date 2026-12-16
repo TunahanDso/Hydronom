@@ -200,9 +200,6 @@ namespace Hydronom.Runtime.Actuators
                 return;
             }
 
-            Interlocked.Exchange(ref _lastApplyTicks, Stopwatch.GetTimestamp());
-            Interlocked.Exchange(ref _watchdogNeutralized, 0);
-
             var solve = SolveAllocation(cmd);
 
             bool healthChanged;
@@ -212,6 +209,8 @@ namespace Hydronom.Runtime.Actuators
 
             lock (_stateLock)
             {
+                Interlocked.Exchange(ref _lastApplyTicks, Stopwatch.GetTimestamp());
+                _watchdogNeutralized = 0;
                 DateTime now = DateTime.UtcNow;
                 double dt = ComputeThrusterSlewDt(now);
 
