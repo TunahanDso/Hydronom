@@ -43,10 +43,5 @@ public enum HydronomMessageType : ushort
     Ack = 200,
     Nack = 201,
     TimeSyncPing = 210,
-    TimeSyncPong = 211,
-
-    PicoNodeHello = 300,
-    PicoSensorFrame = 301,
-    PicoNodeHealth = 302,
-    PicoNodeCommand = 303
+    TimeSyncPong = 211
 }

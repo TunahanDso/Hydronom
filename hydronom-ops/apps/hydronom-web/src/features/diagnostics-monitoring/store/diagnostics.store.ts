@@ -30,82 +30,6 @@ interface DiagnosticsStore {
   ) => void;
 }
 
-// Başlangıç için mock diagnostics verisi
-const initialDiagnostics: DiagnosticsState = {
-  vehicleId: "HYD-01",
-  overallConnection: "connected",
-  overallHealth: "ok",
-  streamMetrics: [
-    {
-      key: "runtime",
-      label: "Runtime Stream",
-      rateHz: 20,
-      ageMs: 35,
-      state: "connected"
-    },
-    {
-      key: "lidar",
-      label: "Lidar Stream",
-      rateHz: 10,
-      ageMs: 92,
-      state: "connected"
-    },
-    {
-      key: "twin",
-      label: "Twin Sim Stream",
-      rateHz: 15,
-      ageMs: 44,
-      state: "connected"
-    }
-  ],
-  sourceInspector: [
-    {
-      key: "pose",
-      label: "Vehicle Pose",
-      source: "runtime",
-      freshnessMs: 35,
-      state: "ok"
-    },
-    {
-      key: "externalState",
-      label: "External State",
-      source: "python/twin",
-      freshnessMs: 48,
-      state: "ok"
-    },
-    {
-      key: "occupancy",
-      label: "Occupancy Grid",
-      source: "python plugin",
-      freshnessMs: 140,
-      state: "warn"
-    }
-  ],
-  logs: [
-    {
-      id: "log-1",
-      timestamp: new Date().toISOString(),
-      level: "info",
-      source: "gateway",
-      message: "Hydronom Ops mock diagnostics initialized."
-    },
-    {
-      id: "log-2",
-      timestamp: new Date().toISOString(),
-      level: "warn",
-      source: "runtime",
-      message:
-        "Navigation health is degraded due to obstacle-aware path adjustment."
-    }
-  ],
-  freshness: {
-    timestamp: new Date().toISOString(),
-    ageMs: 80,
-    isStale: false,
-    source: "runtime"
-  }
-};
-
 function isGatewayDiagnosticsStateDto(
   diagnosticsState: DiagnosticsState | GatewayDiagnosticsStateDto
 ): diagnosticsState is GatewayDiagnosticsStateDto {
@@ -119,8 +43,6 @@ function normalizeSourceKind(value?: string | null): SourceKind {
       return "runtime";
     case "external":
       return "external";
-    case "python":
-      return "python";
     case "twin":
       return "twin";
     case "sim":
@@ -196,9 +118,7 @@ function mapGatewayDiagnosticsStateToDiagnosticsState(
 }
 
 export const useDiagnosticsStore = create<DiagnosticsStore>((set) => ({
-  diagnosticsByVehicleId: {
-    [initialDiagnostics.vehicleId]: initialDiagnostics
-  },
+  diagnosticsByVehicleId: {},
 
   upsertDiagnosticsState: (diagnosticsState) =>
     set((state) => {

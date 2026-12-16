@@ -18,4 +18,6 @@
 
 | [0009](0009-2026-12-16-legacy-authority-cleanup.md) | 2026-12-16 | Retired sensor and state authority identifiers / Emekli sensör ve durum yetkisi | Initial build finding; retest pending / İlk derleme bulgusu; tekrar test bekleniyor |
 
+| [0010](0010-2026-12-16-retired-twin-cleanup.md) | 2026-12-16 | Retired twin bridge and UI claims / Eski ikiz köprüsü ve arayüz iddiaları | CI pending / CI bekleniyor |
+
 New entries must accompany code updates (see [archive rules](../README.md)).

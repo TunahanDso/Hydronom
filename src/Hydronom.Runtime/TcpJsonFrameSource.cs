@@ -12,7 +12,6 @@ using Hydronom.Runtime.Buses; // IExternalPoseProvider, ExternalPose
 // AmaÃ§:
 //  - TcpJsonServer Ã¼zerinden gelen FusedFrame'leri alÄ±p "son taze Ã§erÃ§eve" olarak saklamak.
 //  - IFrameSource arayÃ¼zÃ¼ ile runtime'a kaynak-agnostik tÃ¼ketim saÄŸlamak.
-//  - Gerekirse aynÄ± TCP sunucusu Ã¼zerinden twin publisher gibi ek modÃ¼llerin de
 //    yayÄ±n yapabilmesi iÃ§in server Ã¶rneÄŸini dÄ±ÅŸarÄ± aÃ§mak.
 //
 // DeÄŸiÅŸiklikler:
@@ -21,8 +20,7 @@ using Hydronom.Runtime.Buses; // IExternalPoseProvider, ExternalPose
 //  - PreferExternal/FreshMs destekleri. âœ…
 //  - Capability geldiÄŸinde ApplyCapability otomatik Ã§aÄŸrÄ±lÄ±r. âœ…
 //  - Capability loglarÄ± sade veya detaylÄ± basÄ±labilir. âœ…
-//  - Python FusedState akÄ±ÅŸÄ±ndan seyrek [PY] Ã¶zet satÄ±rÄ± Ã¼retilir. âœ…
-//  - Twin publisher iÃ§in Server property eklendi. âœ…
+//  - External FusedState akÄ±ÅŸÄ±ndan seyrek [EXTERNAL] Ã¶zet satÄ±rÄ± Ã¼retilir. âœ…
 //
 public sealed class TcpJsonFrameSource : IFrameSource, IExternalPoseProvider, IAsyncDisposable
 {
@@ -32,7 +30,7 @@ public sealed class TcpJsonFrameSource : IFrameSource, IExternalPoseProvider, IA
     // true  -> Her sensÃ¶r iÃ§in detaylÄ± [CAP] satÄ±rlarÄ±
     // false -> Tek satÄ±r Ã¶zet [CAP]
 
-    // Ã–zet [PY] satÄ±rlarÄ± arasÄ±nda minimum sÃ¼re
+    // Ã–zet [EXTERNAL] satÄ±rlarÄ± arasÄ±nda minimum sÃ¼re
     private static readonly TimeSpan SummaryLogInterval = TimeSpan.FromSeconds(1);
     private DateTime _lastSummaryLogUtc = DateTime.MinValue;
 
@@ -63,7 +61,6 @@ public sealed class TcpJsonFrameSource : IFrameSource, IExternalPoseProvider, IA
     private readonly TcpJsonServer _server;
 
     /// <summary>
-    /// Twin publisher gibi ek modÃ¼llerin aynÄ± TCP sunucusu Ã¼zerinden yayÄ±n yapabilmesi iÃ§in
     /// alttaki TcpJsonServer Ã¶rneÄŸini dÄ±ÅŸarÄ± aÃ§ar.
     /// </summary>
     public TcpJsonServer Server => _server;
@@ -135,7 +132,7 @@ public sealed class TcpJsonFrameSource : IFrameSource, IExternalPoseProvider, IA
 
     /// <summary>
     /// TcpJsonServer yeni bir frame parse ettiÄŸinde Ã§aÄŸrÄ±lÄ±r.
-    /// Son frame'i gÃ¼nceller, ExternalPose tÃ¼retir ve seyrek [PY] logu basar.
+    /// Son frame'i gÃ¼nceller, ExternalPose tÃ¼retir ve seyrek [EXTERNAL] logu basar.
     /// </summary>
     private void OnFrameParsed(FusedFrame frame)
     {
@@ -174,7 +171,7 @@ public sealed class TcpJsonFrameSource : IFrameSource, IExternalPoseProvider, IA
             if (ageMs < 0) ageMs = 0;
 
             Console.WriteLine(
-                $"[PY] pos=({poseSnapshot.Value.X:0.00},{poseSnapshot.Value.Y:0.00}) " +
+                $"[EXTERNAL] pos=({poseSnapshot.Value.X:0.00},{poseSnapshot.Value.Y:0.00}) " +
                 $"head={poseSnapshot.Value.HeadingDeg:0.0}Â° age={ageMs:0}ms src=py-data"
             );
         }

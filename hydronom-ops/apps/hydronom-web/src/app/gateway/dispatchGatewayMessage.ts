@@ -1105,10 +1105,6 @@ function normalizeSourceKind(value?: string): SourceKind {
     return "external";
   }
 
-  if (normalized === "python") {
-    return "python";
-  }
-
   if (normalized === "twin") {
     return "twin";
   }

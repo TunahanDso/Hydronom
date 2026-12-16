@@ -14,7 +14,6 @@ using Hydronom.Runtime.Scenarios.Runtime;
 using Hydronom.Runtime.Scheduling;
 using Hydronom.Runtime.Tuning;
 using Hydronom.Runtime.Vehicles;
-using Hydronom.Runtime.Twin;
 using Hydronom.Runtime.World.Runtime;
 
 partial class Program
@@ -53,6 +52,8 @@ partial class Program
         // Python sensor hub retired: do not launch archived code.
         if (ReadBool(config, "Python:AutoStart", false))
             throw new InvalidOperationException("Python sensor hub is archived. Use the active Hydronom sensor runtime.");
+        if (ReadBool(config, "Twin:Enabled", false))
+            throw new InvalidOperationException("The retired Twin publisher is archived; use explicit supported telemetry.");
 
         var analysisImpl = CreateAnalysisModule(config);
         IAnalysisModule analysis = analysisImpl;
@@ -94,7 +95,6 @@ partial class Program
 
         IFrameSource frameSource;
         TcpJsonFrameSource? tcpFrameSource = null;
-        ITwinPublisher? twinPublisher = null;
         RuntimeTelemetryRuntime? runtimeTelemetryRuntime = null;
 
         var sourceType = config["SensorSource:Type"] ?? "TcpJson";
@@ -132,32 +132,6 @@ partial class Program
                 Console.WriteLine("[RT-TEL] Runtime telemetry summary disabled.");
             }
 
-            bool twinEnabled = ReadBool(config, "Twin:Enabled", false);
-            if (twinEnabled)
-            {
-                twinPublisher = new TcpTwinPublisher(tcpFrameSource.Server)
-                {
-                    ReferenceLatDeg = ReadDouble(config, "Twin:Gps:ReferenceLatDeg", 41.0224),
-                    ReferenceLonDeg = ReadDouble(config, "Twin:Gps:ReferenceLonDeg", 28.8321),
-                    ReferenceAltM = ReadDouble(config, "Twin:Gps:ReferenceAltM", 0.0),
-                    GpsRateHz = ReadDouble(config, "Twin:Gps:RateHz", 5.0),
-                    ImuRateHz = ReadDouble(config, "Twin:Imu:RateHz", 20.0),
-                    GpsFix = ReadInt(config, "Twin:Gps:Fix", 3),
-                    GpsHdop = ReadDouble(config, "Twin:Gps:Hdop", 0.7),
-                    SourceName = config["Twin:SourceName"] ?? "csharp-twin"
-                };
-
-                Console.WriteLine(
-                    $"[TWIN] Enabled ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬ÂÃ‚Â¢ RefLat={((TcpTwinPublisher)twinPublisher).ReferenceLatDeg:F6} " +
-                    $"RefLon={((TcpTwinPublisher)twinPublisher).ReferenceLonDeg:F6} " +
-                    $"GpsHz={((TcpTwinPublisher)twinPublisher).GpsRateHz:F1} " +
-                    $"ImuHz={((TcpTwinPublisher)twinPublisher).ImuRateHz:F1}"
-                );
-            }
-            else
-            {
-                Console.WriteLine("[TWIN] Disabled.");
-            }
         }
         else
         {
@@ -888,18 +862,6 @@ partial class Program
                     loopState.TickIndex,
                     cts.Token
                 );
-
-                if (twinPublisher is not null)
-                {
-                    try
-                    {
-                        await twinPublisher.PublishAsync(state, cts.Token);
-                    }
-                    catch (Exception ex)
-                    {
-                        Console.WriteLine($"[TWIN] publish error: {ex.Message}");
-                    }
-                }
 
                 await TryTickRuntimeTelemetryPipelineAsync(
                     runtimeTelemetryRuntime,

@@ -327,6 +327,7 @@ Her tutarlı güncelleme grubu, kaynak değişikliğiyle beraber [iki dilli geli
 | [0007](archive/development/0007-2026-12-16-module-audit.md) | Modül envanteri ve proje grafiği |
 | [0008](archive/development/0008-2026-12-16-legacy-boundary-cleanup.md) | Eski fiziksel/Python yollarını kaldırma ve tam çözüm CI |
 | [0009](archive/development/0009-2026-12-16-legacy-authority-cleanup.md) | Eski sensör kaynakları ve durum yetkisini kaldırma; regresyon testi |
+| [0010](archive/development/0010-2026-12-16-retired-twin-cleanup.md) | Eski dijital ikiz köprüsü ve Python arayüz etiketlerinin kaldırılması |
 
 Her rapor: **tarih ve temel commit · neden · alternatifler · değişen dosyalar · mimari etkiler · kesin test komutları ve sonuçları · çalıştırılmayan kontroller · risk · geri dönüş · kabul edilen görevler · sonraki görev.**
 

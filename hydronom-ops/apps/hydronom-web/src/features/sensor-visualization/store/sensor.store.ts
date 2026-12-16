@@ -126,140 +126,6 @@ interface SensorStore {
   upsertSensorState: (state: SensorState | GatewaySensorStateDto) => void;
 }
 
-// Başlangıç için lidar ve obstacle görünümü sağlayan mock sensör verisi
-const initialSensorState: ExtendedSensorState = {
-  vehicleId: "HYD-01",
-  lidarPoints: [
-    { x: 43.2, y: -0.4 },
-    { x: 43.8, y: -0.2 },
-    { x: 44.4, y: 0.1 },
-    { x: 45.1, y: 0.5 },
-    { x: 45.9, y: 1.1 },
-    { x: 46.5, y: 1.7 }
-  ],
-  obstacles: [
-    {
-      id: "obs-1",
-      position: { x: 44.8, y: 0.3 },
-      radius: 0.6,
-      source: "lidar_runtime_obstacles"
-    },
-    {
-      id: "obs-2",
-      position: { x: 46.2, y: 1.5 },
-      radius: 0.8,
-      source: "occupancy_grid"
-    }
-  ],
-  occupancy: {
-    width: 80,
-    height: 80,
-    resolution: 0.25,
-    occupiedCellCount: 126,
-    timestampUtc: new Date().toISOString(),
-    ageMs: 74,
-    backend: "mock",
-    source: "python",
-    isSimulated: true,
-    isEnabled: true,
-    isHealthy: true,
-    configuredRateHz: 4,
-    effectiveRateHz: 4,
-    lastSampleUtc: new Date().toISOString(),
-    lastError: null,
-    metrics: {},
-    fields: {}
-  },
-  sensorHealth: {
-    lidar: "ok",
-    imu: "ok",
-    gps: "ok",
-    camera: "warn"
-  },
-  freshness: {
-    timestamp: new Date().toISOString(),
-    ageMs: 74,
-    isStale: false,
-    source: "python",
-    lidarMs: 74,
-    occupancyMs: 74,
-    imuMs: 95,
-    gpsMs: 110,
-    cameraMs: null
-  },
-  status: "active",
-  camera: {
-    timestampUtc: null,
-    ageMs: null,
-    imageUrl: null,
-    backend: "mock",
-    source: "runtime",
-    isSimulated: true,
-    isEnabled: false,
-    isHealthy: false,
-    configuredRateHz: null,
-    effectiveRateHz: null,
-    lastSampleUtc: null,
-    lastError: null,
-    metrics: {},
-    fields: {}
-  },
-  lidar: {
-    timestampUtc: new Date().toISOString(),
-    ageMs: 74,
-    backend: "mock",
-    source: "python",
-    isSimulated: true,
-    isEnabled: true,
-    isHealthy: true,
-    configuredRateHz: 10,
-    effectiveRateHz: 10,
-    lastSampleUtc: new Date().toISOString(),
-    lastError: null,
-    metrics: {
-      pointCount: 6
-    },
-    fields: {}
-  },
-  imu: {
-    timestampUtc: new Date().toISOString(),
-    ageMs: 95,
-    backend: "mock",
-    source: "python",
-    isSimulated: true,
-    isEnabled: true,
-    isHealthy: true,
-    configuredRateHz: 50,
-    effectiveRateHz: 50,
-    lastSampleUtc: new Date().toISOString(),
-    lastError: null,
-    metrics: {},
-    fields: {}
-  },
-  gps: {
-    timestampUtc: new Date().toISOString(),
-    ageMs: 110,
-    backend: "mock",
-    source: "python",
-    isSimulated: true,
-    isEnabled: true,
-    isHealthy: true,
-    configuredRateHz: 5,
-    effectiveRateHz: 5,
-    lastSampleUtc: new Date().toISOString(),
-    lastError: null,
-    metrics: {},
-    fields: {}
-  },
-  cameraFrameUrl: null,
-  cameraUrl: null,
-  cameraTimestampUtc: null,
-  lidarTimestampUtc: new Date().toISOString(),
-  occupancyTimestampUtc: new Date().toISOString(),
-  lastLidarTimestampUtc: new Date().toISOString(),
-  lastOccupancyTimestampUtc: new Date().toISOString()
-};
-
 function isGatewaySensorStateDto(
   sensorState: SensorState | GatewaySensorStateDto
 ): sensorState is GatewaySensorStateDto {
@@ -272,8 +138,6 @@ function isGatewaySensorStateDto(
 
 function normalizeSourceKind(value?: string | null): SourceKind {
   switch ((value ?? "").toLowerCase()) {
-    case "python":
-      return "python";
     case "runtime":
       return "runtime";
     default:
@@ -624,9 +488,7 @@ function mapGatewaySensorStateToSensorState(
 }
 
 export const useSensorStore = create<SensorStore>((set) => ({
-  sensorByVehicleId: {
-    [initialSensorState.vehicleId]: initialSensorState
-  },
+  sensorByVehicleId: {},
 
   upsertSensorState: (sensorState) =>
     set((state) => {

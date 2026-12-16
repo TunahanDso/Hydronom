@@ -2,7 +2,7 @@
 
 export type TimestampIso = string;
 export type VehicleId = string;
-export type SourceKind = "runtime" | "external" | "python" | "twin" | "sim" | "unknown";
+export type SourceKind = "runtime" | "external" | "twin" | "sim" | "unknown";
 export type ConnectionState = "connected" | "degraded" | "disconnected";
 export type HealthState = "ok" | "warn" | "error" | "unknown";
 
