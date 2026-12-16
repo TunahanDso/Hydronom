@@ -13,4 +13,13 @@
 
 | [0006](0006-2026-12-16-roadmap.md) | 2026-12-16 | Canonical README, milestone IDs, acceptance gates / Yol haritası ve kabul kapıları | Documentation only / Belge güncellemesi |
 
+| [0007](0007-2026-12-16-module-audit.md) | 2026-12-16 | Module inventory and declared graph / Envanter ve proje grafiği | Static audit / Statik inceleme |
+| [0008](0008-2026-12-16-legacy-boundary-cleanup.md) | 2026-12-16 | Legacy output and Python ingress retirement / Eski çıktı ve Python giriş emekliliği | CI pending / CI bekleniyor |
+
+| [0009](0009-2026-12-16-legacy-authority-cleanup.md) | 2026-12-16 | Retired sensor and state authority identifiers / Emekli sensör ve durum yetkisi | Initial build finding; retest pending / İlk derleme bulgusu; tekrar test bekleniyor |
+
+| [0010](0010-2026-12-16-retired-twin-cleanup.md) | 2026-12-16 | Retired twin bridge and UI claims / Eski ikiz köprüsü ve arayüz iddiaları | CI pending / CI bekleniyor |
+
+| [0011](0011-2026-12-16-telemetry-contract-regression.md) | 2026-12-16 | Separate movement from health; retire twin ingress / Hareket ve sağlık ayrımı; eski ikiz girişi | Retest pending / Tekrar test bekleniyor |
+
 New entries must accompany code updates (see [archive rules](../README.md)).

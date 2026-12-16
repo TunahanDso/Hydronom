@@ -4,7 +4,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.IO.Ports;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -21,7 +20,6 @@ namespace Hydronom.Runtime.Actuators
     /// Parçalanmış sorumluluklar:
     /// - ActuatorManager.Allocation.cs  : B matrisi, ridge LS solver, authority, allocation raporu
     /// - ActuatorManager.Capability.cs  : VehicleCapabilityProfile üretimi ve capability logları
-    /// - ActuatorManager.Protocol.cs    : Serial, COBS, CRC, TX/RX, telemetry parse
     /// - ActuatorManager.Diagnostics.cs : Watchdog, failsafe, health, logging, summary, dispose
     /// - ActuatorModels.cs              : Thruster, authority, health, allocation report modelleri
     ///
@@ -35,21 +33,12 @@ namespace Hydronom.Runtime.Actuators
         private readonly IMotorController? _motorController;
 
         private readonly object _stateLock = new();
-        private readonly object _serialLock = new();
-
-        private string? _serialPortName;
-        private int _serialBaud;
-        private SerialPort? _serial;
         private bool _disposed;
 
         private ControlAuthorityProfile _authorityProfile = ControlAuthorityProfile.Empty;
 
         private double[,] _baseB = new double[0, 0];
         private SolverCache _solverCache = SolverCache.Empty;
-
-        private readonly ConcurrentQueue<byte[]> _txQueue = new();
-        private readonly AutoResetEvent _txSignal = new(false);
-        private readonly Thread _txThread;
 
         private readonly ConcurrentQueue<string> _logQueue = new();
         private readonly AutoResetEvent _logSignal = new(false);
@@ -61,23 +50,9 @@ namespace Hydronom.Runtime.Actuators
         private long _lastApplyTicks;
         private int _watchdogNeutralized;
 
-        private readonly Thread? _rxThread;
-        private ushort _commandSequence;
-        private ushort _telemetrySequence;
-
-        private volatile bool _serialFaultLatched;
-
-        // Seri TX debug log spam'ini azaltmak için zaman damgası.
-        private long _lastCommandLogTicks;
-
         private const double SolverLambda = 0.02;
         private const int WatchdogTimeoutMs = 250;
         private const int WatchdogTickMs = 10;
-        private const int MaxProtocolThrusters = 16;
-
-        private const byte ProtocolVersion = 1;
-        private const byte MsgTypeCommand = 0x10;
-        private const byte MsgTypeTelemetry = 0x20;
 
         /// <summary>
         /// Her actuator/thruster için maksimum itki.
@@ -143,25 +118,9 @@ namespace Hydronom.Runtime.Actuators
         public IReadOnlyList<Thruster> Thrusters => _thrusters;
         public ControlAuthorityProfile AuthorityProfile => _authorityProfile;
 
-        public string? LastSerialError { get; private set; }
-
-        public string? SerialPortName => _serialPortName;
-        public int SerialBaud => _serialBaud;
-
-        public bool IsSerialOpen
-        {
-            get
-            {
-                lock (_serialLock)
-                    return _serial?.IsOpen == true;
-            }
-        }
-
         public ActuatorManager(
             IEnumerable<ThrusterDesc>? thrusterDescs = null,
-            IMotorController? motorController = null,
-            string? serialPortName = null,
-            int serialBaud = 115200)
+            IMotorController? motorController = null)
         {
             _motorController = motorController;
 
@@ -177,22 +136,9 @@ namespace Hydronom.Runtime.Actuators
                 GenerateDeterministicSimThrusters();
             }
 
-            if (_thrusters.Count > MaxProtocolThrusters)
-                throw new InvalidOperationException($"Protocol en fazla {MaxProtocolThrusters} thruster destekliyor. Mevcut: {_thrusters.Count}");
-
             _baseB = BuildThrusterMatrixFromGeometry();
             RebuildSolverCache_NoLockRequired();
             RecomputeAuthorityProfile_NoLockRequired();
-
-            _serialPortName = string.IsNullOrWhiteSpace(serialPortName) ? null : serialPortName;
-            _serialBaud = serialBaud;
-
-            _txThread = new Thread(TxWorkerLoop)
-            {
-                IsBackground = true,
-                Name = "ActuatorManager-TX"
-            };
-            _txThread.Start();
 
             _logThread = new Thread(LogWorkerLoop)
             {
@@ -204,54 +150,9 @@ namespace Hydronom.Runtime.Actuators
             _lastApplyTicks = Stopwatch.GetTimestamp();
             _watchdogTimer = new Timer(WatchdogTick, null, WatchdogTickMs, WatchdogTickMs);
 
-            if (_serialPortName is not null)
-            {
-                TryOpenSerial();
-
-                _rxThread = new Thread(RxWorkerLoop)
-                {
-                    IsBackground = true,
-                    Name = "ActuatorManager-RX"
-                };
-                _rxThread.Start();
-            }
-            else
-            {
-                EnqueueLog("[SERIAL] Disabled");
-            }
-
             EnqueueLog($"[ActuatorManager] Control authority profile: {AuthorityProfile}");
             LogCapabilityProfile("startup");
 
-            EnqueueLog($"[SERIAL] SetSerialPort -> {(_serialPortName ?? "<disabled>")} @ {_serialBaud}");
-        }
-
-        /// <summary>
-        /// Çalışma sırasında seri portu değiştirmek için kullanılır.
-        /// </summary>
-        public void SetSerialPort(string? port, int baud = 115200)
-        {
-            ThrowIfDisposed();
-
-            lock (_serialLock)
-            {
-                try { _serial?.Close(); } catch { }
-                try { _serial?.Dispose(); } catch { }
-
-                _serial = null;
-                _serialPortName = string.IsNullOrWhiteSpace(port) ? null : port;
-                _serialBaud = baud;
-                LastSerialError = null;
-                _serialFaultLatched = false;
-
-                if (_serialPortName is not null)
-                    TryOpenSerial();
-                else
-                    EnqueueLog("[SERIAL] Disabled");
-            }
-
-            EnqueueLog($"[SERIAL] SetSerialPort -> {(_serialPortName ?? "<disabled>")} @ {_serialBaud}");
-            LogCapabilityProfile("serial-port-update");
         }
 
         /// <summary>
@@ -392,7 +293,6 @@ namespace Hydronom.Runtime.Actuators
 
             WrenchComputed?.Invoke(totalFBody, totalTBody);
 
-            EnqueueActuatorCommandFrame();
             PublishActuatorSummary(totalFBody, totalTBody);
             PublishAllocationSummary(allocationReport);
 

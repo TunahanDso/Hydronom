@@ -90,11 +90,6 @@ public sealed class VehicleAggregateState
     public bool RuntimeConnected { get; set; }
 
     /// <summary>
-    /// Python bağlı kabul ediliyor mu.
-    /// </summary>
-    public bool PythonConnected { get; set; }
-
-    /// <summary>
     /// Aktif websocket istemci sayısı.
     /// </summary>
     public int WebSocketClientCount { get; set; }

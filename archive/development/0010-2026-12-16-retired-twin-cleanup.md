@@ -1,0 +1,9 @@
+# 0010 — Retired twin bridge / Eski ikiz köprüsü
+
+2026-12-16
+
+## English
+The old TCP twin publisher was still activatable by config even without its Python consumer. Archive the publisher, its interface and its two unused Python-shaped message records; remove Runtime startup/publish wiring and reject enabled retired configuration. Normal Runtime telemetry is retained. Remove the unused Pico message identifiers without renumbering the surviving protocol. Gateway configuration retains RuntimeTcp rather than copied Runtime options, and GroundStation no longer reports a removed Python link. Ops web removes the retired source kind and the two pre-populated sensor/diagnostic mock records; explicit demo stream remains identifiable as sim. Other presentation state and the real HydRust data path still need auditing. Generic TCP and FusedState survive because the legitimate host telemetry contracts still use them. No new hardware capabilities are asserted. CI pending.
+
+## Türkçe
+Eski TCP ikiz yayıncısı, Python tüketicisi bulunmadığı halde konfigürasyondan etkinleştirilebiliyordu. Yayıncı, arayüzü ve kullanılmayan iki Python biçimli mesaj arşive taşındı; Runtime başlangıç/yayın bağlantısı kaldırıldı ve eski etkin konfigürasyon reddediliyor. Normal Runtime telemetrisi korunuyor. Kullanılmayan Pico mesaj kimlikleri, kalan protokol numaraları değiştirilmeden kaldırıldı. Gateway yalnızca gerçek RuntimeTcp ayarlarını tutuyor; GroundStation kaldırılmış Python bağlantısını raporlamıyor. Ops web'de emekli kaynak türü ve başlangıçta gerçekmiş gibi hazır duran iki sensör/diagnostics örnek kaydı kaldırıldı; açık demo akışı sim olarak işaretleniyor. Diğer UI durumları ve gerçek HydRust veri yolu henüz denetlenecek. Genel TCP ve FusedState, geçerli host telemetri sözleşmeleri tarafından kullanıldığından korundu. Fiziksel donanım özelliği iddia edilmedi. CI bekleniyor.

@@ -5,7 +5,7 @@ namespace Hydronom.Core.Sensors.Common.Models
     /// <summary>
     /// SensÃ¶r verisinin kaynak/backend bilgisi.
     ///
-    /// Bu model sample'Ä±n sim, real, replay, serial, network, Python backup gibi
+    /// Bu model sample'Ä±n sim, real, replay, serial, network gibi
     /// hangi kaynaktan geldiÄŸini aÃ§Ä±kÃ§a taÅŸÄ±r.
     /// </summary>
     public readonly record struct SensorSourceInfo(
@@ -56,23 +56,6 @@ namespace Hydronom.Core.Sensors.Common.Models
         }
 
 
-        public static SensorSourceInfo PicoUsb(
-            string backendName = "pico_usb",
-            string endpoint = "usb_serial"
-        )
-        {
-            return new SensorSourceInfo(
-                BackendKind: SensorBackendKind.PicoUsb,
-                RuntimeMode: SensorRuntimeMode.CSharpPrimary,
-                BackendName: Normalize(backendName, "pico_usb"),
-                Transport: "usb_serial",
-                Endpoint: Normalize(endpoint, "usb_serial"),
-                Simulated: false,
-                Replay: false,
-                External: true,
-                TraceSource: "PicoUsb"
-            );
-        }
         public static SensorSourceInfo ReplaySource(string backendName = "replay")
         {
             return new SensorSourceInfo(
@@ -85,21 +68,6 @@ namespace Hydronom.Core.Sensors.Common.Models
                 Replay: true,
                 External: false,
                 TraceSource: "Replay"
-            );
-        }
-
-        public static SensorSourceInfo PythonBackup(string endpoint = "python")
-        {
-            return new SensorSourceInfo(
-                BackendKind: SensorBackendKind.PythonBackup,
-                RuntimeMode: SensorRuntimeMode.PythonBackup,
-                BackendName: "python_backup",
-                Transport: "tcp_ndjson",
-                Endpoint: Normalize(endpoint, "python"),
-                Simulated: false,
-                Replay: false,
-                External: true,
-                TraceSource: "PythonBackup"
             );
         }
 

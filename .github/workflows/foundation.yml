@@ -21,14 +21,17 @@ jobs:
       - name: Repository guard
         shell: pwsh
         run: ./scripts/check-repository.ps1
-      - name: Build Runtime
-        run: dotnet build src/Hydronom.Runtime/Hydronom.Runtime.csproj -c Release
-      - name: Build GroundStation
-        run: dotnet build src/Hydronom.GroundStation/Hydronom.GroundStation.csproj -c Release
-      - name: Build Studio
-        run: dotnet build src/Hydronom.Studio/Hydronom.Studio.csproj -c Release
-      - name: Build Gateway and contract tests
-        run: dotnet build tests/Hydronom.Studio.ContractSmokeTest/Hydronom.Studio.ContractSmokeTest.csproj -c Release
+      - name: Build complete solution
+        run: dotnet build Hydronom.sln -c Release
+      - name: Sensor runtime and legacy ingress regression
+        shell: pwsh
+        run: |
+          dotnet run --no-build -c Release --project tests/Hydronom.Runtime.SensorSmokeTest
+          if ($LASTEXITCODE -ne 0) { throw 'Sensor runtime smoke failed' }
+          dotnet run --no-build -c Release --project tests/HydronomOps.Gateway.RuntimeSummaryIngressSmokeTest
+          if ($LASTEXITCODE -ne 0) { throw 'Gateway ingress smoke failed' }
+          dotnet run --no-build -c Release --project tests/Hydronom.Runtime.PipelineSmokeTest
+          if ($LASTEXITCODE -ne 0) { throw 'State authority pipeline smoke failed' }
       - name: Live Gateway contract and failure cases
         shell: pwsh
         run: |
@@ -50,3 +53,17 @@ jobs:
           } finally {
             if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
           }
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: hydronom-ops/apps/hydronom-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: hydronom-ops/apps/hydronom-web/package-lock.json
+      - run: npm ci
+      - run: npm run build

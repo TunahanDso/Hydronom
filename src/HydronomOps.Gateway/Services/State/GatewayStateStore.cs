@@ -189,21 +189,6 @@ public sealed class GatewayStateStore : IGatewayStateStore
         {
             _current.RuntimeConnected = isConnected;
 
-            // Runtime hattı düştüyse Python akışı da bağlı kabul edilmemeli.
-            if (!isConnected)
-            {
-                _current.PythonConnected = false;
-            }
-
-            _current.LastUpdatedUtc = DateTime.UtcNow;
-        }
-    }
-
-    public void SetPythonConnected(bool isConnected)
-    {
-        lock (_lock)
-        {
-            _current.PythonConnected = isConnected;
             _current.LastUpdatedUtc = DateTime.UtcNow;
         }
     }
@@ -255,7 +240,6 @@ public sealed class GatewayStateStore : IGatewayStateStore
             LastRawRuntimeLine = source.LastRawRuntimeLine,
             LastError = source.LastError,
             RuntimeConnected = source.RuntimeConnected,
-            PythonConnected = source.PythonConnected,
             WebSocketClientCount = source.WebSocketClientCount,
             TotalMessagesReceived = source.TotalMessagesReceived,
             TotalMessagesBroadcast = source.TotalMessagesBroadcast,

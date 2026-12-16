@@ -944,7 +944,6 @@ function mapRuntimeSummaryToVehicleTelemetry(
     connections: {
       runtimeConnected: payload.runtimeConnected ?? false,
       gatewayConnected: true,
-      pythonConnected: payload.pythonConnected ?? false,
       twinActive: false
     },
 
@@ -1104,10 +1103,6 @@ function normalizeSourceKind(value?: string): SourceKind {
 
   if (normalized === "external") {
     return "external";
-  }
-
-  if (normalized === "python") {
-    return "python";
   }
 
   if (normalized === "twin") {

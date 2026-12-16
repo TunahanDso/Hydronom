@@ -67,7 +67,6 @@ export interface GatewayRuntimeTelemetrySummaryPayload {
   hasWarnings?: boolean;
 
   runtimeConnected?: boolean;
-  pythonConnected?: boolean;
   webSocketClientCount?: number;
   totalMessagesReceived?: number;
   totalMessagesBroadcast?: number;

@@ -7,13 +7,29 @@ using Hydronom.Core.Simulation.Truth;
 using Hydronom.Core.World.Models;
 using Hydronom.Runtime.Sensors.Backends.Common;
 using Hydronom.Runtime.Sensors.Backends.Sim;
-using Hydronom.Runtime.Sensors.Backends.Sim;
 using Hydronom.Runtime.Sensors.Runtime;
 using Hydronom.Runtime.Simulation.Physics;
 using Hydronom.Runtime.World.Runtime;
 
 Console.WriteLine("=== Hydronom Runtime Sensor Smoke Test ===");
 Console.WriteLine();
+
+foreach (var mode in new[] { (SensorRuntimeMode)20, SensorRuntimeMode.CompareOnly, SensorRuntimeMode.Replay, SensorRuntimeMode.Simulation, SensorRuntimeMode.HybridDebug })
+{
+    try
+    {
+        _ = new SensorRuntimeSelector(new SensorRuntimeOptions { Mode = mode }).CreateRuntime();
+        throw new InvalidOperationException($"Unsupported mode {mode} silently started.");
+    }
+    catch (NotSupportedException) { }
+}
+try
+{
+    _ = new CommandServer("0.0.0.0", 5060, null!);
+    throw new InvalidOperationException("Non-loopback listener accepted.");
+}
+catch (ArgumentException ex) when (ex.ParamName == "host") { }
+Console.WriteLine("PASS: retired/unimplemented sensor modes and non-local command listener rejected.");
 
 var defaultResult = await RunDefaultAutoWiringScenarioAsync();
 

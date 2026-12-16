@@ -53,7 +53,6 @@ public interface IGatewayStateStore
     void TouchRuntimeMessage(string? rawLine = null);
 
     void SetRuntimeConnected(bool isConnected);
-    void SetPythonConnected(bool isConnected);
     void SetWebSocketClientCount(int count);
     void IncrementBroadcastCount();
     void SetLastError(string? error);

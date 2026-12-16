@@ -1,10 +1,5 @@
 {
   "Actuator": {
-    "Serial": {
-      "ForceEnabled": true,
-      "Port": "/dev/ttyUSB0",
-      "Baud": 115200
-    },
     "Pwm": {
       "Arming": {
         "Enabled": true,
@@ -25,10 +20,30 @@
       "PersistTo": "Configs/actuators.discovered.json"
     },
     "Motors": [
-      { "Id": "FL", "Channel": 0, "Direction": 1, "Neutral": 0.0 },
-      { "Id": "FR", "Channel": 1, "Direction": 1, "Neutral": 0.0 },
-      { "Id": "RL", "Channel": 2, "Direction": 1, "Neutral": 0.0 },
-      { "Id": "RR", "Channel": 3, "Direction": 1, "Neutral": 0.0 }
+      {
+        "Id": "FL",
+        "Channel": 0,
+        "Direction": 1,
+        "Neutral": 0
+      },
+      {
+        "Id": "FR",
+        "Channel": 1,
+        "Direction": 1,
+        "Neutral": 0
+      },
+      {
+        "Id": "RL",
+        "Channel": 2,
+        "Direction": 1,
+        "Neutral": 0
+      },
+      {
+        "Id": "RR",
+        "Channel": 3,
+        "Direction": 1,
+        "Neutral": 0
+      }
     ]
   }
 }

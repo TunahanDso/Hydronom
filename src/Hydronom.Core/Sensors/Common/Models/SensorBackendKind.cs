@@ -20,12 +20,12 @@ namespace Hydronom.Core.Sensors.Common.Models
         Can = 43,
         Network = 44,
         Usb = 45,
-        PicoUsb = 46,
+
         McuUsb = 47,
 
         CSharpPrimary = 60,
-        PythonBackup = 70,
-        PythonCompareOnly = 71,
+
+
 
         External = 80,
 

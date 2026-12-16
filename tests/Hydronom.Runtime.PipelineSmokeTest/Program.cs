@@ -141,6 +141,26 @@ Require(!telemetry.LastUpdateAccepted, "Telemetry son update rejected göstermel
 Require(telemetry.RejectedUpdateCount == 1, "Telemetry rejected count 1 olmalı.");
 Require(telemetry.AcceptedUpdateCount == 1, "Telemetry accepted count 1 olmalı.");
 
+// Retired and undefined wire identifiers cannot bypass the authority gate.
+foreach (var retiredId in new[] { 60, 61, 999 })
+{
+    var retiredSource = (VehicleStateSourceKind)retiredId;
+    var gate = new StateAuthorityManager(policy with
+    {
+        ExplicitAllowedSources = new HashSet<VehicleStateSourceKind> { retiredSource }
+    });
+    var rejected = gate.Evaluate(initial, validCandidate with { SourceKind = retiredSource }, validCandidateTime);
+    Require(rejected.Decision == StateUpdateDecision.RejectedSourceNotAuthorized,
+        $"Retired or undefined source {retiredId} must be rejected even when explicitly allowed.");
+}
+foreach (var inactiveMode in new[] { StateAuthorityMode.Disabled, StateAuthorityMode.CompareOnly, (StateAuthorityMode)20 })
+{
+    var gate = new StateAuthorityManager(policy with { Mode = inactiveMode });
+    var rejected = gate.Evaluate(initial, validCandidate, validCandidateTime);
+    Require(rejected.Decision == StateUpdateDecision.RejectedSourceNotAuthorized,
+        $"Inactive or retired mode {inactiveMode} must reject authority updates.");
+}
+
 Console.ForegroundColor = ConsoleColor.Green;
 Console.WriteLine("PASS: StateAuthority + VehicleStateStore pipeline valid update'i kabul etti, teleport update'i reddetti.");
 Console.ResetColor();

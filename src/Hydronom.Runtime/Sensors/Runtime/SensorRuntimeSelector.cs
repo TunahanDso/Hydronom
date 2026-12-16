@@ -16,9 +16,7 @@ namespace Hydronom.Runtime.Sensors.Runtime;
 /// Normal hedef:
 /// - CSharpPrimary
 /// 
-/// PythonBackup:
-/// - Yalnızca legacy/fallback modudur.
-/// - Normal authority değildir.
+/// Unsupported modes are rejected.
 /// </summary>
 public sealed class SensorRuntimeSelector
 {
@@ -36,7 +34,7 @@ public sealed class SensorRuntimeSelector
     /// <summary>
     /// Seçili moda göre sensör runtime oluşturur.
     ///
-    /// CSharpPrimary ve CompareOnly modlarında artık boş CSharpSensorRuntime dönmez.
+    /// CSharpPrimary modunda artık boş CSharpSensorRuntime dönmez.
     /// Registry kurulur, varsayılan sim backend'ler kaydedilir ve builder üzerinden runtime oluşturulur.
     /// </summary>
     public ISensorRuntime CreateRuntime()
@@ -44,10 +42,8 @@ public sealed class SensorRuntimeSelector
         return _options.Mode switch
         {
             SensorRuntimeMode.CSharpPrimary => CreateCSharpPrimaryRuntime(),
-            SensorRuntimeMode.CompareOnly => CreateCSharpPrimaryRuntime(),
-            SensorRuntimeMode.PythonBackup => CreatePythonBackupOrThrow(),
             SensorRuntimeMode.Disabled => new DisabledSensorRuntime(),
-            _ => CreateCSharpPrimaryRuntime()
+            _ => throw new NotSupportedException($"Sensor runtime mode {_options.Mode} is not implemented.")
         };
     }
 
@@ -75,15 +71,6 @@ public sealed class SensorRuntimeSelector
         return builder.Build(_options);
     }
 
-    /// <summary>
-    /// Python backup runtime oluşturur.
-    ///
-    /// PythonBackup is retired and rejected explicitly.
-    /// </summary>
-    private ISensorRuntime CreatePythonBackupOrThrow()
-    {
-        throw new NotSupportedException("PythonBackup is archived; select CSharpPrimary or Disabled.");
-    }
 }
 
 /// <summary>

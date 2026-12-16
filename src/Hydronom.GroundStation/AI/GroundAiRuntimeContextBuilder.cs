@@ -27,7 +27,7 @@ public static class GroundAiRuntimeContextBuilder
         var root = doc.RootElement;
 
         var runtimeConnected = GetBool(root, "runtimeConnected");
-        var pythonConnected = GetBool(root, "pythonConnected");
+
         var wsClients = GetInt(root, "webSocketClientCount");
         var totalMessages = GetLong(root, "totalMessagesReceived");
         var lastError = GetString(root, "lastError") ?? "none";
@@ -98,7 +98,7 @@ public static class GroundAiRuntimeContextBuilder
             .AppendLine($"Gateway status: {gatewayStatus}")
             .AppendLine($"Runtime connected: {runtimeConnected}")
             .AppendLine($"Runtime freshness: {(runtimeFresh ? "fresh" : "stale")}")
-            .AppendLine($"Python connected: {pythonConnected}")
+
             .AppendLine($"WebSocket clients: {wsClients}")
             .AppendLine($"Total messages received: {totalMessages}")
             .AppendLine($"Last error: {lastError}")

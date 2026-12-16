@@ -220,7 +220,6 @@ export function startMockGatewayStream() {
           connections: {
             runtimeConnected: true,
             gatewayConnected: true,
-            pythonConnected: true,
             twinActive: true
           },
 
@@ -407,7 +406,7 @@ export function startMockGatewayStream() {
             timestamp: now,
             ageMs: 0,
             isStale: false,
-            source: "python"
+            source: "sim"
           }
         }
       },
@@ -452,14 +451,14 @@ export function startMockGatewayStream() {
             {
               key: "externalState",
               label: "External State",
-              source: "python/twin",
+              source: "sim",
               freshnessMs: 28,
               state: connection === "connected" ? "ok" : "warn"
             },
             {
               key: "occupancy",
               label: "Occupancy Grid",
-              source: "python plugin",
+              source: "sim",
               freshnessMs: 66,
               state: obsAhead ? "warn" : "ok"
             }

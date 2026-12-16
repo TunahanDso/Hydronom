@@ -7,7 +7,7 @@ namespace Hydronom.Core.State.Authority
     /// Hydronom'un authoritative state güvenlik kapısı.
     ///
     /// Her VehicleOperationalState güncellemesi bu yöneticiden geçmelidir.
-    /// Böylece Python, external pose, replay, sim truth veya hatalı fusion çıktısı
+    /// Böylece External pose, replay, sim truth veya hatalı fusion çıktısı
     /// ana araç state'ini izinsiz ezemez.
     /// </summary>
     public sealed class StateAuthorityManager
@@ -278,10 +278,10 @@ namespace Hydronom.Core.State.Authority
 
         private static bool IsSourceAllowed(StateAuthorityPolicy policy, VehicleStateSourceKind source)
         {
-            if (source == VehicleStateSourceKind.PythonBackup)
-                return policy.AllowPythonBackupAuthority && policy.Mode == StateAuthorityMode.PythonBackup;
-
-            if (source == VehicleStateSourceKind.PythonCompareOnly)
+            // Undefined values include retired source IDs and must never be explicitly authorized.
+            if (!Enum.IsDefined(source) || source == VehicleStateSourceKind.Unknown ||
+                !Enum.IsDefined(policy.Mode) || policy.Mode == StateAuthorityMode.Disabled ||
+                policy.Mode == StateAuthorityMode.CompareOnly)
                 return false;
 
             if (source == VehicleStateSourceKind.PhysicsTruth)

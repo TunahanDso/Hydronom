@@ -29,7 +29,6 @@ public sealed class GatewayRuntimeOpsProjectionService : IGatewayRuntimeOpsProje
             HasWarnings = hasWarnings,
 
             RuntimeConnected = state.RuntimeConnected,
-            PythonConnected = state.PythonConnected,
             WebSocketClientCount = state.WebSocketClientCount,
             TotalMessagesReceived = state.TotalMessagesReceived,
             TotalMessagesBroadcast = state.TotalMessagesBroadcast,
@@ -89,7 +88,6 @@ public sealed class GatewayRuntimeOpsProjectionService : IGatewayRuntimeOpsProje
             HasWarnings = hasWarnings,
 
             RuntimeConnected = state.RuntimeConnected,
-            PythonConnected = state.PythonConnected,
             WebSocketClientCount = state.WebSocketClientCount,
             IngressMessageCount = state.TotalMessagesReceived,
             BroadcastMessageCount = state.TotalMessagesBroadcast,

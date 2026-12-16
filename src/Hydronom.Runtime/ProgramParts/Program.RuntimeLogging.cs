@@ -214,7 +214,6 @@ partial class Program
             $"yawRate={state.AngularVelocity.Z:F1}°/s " +
             $"frameAgeMs={(double.IsNaN(frameAgeMs) ? -1 : frameAgeMs):F0} " +
             $"armed={cmdSrv.IsArmed} estop={cmdSrv.IsEmergencyStop} manual={cmdSrv.IsManualMode} " +
-            $"serial={(actuatorManager.IsSerialOpen ? "open" : "closed")} " +
             $"risk={analysis.FrontRiskScore:F2} avoid={analysis.SuggestedSide} " +
             $"decDHead={decision.HeadingErrorDeg:F1}° vFwd={decision.ForwardSpeedMps:F2}m/s " +
             $"thr={decision.ThrottleNorm:F2} rud={decision.RudderNorm:F2} " +
