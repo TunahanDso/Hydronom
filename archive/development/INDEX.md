@@ -9,4 +9,6 @@
 
 | [0004](0004-2026-12-16-guard-finding.md) | 2026-12-16 | Guard finds retired controller / Eski karar modülü | Retest pending / Tekrar test bekleniyor |
 
+| [0005](0005-2026-12-16-foundation-acceptance.md) | 2026-12-16 | Windows/Linux and HydRust acceptance, main merge / Kabul ve main birleşimi | Passed / Başarılı |
+
 New entries must accompany code updates (see [archive rules](../README.md)).
