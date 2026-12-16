@@ -24,6 +24,9 @@ jobs:
         run: ./scripts/check-repository.ps1
       - name: Build complete solution
         run: dotnet build Hydronom.sln -c Release -warnaserror
+      - name: Runtime execution mode rejection (real process)
+        shell: pwsh
+        run: ./scripts/check-runtime-mode.ps1
       - name: Complete standalone smoke inventory
         shell: pwsh
         run: ./scripts/run-smoke-suite.ps1

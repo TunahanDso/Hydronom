@@ -18,7 +18,7 @@ partial class Program
         var cfgDir = Path.Combine(AppContext.BaseDirectory, "Configs");
         if (Directory.Exists(cfgDir))
         {
-            foreach (var f in Directory.EnumerateFiles(cfgDir, "*.json", SearchOption.TopDirectoryOnly))
+            foreach (var f in Directory.EnumerateFiles(cfgDir, "*.json", SearchOption.TopDirectoryOnly).OrderBy(path => path, StringComparer.Ordinal))
                 cb.AddJsonFile(Path.Combine("Configs", Path.GetFileName(f)), optional: true, reloadOnChange: true);
         }
 
@@ -42,10 +42,13 @@ partial class Program
     {
         bool devMode = ReadBool(config, "Runtime:DevMode", false);
 
-        var simModeStr = config["Simulation:Mode"] ?? "";
-        bool simMode =
-            simModeStr.Equals("Sim", StringComparison.OrdinalIgnoreCase) ||
-            simModeStr.Equals("Hybrid", StringComparison.OrdinalIgnoreCase);
+        // The host executable has no accepted physical or replay execution path.
+        // Fail before constructing resources, services, sockets or actuators.
+        var simModeStr = config["Simulation:Mode"]?.Trim();
+        if (!string.Equals(simModeStr, "Sim", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                $"Unsupported Simulation:Mode '{simModeStr ?? "(missing)"}'. Only Sim is supported by this runtime.");
+        const bool simMode = true;
 
         bool allowExternalPoseOverrideInSim =
             ReadBool(config, "Simulation:AllowExternalPoseOverride", false);

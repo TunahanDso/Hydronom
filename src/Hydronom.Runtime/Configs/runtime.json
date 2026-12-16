@@ -2,7 +2,6 @@
     "Runtime":  {
                     "TickMs":  20,
                     "DevMode":  true,
-                    "SimMode":  true,
                     "UseSyntheticStateWhenNoExternal":  true,
                     "ActuatorKeepAliveMs":  20,
                     "Scheduler":  {
