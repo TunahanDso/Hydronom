@@ -97,7 +97,7 @@ Ayrıntı: [ARCHITECTURE.md](ARCHITECTURE.md) · [HydRust](hydrust/README.md) ·
 
 | Doğrulama | Son kayıt |
 |---|---|
-| Depo politika denetimi | ✅ Windows + Linux; kabul anında 935 aktif takip edilen yol |
+| Depo politika denetimi | ✅ Windows + Linux; kabul anında 947 aktif takip edilen yol |
 | .NET Runtime Release | ✅ Windows + Linux |
 | GroundStation Release | ✅ Windows + Linux |
 | Studio Release | ✅ Windows + Linux |
