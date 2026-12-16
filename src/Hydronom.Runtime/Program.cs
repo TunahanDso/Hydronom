@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Hydronom.Runtime.Planning;
 using Hydronom.Runtime.Lifecycle;
 using Hydronom.Runtime.Actuators;
+using Hydronom.Runtime.Control;
 using Hydronom.AI.Orchestration;
 using Hydronom.Core.Control;
 using Hydronom.Core.Domain;
@@ -75,7 +76,6 @@ partial class Program
         var actuatorSystem = CreateActuatorSystem(config, motors, activeVehicleContext);
         var actuatorManager = actuatorSystem.Manager;
         lifetime.RegisterCleanup("actuator manager", () => { actuatorManager.Dispose(); return ValueTask.CompletedTask; });
-        var actuatorBus = actuatorSystem.Bus;
 
         var controlCapability = activeVehicleContext.HasProfile
             ? activeVehicleContext.CapabilityProfile
@@ -193,12 +193,17 @@ partial class Program
         int heartbeatTimeoutMs = ReadInt(config, "Control:HeartbeatTimeoutMs", 1500);
         int manualCommandTimeoutMs = ReadInt(config, "Control:ManualCommandTimeoutMs", 1000);
         var manualLimits = ReadManualControlLimits(config);
+        var actuationGate = new SimulationActuationGate(limiter, actuatorManager, heartbeatTimeoutMs, manualCommandTimeoutMs);
 
         var loopState = LoopRuntimeState.Create(tickMs);
 
         var analysisCache = new RuntimeAnalysisCache();
         var intentCache = new RuntimeControlIntentCache();
-        var outputCache = new RuntimeControlOutputCache();
+        AutomaticControlCandidate? automaticCandidate = null;
+        long autoIntentEpoch = -1;
+        long autoIntentTick = 0;
+        long previousLoopStart = 0;
+        double actualLoopDt = tickMs / 1000.0;
 
         FusedFrame? latestFrameForAnalysis = null;
 
@@ -217,6 +222,30 @@ partial class Program
 
         string lastControlMode = "INIT";
         AdvancedDecisionReport lastDecisionReport = AdvancedDecisionReport.Empty;
+
+        SimulationActuationResult ApplyControlGate(bool due, double dt)
+        {
+            var result = cmdSrv.WithControlAuthority(authority =>
+            {
+                var md = authority.ManualDrive;
+                var manual = new DecisionCommand(
+                    fx: md.Surge * manualLimits.MaxFxN, fy: md.Sway * manualLimits.MaxFyN,
+                    fz: md.Heave * manualLimits.MaxFzN, tx: md.Roll * manualLimits.MaxTxNm,
+                    ty: md.Pitch * manualLimits.MaxTyNm, tz: md.Yaw * manualLimits.MaxTzNm);
+                if (invertRudder) manual = manual with { Tz = -manual.Tz };
+                return actuationGate.Tick(authority, controlState.Current, autoIntentTick > 0 ? automaticCandidate : null, manual,
+                    Stopwatch.GetTimestamp(), DateTime.UtcNow, dt, due);
+            });
+            lastControlMode = result.Mode;
+            lastDesiredCommand = result.Desired;
+            lastLimitReport = result.LimitReport;
+            lastLimitedCommand = result.LimitReport.Output;
+            lastLimitFlags = result.LimitReport.Flags;
+            lastForceBody = result.WrenchState.LinearForce;
+            lastTorqueBody = result.WrenchState.AngularTorque;
+            lastAllocationReport = result.AllocationReport;
+            return result;
+        }
 
         var runtimeScheduler = CreateRuntimeScheduler(config);
 
@@ -290,14 +319,11 @@ partial class Program
                     ? analysisSnapshot.Insights
                     : Insights.Clear;
 
-                var nowUtc = DateTime.UtcNow;
-                var heartbeatAgeMs = (nowUtc - cmdSrv.LastHeartbeatUtc).TotalMilliseconds;
-                var manualAgeMs = (nowUtc - cmdSrv.LastManualCommandUtc).TotalMilliseconds;
+                autoIntentTick = 0;
+                var authority = cmdSrv.GetControlAuthority();
+                var nowTick = Stopwatch.GetTimestamp();
 
-                bool heartbeatFresh = heartbeatAgeMs <= heartbeatTimeoutMs;
-                bool manualFresh = manualAgeMs <= manualCommandTimeoutMs;
-
-                if (cmdSrv.IsEmergencyStop)
+                if (authority.EmergencyStop)
                 {
                     if (!loopState.EstopTaskCleared)
                     {
@@ -332,42 +358,14 @@ partial class Program
                     return RuntimeModuleTickResult.Ok("ESTOP_INTENT", producedOutput: true);
                 }
 
-                if (cmdSrv.IsManualMode)
+                if (authority.ManualMode)
                 {
                     loopState.EstopTaskCleared = false;
 
-                    DecisionCommand manualCommand = DecisionCommand.Zero;
-                    string reason;
-
-                    if (cmdSrv.IsArmed && heartbeatFresh && manualFresh)
-                    {
-                        var md = cmdSrv.CurrentManualDrive;
-
-                        manualCommand = new DecisionCommand(
-                            fx: md.Surge * manualLimits.MaxFxN,
-                            fy: md.Sway * manualLimits.MaxFyN,
-                            fz: md.Heave * manualLimits.MaxFzN,
-                            tx: md.Roll * manualLimits.MaxTxNm,
-                            ty: md.Pitch * manualLimits.MaxTyNm,
-                            tz: md.Yaw * manualLimits.MaxTzNm
-                        );
-
-                        reason = "MANUAL_DIRECT";
-                    }
-                    else
-                    {
-                        reason = cmdSrv.IsArmed ? "MANUAL_HOLD" : "DISARMED";
-                    }
-
-                    if (invertRudder)
-                        manualCommand = manualCommand with { Tz = -manualCommand.Tz };
-
-                    outputCache.Update(
-                        new ControlOutput(
-                            manualCommand,
-                            "MANUAL",
-                            reason),
-                        DateTime.UtcNow);
+                    var reason = !authority.Armed ? "DISARMED" :
+                        SimulationActuationGate.Fresh(authority.HeartbeatTick, nowTick, heartbeatTimeoutMs) &&
+                        SimulationActuationGate.Fresh(authority.ManualTick, nowTick, manualCommandTimeoutMs)
+                            ? "MANUAL_DIRECT" : "MANUAL_HOLD";
 
                     var report = AdvancedDecisionReport.Empty with
                     {
@@ -390,7 +388,7 @@ partial class Program
                         report,
                         DateTime.UtcNow);
 
-                    lastControlMode = cmdSrv.IsArmed ? "MANUAL" : "DISARMED";
+                    lastControlMode = authority.Armed ? "MANUAL" : "DISARMED";
                     lastDecisionReport = report;
 
                     return RuntimeModuleTickResult.Ok(reason, producedOutput: true);
@@ -400,7 +398,7 @@ partial class Program
 
                 tasks.Update(insights, state);
 
-                if (!cmdSrv.IsArmed)
+                if (!authority.Armed)
                 {
                     var report = AdvancedDecisionReport.Empty with
                     {
@@ -627,6 +625,9 @@ partial class Program
                         report,
                         DateTime.UtcNow);
 
+                    autoIntentEpoch = authority.Epoch;
+                    autoIntentTick = nowTick;
+
                     lastControlMode = "AUTO";
                     lastDecisionReport = report;
 
@@ -660,29 +661,24 @@ partial class Program
                 ReadSchedulerHz(config, "Runtime:Scheduler:ControlHz", 50.0),
                 deadlineRatio: 0.80,
                 maxCatchUpTicks: 0.0),
-            _ =>
+            context =>
             {
-                if (cmdSrv.IsManualMode)
-                {
-                    return RuntimeModuleTickResult.Ok("MANUAL_OUTPUT_PASSTHROUGH");
-                }
+                automaticCandidate = null;
+                var authority = cmdSrv.GetControlAuthority();
+                if (authority.ManualMode || authority.EmergencyStop || !authority.Armed)
+                    return RuntimeModuleTickResult.Ok("CONTROL_NOT_AUTHORIZED");
 
                 var intentSnapshot = intentCache.Snapshot();
-
-                var intent = intentSnapshot.HasValue
-                    ? intentSnapshot.Intent
-                    : ControlIntent.Idle;
+                long nowTick = Stopwatch.GetTimestamp();
+                if (!intentSnapshot.HasValue || autoIntentEpoch != authority.Epoch ||
+                    !SimulationActuationGate.Fresh(autoIntentTick, nowTick, SimulationActuationGate.MaxControlAgeMs) ||
+                    !double.IsFinite(context.DtSeconds) || context.DtSeconds <= 0 || context.DtSeconds > 0.25)
+                    return RuntimeModuleTickResult.Warn("CONTROL_INTENT_UNAVAILABLE");
 
                 controlModule.SetCapabilityProfile(controlCapability);
-
-                var controlOutput = controlModule.Update(
-                    intent,
-                    state,
-                    currentDtSeconds);
-
-                outputCache.Update(
-                    controlOutput,
-                    DateTime.UtcNow);
+                var controlOutput = controlModule.Update(intentSnapshot.Intent, state, context.DtSeconds);
+                automaticCandidate = new AutomaticControlCandidate(
+                    controlOutput.Command, authority.Epoch, autoIntentTick, nowTick);
 
                 return RuntimeModuleTickResult.Ok("CONTROL_OUTPUT_UPDATED", producedOutput: true);
             });
@@ -694,35 +690,10 @@ partial class Program
                 ReadSchedulerHz(config, "Runtime:Scheduler:ActuatorCommandHz", 100.0),
                 deadlineRatio: 0.80,
                 maxCatchUpTicks: 0.0),
-            _ =>
+            context =>
             {
-                var outputSnapshot = outputCache.Snapshot();
-
-                var desiredCommand = outputSnapshot.HasValue
-                    ? outputSnapshot.Output.Command
-                    : DecisionCommand.Zero;
-
-                if (outputSnapshot.HasValue && outputSnapshot.AgeMs > 500.0)
-                    desiredCommand = DecisionCommand.Zero;
-
-                var limitReport = limiter.LimitAdvanced(
-                    desiredCommand,
-                    currentDtSeconds);
-
-                var limitedCommand = limitReport.Output;
-
-                actuatorBus.Apply(limitedCommand);
-
-                lastDesiredCommand = desiredCommand;
-                lastLimitedCommand = limitedCommand;
-                lastLimitReport = limitReport;
-                lastLimitFlags = limitReport.Flags;
-
-                lastForceBody = actuatorManager.VehicleState.LinearForce;
-                lastTorqueBody = actuatorManager.VehicleState.AngularTorque;
-                lastAllocationReport = actuatorManager.LastAllocationReport;
-
-                return RuntimeModuleTickResult.Ok("ACTUATOR_COMMAND_APPLIED", producedOutput: true);
+                var result = ApplyControlGate(true, Math.Max(actualLoopDt, context.DtSeconds));
+                return RuntimeModuleTickResult.Ok(result.Reason, producedOutput: true);
             });
 
         runtimeScheduler.RegisterSync(
@@ -746,6 +717,9 @@ partial class Program
         while (!ct.IsCancellationRequested)
         {
             long loopStartTicks = Stopwatch.GetTimestamp();
+            actualLoopDt = previousLoopStart == 0 ? tickMs / 1000.0 :
+                StopwatchTicksToSeconds(loopStartTicks - previousLoopStart);
+            previousLoopStart = loopStartTicks;
 
             if (loopState.NextLoopTicks == 0)
                 loopState.NextLoopTicks = loopStartTicks + loopState.PeriodTicks;
@@ -792,6 +766,9 @@ partial class Program
                 loopState.TickIndex);
 
             await runtimeScheduler.TickDueAsync(ct);
+            // A revoked lease or stopped model cannot keep applying the last cached wrench
+            // just because the next actuator scheduler slot is not due yet.
+            ApplyControlGate(false, actualLoopDt);
 
             var analysisSnapshot = analysisCache.Snapshot();
 
@@ -840,6 +817,7 @@ partial class Program
                 );
             }
 
+            ApplyControlGate(false, actualLoopDt);
             var candidate = IntegrateSyntheticStateIfNeeded(
                 state,
                 lastForceBody,

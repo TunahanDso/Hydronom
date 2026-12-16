@@ -8,6 +8,8 @@ using Hydronom.Core.Domain.AI;
 
 using System;
 using System.IO;
+using System.Diagnostics;
+using Hydronom.Runtime.Control;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -38,6 +40,11 @@ public class CommandServer
         WriteIndented = false
     };
 
+    private readonly object _controlLock = new();
+    private long _controlEpoch;
+    private long _heartbeatTick;
+    private long _manualTick;
+
     private volatile bool _armed;
     private volatile bool _emergencyStop;
     private volatile bool _manualMode;
@@ -56,7 +63,69 @@ public class CommandServer
     public DateTime LastCommandUtc => TicksToUtc(_lastCommandUtcTicks);
     public DateTime LastManualCommandUtc => TicksToUtc(_lastManualCommandUtcTicks);
 
-    public ManualDriveState CurrentManualDrive => _manualDrive;
+    public ManualDriveState CurrentManualDrive => GetControlAuthority().ManualDrive;
+
+    public ControlAuthoritySnapshot GetControlAuthority()
+    {
+        lock (_controlLock) return SnapshotControlAuthority();
+    }
+
+    // The final host-model commit and mode/arm changes share one short synchronous lock.
+    public T WithControlAuthority<T>(Func<ControlAuthoritySnapshot, T> action)
+    {
+        lock (_controlLock) return action(SnapshotControlAuthority());
+    }
+
+    private ControlAuthoritySnapshot SnapshotControlAuthority() =>
+        new(_controlEpoch, _armed, _emergencyStop, _manualMode, _heartbeatTick, _manualTick, _manualDrive);
+
+    private void ChangeControlAuthority(Action change)
+    {
+        lock (_controlLock)
+        {
+            change();
+            _controlEpoch = checked(_controlEpoch + 1);
+        }
+    }
+
+    private void ResetManual()
+    {
+        _manualDrive = ManualDriveState.Zero;
+        _manualTick = 0;
+        Interlocked.Exchange(ref _lastManualCommandUtcTicks, 0);
+    }
+
+    private bool TryArm()
+    {
+        lock (_controlLock)
+        {
+            if (_emergencyStop) return false;
+            if (!_armed)
+            {
+                _armed = true;
+                _controlEpoch = checked(_controlEpoch + 1);
+                ResetManual();
+            }
+            return true;
+        }
+    }
+
+    private string? TrySetManualDrive(ManualDriveState drive)
+    {
+        lock (_controlLock)
+        {
+            if (_emergencyStop) return "EmergencyStop active";
+            if (!_armed) return "System not armed";
+            if (!_manualMode)
+            {
+                _manualMode = true;
+                _controlEpoch = checked(_controlEpoch + 1);
+            }
+            _manualDrive = drive;
+            TouchManualCommand();
+            return null;
+        }
+    }
 
     public CommandServer(
         string host,
@@ -80,9 +149,7 @@ public class CommandServer
         _scenarioController = scenarioController;
 
         var now = DateTime.UtcNow.Ticks;
-        _lastHeartbeatUtcTicks = now;
         _lastCommandUtcTicks = now;
-        _lastManualCommandUtcTicks = now;
     }
 
     public async Task StartAsync(CancellationToken ct)
@@ -214,26 +281,35 @@ public class CommandServer
                         }
                         else if (type.Equals("Arm", StringComparison.OrdinalIgnoreCase))
                         {
-                            _armed = true;
-                            _emergencyStop = false;
+                            if (!TryArm())
+                            {
+                                await SendAckAsync(writer, ok: false, msg: "Clear EmergencyStop before arming").ConfigureAwait(false);
+                                continue;
+                            }
                             Console.WriteLine("[CMD] System armed.");
                             await SendAckAsync(writer, ok: true, msg: "Armed").ConfigureAwait(false);
                         }
                         else if (type.Equals("Disarm", StringComparison.OrdinalIgnoreCase))
                         {
-                            _armed = false;
-                            _manualMode = false;
-                            _manualDrive = ManualDriveState.Zero;
+                            ChangeControlAuthority(() =>
+                            {
+                                _armed = false;
+                                _manualMode = false;
+                                ResetManual();
+                            });
                             Console.WriteLine("[CMD] System disarmed.");
                             await SendAckAsync(writer, ok: true, msg: "Disarmed").ConfigureAwait(false);
                         }
                         else if (type.Equals("EmergencyStop", StringComparison.OrdinalIgnoreCase)
                               || type.Equals("EStop", StringComparison.OrdinalIgnoreCase))
                         {
-                            _emergencyStop = true;
-                            _armed = false;
-                            _manualMode = false;
-                            _manualDrive = ManualDriveState.Zero;
+                            ChangeControlAuthority(() =>
+                            {
+                                _emergencyStop = true;
+                                _armed = false;
+                                _manualMode = false;
+                                ResetManual();
+                            });
                             _scenarioController?.StopScenario($"Emergency stop by client#{clientId}");
                             _taskManager.ClearTask();
 
@@ -243,49 +319,38 @@ public class CommandServer
                         else if (type.Equals("ClearEmergencyStop", StringComparison.OrdinalIgnoreCase)
                               || type.Equals("ResetEStop", StringComparison.OrdinalIgnoreCase))
                         {
-                            _emergencyStop = false;
+                            ChangeControlAuthority(() => _emergencyStop = false);
                             Console.WriteLine("[CMD] Emergency stop cleared.");
                             await SendAckAsync(writer, ok: true, msg: "EmergencyStop cleared").ConfigureAwait(false);
                         }
                         else if (type.Equals("SetManualMode", StringComparison.OrdinalIgnoreCase))
                         {
                             bool enabled = cmd.Enabled ?? false;
-                            _manualMode = enabled;
-
-                            if (!enabled)
-                                _manualDrive = ManualDriveState.Zero;
+                            ChangeControlAuthority(() =>
+                            {
+                                _manualMode = enabled;
+                                ResetManual();
+                            });
 
                             Console.WriteLine($"[CMD] Manual mode → {enabled}");
                             await SendAckAsync(writer, ok: true, msg: $"ManualMode={(enabled ? "On" : "Off")}").ConfigureAwait(false);
                         }
                         else if (type.Equals("ManualDrive", StringComparison.OrdinalIgnoreCase))
                         {
-                            if (_emergencyStop)
-                            {
-                                await SendAckAsync(writer, ok: false, msg: "EmergencyStop active").ConfigureAwait(false);
-                                continue;
-                            }
-
-                            if (!_armed)
-                            {
-                                await SendAckAsync(writer, ok: false, msg: "System not armed").ConfigureAwait(false);
-                                continue;
-                            }
-
-                            _manualMode = true;
-
                             var md = cmd.Manual ?? new ManualDriveDto();
-
-                            _manualDrive = new ManualDriveState(
+                            var drive = new ManualDriveState(
                                 Surge: ClampNormalized(md.Surge ?? 0.0),
                                 Sway: ClampNormalized(md.Sway ?? 0.0),
                                 Heave: ClampNormalized(md.Heave ?? 0.0),
                                 Roll: ClampNormalized(md.Roll ?? 0.0),
                                 Pitch: ClampNormalized(md.Pitch ?? 0.0),
-                                Yaw: ClampNormalized(md.Yaw ?? 0.0)
-                            );
-
-                            TouchManualCommand();
+                                Yaw: ClampNormalized(md.Yaw ?? 0.0));
+                            var rejected = TrySetManualDrive(drive);
+                            if (rejected is not null)
+                            {
+                                await SendAckAsync(writer, ok: false, msg: rejected).ConfigureAwait(false);
+                                continue;
+                            }
 
                             Console.WriteLine(
                                 $"[CMD] ManualDrive set → " +
@@ -297,8 +362,7 @@ public class CommandServer
                         }
                         else if (type.Equals("ManualStop", StringComparison.OrdinalIgnoreCase))
                         {
-                            _manualDrive = ManualDriveState.Zero;
-                            TouchManualCommand();
+                            ChangeControlAuthority(ResetManual);
                             Console.WriteLine("[CMD] ManualDrive zeroed.");
                             await SendAckAsync(writer, ok: true, msg: "ManualDrive zeroed").ConfigureAwait(false);
                         }
@@ -313,8 +377,11 @@ public class CommandServer
                             _scenarioController?.StopScenario($"GoToPoint overrides scenario by client#{clientId}");
 
                             var target3d = new Vec3(cmd.Target.X, cmd.Target.Y, cmd.Target.Z);
-                            _manualMode = false;
-                            _manualDrive = ManualDriveState.Zero;
+                            ChangeControlAuthority(() =>
+                            {
+                                _manualMode = false;
+                                ResetManual();
+                            });
                             _taskManager.SetTask(new TaskDefinition("GoToPoint", target3d));
 
                             Console.WriteLine($"[CMD] Task set → GoToPoint {target3d.X:F1},{target3d.Y:F1},{target3d.Z:F1}");
@@ -340,8 +407,11 @@ public class CommandServer
                                 continue;
                             }
 
-                            _manualMode = false;
-                            _manualDrive = ManualDriveState.Zero;
+                            ChangeControlAuthority(() =>
+                            {
+                                _manualMode = false;
+                                ResetManual();
+                            });
 
                             var scenarioPath = ResolveScenarioPathFromCommand(cmd);
 
@@ -416,7 +486,7 @@ public class CommandServer
                         {
                             _scenarioController?.StopScenario($"STOP by client#{clientId}");
                             _taskManager.ClearTask();
-                            _manualDrive = ManualDriveState.Zero;
+                            ChangeControlAuthority(ResetManual);
                             Console.WriteLine("[CMD] Task cleared (STOP).");
                             await SendAckAsync(writer, ok: true, msg: "Stopped").ConfigureAwait(false);
                         }
@@ -680,7 +750,11 @@ public class CommandServer
 
     private void TouchHeartbeat()
     {
-        Interlocked.Exchange(ref _lastHeartbeatUtcTicks, DateTime.UtcNow.Ticks);
+        lock (_controlLock)
+        {
+            _heartbeatTick = Stopwatch.GetTimestamp();
+            Interlocked.Exchange(ref _lastHeartbeatUtcTicks, DateTime.UtcNow.Ticks);
+        }
     }
 
     private void TouchCommand()
@@ -690,6 +764,7 @@ public class CommandServer
 
     private void TouchManualCommand()
     {
+        _manualTick = Stopwatch.GetTimestamp();
         Interlocked.Exchange(ref _lastManualCommandUtcTicks, DateTime.UtcNow.Ticks);
     }
 

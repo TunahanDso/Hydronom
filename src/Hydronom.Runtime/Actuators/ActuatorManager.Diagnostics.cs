@@ -58,16 +58,34 @@ namespace Hydronom.Runtime.Actuators
             if (_disposed)
                 return;
 
-            long last = Interlocked.Read(ref _lastApplyTicks);
-            double elapsedMs = StopwatchTicksToMs(Stopwatch.GetTimestamp() - last);
+            lock (_stateLock)
+            {
+                long last = Interlocked.Read(ref _lastApplyTicks);
+                double elapsedMs = StopwatchTicksToMs(Stopwatch.GetTimestamp() - last);
+                if (elapsedMs <= WatchdogTimeoutMs || _watchdogNeutralized != 0)
+                    return;
 
-            if (elapsedMs <= WatchdogTimeoutMs)
-                return;
+                _watchdogNeutralized = 1;
+                NeutralizeOutputs("WATCHDOG");
+            }
+        }
 
-            if (Interlocked.CompareExchange(ref _watchdogNeutralized, 1, 0) != 0)
-                return;
+        // Host simulation only: immediate neutral is distinct from a normal zero request.
+        public void Neutralize(string reason)
+        {
+            ThrowIfDisposed();
+            lock (_stateLock)
+            {
+                _watchdogNeutralized = 1;
+                if (LastAllocationReport.Reason != reason || _thrusters.Any(t => t.Current != 0.0))
+                    NeutralizeOutputs(reason);
+            }
+        }
 
-            NeutralizeOutputs("WATCHDOG");
+        public (VehicleState State, ActuatorAllocationReport Report) ReadHostOutput()
+        {
+            lock (_stateLock)
+                return (VehicleState, LastAllocationReport);
         }
 
         private void NeutralizeOutputs(string reason)

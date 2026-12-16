@@ -6,6 +6,10 @@ using Hydronom.Runtime.Actuators;
 using Hydronom.Runtime.Lifecycle;
 using Hydronom.Runtime.Networking;
 using System.Text;
+using System.Text.Json;
+using System.Diagnostics;
+using Hydronom.Runtime.Control;
+using Hydronom.Runtime.StateRuntime;
 
 await NormalShutdown();
 await FailedCleanupStillReleasesOthers();
@@ -17,8 +21,102 @@ await IdleConnectionShutdown(command: false);
 await TcpFrameTransport();
 await TcpSlowPeerIsolation();
 HostActuatorNeutralization();
+SimulationControlGate();
+await CommandAuthorityTransitions();
 
 Console.WriteLine("PASS: Runtime lifetime, service failure and real loopback shutdown contracts.");
+
+static void SimulationControlGate()
+{
+    using var manager = new ActuatorManager();
+    var limiter = new SafetyLimiter(100, 100);
+    var gate = new SimulationActuationGate(limiter, manager, 1500, 1000);
+    var owner = new SimulationControlState("gate-test", false);
+    var now = DateTime.UtcNow;
+    owner.CommitSynthetic(VehicleState.Zero, now);
+    long tick = Stopwatch.GetTimestamp();
+    var authority = new ControlAuthoritySnapshot(1, true, false, false, tick, tick, CommandServer.ManualDriveState.Zero);
+    var command = new DecisionCommand(10, 0);
+    var candidate = new AutomaticControlCandidate(command, 1, tick, tick);
+    SimulationActuationResult Run(ControlAuthoritySnapshot a, AutomaticControlCandidate? c,
+        bool due = true, long? clock = null, double dt = 0.1, DecisionCommand? manual = null) =>
+        gate.Tick(a, owner.Current, c, manual ?? command, clock ?? tick, now, dt, due);
+
+    void Neutral(SimulationActuationResult result, string reason)
+    {
+        Check(result.Reason == reason && result.LimitReport.Output.IsZero &&
+            result.WrenchState.LinearForce == Vec3.Zero && result.WrenchState.AngularTorque == Vec3.Zero &&
+            manager.Thrusters.All(t => t.Current == 0), $"Immediate host neutral: {reason}");
+    }
+
+    var active = Run(authority, candidate);
+    Check(active.Reason == "ACTUATOR_COMMAND_APPLIED" && !active.LimitReport.Output.IsZero &&
+        active.WrenchState.LinearForce != Vec3.Zero, "Valid auto command creates nonzero host wrench.");
+    manager.OutputSlewRatePerSec = 0.001;
+    Neutral(Run(authority with { EmergencyStop = true, Armed = false, Epoch = 2 }, candidate, due: false), "ESTOP");
+    Neutral(Run(authority with { Epoch = 3 }, candidate), "AUTO_OUTPUT_UNAVAILABLE");
+    var newAuto = candidate with { Epoch = 3 };
+    Neutral(Run(authority with { Epoch = 3 }, newAuto, due: false), "AWAITING_AUTHORIZED_ACTUATOR_TICK");
+    Neutral(Run(authority with { Epoch = 3 }, newAuto with { IntentTick = tick - Stopwatch.Frequency }), "AUTO_OUTPUT_UNAVAILABLE");
+    Neutral(Run(authority with { Epoch = 3 }, newAuto with { OutputTick = tick + 1 }), "AUTO_OUTPUT_UNAVAILABLE");
+    Neutral(Run(authority with { Epoch = 3 }, newAuto with { Command = command with { Fz = double.NaN } }), "INVALID_WRENCH");
+    Neutral(Run(authority, candidate, dt: 0.4), "INVALID_CONTROL_DT");
+    var manualAuthority = authority with { ManualMode = true, Epoch = 4 };
+    Neutral(Run(manualAuthority with { ManualTick = 0 }, null), "MANUAL_LEASE_EXPIRED");
+    Neutral(Run(manualAuthority with { HeartbeatTick = tick + 1 }, null), "MANUAL_LEASE_EXPIRED");
+    Neutral(Run(manualAuthority, null, manual: DecisionCommand.Zero), "ZERO_WRENCH");
+    Neutral(Run(authority with { Armed = false }, candidate), "DISARMED");
+    var staleState = owner.Current with { SampleUtc = now.AddSeconds(-1) };
+    Neutral(gate.Tick(authority, staleState, candidate, command, tick, now, 0.1, true), "CONTROL_STATE_UNAVAILABLE");
+    Console.WriteLine("PASS: Simulation actuation authority, leases, immediate neutral and stale-cache isolation.");
+}
+
+static async Task CommandAuthorityTransitions()
+{
+    int port = ReserveLocalPort();
+    var server = new CommandServer("127.0.0.1", port, new SimpleTaskManager());
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    using var shutdown = new CancellationTokenSource();
+    var running = server.StartAsync(shutdown.Token);
+    try
+    {
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, port, timeout.Token);
+        using var reader = new StreamReader(client.GetStream());
+        using var writer = new StreamWriter(client.GetStream()) { AutoFlush = true };
+        Check(await reader.ReadLineAsync(timeout.Token) is not null, "Command greeting.");
+        async Task<bool> Send(object payload)
+        {
+            await writer.WriteLineAsync(JsonSerializer.Serialize(payload).AsMemory(), timeout.Token);
+            string? line = await reader.ReadLineAsync(timeout.Token);
+            using var response = JsonDocument.Parse(line ?? throw new IOException("Missing command ACK."));
+            return response.RootElement.GetProperty("ok").GetBoolean();
+        }
+        Check(await Send(new { Type = "Arm" }), "Arm accepted from disarmed state.");
+        var armed = server.GetControlAuthority();
+        Check(armed.Armed && armed.HeartbeatTick == 0, "Startup does not invent a manual heartbeat.");
+        Check(await Send(new { Type = "Heartbeat" }), "Heartbeat accepted.");
+        Check(await Send(new { Type = "ManualDrive", Manual = new { Surge = 0.5 } }), "Manual drive accepted.");
+        var manual = server.GetControlAuthority();
+        Check(manual.ManualMode && manual.Epoch > armed.Epoch && manual.ManualTick > 0 &&
+            manual.HeartbeatTick > 0 && manual.ManualDrive.Surge == 0.5, "Coherent manual authority snapshot.");
+        Check(await Send(new { Type = "EmergencyStop" }), "EStop accepted.");
+        var stopped = server.GetControlAuthority();
+        Check(stopped.EmergencyStop && !stopped.Armed && stopped.ManualTick == 0 && stopped.Epoch > manual.Epoch,
+            "EStop revokes cached authority and manual lease.");
+        Check(!await Send(new { Type = "Arm" }), "Arm cannot implicitly clear EStop.");
+        Check(await Send(new { Type = "ClearEmergencyStop" }), "Explicit EStop clear accepted.");
+        Check(!server.GetControlAuthority().Armed, "Clearing EStop alone does not arm.");
+        Check(await Send(new { Type = "Arm" }) && server.GetControlAuthority().Epoch > stopped.Epoch, "Rearm creates new epoch.");
+        Check(await Send(new { Type = "SetManualMode", Enabled = true }), "Manual mode accepted.");
+        Check(server.GetControlAuthority().ManualTick == 0, "Mode selection does not restore old drive lease.");
+    }
+    finally
+    {
+        shutdown.Cancel();
+        await running.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+}
 
 static async Task NormalShutdown()
 {
