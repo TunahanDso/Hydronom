@@ -1,0 +1,9 @@
+[package]
+name = "hydrust-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+description = "Portable, allocation-free Hydronom embedded link and safety primitives"
+
+[lib]
+path = "src/lib.rs"

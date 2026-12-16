@@ -64,9 +64,9 @@ Katkı sağlayan ekip üyelerinden beklenenler:
 
 - Katmanlı mimariye uyum
 - Dil dağılımına sadakat:
-  - Python → sensör & veri pipeline
-  - C# → runtime & sistem yönetimi
-  - C/C++ → gömülü sistem & kontrol
+  - C# → runtime, sensör/fusion, görev ve sistem yönetimi
+  - Rust (HydRust) → taşınabilir gömülü çekirdek ve hedef adaptörleri
+  - Pico/Python → arşiv; aktif hedef değildir
 - Standart veri yapılarının korunması (Sample, FusedState, Event vb.)
 - TCP / NDJSON haberleşme yapısına uyum
 - 6-DoF fiziksel model yaklaşımının korunması
@@ -100,3 +100,8 @@ Katkı süreci, ekip başvurusu ve teknik değerlendirme ile ilgilidir.
 
 > Hydronom, kod yazılan bir repo değil,  
 > bir sistem inşa etme sürecidir.
+
+
+## Geliştirme karnesi
+
+Her değişiklik grubu kodla aynı commit/PR içinde [archive/development](archive/development/INDEX.md) dizinine numaralı teknik rapor eklemeli. Raporda gerekçe, değişiklik, doğrulama kanıtı, risk, geri dönüş ve sonraki adım yer almalıdır.

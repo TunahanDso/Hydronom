@@ -1,0 +1,82 @@
+use hydrust_core::wire::*;
+use hydrust_core::supervision::*;
+
+#[test]
+fn crc_reference() { assert_eq!(crc16(b"123456789"), 0x29b1); }
+#[test]
+fn shared_heartbeat_vector() {
+    let expected = [0x48, 0x52, 0x01, 0x01, 0x78, 0x56, 0x34, 0x12, 0x00, 0x00, 0xe8, 0xb7];
+    let mut out = [0; MAX_FRAME];
+    let frame = Frame { kind: Kind::Heartbeat, sequence: 0x12345678, payload: &[] };
+    let n = encode(frame, &mut out).unwrap();
+    assert_eq!(&out[..n], &expected);
+    assert_eq!(decode(&expected).unwrap(), frame);
+}
+#[test]
+fn reject_bad_frames() {
+    let mut out = [0; MAX_FRAME];
+    let n = encode(Frame { kind: Kind::Status, sequence: 99, payload: b"abc" }, &mut out).unwrap();
+    for len in 0..n { assert!(decode(&out[..len]).is_err()); }
+    for byte in 0..n {
+        let mut damaged = out;
+        damaged[byte] ^= 1;
+        assert!(decode(&damaged[..n]).is_err());
+    }
+    assert!(decode(&out[..n+1]).is_err());
+}
+#[test]
+fn bounded_payload() {
+    let mut out = [0; MAX_FRAME];
+    let p = [42; MAX_PAYLOAD];
+    let frame = Frame { kind: Kind::SensorSample, sequence: u32::MAX, payload: &p };
+    assert_eq!(encode(frame, &mut out), Ok(MAX_FRAME));
+    assert_eq!(decode(&out), Ok(frame));
+    assert_eq!(encode(frame, &mut out[..MAX_FRAME-1]), Err(Error::Length));
+    assert_eq!(encode(Frame { kind: Kind::Heartbeat, sequence: 1, payload: b"x" }, &mut out), Err(Error::Payload));
+}
+#[test]
+fn starts_safe_and_zero_timestamp_expires() {
+    let mut m = LinkMonitor::new(100).unwrap();
+    assert_eq!(m.state(), State::AwaitingHeartbeat);
+    assert_eq!(m.heartbeat(1, 0), Ok(()));
+    m.tick(99); assert_eq!(m.state(), State::Healthy);
+    m.tick(100); assert_eq!(m.state(), State::FaultLatched(Fault::Timeout));
+    assert_eq!(m.heartbeat(2, 100), Err(ObserveError::Latched));
+}
+#[test]
+fn duplicates_and_reorder_do_not_renew() {
+    let mut m = LinkMonitor::new(100).unwrap();
+    m.heartbeat(42, 0).unwrap();
+    assert_eq!(m.heartbeat(42, 80), Err(ObserveError::StaleSequence));
+    assert_eq!(m.heartbeat(41, 90), Err(ObserveError::StaleSequence));
+    m.tick(100);
+    assert_eq!(m.state(), State::FaultLatched(Fault::Timeout));
+}
+#[test]
+fn wrapping_and_clock_regression() {
+    let mut m = LinkMonitor::new(100).unwrap();
+    m.heartbeat(u32::MAX, 10).unwrap();
+    m.heartbeat(0, 11).unwrap();
+    m.tick(9);
+    assert_eq!(m.state(), State::FaultLatched(Fault::ClockRegression));
+}
+#[test]
+fn emergency_stop_requires_local_reset_and_new_heartbeat() {
+    let mut m = LinkMonitor::new(100).unwrap();
+    m.heartbeat(1, 10).unwrap();
+    m.trip(Fault::EmergencyStop);
+    m.trip(Fault::InvalidFrame);
+    assert_eq!(m.state(), State::FaultLatched(Fault::EmergencyStop));
+    assert!(m.heartbeat(2, 20).is_err());
+    m.reset_local();
+    assert_eq!(m.state(), State::AwaitingHeartbeat);
+    m.heartbeat(1, 30).unwrap();
+    assert_eq!(m.state(), State::Healthy);
+}
+#[test]
+fn deadline_cannot_be_renewed_late() {
+    let mut m = LinkMonitor::new(10).unwrap();
+    m.heartbeat(1, 0).unwrap();
+    assert_eq!(m.heartbeat(2, 10), Err(ObserveError::Latched));
+    assert!(LinkMonitor::new(0).is_none());
+}

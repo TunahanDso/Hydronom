@@ -17,7 +17,6 @@ partial class Program
         bool SimMode,
         bool AllowExternalPoseOverrideInSim,
         bool UseSyntheticStateWhenNoExternal,
-        bool EnableNativeTick,
         string LogMode,
         bool LogVerbose,
         int LoopLogEvery,

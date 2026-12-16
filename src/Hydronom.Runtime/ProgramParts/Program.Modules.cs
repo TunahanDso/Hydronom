@@ -135,7 +135,7 @@ partial class Program
         var serialBaud = ReadInt(config, "Actuator:Serial:Baud", 115200);
 
         bool serialEnabled =
-            ReadBool(config, "Actuator:Serial:Enabled", true);
+            ReadBool(config, "Actuator:Serial:Enabled", false);
 
         bool forceEnableSerialRequested =
             ReadBool(config, "Actuator:Serial:ForceEnabled", false);

@@ -53,8 +53,8 @@ partial class Program
         bool useSyntheticStateWhenNoExternal =
             ReadBool(config, "Runtime:UseSyntheticStateWhenNoExternal", true);
 
-        bool enableNativeTick =
-            ReadBool(config, "Runtime:NativeSensors:EnableTick", true);
+        if (ReadBool(config, "Runtime:NativeSensors:EnableTick", false))
+            throw new InvalidOperationException("The native C sensor bridge has been retired.");
 
         var logMode = ReadString(config, "Logging:Mode", "Compact");
         bool logVerbose = logMode.Equals("Verbose", StringComparison.OrdinalIgnoreCase);
@@ -76,7 +76,6 @@ partial class Program
             SimMode: simMode,
             AllowExternalPoseOverrideInSim: allowExternalPoseOverrideInSim,
             UseSyntheticStateWhenNoExternal: useSyntheticStateWhenNoExternal,
-            EnableNativeTick: enableNativeTick,
             LogMode: logMode,
             LogVerbose: logVerbose,
             LoopLogEvery: loopLogEvery,
@@ -199,7 +198,7 @@ partial class Program
             $"SyntheticState={runtime.UseSyntheticStateWhenNoExternal}"
         );
 
-        Console.WriteLine("[CFG] Obstacle Policy → RuntimeWorldModel + ScenarioGeometryAuthority authoritative; TcpJson/Python varsa ek sensor frame olarak merge edilir.");
+        Console.WriteLine("[CFG] Obstacle Policy → RuntimeWorldModel + ScenarioGeometryAuthority authoritative; External TCP sensor frames are merged according to source authority.");
 
         Console.WriteLine(
             $"[CFG] Physics â†’ Mass={physics.MassKg:F2}kg " +

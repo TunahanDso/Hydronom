@@ -1,7 +1,6 @@
 using Hydronom.Core.Sensors.Common.Abstractions;
 using Hydronom.Core.Sensors.Common.Models;
 using Hydronom.Runtime.Sensors.Backends.Common;
-using Hydronom.Runtime.Sensors.PythonBackup;
 
 namespace Hydronom.Runtime.Sensors.Runtime;
 
@@ -72,17 +71,13 @@ public sealed class SensorRuntimeBuilder
     /// <summary>
     /// Python backup runtime kurar.
     ///
-    /// Python artık normal authority değildir.
-    /// Sadece açıkça PythonBackup seçildiğinde bu runtime döner.
+    /// PythonBackup is retained only as a rejected legacy configuration value.
     /// </summary>
     public ISensorRuntime BuildPythonBackup(SensorRuntimeOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        if (!options.PythonBackupEnabled)
-            throw new InvalidOperationException("PythonBackup modu istendi ancak PythonBackupEnabled=false.");
-
-        return new PythonBackupSensorRuntime();
+        throw new NotSupportedException("PythonBackup is archived; select CSharpPrimary or Disabled.");
     }
 
     /// <summary>
