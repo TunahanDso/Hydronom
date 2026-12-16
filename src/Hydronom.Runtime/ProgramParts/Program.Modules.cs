@@ -236,7 +236,7 @@ partial class Program
     }
 
     /// <summary>Explicit AI suggestion provider; never substitute a fake provider at runtime.</summary>
-    private static AiGateway? CreateAiGateway(IConfiguration config)
+    private static AiGateway? CreateAiGateway(IConfiguration config, Hydronom.Runtime.Lifecycle.RuntimeLifetime lifetime)
     {
         var provider = (config["AI:Provider"] ?? "disabled").Trim();
         if (provider.Equals("disabled", StringComparison.OrdinalIgnoreCase))
@@ -254,6 +254,7 @@ partial class Program
 
         var timeoutSeconds = Math.Max(5, ReadInt(config, "AI:Llama:TimeoutSeconds", 45));
         var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(timeoutSeconds) };
+        lifetime.RegisterCleanup("AI HTTP client", () => { httpClient.Dispose(); return ValueTask.CompletedTask; });
         return new AiGateway(new LlamaJsonClient(httpClient, endpoint), CreateToolRegistry());
     }
 }

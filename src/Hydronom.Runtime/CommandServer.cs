@@ -1,6 +1,7 @@
 using Hydronom.Core.Domain;
 using Hydronom.Core.Interfaces;
 using Hydronom.Runtime.Tuning;
+using Hydronom.Runtime.Lifecycle;
 using Hydronom.Runtime.AI;
 using Hydronom.Runtime.Scenarios.Runtime;
 using Hydronom.Core.Domain.AI;
@@ -26,8 +27,6 @@ public class CommandServer
     private readonly ITuningSink? _tuning;
     private readonly AiGateway? _ai;
     private readonly RuntimeScenarioController? _scenarioController;
-
-    private TcpListener? _listener;
 
     private readonly ConcurrentDictionary<int, TcpClient> _clients = new();
     private int _clientIdSeq = 0;
@@ -88,39 +87,38 @@ public class CommandServer
 
     public async Task StartAsync(CancellationToken ct)
     {
+        await using var sessions = new TcpClientSessions("CMD", ct);
         var ip = _listenAddress;
-        _listener = new TcpListener(ip, _port);
-        _listener.Start();
+        var listener = new TcpListener(ip, _port);
+        listener.Start();
         Console.WriteLine($"[CMD] Listening on {ip}:{_port} ...");
 
         try
         {
             while (!ct.IsCancellationRequested)
             {
-                var client = await _listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
+                var client = await listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
                 client.NoDelay = true;
 
                 var id = Interlocked.Increment(ref _clientIdSeq);
                 _clients[id] = client;
 
                 Console.WriteLine($"[CMD] Client#{id} connected. ActiveClients={_clients.Count}");
-                _ = Task.Run(() => HandleClientAsync(id, client, ct), ct);
+                sessions.Start(client, async (connection, token) =>
+                {
+                    try { await HandleClientAsync(id, connection, token).ConfigureAwait(false); }
+                    finally { _clients.TryRemove(id, out _); }
+                });
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
         }
         finally
         {
-            try { _listener.Stop(); } catch { }
+            listener.Stop();
             Console.WriteLine("[CMD] Listener stopped.");
 
-            foreach (var kv in _clients)
-            {
-                try { kv.Value.Close(); } catch { }
-            }
-
-            _clients.Clear();
         }
     }
 
@@ -163,7 +161,7 @@ public class CommandServer
 
                     try
                     {
-                        line = await reader.ReadLineAsync().ConfigureAwait(false);
+                        line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
                     }
                     catch (IOException)
                     {

@@ -212,7 +212,7 @@ namespace Hydronom.Runtime.Actuators
         }
 
         /// <summary>
-        /// Worker thread ve seri port kaynaklarÄ±nÄ± gÃ¼venli ÅŸekilde kapatÄ±r.
+        /// Stops the host-model watchdog and logger; physical output remains HydRust-owned.
         /// </summary>
         public void Dispose()
         {
@@ -221,13 +221,23 @@ namespace Hydronom.Runtime.Actuators
 
             _disposed = true;
 
-            try { _watchdogTimer.Dispose(); } catch { }
-            try { _cts.Cancel(); } catch { }
+            Exception? watchdogFailure = null;
+            try
+            {
+                _watchdogTimer.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+            }
+            catch (Exception ex) { watchdogFailure = ex; }
 
+            // Neutralize the host allocation immediately, bypassing normal slew-rate limits.
+            NeutralizeOutputs("SHUTDOWN");
+            _cts.Cancel();
             _logSignal.Set();
-            try { _logThread.Join(200); } catch { }
+            if (!_logThread.Join(TimeSpan.FromSeconds(2)))
+                throw new TimeoutException("Actuator log worker did not stop; its synchronization resources remain intact.");
             _logSignal.Dispose();
             _cts.Dispose();
+            if (watchdogFailure is not null)
+                throw new InvalidOperationException("Actuator watchdog did not stop cleanly.", watchdogFailure);
 
             GC.SuppressFinalize(this);
         }

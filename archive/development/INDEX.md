@@ -30,4 +30,6 @@
 
 | [0015](0015-2026-12-16-smoke-suite-acceptance.md) | 2026-12-16 | Zero-warning build and smoke acceptance / Sıfır uyarılı derleme ve smoke kabulü | Passed; 2 specialist tests pending / Başarılı; 2 özel test bekliyor |
 
+| [0016](0016-2026-12-16-runtime-lifetime.md) | 2026-12-16 | Runtime lifetime and socket ownership / Runtime yaşam döngüsü ve soket sahipliği | CI pending / CI bekleniyor |
+
 New entries must accompany code updates (see [archive rules](../README.md)).

@@ -1,32 +1,53 @@
-using System;
-using System.Threading.Tasks;
-using Hydronom.Core.Interfaces;
-using Hydronom.Runtime.Actuators;
+using System.Runtime.InteropServices;
+using Hydronom.Runtime.Lifecycle;
 
 partial class Program
 {
-    private static async Task ShutdownRuntimeAsync(
-        IFrameSource frameSource, ActuatorManager actuatorManager)
+    static async Task<int> Main()
     {
-        // Release actuator resources even when the input source fails to close.
+        await using var lifetime = new RuntimeLifetime();
+        ConsoleCancelEventHandler cancel = (_, e) =>
+        {
+            e.Cancel = true;
+            lifetime.RequestStop();
+        };
+        Console.CancelKeyPress += cancel;
+        PosixSignalRegistration? termination = null;
         try
         {
-            actuatorManager.Dispose();
+            termination = OperatingSystem.IsLinux()
+                ? PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
+                {
+                    context.Cancel = true;
+                    lifetime.RequestStop();
+                })
+                : null;
+
+            await RunRuntimeAsync(lifetime);
+        }
+        catch (OperationCanceledException) when (lifetime.Token.IsCancellationRequested)
+        {
+            // Expected operator cancellation or critical service failure already recorded.
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"[SHUTDOWN] actuator manager: {ex.Message}");
+            lifetime.ReportFailure("runtime", ex);
+        }
+        finally
+        {
+            await lifetime.StopAsync();
+            termination?.Dispose();
+            Console.CancelKeyPress -= cancel;
         }
 
-        if (frameSource is IAsyncDisposable source)
+        if (lifetime.HasFailures)
         {
-            try { await source.DisposeAsync(); }
-            catch (Exception ex)
-            {
-                Console.Error.WriteLine($"[SHUTDOWN] frame source: {ex.Message}");
-            }
+            foreach (var failure in lifetime.Failures)
+                Console.Error.WriteLine($"[RUNTIME FAILED] {failure}");
+            return 1;
         }
 
         Console.WriteLine("Hydronom runtime stopped.");
+        return 0;
     }
 }

@@ -336,6 +336,7 @@ Her tutarlı güncelleme grubu, kaynak değişikliğiyle beraber [iki dilli geli
 | [0013](archive/development/0013-2026-12-16-smoke-inventory.md) | Derleyici uyarıları ve 34 smoke projesi için otomatik envanter |
 | [0014](archive/development/0014-2026-12-16-smoke-contract-findings.md) | İlk geniş testte ortaya çıkan üç eski sözleşmenin düzeltilmesi |
 | [0015](archive/development/0015-2026-12-16-smoke-suite-acceptance.md) | PR #10 kabulü, 43 proje 0 uyarı/0 hata, 32 yazılım smoke projesi Windows/Linux |
+| [0016](archive/development/0016-2026-12-16-runtime-lifetime.md) | Runtime kaynak sahipliği, kritik görev gözetimi ve TCP kapanış regresyonları |
 
 Her rapor: **tarih ve temel commit · neden · alternatifler · değişen dosyalar · mimari etkiler · kesin test komutları ve sonuçları · çalıştırılmayan kontroller · risk · geri dönüş · kabul edilen görevler · sonraki görev.**
 

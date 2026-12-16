@@ -95,6 +95,11 @@
     "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
   },
   {
+    "project": "tests/Hydronom.Runtime.LifecycleSmokeTest/Hydronom.Runtime.LifecycleSmokeTest.csproj",
+    "mode": "standalone",
+    "reason": "Runtime critical service supervision and real idle loopback connection shutdown / Runtime kritik görev gözetimi ve gerçek yerel TCP kapanışı"
+  },
+  {
     "project": "tests/Hydronom.Runtime.OpsVehicleProfileTelemetrySmokeTest/Hydronom.Runtime.OpsVehicleProfileTelemetrySmokeTest.csproj",
     "mode": "standalone",
     "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"

@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using Hydronom.Runtime.Planning;
+using Hydronom.Runtime.Lifecycle;
 using Hydronom.Runtime.Actuators;
 using Hydronom.AI.Orchestration;
 using Hydronom.Core.Control;
@@ -18,9 +19,13 @@ using Hydronom.Runtime.World.Runtime;
 
 partial class Program
 {
-    static async Task Main()
+    private static async Task RunRuntimeAsync(RuntimeLifetime lifetime)
     {
+        var ct = lifetime.Token;
+        ct.ThrowIfCancellationRequested();
         var config = BuildRuntimeConfiguration();
+        if (config is IDisposable configResource)
+            lifetime.RegisterCleanup("configuration", () => { configResource.Dispose(); return ValueTask.CompletedTask; });
         ConfigureRuntimeCulture();
 
         var runtime = ReadRuntimeOptions(config);
@@ -33,13 +38,6 @@ partial class Program
         PrintBootstrapSummary(runtime, physics, externalPoseOptions);
         PrintWorldBootstrapSummary(world);
 
-        using var cts = new CancellationTokenSource();
-
-        Console.CancelKeyPress += (_, e) =>
-        {
-            e.Cancel = true;
-            cts.Cancel();
-        };
         var vehicleProfileBinding = VehicleProfileRuntimeBootstrapper.Bootstrap(
             config,
             AppContext.BaseDirectory);
@@ -75,6 +73,7 @@ partial class Program
 
         var actuatorSystem = CreateActuatorSystem(config, motors, activeVehicleContext);
         var actuatorManager = actuatorSystem.Manager;
+        lifetime.RegisterCleanup("actuator manager", () => { actuatorManager.Dispose(); return ValueTask.CompletedTask; });
         var actuatorBus = actuatorSystem.Bus;
 
         var controlCapability = activeVehicleContext.HasProfile
@@ -113,7 +112,8 @@ partial class Program
             tcpFrameSource = new TcpJsonFrameSource(host, port, TimeSpan.FromMilliseconds(fresh));
             frameSource = tcpFrameSource;
 
-            _ = tcpFrameSource.StartAsync(cts.Token);
+            lifetime.RegisterCleanup("TCP frame source", tcpFrameSource.DisposeAsync);
+            lifetime.StartCritical("TCP frame server", tcpFrameSource.StartAsync);
 
             Console.WriteLine($"[SRC] TcpJsonFrameSource started on {host}:{port} (fresh={fresh}ms).");
 
@@ -126,6 +126,7 @@ partial class Program
                     runtimeWorldModel,
                     activeVehicleContext: activeVehicleContext
                 );
+                lifetime.RegisterCleanup("runtime telemetry", runtimeTelemetryRuntime.DisposeAsync);
             }
             else
             {
@@ -155,7 +156,7 @@ partial class Program
             setTickMs: v => tickMs = v
         );
 
-        var aiGateway = CreateAiGateway(config);
+        var aiGateway = CreateAiGateway(config, lifetime);
 
         var runtimeScenarioController = new RuntimeScenarioController(
             config,
@@ -165,7 +166,7 @@ partial class Program
 
         await runtimeScenarioController.AutoStartFromConfigAsync(
             state,
-            cts.Token);
+            ct);
 
         var geometryAuthority = CreateScenarioGeometryAuthority(
             config,
@@ -182,9 +183,8 @@ partial class Program
             scenarioController: runtimeScenarioController
         );
 
-        _ = cmdSrv.StartAsync(cts.Token);
+        lifetime.StartCritical("command server", cmdSrv.StartAsync);
 
-        Console.WriteLine($"Hydronom runtime started. Frames on {sourceType}, Commands on {cmdHost}:{cmdPort}. Ctrl+C ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬ÂÃ‚Â¢ stop.");
 
         bool invertRudder = ReadBool(config, "Control:InvertRudder", false);
         int heartbeatTimeoutMs = ReadInt(config, "Control:HeartbeatTimeoutMs", 1500);
@@ -738,191 +738,181 @@ partial class Program
                 return RuntimeModuleTickResult.Ok("HEARTBEAT_DIAGNOSTICS");
             });
 
-        try
+        ct.ThrowIfCancellationRequested();
+        Console.WriteLine($"Hydronom runtime started. Frames on {sourceType}, Commands on {cmdHost}:{cmdPort}.");
+        while (!ct.IsCancellationRequested)
         {
-            while (!cts.IsCancellationRequested)
+            long loopStartTicks = Stopwatch.GetTimestamp();
+
+            if (loopState.NextLoopTicks == 0)
+                loopState.NextLoopTicks = loopStartTicks + loopState.PeriodTicks;
+
+            if (loopState.TickIndex == 0)
             {
-                long loopStartTicks = Stopwatch.GetTimestamp();
+                currentDtSeconds = tickMs / 1000.0;
+            }
+            else
+            {
+                currentDtSeconds = StopwatchTicksToSeconds(loopStartTicks - (loopState.NextLoopTicks - loopState.PeriodTicks));
+                currentDtSeconds = NormalizeLoopDt(currentDtSeconds, tickMs);
+            }
 
-                if (loopState.NextLoopTicks == 0)
-                    loopState.NextLoopTicks = loopStartTicks + loopState.PeriodTicks;
+            bool externalApplied = TryApplyExternalPose(
+                frameSource,
+                runtime,
+                externalPoseOptions,
+                ref externalPoseState,
+                ref state,
+                loopState.TickIndex
+            );
 
-                if (loopState.TickIndex == 0)
-                {
-                    currentDtSeconds = tickMs / 1000.0;
-                }
-                else
-                {
-                    currentDtSeconds = StopwatchTicksToSeconds(loopStartTicks - (loopState.NextLoopTicks - loopState.PeriodTicks));
-                    currentDtSeconds = NormalizeLoopDt(currentDtSeconds, tickMs);
-                }
+            var frameToUse = BuildRuntimeFrame(
+                frameSource,
+                state,
+                tasks,
+                runtimeWorldModel,
+                runtime.DevMode,
+                runtime.LogVerbose,
+                externalApplied,
+                out _,
+                out _
+            );
 
-                bool externalApplied = TryApplyExternalPose(
-                    frameSource,
+            latestFrameForAnalysis = frameToUse;
+
+            lastGeometrySnapshot = UpdateScenarioGeometrySnapshot(
+                geometryAuthority,
+                planningCache,
+                tasks,
+                state,
+                loopState.TickIndex);
+
+            await runtimeScheduler.TickDueAsync(ct);
+
+            var analysisSnapshot = analysisCache.Snapshot();
+
+            var insights = analysisSnapshot.HasValue
+                ? analysisSnapshot.Insights
+                : Insights.Clear;
+
+            var analysisReport = analysisSnapshot.HasValue
+                ? analysisSnapshot.Report
+                : AdvancedAnalysisReport.Empty;
+
+            var intentSnapshotForDiagnostics = intentCache.Snapshot();
+
+            var decisionReport = intentSnapshotForDiagnostics.HasValue
+                ? intentSnapshotForDiagnostics.DecisionReport
+                : lastDecisionReport;
+
+            var planningSnapshotForDiagnostics = planningCache.Snapshot();
+            var planningTelemetry = RuntimePlanningTelemetrySnapshot.FromPlanningSnapshot(
+                planningSnapshotForDiagnostics);
+
+            LogTaskChangeIfNeeded(tasks, ref loopState);
+
+            var targetTelemetry = BuildTargetTelemetrySnapshot(tasks, state);
+
+            var diagnostics = new RuntimeDiagnosticsSnapshot(
+                ControlMode: lastControlMode,
+                TargetTelemetry: targetTelemetry,
+                PlanningTelemetry: planningTelemetry,
+                AnalysisReport: analysisReport,
+                DecisionReport: decisionReport,
+                LimitReport: lastLimitReport,
+                AllocationReport: lastAllocationReport,
+                LimitFlags: lastLimitFlags
+            );
+
+            if (ShouldEmitLoopLog(runtime, loopState.TickIndex))
+            {
+                EmitLoopDiagnostics(
                     runtime,
-                    externalPoseOptions,
-                    ref externalPoseState,
-                    ref state,
-                    loopState.TickIndex
-                );
-
-                var frameToUse = BuildRuntimeFrame(
-                    frameSource,
-                    state,
-                    tasks,
-                    runtimeWorldModel,
-                    runtime.DevMode,
-                    runtime.LogVerbose,
-                    externalApplied,
-                    out _,
-                    out _
-                );
-
-                latestFrameForAnalysis = frameToUse;
-
-                lastGeometrySnapshot = UpdateScenarioGeometrySnapshot(
-                    geometryAuthority,
-                    planningCache,
-                    tasks,
-                    state,
-                    loopState.TickIndex);
-
-                await runtimeScheduler.TickDueAsync(cts.Token);
-
-                var analysisSnapshot = analysisCache.Snapshot();
-
-                var insights = analysisSnapshot.HasValue
-                    ? analysisSnapshot.Insights
-                    : Insights.Clear;
-
-                var analysisReport = analysisSnapshot.HasValue
-                    ? analysisSnapshot.Report
-                    : AdvancedAnalysisReport.Empty;
-
-                var intentSnapshotForDiagnostics = intentCache.Snapshot();
-
-                var decisionReport = intentSnapshotForDiagnostics.HasValue
-                    ? intentSnapshotForDiagnostics.DecisionReport
-                    : lastDecisionReport;
-
-                var planningSnapshotForDiagnostics = planningCache.Snapshot();
-                var planningTelemetry = RuntimePlanningTelemetrySnapshot.FromPlanningSnapshot(
-                    planningSnapshotForDiagnostics);
-
-                LogTaskChangeIfNeeded(tasks, ref loopState);
-
-                var targetTelemetry = BuildTargetTelemetrySnapshot(tasks, state);
-
-                var diagnostics = new RuntimeDiagnosticsSnapshot(
-                    ControlMode: lastControlMode,
-                    TargetTelemetry: targetTelemetry,
-                    PlanningTelemetry: planningTelemetry,
-                    AnalysisReport: analysisReport,
-                    DecisionReport: decisionReport,
-                    LimitReport: lastLimitReport,
-                    AllocationReport: lastAllocationReport,
-                    LimitFlags: lastLimitFlags
-                );
-
-                if (ShouldEmitLoopLog(runtime, loopState.TickIndex))
-                {
-                    EmitLoopDiagnostics(
-                        runtime,
-                        diagnostics,
-                        state,
-                        insights,
-                        lastDesiredCommand,
-                        lastLimitedCommand
-                    );
-                }
-
-                state = IntegrateSyntheticStateIfNeeded(
-                    state,
-                    lastForceBody,
-                    lastTorqueBody,
-                    currentDtSeconds,
-                    physics,
-                    world,
-                    runtime,
-                    externalApplied,
-                    ref loopState
-                );
-
-                TickScenarioRuntimeWithGeometryGuard(
-                    runtimeScenarioController,
-                    state,
-                    loopState.TickIndex,
-                    lastGeometrySnapshot);
-
-                await TryPublishOpsTelemetryFramesAsync(
-                    tcpFrameSource,
-                    runtimeScenarioController,
-                    actuatorManager,
-                    state,
-                    loopState.TickIndex,
-                    cts.Token
-                );
-
-                await TryTickRuntimeTelemetryPipelineAsync(
-                    runtimeTelemetryRuntime,
-                    runtime,
-                    state,
-                    loopState.TickIndex,
-                    cts.Token
-                );
-
-                EmitVerboseModuleReports(runtime, state, diagnostics);
-
-                feedback.Record(new FeedbackRecord(
-                    timestampUtc: DateTime.UtcNow,
-                    frame: frameToUse,
-                    insights: insights,
-                    command: lastLimitedCommand,
-                    state: state,
-                    forceBody: lastForceBody,
-                    torqueBody: lastTorqueBody
-                ));
-
-                loopState.TickIndex++;
-
-                EmitHeartbeat(
-                    runtime,
-                    loopState.TickIndex,
-                    tickMs,
-                    currentDtSeconds,
-                    state,
-                    cmdSrv,
-                    actuatorManager,
                     diagnostics,
-                    ComputeFrameAgeMs(frameSource)
+                    state,
+                    insights,
+                    lastDesiredCommand,
+                    lastLimitedCommand
                 );
-
-                loopState.PeriodTicks = ComputePeriodTicks(tickMs);
-                loopState.NextLoopTicks += loopState.PeriodTicks;
-
-                long nowTicks = Stopwatch.GetTimestamp();
-                if (loopState.NextLoopTicks <= nowTicks)
-                {
-                    long lagTicks = nowTicks - loopState.NextLoopTicks;
-                    long missedPeriods = Math.Max(1L, lagTicks / loopState.PeriodTicks + 1L);
-                    loopState.NextLoopTicks += missedPeriods * loopState.PeriodTicks;
-
-                    int elapsedMsNow = (int)StopwatchTicksToMs(nowTicks - loopStartTicks);
-                    if (elapsedMsNow > tickMs + 5)
-                        Console.WriteLine($"[WARN] Loop overrun: elapsed={elapsedMsNow}ms (tick={tickMs}ms)");
-                }
-
-                await HybridWaitUntilAsync(loopState.NextLoopTicks, cts.Token);
             }
-        }
-        finally
-        {
-            if (runtimeTelemetryRuntime is not null)
+
+            state = IntegrateSyntheticStateIfNeeded(
+                state,
+                lastForceBody,
+                lastTorqueBody,
+                currentDtSeconds,
+                physics,
+                world,
+                runtime,
+                externalApplied,
+                ref loopState
+            );
+
+            TickScenarioRuntimeWithGeometryGuard(
+                runtimeScenarioController,
+                state,
+                loopState.TickIndex,
+                lastGeometrySnapshot);
+
+            await TryPublishOpsTelemetryFramesAsync(
+                tcpFrameSource,
+                runtimeScenarioController,
+                actuatorManager,
+                state,
+                loopState.TickIndex,
+                ct
+            );
+
+            await TryTickRuntimeTelemetryPipelineAsync(
+                runtimeTelemetryRuntime,
+                runtime,
+                state,
+                loopState.TickIndex,
+                ct
+            );
+
+            EmitVerboseModuleReports(runtime, state, diagnostics);
+
+            feedback.Record(new FeedbackRecord(
+                timestampUtc: DateTime.UtcNow,
+                frame: frameToUse,
+                insights: insights,
+                command: lastLimitedCommand,
+                state: state,
+                forceBody: lastForceBody,
+                torqueBody: lastTorqueBody
+            ));
+
+            loopState.TickIndex++;
+
+            EmitHeartbeat(
+                runtime,
+                loopState.TickIndex,
+                tickMs,
+                currentDtSeconds,
+                state,
+                cmdSrv,
+                actuatorManager,
+                diagnostics,
+                ComputeFrameAgeMs(frameSource)
+            );
+
+            loopState.PeriodTicks = ComputePeriodTicks(tickMs);
+            loopState.NextLoopTicks += loopState.PeriodTicks;
+
+            long nowTicks = Stopwatch.GetTimestamp();
+            if (loopState.NextLoopTicks <= nowTicks)
             {
-                await runtimeTelemetryRuntime.DisposeAsync();
+                long lagTicks = nowTicks - loopState.NextLoopTicks;
+                long missedPeriods = Math.Max(1L, lagTicks / loopState.PeriodTicks + 1L);
+                loopState.NextLoopTicks += missedPeriods * loopState.PeriodTicks;
+
+                int elapsedMsNow = (int)StopwatchTicksToMs(nowTicks - loopStartTicks);
+                if (elapsedMsNow > tickMs + 5)
+                    Console.WriteLine($"[WARN] Loop overrun: elapsed={elapsedMsNow}ms (tick={tickMs}ms)");
             }
 
-            await ShutdownRuntimeAsync(frameSource, actuatorManager);
+            await HybridWaitUntilAsync(loopState.NextLoopTicks, ct);
         }
     }
 
