@@ -91,9 +91,9 @@ Ayrıntı: [ARCHITECTURE.md](ARCHITECTURE.md) · [HydRust](hydrust/README.md) ·
 
 ## Mevcut durum
 
-[0022](archive/development/0022-2026-12-16-runtime-mode-boundary.md) ile ana Runtime executable yalnız açıkça seçilmiş `Simulation:Mode=Sim` modunda çalışacak biçimde sınırlandırıldı; Real, Hybrid, Replay ve eksik/bilinmeyen modlar reddedilir. Bağımsız replay araçları korunur. CI kabulü bekliyor.
+[0022](archive/development/0022-2026-12-16-runtime-mode-boundary.md) ile ana Runtime executable yalnız açıkça seçilmiş `Simulation:Mode=Sim` modunda çalışacak biçimde sınırlandırıldı; Real, Hybrid, Replay ve eksik/bilinmeyen modlar reddedilir. Bağımsız replay araçları korunur. CI kabulü [0023](archive/development/0023-2026-12-16-runtime-mode-boundary-acceptance.md) ile tamamlandı.
 
-**Doğrulama sınırı:** Son kabul edilen kod `35b1ddd2874840bf9fa9dd85ede6e3c660936927`, [PR #12](https://github.com/TunahanDso/Hydronom/pull/12) ile main'e `12633a2930e2f990227fdc3c12dd4adaf2e24706` olarak alındı. [0019 kabul raporu](archive/development/0019-2026-12-16-bounded-tcp-transport-acceptance.md) test ve merge Git ağaçlarının aynı olduğunu kaydeder. Önceki kabuller [0017](archive/development/0017-2026-12-16-runtime-lifetime-acceptance.md), [0015](archive/development/0015-2026-12-16-smoke-suite-acceptance.md), [0012](archive/development/0012-2026-12-16-cleanup-acceptance.md) ve [0005](archive/development/0005-2026-12-16-foundation-acceptance.md). README yol haritası, mevcut kodda yeni yetenek oluşturmaz.
+**Doğrulama sınırı:** Son kabul edilen kod `eb2808dea7cfb46756734b1aea8418e5f16544c0`, [PR #13](https://github.com/TunahanDso/Hydronom/pull/13) ile main'e `23a803ac733cf0e87633a009a6819380bed591fe` olarak alındı. [0023 kabul raporu](archive/development/0023-2026-12-16-runtime-mode-boundary-acceptance.md) test ve merge Git ağaçlarının aynı olduğunu kaydeder. Önceki TCP kabulü [0019](archive/development/0019-2026-12-16-bounded-tcp-transport-acceptance.md). Önceki kabuller [0017](archive/development/0017-2026-12-16-runtime-lifetime-acceptance.md), [0015](archive/development/0015-2026-12-16-smoke-suite-acceptance.md), [0012](archive/development/0012-2026-12-16-cleanup-acceptance.md) ve [0005](archive/development/0005-2026-12-16-foundation-acceptance.md). README yol haritası, mevcut kodda yeni yetenek oluşturmaz.
 
 | Doğrulama | Son kayıt |
 |---|---|
@@ -102,6 +102,7 @@ Ayrıntı: [ARCHITECTURE.md](ARCHITECTURE.md) · [HydRust](hydrust/README.md) ·
 | GroundStation Release | ✅ Windows + Linux |
 | Studio Release | ✅ Windows + Linux |
 | Gateway ve Studio sözleşme derlemesi | ✅ Windows + Linux |
+| Runtime gerçek süreç çalışma modu reddi | ✅ Windows + Linux; 6 ret koşulu, açık Sim ve external pose opt-in config kontrolü |
 | Gerçek yerel Gateway HTTP entegrasyonu | ✅ Her işletim sisteminde 14 koşul |
 | HydRust host testleri (9 test) ve host-link örneği | ✅ Ubuntu CI |
 | ARMv7-R no_std hedef kontrolü | ✅ Derleme kontrolü; firmware/flash doğrulaması değil |
@@ -114,7 +115,7 @@ Ayrıntı: [ARCHITECTURE.md](ARCHITECTURE.md) · [HydRust](hydrust/README.md) ·
 | Canlı HydRust–Runtime taşıma, Jetson BSP, HIL | ⬜ Bekliyor |
 | Fiziksel sensörler, çıkışlar, zamanlama ve saha kabulü | ⬜ Bekliyor |
 
-CI kanıtı: [Foundation and Studio](https://github.com/TunahanDso/Hydronom/actions/runs/49816053318) · [HydRust contracts](https://github.com/TunahanDso/Hydronom/actions/runs/49816053315).
+CI kanıtı: [Foundation and Studio](https://github.com/TunahanDso/Hydronom/actions/runs/49859485407) · [HydRust contracts](https://github.com/TunahanDso/Hydronom/actions/runs/49859485559).
 
 **Şu anda gerçek bir araca bağlanmaya hazır bir ürün veya güvenlik sertifikalı denetleyici değildir.** Studio yerel ve salt okunurdur. Gateway kimlik doğrulamasına sahip değildir; güvenilmeyen ağlara açılmamalıdır. HR/1 CRC hata tespiti sağlar, kimlik doğrulaması sağlamaz. HR/1'de aktüatör komut mesajı henüz yoktur.
 
@@ -163,7 +164,7 @@ Bu bölüm tek yetkili geliştirme kontrol listemizdir. İş kimlikleri ve kabul
 - [ ] 🟠 **M01.04 — ŞİMDİKİ İŞ:** Runtime'ın mevcut başlangıç/kapanış, sensör, karar, limiter, aktüatör ve simülasyon yollarını uçtan uca denetle. Başlatma/kapanma sahipliği, kritik servis hatası ve gerçek yerel soket regresyonları kabul edildi; TCP giriş/çıkış kaynak sınırları, tek yazıcı ve gerçek soket regresyonları [0019](archive/development/0019-2026-12-16-bounded-tcp-transport-acceptance.md) ile kabul edildi; kaynak kökeni, gerçek süreç sinyali, command listener ve kalan kontrol/sensör incelemesi açık ([0017](archive/development/0017-2026-12-16-runtime-lifetime-acceptance.md)).
 - [ ] 🟠 **M01.05** Gömülüye ait olup C# içinde kalan düşük seviyeli fiziksel sorumlulukları belirle; yalnızca güvenli geçiş planıyla taşı veya emekliye ayır.
 - [ ] **M01.06** Ulaşılmayan, mükerrer, geçici, sahte ve kullanılmayan kodları test/çağrı kanıtıyla ayır; çalışan yolu doğrulanmış alternatif olmadan kaldırma.
-- [ ] 🟠 **M01.07** Konfigürasyon, araç profili, varsayılan değer ve simülasyon başlangıç koşullarını denetle. Mod için tek config kaynağı, deterministik yükleme ve gerçek süreç ret testi eklendi ([0022](archive/development/0022-2026-12-16-runtime-mode-boundary.md), CI kabulü bekliyor).
+- [ ] 🟠 **M01.07** Konfigürasyon, araç profili, varsayılan değer ve simülasyon başlangıç koşullarını denetle. Mod için tek config kaynağı, deterministik yükleme ve gerçek süreç ret testi eklendi ([0022](archive/development/0022-2026-12-16-runtime-mode-boundary.md), [0023 kabulü](archive/development/0023-2026-12-16-runtime-mode-boundary-acceptance.md)).
 - [ ] 🟠 **M01.08** Tam çözümü ve dışarıda kalan aktif projeleri Windows/Linux'ta derle; eski smoke testleri envanterle, çalıştır ve her sonucunu kaydet. 44 proje Windows/Linux Release derlemesi 0 hata/0 uyarı, 32/32 bağımsız smoke ve 1/1 canlı Gateway/Studio geçti; donanımlı seri RF ile etkileşimli TCP replay ayrı doğrulama bekliyor ([0017](archive/development/0017-2026-12-16-runtime-lifetime-acceptance.md)).
 - [ ] **M01.09** Katman bağımlılığı ve sahte başarı davranışları için otomatik mimari regresyon kuralları ekle.
 - [ ] **M01.10** Kalan borçları önem ve bağımlılık sırasına koy; mimari kararlar ve doğrulama raporuyla main'e kabul et.
@@ -276,7 +277,7 @@ Bu bölüm tek yetkili geliştirme kontrol listemizdir. İş kimlikleri ve kabul
 
 ## Bir sonraki güncelleme nasıl ilerleyecek?
 
-1. **M01.04–M01.05** gerçek Runtime akışını ve kalan gömülü sınırını denetle; envanter ve 44 proje grafiği güncel; TCP taşıma sınırları kabul edildi; Sim dışı ana executable modları için startup sınırı uygulandı; sonraki iş ham state authority giriş doğrulaması ve kontrol/telemetri veri kökeni.
+1. **M01.04–M01.05** gerçek Runtime akışını ve kalan gömülü sınırını denetle; envanter ve 44 proje grafiği güncel; TCP taşıma sınırları kabul edildi; Sim dışı ana executable modlarının startup reddi kabul edildi; sonraki iş ham state authority giriş doğrulaması ve kontrol/telemetri veri kökeni.
 2. **M01.06–M01.08** kalan kod/konfigürasyon borçlarını ve test sonuçlarını kaydet.
 3. Açık bulguları önceliklendir; küçük ve geri alınabilir değişiklikler tasarla.
 4. İlgili otomatik testleri ekle ve tam kabul testini çalıştır.
@@ -348,10 +349,10 @@ Her tutarlı güncelleme grubu, kaynak değişikliğiyle beraber [iki dilli geli
 | [0017](archive/development/0017-2026-12-16-runtime-lifetime-acceptance.md) | PR #11 yaşam döngüsü kabulü; 44 proje, 33 yazılım smoke projesi Windows/Linux |
 | [0018](archive/development/0018-2026-12-16-bounded-tcp-transport.md) | TCP çerçeve/bayt/bağlantı limitleri, tek yazıcı ve gerçek soket regresyonları |
 | [0019](archive/development/0019-2026-12-16-bounded-tcp-transport-acceptance.md) | PR #12 TCP taşıma kabulü; Windows/Linux 32+1 smoke projesi, HydRust ve web başarılı |
-
 | [0020](archive/development/0020-2026-12-16-cognitive-architecture.md) | K01–K11 sürekli otonomi kararları |
 | [0021](archive/development/0021-2026-12-16-introductory-article.md) | Türkçe giriş makalesi |
-| [0022](archive/development/0022-2026-12-16-runtime-mode-boundary.md) | Runtime çalışma modu sınırı; CI bekliyor |
+| [0022](archive/development/0022-2026-12-16-runtime-mode-boundary.md) | Runtime çalışma modu sınırı |
+| [0023](archive/development/0023-2026-12-16-runtime-mode-boundary-acceptance.md) | PR #13 çalışma modu kabulü; Windows/Linux, HydRust ve web başarılı |
 
 Her rapor: **tarih ve temel commit · neden · alternatifler · değişen dosyalar · mimari etkiler · kesin test komutları ve sonuçları · çalıştırılmayan kontroller · risk · geri dönüş · kabul edilen görevler · sonraki görev.**
 
@@ -370,7 +371,7 @@ Hydronom is an independent civilian, platform-neutral autonomy research stack. C
 
 **Accepted (M00):** structural cleanup, no_std Rust foundation, bounded HR/1 codec and link supervision, cross-language contract smoke test, read-only Studio/Gateway status, Windows/Linux Release builds and live local HTTP checks. No physical board, firmware, HIL, graphical desktop session or certification is claimed.
 
-**Current (M01):** module inventory and declared project graph recorded; retired device-specific serial and Python ingress removed; Runtime lifetime and bounded TCP transport accepted; simulation-only executable boundary implemented (0022; CI pending); raw state authority and source provenance audit is next. **Upcoming:** shared contracts and simulation/physical separation (M02); portable HydRust host and target adapters (M03); authorization and safety gates (M04); sensing and estimation (M05); digital twin, missions and control (M06); Studio operations (M07); hardware/HIL and portability (M08); fleet/AI and deployment maturity (M09).
+**Current (M01):** module inventory and declared project graph recorded; retired device-specific serial and Python ingress removed; Runtime lifetime and bounded TCP transport accepted; simulation-only executable boundary accepted (0023); raw state authority and source provenance audit is next. **Upcoming:** shared contracts and simulation/physical separation (M02); portable HydRust host and target adapters (M03); authorization and safety gates (M04); sensing and estimation (M05); digital twin, missions and control (M06); Studio operations (M07); hardware/HIL and portability (M08); fleet/AI and deployment maturity (M09).
 
 The Turkish checklist above is the single canonical backlog: task IDs, milestone dependencies and acceptance evidence govern completion. English and Turkish development records preserve the decision, implementation, test evidence, limitations and next step of every increment. An item is never complete solely because corresponding files exist.
 

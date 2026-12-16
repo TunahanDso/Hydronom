@@ -42,6 +42,8 @@
 
 | [0021](0021-2026-12-16-introductory-article.md) | 2026-12-16 | Introductory article / Türkçe giriş makalesi | Document verified / Belge doğrulandı |
 
-| [0022](0022-2026-12-16-runtime-mode-boundary.md) | 2026-12-16 | Runtime execution-mode boundary / Runtime çalışma modu sınırı | Implementation; CI pending / Uygulama; CI bekliyor |
+| [0022](0022-2026-12-16-runtime-mode-boundary.md) | 2026-12-16 | Runtime execution-mode boundary / Runtime çalışma modu sınırı | Accepted in 0023 / 0023 kabulü |
+
+| [0023](0023-2026-12-16-runtime-mode-boundary-acceptance.md) | 2026-12-16 | Runtime mode boundary acceptance / Çalışma modu sınırı kabulü | Passed Windows/Linux, HydRust and web / Windows/Linux, HydRust ve web başarılı |
 
 New entries must accompany code updates (see [archive rules](../README.md)).
