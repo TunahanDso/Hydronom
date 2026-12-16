@@ -38,7 +38,12 @@ namespace Hydronom.Core.State.Authority
             var safeCandidate = candidate.Sanitized();
 
             double candidateAgeMs = Math.Max(0.0, (now - safeCandidate.TimestampUtc).TotalMilliseconds);
-            double positionDeltaMeters = current.Pose.Distance3DTo(safeCandidate.Pose);
+            // Distance3DTo maps overflow to zero, which would hide an invalid displacement.
+            double dx = current.Pose.X - safeCandidate.Pose.X;
+            double dy = current.Pose.Y - safeCandidate.Pose.Y;
+            double dz = current.Pose.Z - safeCandidate.Pose.Z;
+            double squaredDistance = dx * dx + dy * dy + dz * dz;
+            double positionDeltaMeters = double.IsFinite(squaredDistance) ? Math.Sqrt(squaredDistance) : 0.0;
 
             double dtSeconds = Math.Max(1e-6, (safeCandidate.TimestampUtc - current.TimestampUtc).TotalSeconds);
             double impliedSpeedMps = positionDeltaMeters / dtSeconds;
@@ -46,13 +51,20 @@ namespace Hydronom.Core.State.Authority
             double yawDeltaDeg = NormalizeDeg(safeCandidate.Pose.YawDeg - current.Pose.YawDeg);
             double impliedYawRateDegSec = Math.Abs(yawDeltaDeg) / dtSeconds;
 
-            if (!safeCandidate.IsFinite)
+            // Validate the original fields. Sanitization may replace NaN, missing time or frame.
+            if (!double.IsFinite(squaredDistance) || !candidate.IsFinite || candidate.Confidence is < 0 or > 1 ||
+                candidate.TimestampUtc == default || candidate.TimestampUtc.Kind != DateTimeKind.Utc ||
+                now.Kind != DateTimeKind.Utc || candidate.TimestampUtc > now ||
+                string.IsNullOrWhiteSpace(candidate.VehicleId) ||
+                string.Equals(safeCandidate.VehicleId, "UNKNOWN", StringComparison.OrdinalIgnoreCase) ||
+                string.IsNullOrWhiteSpace(candidate.FrameId) || string.IsNullOrWhiteSpace(candidate.Pose.FrameId) ||
+                !string.Equals(safeCandidate.FrameId, safeCandidate.Pose.FrameId, StringComparison.OrdinalIgnoreCase))
             {
                 return Reject(
                     current,
                     safeCandidate,
                     StateUpdateDecision.RejectedInvalidData,
-                    "Aday state sayısal olarak geçersiz.",
+                    "Aday durumun sayısal verisi, zamanı, araç kimliği veya referans çerçevesi geçersiz.",
                     candidateAgeMs,
                     positionDeltaMeters,
                     impliedSpeedMps,
@@ -91,13 +103,15 @@ namespace Hydronom.Core.State.Authority
                 );
             }
 
-            if (candidateAgeMs > policy.MaxStateAgeMs)
+            if (candidateAgeMs > policy.MaxStateAgeMs ||
+                (!IsInitialAuthoritativeAcquisition(current, safeCandidate) &&
+                 safeCandidate.TimestampUtc <= current.TimestampUtc))
             {
                 return Reject(
                     current,
                     safeCandidate,
                     StateUpdateDecision.RejectedStaleTimestamp,
-                    "Aday state timestamp değeri çok eski.",
+                    "Aday durum eski veya son kabul edilen zamandan daha yeni değil.",
                     candidateAgeMs,
                     positionDeltaMeters,
                     impliedSpeedMps,
@@ -286,11 +300,11 @@ namespace Hydronom.Core.State.Authority
 
             if (source == VehicleStateSourceKind.PhysicsTruth)
                 return policy.Mode == StateAuthorityMode.Simulation &&
-                       policy.AllowPhysicsTruthAsAuthorityInSimulation;
+                       policy.AllowPhysicsTruthAsAuthorityInSimulation &&
+                       policy.ExplicitAllowedSources.Contains(source);
 
-            if (policy.Mode == StateAuthorityMode.Replay &&
-                source == VehicleStateSourceKind.ReplayEstimate)
-                return true;
+            if (source == VehicleStateSourceKind.ReplayEstimate && policy.Mode != StateAuthorityMode.Replay)
+                return false;
 
             return policy.ExplicitAllowedSources.Contains(source);
         }

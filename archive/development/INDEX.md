@@ -46,4 +46,6 @@
 
 | [0023](0023-2026-12-16-runtime-mode-boundary-acceptance.md) | 2026-12-16 | Runtime mode boundary acceptance / Çalışma modu sınırı kabulü | Passed Windows/Linux, HydRust and web / Windows/Linux, HydRust ve web başarılı |
 
+| [0024](0024-2026-12-16-state-authority.md) | 2026-12-16 | State authority / Durum doğrulaması | CI pending / CI bekliyor |
+
 New entries must accompany code updates (see [archive rules](../README.md)).

@@ -86,10 +86,13 @@ public sealed class VehicleStateStore
         }
     }
 
-    public void Apply(StateUpdateResult result)
+    internal StateUpdateResult EvaluateAndApply(
+        StateAuthorityManager authority, StateUpdateCandidate candidate, DateTime? utcNow)
     {
         lock (_gate)
         {
+            // All pipelines sharing this store must evaluate against the last committed state.
+            var result = authority.Evaluate(_currentState, candidate, utcNow);
             if (result.Accepted)
             {
                 _currentState = result.StateAfter.Sanitized();
@@ -108,6 +111,8 @@ public sealed class VehicleStateStore
             {
                 _recentResults.Dequeue();
             }
+
+            return result;
         }
     }
 
