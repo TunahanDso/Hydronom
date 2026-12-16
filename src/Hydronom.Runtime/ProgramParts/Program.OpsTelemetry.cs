@@ -25,6 +25,8 @@ partial class Program
         ActuatorManager actuatorManager,
         VehicleState state,
         long tickIndex,
+        DateTime? externalPoseUtc,
+        bool syntheticIntegrated,
         CancellationToken cancellationToken)
     {
         if (tcpFrameSource is null)
@@ -49,15 +51,11 @@ partial class Program
              */
             var runtimeVehicleId = NormalizeVehicleId(scenarioSnapshot.VehicleId);
 
+            // Keep mission and world updates independent of movement availability.
             var telemetryFrame = BuildRuntimeTelemetryFrame(
-                scenarioSnapshot,
-                state,
-                now,
-                runtimeVehicleId);
-
-            await tcpFrameSource.Server
-                .BroadcastAsync(telemetryFrame)
-                .ConfigureAwait(false);
+                scenarioSnapshot, state, now, runtimeVehicleId, externalPoseUtc, syntheticIntegrated);
+            if (telemetryFrame is not null)
+                await tcpFrameSource.Server.BroadcastAsync(telemetryFrame).ConfigureAwait(false);
 
             var missionFrame = BuildRuntimeMissionStateFrame(
                 scenarioSnapshot,
@@ -98,12 +96,19 @@ partial class Program
         }
     }
 
-    private static object BuildRuntimeTelemetryFrame(
+    private static object? BuildRuntimeTelemetryFrame(
         RuntimeScenarioSnapshot snapshot,
         VehicleState state,
         DateTime now,
-        string vehicleId)
+        string vehicleId,
+        DateTime? externalPoseUtc,
+        bool syntheticIntegrated)
     {
+        if (externalPoseUtc.HasValue && syntheticIntegrated)
+            throw new InvalidOperationException("Ambiguous movement source.");
+        if (!externalPoseUtc.HasValue && !syntheticIntegrated)
+            return null;
+
         var safeVehicleId = NormalizeVehicleId(vehicleId);
 
         var vx = state.LinearVelocity.X;
@@ -115,7 +120,10 @@ partial class Program
         return new
         {
             type = "RuntimeTelemetry",
-            timestampUtc = now,
+            executionMode = "Sim",
+            poseSource = externalPoseUtc.HasValue ? "ExternalXYHeading" : "SyntheticPhysics",
+            timestampUtc = externalPoseUtc ?? now,
+            publishedUtc = now,
             vehicleId = safeVehicleId,
 
             vehicleProfileId = snapshot.VehicleProfileId,

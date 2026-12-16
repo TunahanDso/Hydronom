@@ -845,7 +845,8 @@ partial class Program
                 world,
                 runtime,
                 externalApplied,
-                ref loopState
+                ref loopState,
+                out var syntheticIntegrated
             );
 
             TickScenarioRuntimeWithGeometryGuard(
@@ -860,6 +861,8 @@ partial class Program
                 actuatorManager,
                 state,
                 loopState.TickIndex,
+                externalApplied ? externalPoseState.PreviousUtc : null,
+                syntheticIntegrated,
                 ct
             );
 

@@ -48,6 +48,11 @@ public sealed class GatewayStateStore : IGatewayStateStore
 
         lock (_lock)
         {
+            // Repeated external samples may indicate transport activity only.
+            if (_current.VehicleTelemetry is { } previous &&
+                string.Equals(previous.VehicleId, telemetry.VehicleId, StringComparison.OrdinalIgnoreCase) &&
+                telemetry.TimestampUtc <= previous.TimestampUtc)
+                return;
             _current.VehicleTelemetry = CloneVehicleTelemetry(telemetry);
             _current.LastVehicleTelemetryUtc = DateTime.UtcNow;
             _current.LastUpdatedUtc = DateTime.UtcNow;

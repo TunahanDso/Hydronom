@@ -533,11 +533,10 @@ public class TcpJsonServer
                     PickFirstFinite(dto.Twist.YawRateDegSec, dto.Twist.Yaw_Rate_Deg_Sec, dto.Twist.Yaw_Rate, dto.Twist.Wz)
                 );
 
-            DateTime tsUtc = DateTime.UtcNow;
-            if (dto.T.HasValue && dto.T.Value > 0)
-            {
-                tsUtc = DateTime.UnixEpoch.AddSeconds(dto.T.Value);
-            }
+            if (dto.T is not double seconds || !double.IsFinite(seconds) || seconds <= 0)
+                return false;
+            var tsUtc = DateTime.UnixEpoch.AddSeconds(seconds);
+            if (tsUtc > DateTime.UtcNow) return false;
 
             var obstacles = new List<Obstacle>();
             var spatialObstacles = new List<SpatialObstacle>();
@@ -749,7 +748,8 @@ public class TcpJsonServer
         try
         {
             var dto = JsonSerializer.Deserialize<FusedFrameDto>(line, JsonOpts);
-            if (dto == null || dto.Position is null) return false;
+            if (dto == null || dto.Position is null || dto.TimestampUtc == default ||
+                dto.TimestampUtc.Kind != DateTimeKind.Utc || dto.TimestampUtc > DateTime.UtcNow) return false;
 
             var position3D = ReadVec3(dto.Position);
             var pos2D = new Vec2(position3D.X, position3D.Y);
@@ -781,7 +781,7 @@ public class TcpJsonServer
             var yawDeg = PickFirstFinite(dto.YawDeg, dto.HeadingDeg);
 
             frame = new FusedFrame(
-                TimestampUtc: dto.TimestampUtc == default ? DateTime.UtcNow : dto.TimestampUtc,
+                TimestampUtc: dto.TimestampUtc,
                 Position: pos2D,
                 HeadingDeg: yawDeg,
                 Obstacles: obsList,

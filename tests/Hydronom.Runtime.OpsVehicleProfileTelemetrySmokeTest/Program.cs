@@ -99,7 +99,23 @@ var telemetryFrame = InvokePrivateStatic(
     snapshot,
     state,
     now,
-    "hydronom-uuv-main");
+    "hydronom-uuv-main", null, true);
+
+var externalTime = now.AddMilliseconds(-80);
+var externalFrame = InvokePrivateStatic(programType!, "BuildRuntimeTelemetryFrame",
+    snapshot, state, now, "hydronom-uuv-main", externalTime, false);
+using (var doc = JsonDocument.Parse(ToJson(externalFrame)))
+{
+    var root = doc.RootElement;
+    Assert(root.GetProperty("executionMode").GetString() == "Sim" &&
+        root.GetProperty("poseSource").GetString() == "ExternalXYHeading" &&
+        root.GetProperty("timestampUtc").GetDateTime() == externalTime &&
+        root.GetProperty("publishedUtc").GetDateTime() == now, "External sample time and source must survive publication.");
+}
+AssertJsonContains(telemetryFrame, "\"poseSource\":\"SyntheticPhysics\"", "Synthetic source missing.");
+var builder = programType!.GetMethod("BuildRuntimeTelemetryFrame", BindingFlags.NonPublic | BindingFlags.Static)!;
+Assert(builder.Invoke(null, new object?[] { snapshot, state, now, "hydronom-uuv-main", null, false }) is null,
+    "No movement frame without a state update.");
 
 var missionFrame = InvokePrivateStatic(
     programType!,

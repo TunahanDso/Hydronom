@@ -25,14 +25,15 @@ partial class Program
         WorldOptions world,
         RuntimeOptions runtime,
         bool externalApplied,
-        ref LoopRuntimeState loopState)
+        ref LoopRuntimeState loopState,
+        out bool syntheticIntegrated)
     {
-        bool shouldIntegrateSyntheticState =
+        syntheticIntegrated =
             runtime.SimMode &&
             runtime.UseSyntheticStateWhenNoExternal &&
             !externalApplied;
 
-        if (!shouldIntegrateSyntheticState)
+        if (!syntheticIntegrated)
             return state;
 
         if (!loopState.LoggedSyntheticStateNotice)
