@@ -15,6 +15,8 @@
 
 ---
 
+[Hydronom: Bir otonom araç nasıl karar verir? · Türkçe giriş makalesi (PDF)](docs/architecture/Hydronom-Makale.pdf) · [LaTeX](docs/architecture/Hydronom-Makale.tex)
+
 [Tek bir zekâ gibi davranmak · Mimari karar belgesi (PDF)](docs/architecture/Hydronom.pdf) · [LaTeX](docs/architecture/Hydronom.tex) · [0020 / TR + EN](archive/development/0020-2026-12-16-cognitive-architecture.md)
 
 ## Proje vizyonu

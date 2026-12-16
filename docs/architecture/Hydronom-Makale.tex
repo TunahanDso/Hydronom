@@ -1,0 +1,416 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage{fontspec,geometry,amsmath,fancyhdr,xcolor,hyperref}
+\geometry{left=27mm,right=27mm,top=26mm,bottom=26mm,headheight=17pt}
+\setmainfont{Noto Serif}\setsansfont{Noto Sans}
+\definecolor{blueink}{HTML}{18465B}
+\hypersetup{pdftitle={Hydronom: Bir otonom araç nasıl karar verir?},colorlinks=true,linkcolor=blueink,urlcolor=blueink,citecolor=blueink}
+\pagestyle{fancy}\fancyhf{}\fancyhead[L]{\small\sffamily Hydronom}\fancyhead[R]{\small\sffamily Otonom sistemlere giriş}\fancyfoot[C]{\small\thepage}
+\linespread{1.16}\setlength{\parindent}{1.35em}\setlength{\parskip}{2pt}
+\setlength{\emergencystretch}{4em}\raggedbottom
+\widowpenalty=10000\clubpenalty=10000
+\newcommand{\git}[2]{\href{https://github.com/TunahanDso/Hydronom/blob/2f3316e5b717df3f629296f4ad27c86128b59eef/#1}{#2}}
+\renewcommand{\refname}{Kaynaklar}\renewcommand{\abstractname}{Öz}
+\begin{document}\raggedright\setlength{\parindent}{1.35em}
+\thispagestyle{plain}
+\begin{center}
+{\small\sffamily DERLEME VE MİMARİ İNCELEME \quad 16 ARALIK 2026\par}
+\vspace{6mm}
+{\LARGE\bfseries Hydronom\\Bir otonom araç nasıl karar verir?\par}
+\vspace{4mm}
+{\large Fiziksel ölçümden öğrenmeye ve geri beslemeli kontrole uzanan bir sistemin incelenmesi\par}
+\end{center}
+\begin{abstract}
+Bir teknenin nereye gideceğini bilmesi, oraya ulaşabilmesi için yeterli midir? Tekne akıntıyla sürüklenirken kamerasında bir şamandıra ile onun yansıması belirir. İki görüntüden hangisinin gerçek bir engeli gösterdiği, teknenin nerede bulunduğu ve yaklaşmaya devam edip edemeyeceği birbiriyle ilişkili sorulardır. Bu makale, farklı araçlarda kullanılmak üzere geliştirilen Hydronom'un bu soruları nasıl ele aldığını ve hangi yetenekleri kazanmasının amaçlandığını inceler. Önce konum, hız, ölçüm hatası ve geri besleme kavramları tanıtılır. Daha sonra algılama, fiziksel modelleme, öğrenme ve görev yönetimi aynı örnek üzerinde birleştirilir. Çalışmanın temel savı, bir aracın tutarlı davranabilmesi için verdiği kararları dayandıkları gözlemlerle ilişkilendirmesi ve bu gözlemler değiştiğinde kararlarını gözden geçirebilmesidir. Yazılım deposunda bulunan işlevlerle önerilen mimari ayrı değerlendirilir. Sayısal örnekler öğretim amacıyla kurulmuştur. Çalışma bir saha performans raporu değildir.
+\end{abstract}
+\noindent\textbf{Anahtar sözcükler:} otonomi, mekatronik, sensör füzyonu, yapay zekâ, dijital ikiz, gömülü sistemler.
+
+\section{Giriş}
+Bir göl kıyısında durduğumuzu ve küçük bir tekneyi uzaktan kumandayla kullandığımızı düşünelim. İskelenin bir ucundan öbür ucuna kadar fotoğraf çekmemiz isteniyor. Tekneyi suya bırakıyor, burnunu iskeleye paralel çeviriyor ve ileri gitmesini sağlıyoruz. Birkaç saniye sonra tekne hâlâ doğru yöne bakmasına rağmen iskeleye yaklaşmaya başlıyor. Kumandayı hafifçe düzeltiyoruz. Kıyıdaki bir direğe bakıyor, düzelmenin yeterli olup olmadığını anlamaya çalışıyoruz.
+
+Bu sırada farkına varmadan pek çok mühendislik problemi çözeriz. Direğin sabit olduğuna güveniriz. Teknenin biraz önceki konumunu hatırlarız. Burnunun baktığı yön ile izlediği yolun farklı olduğunu görürüz. Bir düzeltme yaptıktan sonra teknenin tepki vermesi için bekleriz. Yakınlaşma sürüyorsa ikinci bir düzeltme yaparız. Fotoğraf çekmek uğruna tekneyi iskeleye çarpmak istemediğimiz için de gerektiğinde görevden vazgeçeriz.
+
+Şimdi kumandayı masaya bırakalım. Teknenin aynı işi kendi başına yapabilmesi için ona hangi bilgileri vermemiz gerekir? İskelenin koordinatlarını vermek ilk bakışta yeterli görünebilir. Oysa koordinat, kameranın o anda nereye baktığını, suyun tekneyi hangi yöne taşıdığını veya bir insanın aniden görüş alanına girdiğini söylemez. Tekne görev boyunca yeni bilgi edinmek ve bu bilgiye göre davranmak zorundadır.
+
+Hydronom, bu süreci farklı fiziksel araçlar için ortak bir yazılım mimarisi içinde kurmayı amaçlayan bir sivil otonomi araştırma projesidir. Su üstünde Mavera, su altında Derun, tarımda Ata, engebeli arazide ARAZİ ve havada Demirağ bu hedefin farklı uygulama örnekleridir. Bu adlar ilerleyen bölümlerde mühendislik sorularını somutlaştırmak için kullanılır. Her araçta tamamlanmış bir uygulama bulunduğu varsayılmamıştır.
+
+Bu incelemede üç tür bilgi kullanılmıştır. Birincisi, hareket ve ölçüm gibi temel konulara ilişkin yerleşik mühendislik bilgisidir. İkincisi, belirli bir tarihte Hydronom deposunda görülebilen kaynak kodu ve test kayıtlarıdır. Üçüncüsü, sistemin nasıl gelişmesi gerektiğine ilişkin tasarım kararlarıdır. Bir algoritmanın bilimsel bir yayında başarılı olması, aynı başarının Hydronom'da elde edildiği anlamına gelmez. Makalenin sonundaki kaynaklar, okurun bu ayrımı denetleyebilmesi için verilmiştir.
+
+\section{Otomatik davranıştan otonomiye}
+Bir tekneye on saniye boyunca aynı motor komutunu veren küçük bir program yazabiliriz. Program çalıştığı sürece insan müdahalesine gerek kalmaz. Peki tekne başlangıçtan on metre uzağa gidebilir mi? Hızını saniyede bir metre kabul edersek yanıt evettir. Tekne yüklendiğinde, batarya gerilimi değiştiğinde veya karşıdan akıntı geldiğinde bu hesabın dayandığı varsayım bozulur. Program kendisinden istenen komutu kusursuz uyguladığı hâlde görev başarısız olabilir.
+
+Bir sonraki tasarımda mesafeyi ölçelim ve tekne on metre yol aldığında komutu değiştirelim. Artık hareketin sonucu sonraki komutu etkiler. Bu ilişkiye \emph{geri besleme} denir. Ancak tekne on metrelik yol boyunca daire çizmiş olabilir. Bu durumda katettiği yol on metre, başlangıç noktasına uzaklığı ise sıfır olabilir. Demek ki ölçüm yapmanın yanında doğru büyüklüğü seçmek gerekir.
+
+İskele incelemesinde başarıyı bir kez daha tanımlayalım. İskelenin belirli bölümleri görüntüde yeterince açık seçilmeli, aracın konumu her görüntüyle birlikte kaydedilmeli ve tekne izin verilen çalışma alanında kalmalıdır. Teknenin iskele boyunca bir kez ilerlemesi artık yalnızca olası bir yöntemdir. Bir bölümde görüntü bulanıksa yeniden bakmak gerekebilir. Tekne bir hareketi tamamlamış olsa da görevin bir kısmı açık kalabilir.
+
+Bu makalede otonomi, bir sistemin belirli bir amaç ve yetki sınırı içinde çevresini değerlendirmesi, yapabileceği hareketleri karşılaştırması, birini uygulaması ve sonucu izlemesi olarak ele alınmaktadır. Yetki sınırı önemlidir. Operatör belirli bir iskelenin incelenmesini onayladığında, araç daha iyi görüntü alabileceği gerekçesiyle başka bir bölgeye kendiliğinden gidemez. Buna karşılık aynı alanda iki uygun bakış noktası arasında seçim yapabilir.
+
+Buradan Hydronom'un en önemli mimari sorusuna ulaşırız. Görüntüyü değerlendiren yazılım bir kez daha bakmak isterken enerji hesabını yapan yazılım dönüş zamanının geldiğini söylüyorsa hangisi dinlenmelidir? Çözüm, hangi yazılımın daha hızlı yanıt verdiğine bağlı olamaz. Görevde hangi koşulların vazgeçilmez, hangilerinin tercih olduğunu önceden ifade etmek gerekir. Dönüş için ayrılan enerji vazgeçilmez bir koşulsa ek gözlem ancak o koşul korunabiliyorsa yapılabilir.
+
+\section{Bir aracın durumunu tarif etmek}
+\subsection{Konum, hız ve yön}
+Bir kâğıdın üzerine gölün kuşbakışı krokisini çizelim. İskelenin bir köşesini başlangıç noktası kabul edelim. Sağa doğru doğuyu, yukarı doğru kuzeyi gösteren iki eksen çizdiğimizde teknenin yerini iki sayıyla ifade edebiliriz. Örneğin $(4,3)$ konumu, teknenin başlangıcın dört metre doğusunda ve üç metre kuzeyinde bulunduğunu söyler. Başlangıca kuş uçuşu uzaklığı Pisagor bağıntısıyla beş metre bulunur.
+
+Bir saniye sonra tekne $(5,3)$ konumuna gelmişse bu süre boyunca ortalama doğu hızı saniyede bir metre, ortalama kuzey hızı sıfırdır. İki saniye sonra aynı yere ulaşmış olsaydı ortalama doğu hızı yarıya düşerdi. Bir ölçümün yanında hangi anda yapıldığının da bulunması bu yüzden zorunludur. Bir konum dizisini zaman bilgisi olmadan saklamak, aracın ne kadar hızlı hareket ettiğini sonradan anlamamızı güçleştirir.
+
+Teknenin burnunun doğuya dönük olduğunu düşünelim. Motorlar tekneyi suya göre saniyede bir metre doğuya götürürken su kıyıya göre saniyede 0,30 metre kuzeye akıyor olsun. Basit bir modelde bu iki hız toplanır. On saniye sonra tekne on metre doğuya, üç metre kuzeye gitmiş olur. Teknenin ileri ekseni hâlâ doğuya bakabilir. Gemicilikte baş yönü ile yere göre izlenen doğrultunun ayrı tutulmasının nedeni budur.
+
+\subsection{Kimin sağı, kimin solu?}
+Kamera bir nesnenin sağda olduğunu söylediğinde söz konusu sağ yön, kameraya aittir. Tekne başlangıçta kuzeye bakıyorsa sağ taraf doğudur. Yarım tur döndüğünde aynı ifade batıyı gösterir. Kameranın gördüğü bir nesneyi haritadaki bir noktayla karşılaştırabilmek için kameranın tekneye nasıl takıldığını ve görüntü alınırken teknenin hangi yöne baktığını bilmemiz gerekir.
+
+Büyüklükleri tanımlarken kullandığımız başlangıç noktası ve eksenler bütününe \emph{referans çerçevesi} denir. Hydronom için önerilen yerel harita çerçevesinde doğu, kuzey ve yukarı yönleri pozitiftir. Gövdeye bağlı çerçevede ileri, sol ve yukarı yönleri pozitiftir. Başka eksen düzenleri kullanan bir cihazdan veri geldiğinde dönüşüm açıkça yapılır. Böylece iki cihazın yukarı ve aşağı yönlerine ters işaret vermesi, yazılımın geri kalanına gizlice taşınmaz.
+
+Ötelemenin de hesaba katılması gerekir. Tekne yerinde dönerken tam dönme merkezinde bulunan bir nokta yer değiştirmez. Merkezin bir metre önündeki kamera ise bir yay çizer. Kameranın hareketinin tamamını teknenin merkezine ait sanırsak haritada duran nesneler hareket ediyormuş gibi görünebilir. Cihazın takıldığı yeri ve açıyı ölçüp yazılıma tanıtmak kalibrasyonun bir parçasıdır.
+
+\subsection{Durum ve serbestlik derecesi}
+Aracın gelecekte nasıl davranacağını tahmin etmek için o anki konumun yanı sıra hıza ve yönelime ihtiyaç duyarız. Aynı noktada bulunan iki tekneden biri duruyor, diğeri iskeleye doğru ilerliyorsa ikisine aynı komutu vermek aynı sonucu doğurmaz. Geleceği hesaplamak için seçtiğimiz bu büyüklüklerin topluluğuna \emph{durum} diyoruz. Durumu çoğu zaman $x$ harfiyle gösteririz. Burada $x$ tek bir sayı yerine düzenli bir sayı listesi de olabilir.
+
+Uzayda serbestçe hareket eden katı bir cisim üç doğrultuda yer değiştirebilir ve üç eksenin çevresinde dönebilir. Bu altı bağımsız harekete altı serbestlik derecesi denir. Bir teknenin dalgada yana yatması, burnunun yükselmesi ve sağa dönmesi üç farklı dönme hareketidir. Düz bir gölde yavaş seyri incelerken bunların bir bölümünü ihmal etmek işe yarayabilir. Kameranın dalgada ne kadar sarsıldığını hesaplamak istediğimizde aynı sadeleştirme yanıltıcı olur.
+
+Bir hareketin fiziksel olarak mümkün olması, aracın o hareketi istediği anda üretebildiğini göstermez. Otomobilin gövdesi yana doğru yer değiştirebilir, ama sıradan bir otomobil park ederken doğrudan yana gitmez. İleri ve geri manevraları birleştirir. Hydronom'un araç profilinde geometrinin yanında hangi hareketlerin bağımsız olarak üretilebildiğinin de bulunmasının nedeni budur.
+
+\section{Sensörler dünyayı nasıl ölçer?}
+Bir aracın gerçek durumu ile bilgisayarın o durum hakkında bildikleri arasında daima bir fark bulunur. Bu farkı anlayabilmek için sensörlerin hangi fiziksel büyüklüğü ölçtüğünü bilmek gerekir. Bir ekranda aracın konumunu tek bir işaret olarak görmek, o işaretin nasıl elde edildiğini kolayca unutturabilir.
+
+Uydu tabanlı konumlama sistemleri için kullanılan genel ad GNSS'tir. GPS bu sistemlerden biridir. Alıcı, uydulardan gelen sinyallerin zaman bilgisinden yararlanarak konumunu ve saat hatasını kestirir. İskele çevresinde sinyalin farklı yüzeylerden yansıması konum hesabını bozabilir. Derun suyun altına indiğinde ise yüzeydeki uydu konumunun sürekli yenileneceğini varsayamayız. O andan sonra hangi ölçümlerin kullanılacağı ayrı bir tasarım problemidir.
+
+Ataletsel ölçüm birimi, kısaca IMU, tipik olarak ivmeölçer ve jiroskop içerir. Jiroskop dönme hızını ölçer. Araç saniyede on derece hızla aynı yönde iki saniye dönerse yaklaşık yirmi derecelik bir yön değişimi hesaplarız. Fakat jiroskop dururken bile saniyede 0,1 derece gösteriyorsa bir dakika sonunda altı derecelik hayalî bir dönüş birikebilir. Bu tür kalıcı ölçüm kaymasına sapma denir.
+
+İvmeölçerin çıktısı da dikkatle yorumlanır. Masada duran bir ivmeölçer, masanın kendisine uyguladığı destek nedeniyle yaklaşık bir yerçekimi ivmesi büyüklüğünde özgül kuvvet ölçebilir. Bu değeri doğrudan aracın ileri ivmesi gibi kullanırsak masada duran cihazın hızlandığı sonucuna varırız. Ölçüm önce uygun eksenlere çevrilmeli ve yerçekimi kullanılan işaret düzenine göre hesaba katılmalıdır.
+
+Bir kamera nesnenin görüntü içindeki yerini ve görünüşünü verir. Tek karede küçük görünen bir cisim uzaktaki büyük bir cisim de olabilir. LiDAR ışık, sonar ise ses dalgalarından yararlanarak uzaklık hakkında ek bilgi sağlayabilir. Basit bir yankı ölçümünde sinyalin gidiş dönüş süresi $\Delta t$, ortamdaki yayılma hızı $c$ ise hedef uzaklığı $d=c\Delta t/2$ olur. İkiye bölmemizin nedeni, sinyalin ölçmek istediğimiz yolu iki kez katetmesidir.
+
+Dönüş sinyalinin alınmaması, o doğrultunun boş olduğunu tek başına kanıtlamaz. Yüzey sinyali başka yöne yansıtmış olabilir. Ölçüm sınırı aşılmış veya cihaz bağlantısı kesilmiş olabilir. Bu yüzden Hydronom'un veri sözleşmesinde ölçülmüş sıfır, ölçülemeyen değer, geçersiz ölçüm ve hiç gelmeyen mesaj farklı anlamlara sahiptir. Bu küçük görünen ayrım, bilinmeyen bir bölgenin yanlışlıkla geçilebilir sayılmasını önlemeye yardımcı olur.
+
+
+\section{Eksik ve çelişkili bilgilerden durum kestirimi}
+\subsection{İki ölçüm neden farklı ağırlık taşır?}
+Teknenin iskeleye uzaklığını bir yöntemle 4,0 metre, başka bir yöntemle 5,0 metre bulduğumuzu düşünelim. İkisinin ortalaması 4,5 metredir. Ancak ilk yöntem benzer koşullarda çoğunlukla yirmi santimetre, ikinci yöntem ise kırk santimetre dolayında değişkenlik gösteriyorsa bu iki sonuca aynı ağırlığı vermek için iyi bir gerekçemiz yoktur.
+
+Ölçümlerin ortalamaları çevresinde ne kadar yayıldığını anlatan büyüklüklerden biri standart sapmadır. Standart sapmanın karesine varyans denir. Örnekteki 0,20 ve 0,40 metreyi standart sapma kabul edelim. Ölçüm hataları birbirinden bağımsızsa, ortalama olarak bir yöne kaymıyorsa ve aynı anda aynı uzaklık ölçülmüşse varyansın tersiyle ağırlıklandırılmış bir ortalama kurabiliriz \cite{prob}.
+\begin{equation}
+ \hat d=\frac{d_1/\sigma_1^2+d_2/\sigma_2^2}
+ {1/\sigma_1^2+1/\sigma_2^2}.
+\end{equation}
+Denklemde $d_1$ ve $d_2$ iki ölçümü, $\sigma_1$ ve $\sigma_2$ standart sapmaları gösterir. Şapka işareti, $\hat d$ değerinin hesap yoluyla elde edilen bir kestirim olduğunu belirtir. İlk ölçümün ağırlığı $1/0{,}04=25$, ikincininki $1/0{,}16=6{,}25$ olur. İlk ölçüme dört kat ağırlık verildiğinde sonuç 4,2 metredir.
+
+Bu örnek Hydronom'daki önemli bir soruna da işaret eder. Geriye yalnızca 4,2 sayısını bırakırsak sonradan ilk sensörün bağlantı yerinin gevşediğini öğrenmenin pek faydası olmaz. Hangi kayıtların bu değere katkıda bulunduğunu biliyorsak ilgili kestirimleri bulabilir ve yeniden hesaplayabiliriz. Böylece veri kökenini saklama kararı doğrudan ölçüm matematiğinden doğar.
+
+\subsection{Tahmin ve düzeltme}
+Bir teknenin konumunu her an doğrudan ölçemeyiz. Son yerini ve hızını biliyorsak kısa bir süre sonra nerede olacağını tahmin edebiliriz. Doğrusal hareket için en basit örnek
+\begin{equation}
+ \hat p_{k+1}=\hat p_k+\hat v_k\Delta t
+\end{equation}
+biçimindedir. Alt indis $k$ elimizdeki anı, $k+1$ bir sonraki anı gösterir. Konum metre, hız metre bölü saniye, süre saniye cinsinden yazıldığında sağdaki iki terimin de birimi metre olur. Denklemde birimleri kontrol etmek, program hatalarını yakalamanın en ucuz yollarından biridir.
+
+Yeni bir konum ölçümü geldiğinde onu tahminle karşılaştırırız. Bu farkın adı ölçüm yeniliğidir. Tek boyutta, ölçümün konumu doğrudan verdiği basit bir durumda düzeltme şöyle yazılabilir.
+\begin{equation}
+ \hat p_{\mathrm{yeni}}=\hat p_{\mathrm{tahmin}}
+ +K(z-\hat p_{\mathrm{tahmin}}).
+\end{equation}
+Burada $z$ yeni ölçüm, $K$ ise düzeltmenin ne kadarını uygulayacağımızı belirleyen katsayıdır. Tahmin 10 metre, ölçüm 11 metre ve katsayı 0,25 ise yeni kestirim 10,25 metre olur. Kalman filtresi, modelin ve ölçümlerin belirsizliklerini izleyerek bu katsayıyı hesaplamak için sistematik bir yöntem sunar \cite{kalman}.
+
+Aracın dönüşü gibi hareketlerde durumla ölçüm arasındaki ilişki eğrisel olabilir. Genişletilmiş Kalman filtresi, bu ilişkiyi o anki tahminin yakınında doğrusal bir bağıntıyla yaklaşık olarak temsil eder. Bir yolun kısa bölümünü cetvelle çizebilmek, yolun tamamının düz olduğu anlamına gelmez. Tahmin gerçek durumdan çok uzaklaşmışsa bu yerel yaklaşımın doğruluğunu ayrıca sorgulamak gerekir.
+
+Bir başka güçlük, iki bilginin aynı hatayı taşımasıdır. Aynı kamera karesini iki görüntü modeliyle inceleyip ikisinden de şamandıra yanıtı alırsak iki ayrı yorum elde ederiz. Fakat güneş her iki yorumun dayandığı kareyi de bozmuş olabilir. İki bağımsız kameramız varmış gibi güven hesabı yapmak yanıltıcıdır. Hydronom'da ölçüm kimliği bu nedenle yorumla birlikte taşınmalıdır.
+
+\section{Fiziksel model neden gereklidir?}
+\subsection{Kuvvetten harekete}
+Durum kestirimi bize şimdi nerede olduğumuzu söyler. Karar verebilmek için bir de hangi komutun bizi nereye götüreceğini bilmek isteriz. Bu soruya yanıt vermek üzere kurduğumuz matematiksel açıklamaya dinamik model diyoruz. En basit başlangıç, Newton'un ikinci hareket yasasıdır. Bir doğrultudaki net kuvvet kütle ile ivmenin çarpımına eşittir.
+
+İleri yönde hareket eden bir tekne için yalnızca itkiyi ve su direncini hesaba katarak aşağıdaki örneği yazalım.
+\begin{equation}
+ m\,\frac{dv}{dt}=F-bv-c|v|v .
+\end{equation}
+Burada $m$ kütle, $v$ durgun suya göre hız, $F$ ileri itki, $b$ ve $c$ direnç katsayılarıdır. $dv/dt$ ifadesi hızın o anda ne kadar çabuk değiştiğini anlatır. $|v|$ hızın işaretsiz büyüklüğüdür. Direnç terimini $|v|v$ biçiminde yazmak, geri gidişte de direncin hareketin tersine yönelmesini sağlar.
+
+Kütleyi 10 kilogram, itkiyi 8 newton, $b$ değerini 2 newton saniye bölü metre ve $c$ değerini 1 newton saniye kare bölü metre kare alalım. Tekne dururken direnç sıfır, başlangıç ivmesi saniye kare başına 0,8 metredir. Hız saniyede bir metreye çıktığında direnç üç newton olur. Net kuvvet beş newtona, ivme ise 0,5'e düşer. Hız saniyede iki metreye ulaştığında direnç sekiz newtondur. Motor itki üretmeye devam ettiği hâlde hız artık artmaz.
+
+Bu hesabın önemli sonucu, aynı motor komutunun her zaman aynı ivmeyi üretmeyeceğidir. İvmeyi bulmak için aracın o andaki hızını da bilmemiz gerekir. Dahası, motor komutu ile gerçek itki arasındaki ilişki ayrıca ölçülmelidir. Yüzde ellilik bir komutun her çalışma koşulunda azami itkinin yarısını oluşturduğu varsayılamaz.
+
+\subsection{Dönme ve suyun etkisi}
+Kapıyı menteşeye yakın yerden itmekle kapı kolundan itmek arasındaki farkı düşünelim. Aynı kuvvet, dönme ekseninden daha uzakta uygulandığında daha büyük bir döndürme etkisi yaratabilir. Bu etkiye moment veya tork denir. Kuvvet kola dik uygulanıyorsa moment, kuvvetle kol uzunluğunun çarpımıdır. İki iticinin nerede bulunduğu, toplam itki kadar önemlidir.
+
+Su içinde hareket eden araç çevresindeki suyun bir kısmını da hızlandırır. Bu etkiyi açıklamak için kullanılan kavramlardan biri ek kütledir. Araç yön değiştirirken farklı doğrultulardaki hareketler de birbirini etkileyebilir. Fossen'in deniz aracı modeli bu etkileşimleri topluca ifade eder \cite{fossen}. Akıntısız bir başlangıç modeli için denklemi şöyle gösterebiliriz.
+\begin{equation}
+ M\dot{\nu}+C(\nu)\nu+D(\nu)\nu+g(\eta)=\tau .
+\end{equation}
+İlk bakışta karmaşık görünen bu ifade, biraz önceki kuvvet hesabının birkaç doğrultu ve dönme için birlikte yazılmasıdır. $\nu$ doğrusal ve açısal hızların listesidir. Üzerindeki nokta zamana göre değişim anlamına gelir. $M$ kütle ve dönmeye karşı gösterilen direnci, $C$ hareketlerin birbirini etkilemesinden doğan terimleri, $D$ sönümü, $g$ ağırlık ve kaldırma kaynaklı geri çağırıcı etkileri taşır. $\eta$ konum ve yönelim bilgisidir. Sağdaki $\tau$ uygulanan kuvvet ve momentleri bir araya getirir.
+
+Akıntı eklendiğinde suya göre hız ile kıyıya göre hızı ayırmak gerekir. Tekne suyla birlikte sürükleniyorsa kıyıdan bakıldığında hareketli, suya göre ise yaklaşık hareketsiz olabilir. Kıyıya göre hızın tamamını su direnci hesabına koyarsak model fazla direnç öngörebilir. Öğrenen bir algoritma da bu hatayı gidermek için yanlış bir direnç katsayısı bulabilir. Böyle bir durumda daha çok veri toplamak, yanlış tanımlanmış hızın anlamını kendiliğinden düzeltmez.
+
+\section{Aynı çekirdek farklı araçları nasıl yönetebilir?}
+Derun suyun altında ilerlerken derinliğini ve yönelimini birlikte korumalıdır. Su üstündeki bir teknenin çoğu zaman ihmal edebildiği düşey hareket, Derun için görevin doğrudan parçasıdır. Basınç sensörü derinlik hakkında bilgi verirken yatay konumu tek başına açıklamaz. Derinliği doğru bilip yatayda nerede olduğunu giderek daha az bilen bir araç mümkündür. Bu nedenle tek bir genel güven yüzdesi yerine hangi büyüklüğün ne ölçüde bilindiğini belirtmek gerekir.
+
+Ata için benzer bir sorun tekerlekte ortaya çıkar. Çevresi bir metre olan bir tekerlek on tur attığında kayma yoksa on metrelik ilerleme bekleriz. Çamurlu zeminde bağımsız konum ölçümü sekiz metrelik ilerleme gösterirse iki metre fark oluşur. Bu örnekte beklenen ilerlemeye göre kayıp yüzde yirmidir. Lastik yarıçapının yanlış girilmesi de benzer bir fark yaratabilir. Toprak değişince artan farkla her zeminde aynı kalan farkı ayırmak teşhise yardımcı olur.
+
+ARAZİ'de iki nokta arasındaki en kısa yolun üzerinden geçilemeyecek kadar dik olması mümkündür. Haritada çizilen aynı çizgi, farklı tekerlek çapları veya farklı ağırlık merkezi yükseklikleri için başka anlamlar taşır. Demirağ'da ise hava kütlesine göre hız ile yere göre hız ayrılır. Bir hava aracının yere göre yavaş ilerlemesi, kanatlarının üzerinden geçen havanın da yavaş olduğu anlamına gelmez. Uçuş evresi hangi hareketlere izin verileceğini etkiler.
+
+Hydronom bu çeşitliliği bir araç profili aracılığıyla ifade etmeyi amaçlar. Profilde aracın boyutları, sensörlerin yerleri, ölçebildiği büyüklükler, hareket yetenekleri, enerji özellikleri ve çalışma sınırları tanımlanır. Buna ek olarak uygun fizik modeli ve kontrol yöntemi seçilir. Bir sayı dosyasına yeni kütle değeri yazmak tek başına bir tekneyi hava aracına dönüştüremez. Bazı farklılıklar yeni bir matematiksel modele, bazıları yeni bir donanım sürücüsüne ihtiyaç duyar.
+
+Ortaklaştırılabilen kısım, bir hedefin hangi koşullarda tamamlanacağını anlatmak, ölçümlerin yaşını hesaplamak, geçersiz bir planı geri çekmek ve sonucun kaydını tutmak gibi işlemlerdir. Örneğin bir alanın görüntülenmesi hedefi hem tekne hem hava aracı için anlamlıdır. Aynı hedefe ulaşmak için seçilen bakış noktaları ve hareketler farklı olacaktır. Çekirdeğin taşınabilirliği, yeni bir araç eklendiğinde önceki araçlara ait algoritmalarda ne kadar değişiklik gerektiği incelenerek de değerlendirilebilir.
+
+\section{Bir görüntünün dünyadaki karşılığı}
+\subsection{Şamandıra ve yansıma}
+Mavera'nın kamerasında su çizgisinin yakınında iki turuncu bölge göründüğünü varsayalım. Bir görüntü sınıflandırıcısı, kendisine verilen bir bölgenin hangi sınıfa benzediğini söyleyebilir. Nesne algılayıcısı buna ek olarak görüntünün hangi kısmında bir nesne bulunduğunu tahmin eder. Bölütleme yöntemi nesneye ait olduğu düşünülen pikselleri daha ayrıntılı ayırır. Bu üç işlemin hiçbirinde tek başına nesnenin kıyıya göre sabit kaldığı gösterilmiş olmaz.
+
+Bir sonraki karede aynı nesneyi bulmak için izleme yapılır. Önceki konum, beklenen görüntü hareketi ve görünüşten yararlanarak yeni gözlemin hangi eski gözleme ait olabileceği hesaplanır. Bu ilişkiyi kurmak bazen zordur. Bir dalga şamandıranın alt kısmını örtebilir. Birkaç kare sonra aynı yerden yeniden çıkan nesneyi yeni bir şamandıra sayarsak dünya modelindeki nesne sayısı gereksiz yere artar.
+
+Dünya modeli, aracın çevresi hakkında zaman içinde biriktirdiği düzenli bilgidir. Bir nesnenin en son nerede ve ne zaman görüldüğü, ne kadar hızlı hareket ettiği, hangi gözlemlerle desteklendiği ve konumunun ne kadar belirsiz olduğu bu modelin bir parçasıdır. Serbest olduğu gözlenen bir alan ile hiç gözlenmemiş bir alan arasındaki fark da dünya modelinde korunur. Böylece planlayıcı kameranın görmediği bir bölgeden geçtiğini bilebilir.
+
+\subsection{JEPA ile temsil öğrenme}
+Bir resmin bütün piksellerini tek tek tahmin etmek ile resimdeki nesnelerin ilişkilerini tahmin etmek farklı problemlerdir. Dalgaların üzerinde parlayan ışığın tam olarak hangi piksele düşeceğini bulmak çok zor olabilir. Aynı anda şamandıranın birkaç saniye sonra yaklaşık nerede görüleceğini kestirmek mümkün olabilir. Öğrenilmiş temsil, görüntünün görevle ilgili düzenliliklerini sayı dizileriyle ifade etmenin bir yoludur.
+
+JEPA, İngilizce \emph{Joint Embedding Predictive Architecture} adının kısaltmasıdır. Temel fikir, gözlenen içeriği sayısal bir temsile dönüştürmek ve görünmeyen ya da gelecekteki içeriğin temsilini tahmin etmektir. Öğrenme sırasında bu tahmin, hedef içeriğin temsilinden ne kadar uzak kaldığına göre değerlendirilir. V-JEPA 2 çalışması bu yaklaşımı video ve robot etkileşimleri üzerinde incelemiştir \cite{jepa}.
+
+Hydronom için sorulacak soru daha özeldir. Kamera tekneyle birlikte döndüğünde, öğrenilmiş temsil gerçek nesne ile değişken yansımanın ayırt edilmesine yardımcı oluyor mu? Bunu anlamak için aynı görüntüler önce yalnızca geometrik izlemeyle, sonra öğrenilmiş modelin katkısıyla değerlendirilmelidir. Aynı seferin art arda çekilmiş karelerini eğitim ve sınama kümelerine rastgele dağıtmak modelin yeni bir güne ne kadar hazır olduğunu göstermez. Farklı günlerde ve güneş açılarında kaydedilmiş seferleri ayırmak gerekir.
+
+Yansımanın her zaman hızla değişeceğini varsaymak da yanlış olur. Sakin suda uzun süre tutarlı bir yansıma görülebilir. Sistem hâlâ emin olamıyorsa, izin verilen koşullarda daha fazla bilgi sağlayacak bir bakış noktası seçebilir. Bir hareketi yalnızca hedefe yaklaşmak için değil, bir belirsizliği azaltmak için de seçmeye aktif algılama denir. Yeni bakışın getireceği bilgi, harcanacak enerji ve hareketin yaratacağı riskle birlikte değerlendirilir.
+
+
+\section{Hydronom için öğrenmek ne demektir?}
+\subsection{Bir tahminin neden tutmadığını araştırmak}
+Teknenin ileri hızını tahmin eden denkleme dönelim. Hesabımıza göre teknenin iki saniye sonra saniyede 1,4 metre hıza ulaşması gerekirken ölçüm 1,1 metreyi gösteriyor. Aradaki farkı kaydetmek öğrenmenin ilk adımı olabilir. Fakat bu tek gözlem, kütlenin fazla mı, direncin büyük mü, itkinin az mı olduğunu söylemez. Aynı fark birkaç değişik nedenle oluşabilir.
+
+Bir modelin bilinmeyen katsayılarını ölçümlerden bulma işine sistem tanımlama denir. Basit bir başlangıç için $F=bv+cv^2$ denge bağıntısını kullanalım. Durgun suda sabit hızla gidildiği, itkinin bağımsız ölçüldüğü ve hızın pozitif olduğu iki deney düşünelim. Birinci deneyde saniyede bir metre hız için üç newton, ikinci deneyde saniyede iki metre hız için sekiz newton gerekmiş olsun. Sayıları SI birimlerinde yazarak
+\begin{equation}
+ b+c=3,\qquad 2b+4c=8
+\end{equation}
+eşitliklerini buluruz. İlk denklemi ikiyle çarpıp ikinciden çıkarırsak $2c=2$ elde ederiz. Böylece $c=1$ ve $b=2$ bulunur. Daha önce örnek olarak kullandığımız iki katsayının nereden gelebileceğini şimdi görmüş oluyoruz.
+
+İki deney de aynı hızda yapılsaydı ikinci denklem yeni bilgi vermeyecekti. Ayrıca sabit hızda ivme sıfır olduğu için bu iki deneyden kütleyi belirleyemeyiz. Bilinmeyen bir büyüklüğün gözlemlerden tek bir değere kadar ayırt edilip edilemediğine tanımlanabilirlik denir. Bir öğrenme yönteminin karmaşıklığı, deneyde hiç bulunmayan bilgiyi garanti edemez.
+
+\subsection{Sinir ağının öğrendiği şey}
+Bir sinir ağını çok sayıda ayarlanabilir katsayı içeren bir fonksiyon olarak düşünebiliriz. Ağa bir süre boyunca ölçülen hız, komut ve çevre bilgisi verilir. Ağ bir sonraki hızı tahmin eder. Tahminle gözlem arasındaki farkı ölçen sayıya kayıp denir. Eğitim sırasında katsayılar, çok sayıda örnekteki kaybı azaltacak yönde değiştirilir. Eğitilmiş ağın yeni bir girişe sonuç üretmesine ise çıkarım denir.
+
+Bir ağ geçmiş seferleri neredeyse ezberleyebilir. Daha önce görmediği yüklerde veya akıntılarda başarısız oluyorsa geçmiş seferlerdeki küçük hata yeterli bir başarı ölçütü değildir. Bu nedenle bir modelin ayarlanması için kullanılan verilerle son değerlendirmede kullanılan veriler birbirinden ayrılır. Eğitimden sonra seçilen model, aynı test kayıtlarına tekrar tekrar bakılarak ayarlanırsa bu ayrım da zamanla anlamını kaybeder.
+
+\subsection{Fizik bilgili sinir ağları}
+Bir hız eğrisi birkaç ölçüm noktasından geçiyor olabilir. Ancak ölçümlerin arasında teknenin sağlayabileceğinden çok daha büyük ivmeler içeriyorsa bu eğriyi sorgularız. Fizik bilgili sinir ağları, İngilizce kısaltmasıyla PINN, eğitimi yalnızca ölçüm noktalarına yakınlık üzerinden yürütmekle yetinmez. Bilinen fizik denklemleriyle uyuşmazlığı da kayıp hesabına ekleyebilir \cite{pinn}.
+
+Önceki tekne denklemini kullanırsak ağın tahmin ettiği $v_\theta(t)$ hızı için bir kalıntı tanımlayabiliriz. Burada $\theta$ ağın ayarlanabilir katsayılarını temsil eder.
+\begin{equation}
+ r(t)=m\frac{dv_\theta}{dt}-F+bv_\theta+c|v_\theta|v_\theta .
+\end{equation}
+Fizik denklemi tam sağlanıyorsa $r(t)$ sıfırdır. Eğitimde hem ölçüm hatasının hem de bu kalıntının küçük olmasını isteyebiliriz. Biri hız, diğeri kuvvet biriminde olduğu için değerleri uygun ölçeklere getirmeden toplamak yanıltıcıdır. Her terime verilen ağırlık, modelin hangi hataya daha çok önem vereceğini etkiler.
+
+Denklemde akıntı veya gecikme unutulmuşsa ağı yanlış bir fiziksel varsayıma zorlamak mümkündür. PINN eğitiminde optimizasyon güçlükleri de belgelenmiştir \cite{fail}. Hydronom'da önerilen kullanım, önce ölçülebilen katsayıların klasik yöntemlerle kestirilmesi, ardından fizik bilgili modelin hangi koşullarda ek yarar sağladığının ölçülmesidir. Bir model hesaplandığı anda geçerli araç profilini değiştirme yetkisi kazanmaz.
+
+\subsection{Zaman aralıklarını öğrenen modeller}
+Bir saniye önce alınan ölçümle beş saniye önce alınan aynı değerin anlamı farklıdır. Tekne son ölçümde saniyede bir metre hızla ilerliyor ve hızı değişmiyorsa iki durumda konum tahminleri arasında dört metre fark bulunur. Öğrenen bir zaman modeline yalnızca değerlerin sırasını verir, aradan geçen süreyi vermezsek bu farkı ayırt etmek zorlaşabilir.
+
+Sürekli zamanlı modellerin bir bölümünde $h$ ile gösterilen bir iç durum bulunur. Bu durum geçmiş gözlemlerin gelecekteki tahmin açısından yararlı bir özetidir. Sinir ağı, iç durumun hangi hızla değişeceğini temsil edebilir. Neural ODE adı, bu değişimin bir adi diferansiyel denklemle ifade edilmesinden gelir \cite{ode}. Örneğin
+\begin{equation}
+ \frac{dh}{dt}=f_\theta(h,u,t)
+\end{equation}
+yazdığımızda ağın o anki iç duruma, girişe ve zamana bakarak değişim hızını verdiğini söylüyoruz. Yeni iç durumu bulmak için bu değişimi geçen süre boyunca hesaplarız.
+
+Akışkan sinir ağları olarak da anılan LNN ailesinde, geçmiş bilginin etkisinin ne kadar süre korunacağı girdiye ve duruma göre değişebilir. Kapalı form sürekli zamanlı ağlar, kısaca CfC, bazı sürekli zamanlı modellerin çözümünü daha az sayısal hesapla yaklaşık olarak elde etmeyi amaçlar \cite{cfc}. Bu yöntemlerin Hydronom açısından değeri, düzensiz zaman aralıklarında ve değişken yüklerde ne kadar iyi tahmin yaptıklarıyla ölçülecektir.
+
+Bilgisayar yine sonlu sayıda hesap yapar. Bir modelin denkleminin sürekli zamanlı olması, işlemcinin her anda yeni bir sonuç ürettiği anlamına gelmez. Burada matematiksel süreklilik ile sistemin görev boyunca bilgi akışını koruması farklı kavramlardır. Hydronom'un bütünlüğü, yeni kanıtı bekleyen bir süreç varken diğerlerinin görev bağlamını kaybetmeden çalışabilmesini de gerektirir.
+
+\section{Görev, plan ve seçim}
+\subsection{Bir isteği bilgisayarın anlayacağı hâle getirmek}
+Operatörün “İskeleyi incele ve B kapısına dön” dediğini düşünelim. İnsan için tanıdık olan bu cümle bilgisayar açısından eksiktir. Hangi iskele kastediliyor? İncelemenin bittiğini nasıl anlayacağız? B kapısı haritada bir nokta mı, yoksa geçilmesi gereken bir açıklık mı? Sorulardan birine yanlış yanıt verilirse kusursuz çalışan bir rota algoritması aracı yanlış yere götürebilir.
+
+Küçük dil modeli, İngilizce kısaltmasıyla SLM, bu isteği sistemin bildiği görev türlerine çevirmek için kullanılabilir. Örneğin “incele” sözcüğünü belirli bir bölgeye ait görüntü toplama işiyle ilişkilendirir. Haritada iki B kapısı varsa seçim yapması için operatöre iki kaydı gösterir. Görev taslağındaki yer adları böylece haritadaki kimliklere bağlanır. Aracın dışında çalışan yerel bir model de bu işi yapabilir. Bulut bağlantısı tasarımın zorunlu bir parçası değildir.
+
+Yazılımda bilgilerin hangi alanlarla ve hangi türlerde taşınacağını belirleyen tanıma şema denir. Bir görevde hedef, süre ve bitiş koşulu için ayrı alanlar olması, görevin biçimini denetlemeyi kolaylaştırır. Ancak biçim açısından geçerli olan bir görev fiziksel olarak olanaksız olabilir. Örneğin Derun'a su altında kesintisiz uydu konumu gerektiren bir görev verilmişse görevle araç yetenekleri arasında çelişki vardır.
+
+Nöro-sembolik yaklaşımda öğrenilmiş modelin yorumlama yeteneği, açıkça ifade edilmiş mantıksal kurallarla birleşir. Hydronom'da SLM'nin oluşturduğu taslak, araç yetenekleri ve görev sınırlarıyla karşılaştırılır. Onay gereken görevlerde operatörün hangi sürümü kabul ettiği kaydedilir. Hedef daha sonra değişirse eski onay yeni hedefe otomatik olarak aktarılmaz. Bir görev özetiyle görev başlatma isteğinin yazılımda farklı veri türleriyle ifade edilmesi de bu ayrımı korur.
+
+\subsection{Rota ile zamanlanmış hareket arasındaki fark}
+Bir harita üzerinde iskeleye paralel bir çizgi çizelim. Bu çizgi doğrultuyu ve hangi noktalardan geçileceğini gösterir. Henüz teknenin her noktaya ne zaman ulaşacağı belli değildir. Zaman bilgisini eklediğimizde aynı yolu yavaş veya hızlı izlemenin farklı sonuçlarını değerlendirebiliriz. Hareketli başka bir tekneyle aynı noktadan geçmek, ancak zamanlar da çakışıyorsa yakınlaşma doğurur.
+
+Bir rota arama yöntemini anlamak için haritayı birbirine bağlı küçük bölgelere ayıralım. Her bölgeyi bir nokta, iki bölge arasındaki geçişi bir bağlantı sayabiliriz. Böyle bir yapıya çizge denir. A* algoritması, başlangıçtan o ana kadar ödenen maliyet ile hedefe kalan tahmini maliyeti kullanarak hangi noktaları önce inceleyeceğine karar verir \cite{astar}. Bu maliyetin fiziksel anlamı seçilen probleme bağlıdır.
+
+Örneğin birinci yol yüz metre uzunluğunda, ikinci yol yüz yirmi metre uzunluğunda olsun. Birinci yolda karşı akıntı nedeniyle yere göre hız saniyede yarım metreye düşüyor, ikinci yolda saniyede bir metre olabiliyorsa ilk yol iki yüz, ikinci yol yüz yirmi saniye sürer. Mesafeyi en aza indiren seçim ile zamanı en aza indiren seçim farklıdır. Enerji hedefleniyorsa motorların bu sürelerde harcadığı güç de hesaba katılmalıdır.
+
+\subsection{Pekiştirmeli öğrenme nasıl katkıda bulunur?}
+Bir simülasyonda Mavera farklı bakış noktalarından fotoğraf toplasın. Her denemede görüntü kapsamına, geçen zamana ve enerji tüketimine göre bir değerlendirme yapılsın. Pekiştirmeli öğrenmede bir durum karşısında hangi eylemin seçileceğini belirleyen kurala politika denir. Politika, eylemlerin daha sonraki sonuçlarını da dikkate alarak deneyimden geliştirilebilir \cite{rl}.
+
+Burada ödülü tanımlamak mühendislik probleminin bir parçasıdır. Her fotoğrafa bir puan verirsek araç aynı noktada durup binlerce benzer fotoğraf çekerek yüksek puan toplayabilir. Gerçek hedef iskele yüzeyinin tamamını görmek olduğundan yeni görüntülerin daha önce eksik kalan alanlara katkısı ölçülmelidir. Yine de tek bir ödülün bütün görev koşullarını kusursuz temsil edeceği varsayılamaz.
+
+Bu nedenle önerilen düzende fiziksel sınırlar ve yetki kuralları önce uygun adayları belirler. Öğrenilmiş politika bu adayların olası sonuçlarını karşılaştırmaya yardım eder. Uygun aday kalmamışsa yüksek puanlı bir ihlalin seçilmesi engellenir. Görev duraklatılabilir veya araca özgü başka bir izinli davranış değerlendirilir. Simülasyonda yeni bir politika araştırmakla onaylanmış bir politikayı sahada kullanmak ayrı işlemlerdir.
+
+\section{Kontrol, aktüatörler ve gerçekleşen hareket}
+\subsection{Hatayı ölçerek yönlendirmek}
+Bir aracın izlemesi istenen değere referans denir. Mavera'nın iskeleden beş metre uzakta kalmasını istiyorsak ve ölçüm dört metreyi gösteriyorsa seçtiğimiz işaret düzeninde hata bir metredir. Kontrolcü, hataya bakarak hangi düzeltmenin gerektiğini hesaplayan algoritmadır. Basit bir oransal kontrolcü hatayı sabit bir katsayıyla çarpar. Katsayı büyüdükçe aynı hataya verilen tepki artar.
+
+Büyük katsayı her zaman daha iyi değildir. Teknenin tepki vermesi biraz zaman alıyorsa kontrolcü bir önceki düzeltmenin sonucunu görmeden tekrar güçlü bir düzeltme isteyebilir. Tekne hedef uzaklığı geçer, ardından ters yönde aynı sorun ortaya çıkar. Aracın hedefin iki yanında gidip gelmesi salınıma bir örnektir. Bir sistemin küçük bir bozulmadan sonra nasıl davrandığını incelemek kontrol teorisinin temel sorularındandır \cite{feedback}.
+
+Yaygın bir denetleyici olan PID'nin adı oransal, integral ve türev terimlerinin İngilizce karşılıklarından gelir. Bir hata sinyali $e(t)$ için ideal biçimi
+\begin{equation}
+ u(t)=K_P e(t)+K_I\int_0^t e(s)\,ds+K_D\frac{de(t)}{dt}
+\end{equation}
+olarak gösterilir. İlk terim mevcut hatayı, ikinci terim geçmişten biriken hatayı, üçüncü terim hatanın değişim hızını kullanır. İntegral işaretini, kısa sürelerde ölçülen hata ile o sürenin çarpımlarını toplamak şeklinde düşünebiliriz. Türev ise hatanın büyümekte mi yoksa küçülmekte mi olduğunu anlamaya yardımcı olur.
+
+Sürekli bir akıntı tekneyi yana iterken küçük ama kalıcı bir hata oluşabilir. İntegral terimi bu hatanın birikmesini izler. Buna karşılık bir aktüatör zaten sağlayabildiği en yüksek çıkıştaysa daha fazla talep toplamak yarar sağlamaz. Düzeltme imkânı geri geldiğinde birikmiş talep gereksiz büyüklükte olabilir. Bu yüzden kontrolcüye gerçekte uygulanabilen miktarın bildirilmesi gerekir. Ölçüm gürültüsünü büyütebilen türev terimi de uygulamada dikkatle süzülür.
+
+\subsection{Önündeki birkaç saniyeyi hesaplamak}
+Model öngörülü kontrol, kısaca MPC, birden fazla olası komut dizisinin gelecekteki sonuçlarını bir modelle hesaplar. Teknenin hızını, dönüşünü ve sınırlarını dikkate alarak belirli bir zaman aralığı için uygun bir dizi seçer. Genellikle bu dizinin ilk kısmı uygulanır. Yeni ölçüm geldiğinde başlangıç durumu güncellenir ve hesap tekrarlanır.
+
+Bir viraja yaklaşırken yalnızca o andaki yanal hataya bakmak yerine ilerideki dönüş için şimdiden yavaşlamanın yararlı olup olmadığını değerlendirebiliriz. Bunun bedeli, her güncellemede daha fazla hesap yapılması ve sonucun fizik modeline bağlı olmasıdır. Çözüm zamanında bulunamazsa aracın ne yapacağı tasarımda açıkça tanımlanmalıdır. Geçmiş bir çözümün hâlâ uygun olduğu varsayılamaz.
+
+\subsection{İstenen kuvveti hangi cihaz üretir?}
+Fiziksel bir etki oluşturan motor, dümen veya benzeri düzeneklere aktüatör denir. Kontrolcü bir ileri kuvvet ve bir döndürme momenti isteyebilir. Bu isteği mevcut düzenekler arasında paylaştırmaya aktüatör tahsisi denir. İki yanda simetrik itici bulunan basit bir teknede iki itkinin toplamı ileri hareketle, aralarındaki fark ise dönüşle ilişkilidir. Farkın oluşturacağı momenti iticilerin merkeze uzaklığı da belirler.
+
+Bir iticinin kapasitesi düştüğünde daha önce mümkün olan ileri hareket ve dönüş birleşimi artık üretilemeyebilir. Böyle bir durumda planın değişmesi gerekebilir. Kontrol katmanı üst katmana hangi isteğin karşılanamadığını bildirmezse planlayıcı teknenin uygulayamayacağı hareketleri istemeyi sürdürebilir. Birleşik davranış için bilgi hem karar verenden cihaza hem cihazdan karar verene doğru akmalıdır.
+
+
+\section{Yazılımın içinden geçen bir ölçümün yolculuğu}
+\subsection{Bir program neden parçalara ayrılır?}
+İlk kez program yazan biri bütün işlemleri tekrarlanan tek bir döngüye yerleştirebilir. Kamerayı oku, resmi işle, konumu hesapla, rotayı seç, komutu gönder ve en başa dön. Bu düzen küçük bir deneyde kolayca anlaşılır. Ancak bir görüntüyü işlemek beklenenden uzun sürerse ondan sonra yazılmış her iş de gecikir. Bir dil modelinden yanıt beklemek, hız bilgisinin işlenmesini durdurabilir.
+
+Hydronom'da modül belirli bir sorumluluğu olan yazılım bölümüdür. Bir modül ayrı bir proje dosyasında bulunabilir, başka modüllerle aynı program içinde çalışabilir veya ayrı bir işletim sistemi sürecine taşınabilir. Bunlar farklı kararlardır. İki sınıfın farklı klasörlerde bulunması, biri geciktiğinde diğerinin çalışmaya devam edeceğini garanti etmez.
+
+Bir örneğin bileşenler arasında nasıl aktarılacağını tanımlayan ortak kurallara veri sözleşmesi denir. Basit bir uzaklık ölçümünü düşünelim. Değerin 320 olduğunu söylemek yetersizdir. Birim santimetreyse nesne 3,2 metre, milimetreyse 0,32 metre uzaktadır. Ayrıca hangi cihazın hangi yöne baktığını ve ölçümün ne zaman yapıldığını bilmek gerekir. Hydronom.Contracts projesi sürümlü veri tanımlarını uygulamalardan ayırma amacını taşır. İncelenen sürümde bu çalışmanın somut örneği Runtime durum sözleşmesidir. Bütün ölçüm türlerinin aynı olgunlukta olduğu söylenemez.
+
+\subsection{Core ve Runtime arasındaki görev dağılımı}
+Bir koordinat dönüşümünün matematiğini yazdığımızı düşünelim. Dönüşüm, verinin kablodan mı yoksa kayıt dosyasından mı geldiğini bilmek zorunda değildir. Hydronom.Core içinde tutulan ortak alan tipleri ve algoritmalar böyle işlemler için kullanılabilir. Core'un içinde durum, görev, iletişim, füzyon ve kontrolle ilişkili mevcut kodlar da bulunmaktadır. Bunların sahiplik sınırları proje denetiminin konusudur \cite{audit}.
+
+Hydronom.Runtime, hangi araç profilinin yükleneceği, hangi veri kaynağının kullanılacağı ve hangi hesapların ne zaman çalışacağı gibi kararları bir araya getirir. Bir ölçümün hangi ayarlamayla dönüştürüleceğini seçmek Runtime'ın düzenlediği bir iş olabilir. Dönüşümün kendisi ise bağımsız olarak sınanabilir. Böylece dönüşümü test etmek için gerçek bir araç çalıştırmak gerekmez.
+
+Önerilen akışta bir ölçüm önce kimliği ve zamanı bakımından denetlenir. Sonra uygun eksene ve birime çevrilir. Kestirici ölçümü önceki durumla karşılaştırır. Yeni durum, çevredeki nesnelerin konumunu etkiliyorsa dünya modeli ilgili izleri günceller. Bir rotanın kullanılabilirliği değişmişse görev ve karar süreçleri haberdar edilir. Bu sırada ham ölçüm korunur. Sonradan yanlış kalibrasyon kullanıldığı anlaşılırsa neyin yeniden hesaplanacağı bulunabilir.
+
+\subsection{Ortak bilgi, sınırlı yazma yetkisi}
+Aynı araca ait üç bilgi düşünelim. Kamera bir turuncu bölge kaydetmiştir. Görüntü modeli bunun bir şamandıra olabileceğini düşünmektedir. Planlayıcı ise nesnenin çevresinden geçmek istemektedir. Bunlar sırasıyla bir gözlem, bir yorum ve bir öneridir. Planlayıcı kendi rotasını kolaylaştırmak için kamera kaydını değiştiremez. Görüntü modeli de şamandıra gördüğünü düşündüğü için görevin tamamlandığını ilan edemez.
+
+Önerilen ortak durum mimarisinde her kayıt türünün sorumlu bir üreticisi vardır. Füzyon araç kestirimini, dünya modeli nesne izlerini, görev yöneticisi onaylanmış niyeti, yetki yöneticisi ise yürütme iznini yayımlar. Birden fazla yöntem aynı sorun için aday üretebilir. Uygulamaya hangi adayın alınacağı ayrıca belirlenir. Ortak durumun tek bir büyük dosyada ya da tek bir bellek bölgesinde bulunması gerekmez.
+
+Bir kararı doğuran bilgi topluluğuna o kararın dayanağı diyelim. Örneğin rota, yedinci görev sürümüne ve yirminci harita sürümüne dayanmış olsun. Haritanın yirmi birinci sürümünde aracın çok uzağındaki bir kayıt değişmişse rota geçerliliğini koruyabilir. Değişen kayıt tam önümüzdeki açıklıksa rota yeniden değerlendirilmelidir. Bütün değişikliklerde her şeyi baştan hesaplamak gereksizdir. Hangi bilgiye hangi kararın bağlı olduğunu izlemek bu ayrımı mümkün kılar.
+
+\section{Zamanlama ve sürekli çalışma}
+Bir saniyede kaç örnek alındığı hertz birimiyle ifade edilir. Örnek bir sistemde IMU saniyede yirmi, GNSS alıcısı beş ölçüm üretsin. Düzenli örnekleme varsayımıyla ilkinde iki ölçüm arasında 50 milisaniye, ikincisinde 200 milisaniye geçer. Kontrol hesabı 10 milisaniyede bir yapılsa bile her hesapta yeni bir uydu gözlemi bulunmayacaktır. Aynı uydu ölçümünü yirmi kez okumak, yirmi bağımsız ölçüm elde etmek anlamına gelmez.
+
+Sensörün örneği aldığı an, bilgisayarın örneği teslim aldığı an ve algoritmanın sonucu yayımladığı an farklıdır. Saniyede iki metreyle ilerleyen bir teknenin görüntüsü 150 milisaniye gecikmeyle işlenirse bu süre içinde tekne yaklaşık 30 santimetre ilerler. Görüntü çok net olduğu hâlde yanlış zamandaki konumla eşleştirilirse elde edilen harita hatalı olabilir.
+
+Farklı işlemcilerin saatleri de birbirinden sapabilir. Saatleri ortak bir zaman eksenine taşırken yapılan hatanın en fazla 15 milisaniye olduğunu ve ölçümün görünürde 90 milisaniye önce alındığını varsayalım. Verinin yaşı 105 milisaniyeye kadar çıkabilir. Bir işlevin kabul ettiği en yüksek yaş 100 milisaniyeyse bu örneğin yeterince yeni olduğundan emin olamayız. Buradaki sayılar yöntemi göstermek için seçilmiştir. Gerçek sınırlar araç hareketine ve işlevin hata bütçesine göre belirlenmelidir.
+
+İşlerin ne zaman yürütüleceğini düzenleyen yazılıma zamanlayıcı denir. İncelenen Runtime kodunda modül sıklıklarını ve zamanlama sapmalarını gözlemlemek için bir zamanlayıcı bulunmaktadır \cite{sched}. Bir işin planlanan an ile başladığı an arasındaki farkın değişkenliğine zamanlama titreşimi denir. Bir hesabın kendisine ayrılan süreyi aşması ise sonraki işlerin zamanını etkileyebilir. Bunları kayıt altına almak zamanlama problemini görmemizi sağlar. Bir zaman sınırının her durumda sağlandığını göstermek ayrıca analiz gerektirir.
+
+Kuyruklar bu konunun kolayca gözden kaçan bir bölümüdür. Kamera saniyede otuz kare üretirken işçi yalnızca on beş kare işleyebiliyorsa bir saniyede on beş kare birikir. On saniyede sıra yüz elli kareye çıkar. Bellek yeterli olsa bile sistem giderek geçmişi izlemeye başlar. Canlı algıda bazı eski kareleri atmak, atılan miktarı kaydetmek ve izleyiciye aradaki zaman boşluğunu bildirmek daha doğru olabilir. Oysa görev iptali gibi bir olayın sessizce atılması kabul edilemez. Her veri türü için ayrı kuyruk davranışı gerekir.
+
+Sürekliliğin pratik anlamı burada görülür. Bir yandan hareket tahmini sürerken öte yandan yeni görüntü işlenebilir. Bir önceki planın dayanağı kaybolursa sonuç beklenmeden mevcut izin daraltılabilir. Yeni bir SLM yanıtı gelmese de görev yöneticisi geçerli görevin koşullarını izler. Ayrı frekanslarda çalışan bu süreçler aynı aracın aynı görevine bağlı oldukları ölçüde tek bir davranış oluştururlar.
+
+\section{HydRust, HydroCard ve fiziksel dünya}
+\subsection{İşlemcilerin görev paylaşımı}
+Bir görüntü modelinin birkaç kareyi geç işlemesiyle bir denetim işinin kendi süresini kaçırması aynı sonucu doğurmaz. Bu nedenle üst düzey hesaplar ile fiziksel cihaza yakın zamanlama işlerinin farklı çalışma alanlarında ele alınması öngörülür. Hydronom'un üst katmanında C\# ve .NET kullanılır. Gömülü bölüm olan HydRust, Rust diliyle geliştirilir. Bu tercihlerin anlamını anlayabilmek için işlemci ile yazılımın görevini ayırmak gerekir.
+
+Genel amaçlı işletim sistemi, aynı bilgisayarda birçok uygulamanın çalışmasını, dosyalara erişimi ve ağ işlemlerini kolaylaştırır. Gerçek zamanlı bir sistemde ise hesabın doğru sonucu belirlenen süre içinde vermesi gerekir. Sonucun ortalama olarak hızlı gelmesi, her koşulda zamanında geleceğini göstermez. Rust bellek kullanımıyla ilgili birçok hatayı önlemeye yardımcı olabilir. Yürütme süresinin üst sınırını kanıtlamak için yine işlemci, kesmeler, görev öncelikleri ve kullanılan sürücüler incelenmelidir.
+
+HydRust çekirdeğinde kullanılan \texttt{no\_std} ifadesi, Rust'ın olağan standart kitaplığına bağlı olmadan derlenebilen bir yapı kurulduğunu anlatır. Bu özellik, tam bir masaüstü işletim sistemi bulunmayan hedeflere taşımayı kolaylaştırabilir. Çekirdeğin belirli bir işlemci için derlenebilmesiyle o kartın üzerinde başlatılmış ve sensör okuyor olması arasında hâlâ önemli bir mühendislik çalışması vardır.
+
+HydroCard, yüksek seviyeli işlem gücüyle gömülü denetimi ortak bir donanım tasarımında buluşturma hedefidir. Depoda D315-1 ve Jetson AGX Orin 64 GB bir referans seçeneği olarak incelenmektedir. Linux tarafı ile gerçek zamanlı işlem alanı arasındaki haberleşme, karta özgü destek yazılımı, saatler ve çevre birimlerinin sahipliği doğrulanmadan bu tasarımın çalıştığı söylenemez. İki işlem alanının aynı güç kaynağını paylaşması gibi ortak arıza nedenleri de değerlendirilmelidir \cite{rust}.
+
+\subsection{İki taraf aynı mesajı nasıl anlar?}
+Bilgisayarlar bir mesajı bayt dizisi olarak taşır. Bir bayt sekiz bitten oluşur. Bu dizide hangi sayının nerede başladığını iki taraf önceden bilmiyorsa bir tarafın zaman bilgisi olarak gönderdiği alanı diğeri ölçüm olarak okuyabilir. Mesaj biçimini ve yorumlama kurallarını belirleyen anlaşmaya protokol denir.
+
+Hydronom deposundaki deneysel HR/1 sözleşmesinde ilk iki bayt mesaj ailesini, sonraki alanlar sürümü, türü, sıra numarasını ve veri uzunluğunu belirtir. On baytlık başlığı en fazla 256 baytlık içerik ve iki baytlık hata denetimi izler. Bu nedenle boş içerikli bir yaşam işareti toplam on iki bayttır. Çerçeve biçiminin tanımlanması, mesajları fiziksel bağlantı üzerinden taşıyan yazılımın tamamlandığı anlamına gelmez \cite{hr}.
+
+Yaşam işareti, karşı tarafın düzenli olarak haber verdiğini gösteren kısa bir mesajdır. Aynı eski mesajın tekrar gelmesi yeni bir yaşam işareti sayılmamalıdır. Bu nedenle sıra numarası ve alıcının kendi zaman ölçümü önem taşır. HR/1'deki CRC adlı kontrol değeri aktarım sırasında oluşabilecek rastlantısal bozulmaları yakalamaya yarar. Bir mesajı kimin gönderdiği ve gönderenin neye yetkili olduğu ayrı sorulardır.
+
+İncelenen sürümde HR/1 yaşam işareti, durum ve sensör örneği türlerini tanır. Durum ve sensör içeriğinin ayrıntılı anlamı ayrıca tanımlanmalıdır. Protokolde aktüatör komut mesajı bulunmamaktadır. Bu ayrıntı, Hydronom'un önerilen hareket zinciriyle bugün sınanmış haberleşme temelinin nerede ayrıldığını gösterir.
+
+\section{İnsan, arayüz ve karar yetkisi}
+Bir araçtan veri almak, o aracın davranışını değiştirmeye izinli olmakla aynı şey değildir. Bir öğretim üyesi deneyi izlemek, bir öğrenci grafiklere bakmak, yetkili operatör ise görevi duraklatmak isteyebilir. Her işlem için aynı yetkiyi vermek gereksizdir. Hydronom tasarımında gözlem, görev önerisi, görev onayı ve fiziksel yürütme bu nedenle ayrı sorumluluklar olarak ele alınır.
+
+Gateway, çalışma zamanından gelen bilgileri istemcilere uygun bir veri biçiminde sunan ara hizmettir. Hydronom Studio'nun ilk sürümü bu bilgileri okuyarak gösterir. Studio.Client katmanı bağlantı ve veri tazeliğiyle ilgili kontrolleri üstlenir. GroundStation, ControlApp ve Ops web ise depoda bulunan başka operasyon araçlarıdır. Bunların her birinin hangi işlevi gerçekten yerine getirdiği incelenmeden hepsinin yerini tek bir arayüzün aldığı söylenemez \cite{repo}.
+
+Ekranda son alınan hız değeri sıfırsa operatörün bilmesi gereken bir ayrıntı daha vardır. Bu değer şu an mı ölçülmüştür, yoksa bağlantı kesilmeden önce mi? Donmuş bir ekranda sıfır hız göstermek, hareket eden bir aracı durmuş gibi gösterebilir. İyi bir gözlem arayüzü değeri, zamanını, kaynağını ve geçerlilik durumunu birlikte verir. Bağlantının çalışması ayrıca aracın bütün sensörlerinin sağlıklı olduğunu göstermez.
+
+Hydronom.AI içindeki \texttt{SuggestOnly} politikası, dil modelinin doğrudan Runtime komutu üretme yetkisini kapatır. Mevcut plan denetleyicisi metin kalitesi ve araç izinleri gibi koşulları inceler. İnsan onayının gerektiğini bildiren bir uyarı üretmekle, onaysız bir görevin yürütmeye ulaşmasını teknik olarak engellemek farklı işlerdir. İkinci özelliğin gerçekten uygulandığı, görevin tüm geçişleri üzerinden sınanmalıdır \cite{ai}.
+
+Bir görevin iptal edildiği anda hesaplanmakta olan eski öneri birkaç saniye sonra sonuçlanabilir. Bu sonucun bağlı olduğu görev sürümü artık geçersizdir. Yalnızca ekrandaki iptal düğmesinin çalışması yeterli olmaz. Görev yöneticisi, planlayıcı ve yürütme katmanı aynı iptal bilgisini tanımalıdır. Tek bir zekâ gibi davranma ilkesinin sınanabileceği en basit deneylerden biri budur.
+
+
+\section{Simülasyon, dijital ikiz ve deney}
+Bir yazılımı sınamak için her seferinde tekneyi suya indirmek pahalıdır. Ayrıca tam olarak aynı dalgayı, aynı ışığı ve aynı ölçüm kaybını ikinci kez oluşturmak kolay değildir. Simülasyonda başlangıç konumunu, akıntıyı ve sensör hatalarını belirleyebiliriz. Aynı koşullarda iki yöntem çalıştırıldığında aralarındaki farkı incelemek kolaylaşır.
+
+Basit bir simülatör, daha önce yazdığımız kuvvet denkleminden ivmeyi bulur. Küçük bir $\Delta t$ aralığında ivmenin yaklaşık sabit kaldığını kabul edersek yeni hız için $v_{k+1}=v_k+a_k\Delta t$ yazabiliriz. Başlangıç hızı sıfır, ivme saniye kare başına 0,8 metre ve zaman aralığı 0,1 saniye ise ilk adım sonunda hız saniyede yaklaşık 0,08 metredir. Sonraki adımda direnç değiştiği için ivme yeniden hesaplanır.
+
+Bu yaklaşım, değişen bir hareketi kısa aralıklarla yaklaşık olarak hesaplamanın basit bir örneğidir. Zaman adımı fazla büyük seçilirse hesap, gerçek davranıştan uzaklaşabilir. Aynı deneyi daha küçük adımlarla tekrar edip sonuçların birbirine yaklaşıp yaklaşmadığını görmek yararlıdır. Hydronom.Runtime içinde bulunan SyntheticPhysics kodu gövde kuvvetlerini dönüştürerek deniz aracı için bir durum ilerletme yolu içerir. Bu işlevin varlığı tek başına önceki bölümlerde anlatılan bütün deniz dinamiği terimlerinin uygulandığını kanıtlamaz \cite{sim}.
+
+Simülasyonda iki ayrı konum bulunmalıdır. Birincisi simülatörün hesapladığı ve deneyin referansı sayılan konumdur. İkincisi aracın kendisine verilen gürültülü ölçümlerden çıkardığı konumdur. Kestirici farkında olmadan ilk konumu okursa sensörler kesildiğinde bile kusursuz görünebilir. Bir öğrencinin çözdüğü problemin yanıtını hesap sırasında cevap anahtarından almasına benzeyen bu durum, deneyin amacını ortadan kaldırır.
+
+Gerçek araçla ilgili ölçümlerden yararlanılarak belirli bir fiziksel aracı temsil edecek şekilde güncellenen ve karşılaştırılan modele burada dijital ikiz diyoruz. İki Mavera gövdesinin ağırlıkları ve itici tepkileri farklıysa aynı genel simülasyon her ikisi için bir başlangıç sağlayabilir. Her araca ait verilerle parametrelerin ayrı ayrı ayarlanması ve hangi koşullarda doğru tahmin verdiğinin kaydedilmesi, modeli o araca özgü hâle getirir.
+
+Bir saha kaydını yeniden oynatmak da farklı bir deney türüdür. Eski kamera kareleri yeni bir algılayıcıya verilerek hangi nesneleri bulduğu incelenebilir. Yeni planlayıcı sola dönmeyi seçmiş olsa bile kayıt sırasında tekne sağa döndüyse dosyada sağa dönüşün görüntüleri bulunur. Alternatif bir hareketin dünyayı nasıl değiştireceğini araştırmak için komutun simüle edilen aracı etkilediği kapalı çevrim bir deney gerekir.
+
+Yazılımın sanal araçla birlikte sınanmasına yazılımın döngüde olduğu deney, kısaca SIL denir. Gerçek bir denetleyici veya başka fiziksel donanım bu döngüye katılırsa HIL terimi kullanılır. Bir HIL deneyinde gerçek işlemcinin yük altında zamanında yanıt verip vermediği incelenebilir. Buna karşılık gerçek gövdenin dalga altında nasıl davrandığı ancak o fiziksel etkiyi temsil eden bağımsız kanıtlarla değerlendirilebilir.
+
+\section{Bütün sistemin tek bir olayda incelenmesi}
+İlk bölümdeki iskeleye dönelim. Mavera'nın görevi, iskelenin birbirini izleyen dört bölümünü görüntülemek ve başlangıç bölgesine dönmektir. İlk iki bölüm için kullanılabilir görüntü alınmıştır. Üçüncü bölümde güneş suya yansımaktadır. Kamera iki turuncu bölge görür. Aynı anda tekne iskeleye doğru beklenenden hızlı yaklaşmaya başlar. Aşağıdaki olay dizisi, önerilen mimarinin nasıl sınanabileceğini göstermek için oluşturulmuştur.
+
+Kamera kaydı alındığı anda teknenin hangi yöne baktığı bulunur. Görüntü işlenirken tekne dönmüş olabileceğinden, işlemin bittiği andaki yön kullanılmaz. İki turuncu bölgeye geçici kimlikler verilir. Görüntü modelinin bulduğu benzerlikler bu kimliklere bağlanır. Dünya modeli, iki görüntünün tek bir cisimle ilişkili olabileceğini henüz dışlamaz.
+
+Aynı süre içinde hareket kestiricisi, iskeleye doğru beklenen yanal hızın saniyede 0,10 metre, yeni ölçümün ise 0,35 metre olduğunu bildirir. Yanal hız farkı saniyede 0,25 metredir. Fark iki saniye korunursa beklenene göre yarım metre daha fazla yaklaşılacaktır. Önceki rotada izin verilen sınırın ötesinde yalnızca 0,40 metre ek pay kaldığını varsaymıştık. Basit hesap bile eski rotanın dayanağını yeniden incelemek için yeterlidir.
+
+Hız farkının nedenini henüz bilmiyoruz. Akıntı değişmiş olabilir. Konum ölçümü yansımadan etkilenmiş veya tekneye ait yönelim hesabı bozulmuş olabilir. Kısa vadede yapılacak iş, eldeki belirsizlik altında hangi hareketlerin hâlâ uygun olduğunu değerlendirmektir. Uzun vadede yapılacak iş ise farkın nedenini araştırmak ve gerekirse modeli düzeltmektir. İki sorun farklı sürelerde çözülebilir.
+
+Bu sırada eski rotayı hesaplayan bir işçi sonucunu yayımlar. Hesap başladığında 0,40 metrelik pay yeterli görünüyordu. Sonucun yeni gelmiş olması, içinde kullanılan ölçümlerin de yeni olduğu anlamına gelmez. Görev yöneticisi, planın dayandığı açıklık hesabının geçerliliğini yitirdiğini görür. İnceleme görevi açık kalırken eski yaklaşma önerisi geri çekilir.
+
+Yeni görüntü, turuncu bölgelerden birinin dalgayla birlikte biçim değiştirdiğini gösterir. Diğer bölgenin hareketi çevredeki sabit cisimlerle daha tutarlıdır. Öğrenilmiş video modeli bu bulguyu destekleyebilir. Fakat aynı görüntü dizisinden üretilen iki yorum bağımsız kanıt sayılmaz. Uzaklık yeterince bilinmiyorsa tekne görev sınırları içinde farklı bir bakış açısını değerlendirebilir. Uygun manevra bulunmaması durumunda üçüncü bölüm için geçerli fotoğraf alınamadığı raporlanır.
+
+Operatör daha sonra kaydı açtığında yalnızca “görev yarım kaldı” ifadesini görmemelidir. İlk iki bölümün tamamlandığını, üçüncü bölümde hangi gözlemlerin çeliştiğini, hız farkının açıklık hesabını nasıl etkilediğini ve hangi kararın geri çekildiğini izleyebilmelidir. Görevi kaldığı yerden devam ettirmek isteyen başka bir operatör ya da uygun yetkiye sahip başka bir araç için bu ayrıntılar gereklidir.
+
+Bu örnekte tek bir zekâ gibi davranma niteliği, bütün kararların tek bir hesap merkezinden çıkmasından kaynaklanmaz. Fotoğrafı değerlendiren süreç, fiziksel hareketi hesaplayan süreç ve görev yöneticisi aynı olaydaki değişikliklerin sonuçlarını birbirlerine taşıyabilmektedir. Bunlardan birinin bulduğu yeni bir gerçek, diğerinin sürdürdüğü bir planın gerekçesini ortadan kaldırabilmektedir.
+
+\section{Başarıyı nasıl ölçeceğiz?}
+Bir kestiriciyi değerlendirmek için gerçek konumun bağımsız bir referansla bilindiği bir deney düşünelim. Dört anda ölçülen konum hatalarının büyüklüğü sırasıyla 0, 1, 1 ve 2 metre olsun. Ortalama hata bir metredir. Büyük hatalara daha fazla ağırlık veren bir başka ölçü, hataların karelerinin ortalamasının kareköküdür. Bu değer İngilizce kısaltmasıyla RMSE olarak bilinir.
+\begin{equation}
+ \mathrm{RMSE}=\sqrt{\frac{0^2+1^2+1^2+2^2}{4}}
+ =\sqrt{1{,}5}\simeq 1{,}22\ \mathrm{m}.
+\end{equation}
+Ortalama ile RMSE aynı veriden farklı bilgiler verir. Fakat ikisi de iki metrelik hatanın açık suda mı, yoksa iskeleye en yakın anda mı gerçekleştiğini söylemez. Bu yüzden hata değerlerinin hangi görev evresinde ortaya çıktığı da raporlanmalıdır.
+
+Görsel algıda yanlış alarm ile gerçek nesneyi kaçırma ayrılır. Yüz gerçek şamandıradan doksanı bulunmuş, ayrıca yirmi yansıma şamandıra sanılmış olsun. Gerçek şamandıraların yüzde doksanı yakalanmıştır. Buna karşılık sistemin şamandıra diye işaretlediği yüz on adayın yalnızca doksanı, yani yaklaşık yüzde 81,8'i doğrudur. İlk oran duyarlılığı, ikinci oran kesinliği anlatır. Tek bir başarı yüzdesi bu iki davranış arasındaki farkı gizleyebilir.
+
+Sistemin bir tahmine ne kadar güvendiğini de sınamak gerekir. Benzer koşullarda yüzde seksen olasılıkla doğru olduğunu bildirdiği çok sayıda kararın yaklaşık yüzde sekseni gerçekten doğruysa bu aralıkta güven tahmini iyi kalibre edilmiş olabilir. Yalnızca birkaç örneğe bakarak aynı sonuca varılamaz. Gün ışığında iyi kalibre edilmiş bir modelin sisli bir sabah aynı özelliği koruyup korumadığı ayrıca incelenmelidir.
+
+Mimari düzeyindeki sınamalar için aynı görevi farklı bilgi koşullarında tekrarlarız. İlkinde bütün sensörler çalışır. İkincisinde bir kamera karesi iki farklı yoldan aynı kimlikle gelir. Üçüncüsünde görev iptal edildikten sonra eski plan sonucu ulaşır. Dördüncüsünde fiziksel ölçüm kesilirken simülatör açık kalır. Son üç deneyde aradığımız özellikler sırasıyla güvenin nedensiz yükselmemesi, iptal edilen görevin tekrar başlamaması ve sentetik durumun fiziksel ölçüm diye yayımlanmamasıdır.
+
+Öğrenilmiş modelin katkısı için aynı görev önce model kapalı, ardından açık olarak çalıştırılabilir. Diğer koşulları mümkün olduğunca sabit tutarak bir bileşenin etkisini araştırmaya bileşen çıkarma deneyi denir. Daha doğru bir tahmin sunan bir ağ, hesaplamayı fazla geciktirdiği için görevin bütününde daha kötü sonuç verebilir. Bu yüzden tek tek model ölçüleriyle görev başarısı, kaynak tüketimi ve zamanlama birlikte yayımlanmalıdır.
+
+Her deney kaydında kullanılan yazılım sürümü, araç profili, başlangıç durumu, model kimliği, ölçüm kaynakları ve zaman ilişkileri yer almalıdır. Rastgele olayların üretiminde kullanılan başlangıç değeri de saklanır. Aynı koşulların gerçekten yeniden kurulabildiği sınanır. Başarısız seferlerin kayıttan çıkarılması, araştırmanın en yararlı bölümünü ortadan kaldırabilir.
+
+\section{Bugün hangi aşamadayız?}
+Bu makaledeki depo incelemesi, 16 Aralık 2026 tarihli \texttt{2f3316e5b717} sürümünü esas alır. Bu sabitleme önemlidir. Çünkü bir yazılım projesi değişmeye devam ederken bir makalede “bugün” denilen durumun hangi kaynaklara dayandığı sonradan belirsizleşebilir. Depodaki mimari belgeleri, seçilmiş kaynak dosyaları ve mühendislik kabul kayıtları incelenmiştir. Bu makale için yeni bir saha deneyi yürütülmemiştir.
+
+Depodaki kabul kayıtlarında Windows ve Linux ortamlarında 44 projelik çözümün derlendiği, bağımsız yazılım kontrollerinin ve yerel Gateway ile Studio arasındaki sözleşme deneyinin geçtiği belirtilmektedir \cite{repo,accept}. Böyle bir sonuç, yazılım bileşenlerinin belirli koşullarda kurulabildiğini ve sınanan ilişkilerin beklenen sonucu verdiğini gösterir. Aynı kayıt, bir teknenin gerçek suda kendi başına ilerlediğini göstermez.
+
+HydRust tarafında mesaj biçimi ve bağlantı gözetimi için çalışan bir temel vardır. Gerçek kart adaptörleri, canlı taşıma ve fiziksel çıkış kabulü bu sürümde tamamlanmamıştır. Studio gözlem amaçlıdır. Gateway'in ağ kimlik doğrulaması tamamlanmamıştır. Mevcut AI kodu görev önerisi ve doğrulama yönünde bir başlangıç sağlar. Bu makalede tartışılan PINN, LNN, JEPA ve pekiştirmeli öğrenme bileşenlerinin tek bir araç üzerinde birlikte çalıştığını gösteren bir kabul sonucu sunulmamaktadır.
+
+Proje yol haritasında ilk temel M00 adıyla kaydedilmiştir. M01 sırasında mevcut kodun sorumlulukları ve verinin nereden geldiği incelenmektedir. M02 ortak veri sözleşmelerini, M03 ve M04 gömülü çalışma ile yetkiyi ele alır. M05'te ölçüm, kestirim ve algı, M06'da fizik, görev ve kontrol birlikte değerlendirilecektir. M07 ve M08 arayüz ile donanım kabulüne, M09 ise çoklu araçlar ve saha olgunluğuna ayrılmıştır.
+
+Bu sıralama geliştirmenin ve doğrulamanın nasıl izleneceğini anlatır. Bir araç çalışırken önce bütün algılamayı bitirip sonra bütün öğrenmeye geçmez. Bilgi üretimi, tahmin, karar ve sonuçların değerlendirilmesi görev sürdükçe birbirini etkiler. Bu yüzden yapay zekâ yöntemlerinin ihtiyaç duyduğu zaman, veri kökeni ve belirsizlik bilgileri ilk sözleşmeler hazırlanırken düşünülmelidir.
+
+\section{Sonuç}
+Kıyıda tekne kullanan kişi, iskelenin yaklaştığını gördüğünde yalnızca kumandanın konumuna bakmaz. Gözünün biraz önce gördüğüyle şimdi gördüğünü karşılaştırır, yaptığı düzeltmenin işe yarayıp yaramadığını izler ve gerektiğinde fotoğraf çekmekten vazgeçer. Makalenin başında birkaç saniye içinde gerçekleşen bu davranışın arkasında ölçüm, fizik, hafıza, tahmin ve yetkiyle ilgili pek çok ayrı soru bulunduğunu gördük.
+
+Hydronom'un araştırma değeri, bu soruların hangilerinin farklı araçlar için ortak bir dille ifade edilebileceğini ortaya koymasındadır. Bir teknenin akıntısı ile tarım aracının tekerlek kayması aynı fiziksel olay değildir. Her ikisinde de beklenen hareketle ölçülen hareket ayrışabilir. Her ikisinde de sistemin bu farkı fark etmesi, belirsizliğini güncellemesi ve artık geçerli olmayan bir planı bırakabilmesi gerekir.
+
+Bir makinenin tek bir zekâ gibi davranması bu çalışmada gözlenebilir bir mühendislik özelliği olarak tanımlanmıştır. Sistem hangi amacı izlediğini koruyabilmeli, yeni bilginin hangi varsayımı değiştirdiğini bulabilmeli ve kararının fiziksel sonucunu yeniden gözlemleyebilmelidir. Mavera'nın iskeleye yaklaşmaktan vazgeçtiği anda hâlâ hangi bölümü incelemesi gerektiğini bilmesi, bu bütünlüğün somut bir örneğidir.
+
+\clearpage\linespread{1.0}\small\begin{thebibliography}{99}
+\setlength{\itemsep}{2pt}\raggedright
+\bibitem{prob} S. Thrun, W. Burgard ve D. Fox (2005). \emph{Probabilistic Robotics}. MIT Press. Özellikle 2–3. bölümler.
+\bibitem{kalman} R. E. Kalman (1960). \href{https://doi.org/10.1115/1.3662552}{A New Approach to Linear Filtering and Prediction Problems}. Journal of Basic Engineering, 82(1), 35–45.
+\bibitem{fossen} T. I. Fossen. \href{https://www.fossen.biz/html/marineCraftModel.html}{Fossen's Marine Craft Model}. Deniz aracı kinematiği ve dinamiği için çevrimiçi teknik başvuru.
+\bibitem{jepa} M. Assran ve diğerleri (2025). \href{https://arxiv.org/abs/2506.09985}{V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning}. arXiv:2506.09985.
+\bibitem{pinn} M. Raissi, P. Perdikaris ve G. E. Karniadakis (2019). \href{https://doi.org/10.1016/j.jcp.2018.10.045}{Physics-informed neural networks: A deep learning framework for solving forward and inverse problems involving nonlinear partial differential equations}. Journal of Computational Physics, 378, 686–707.
+\bibitem{fail} A. Krishnapriyan ve diğerleri (2021). \href{https://arxiv.org/abs/2109.01050}{Characterizing possible failure modes in physics-informed neural networks}. NeurIPS 34.
+\bibitem{ode} R. T. Q. Chen ve diğerleri (2018). \href{https://arxiv.org/abs/1806.07366}{Neural Ordinary Differential Equations}. NeurIPS 31.
+\bibitem{cfc} R. Hasani ve diğerleri (2022). \href{https://doi.org/10.1038/s42256-022-00556-7}{Closed-form continuous-time neural networks}. Nature Machine Intelligence, 4, 992–1003.
+\bibitem{astar} P. E. Hart, N. J. Nilsson ve B. Raphael (1968). \href{https://doi.org/10.1109/TSSC.1968.300136}{A Formal Basis for the Heuristic Determination of Minimum Cost Paths}. IEEE Transactions on Systems Science and Cybernetics, 4(2), 100–107.
+\bibitem{rl} R. S. Sutton ve A. G. Barto (2018). \emph{Reinforcement Learning: An Introduction}. 2. baskı, MIT Press.
+\bibitem{feedback} K. J. Åström ve R. M. Murray (2008). \emph{Feedback Systems: An Introduction for Scientists and Engineers}. Princeton University Press.
+\bibitem{audit} Hydronom. \git{archive/development/0007-2026-12-16-module-audit.md}{0007, Modül envanteri ve bağımlılık denetimi}. Tarihsel başlangıç envanteri.
+\bibitem{sched} Hydronom.Runtime. \git{src/Hydronom.Runtime/ProgramParts/Program.RuntimeScheduler.cs}{Program.RuntimeScheduler.cs}. Zamanlayıcı ve gözlem kayıtları.
+\bibitem{rust} HydRust. \git{hydrust/README.md}{Gömülü çekirdek ve hedef adaptörleri}. Ayrıca \git{hydrust/docs/reference-d315.md}{D315 referans hedefi}.
+\bibitem{hr} HydRust. \git{hydrust/docs/hr1.md}{HR/1 deneysel mesaj sözleşmesi}.
+\bibitem{repo} Hydronom. \git{README.md}{Ana proje belgesi} ve \git{ARCHITECTURE.md}{mimari sorumluluklar}. İncelenen sürüm 2f3316e5b717.
+\bibitem{ai} Hydronom.AI. \git{src/Hydronom.AI/Policies/AiAuthorityPolicy.cs}{Yetki politikası} ve \git{src/Hydronom.AI/Planning/Validation/AiPlanValidator.cs}{görev taslağı doğrulayıcısı}.
+\bibitem{sim} Hydronom.Runtime. \git{src/Hydronom.Runtime/ProgramParts/Program.SyntheticPhysics.cs}{Program.SyntheticPhysics.cs}. Sentetik durumun ilerletilmesi.
+\bibitem{accept} Hydronom. \git{archive/development/0019-2026-12-16-bounded-tcp-transport-acceptance.md}{0019, TCP taşıması kabul kaydı} ve \git{docs/architecture/Hydronom.pdf}{Bütünleşik otonomi mimarisi karar belgesi}, 16 Aralık 2026.
+\end{thebibliography}
+\end{document}

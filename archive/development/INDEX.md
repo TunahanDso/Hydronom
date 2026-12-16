@@ -40,4 +40,6 @@
 
 | [0020](0020-2026-12-16-cognitive-architecture.md) | 2026-12-16 | Continuous autonomy decisions / Sürekli otonomi kararları | Document verified / Belge doğrulandı |
 
+| [0021](0021-2026-12-16-introductory-article.md) | 2026-12-16 | Introductory article / Türkçe giriş makalesi | Document verified / Belge doğrulandı |
+
 New entries must accompany code updates (see [archive rules](../README.md)).
