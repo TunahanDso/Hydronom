@@ -38,4 +38,6 @@
 
 | [0019](0019-2026-12-16-bounded-tcp-transport-acceptance.md) | 2026-12-16 | Bounded TCP transport acceptance / Sınırlı TCP taşıması kabulü | Passed Windows/Linux and HydRust; hardware pending / Windows/Linux ve HydRust başarılı; donanım açık |
 
+| [0020](0020-2026-12-16-cognitive-architecture.md) | 2026-12-16 | Continuous autonomy decisions / Sürekli otonomi kararları | Document verified / Belge doğrulandı |
+
 New entries must accompany code updates (see [archive rules](../README.md)).

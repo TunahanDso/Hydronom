@@ -15,6 +15,8 @@
 
 ---
 
+[Tek bir zekâ gibi davranmak · Mimari karar belgesi (PDF)](docs/architecture/Hydronom.pdf) · [LaTeX](docs/architecture/Hydronom.tex) · [0020 / TR + EN](archive/development/0020-2026-12-16-cognitive-architecture.md)
+
 ## Proje vizyonu
 
 Hydronom, farklı fiziksel yapılara ve görev türlerine uyarlanabilen ortak bir otonomi yazılımı oluşturmaya yönelik bağımsız bir Ar-Ge projesidir. Amaç her araç için sıfırdan otonomi kodu yazmak değil; algılama, durum kestirimi, dünya modeli, görev, karar, kontrol, güvenlik, haberleşme, simülasyon ve operasyon yönetimi için yeniden kullanılabilir bir çekirdek geliştirmektir.
@@ -32,6 +34,8 @@ Bunlar mimari hedeflerdir; tamamının fiziksel olarak çalıştığı iddia edi
 Hydronom, herhangi bir üniversite kulübünün veya yarışma organizasyonunun resmi ürünü olmayan bağımsız bir araştırma projesidir. **TYDRONOM** ile aynı proje değildir: Hydronom araştırma çekirdeği ve teknoloji geliştirme ortamı; TYDRONOM ise ayrı bir profesyonel ürün vizyonudur. Kodun görünür olması tek başına kullanım veya katkı izni anlamına gelmez; [katkı kuralları](CONTRIBUTING.md) ve [güvenlik politikası](SECURITY.md) geçerlidir.
 
 ## Mimari
+
+**Hedef davranış (K01–K11).** Her araç aynı görev niyetine ve izlenebilir ortak duruma bağlı sürekli süreçlerle çalışır. Bilişsel mimari M02'de veri kökeni ve karar sürümlerini, M05'te füzyon ve JEPA'yı, M06'da PINN, LNN/CfC, RL ve nöro-sembolik görev doğrulamasını kapsar. SLM yalnızca öneri sunar. M09 bu yeteneklerin saha olgunluğunu değerlendirir. Bu tasarım kararı mevcut kabul durumunu değiştirmez.
 
 ```mermaid
 flowchart TB
@@ -350,6 +354,9 @@ Her işin bitiş koşulu: uygulanmış kaynak + doğrulama kanıtı + güncellen
 ---
 
 ## English overview
+
+[Architecture decisions K01–K11 (Turkish PDF)](docs/architecture/Hydronom.pdf) · [English change record](archive/development/0020-2026-12-16-cognitive-architecture.md)
+
 
 Hydronom is an independent civilian, platform-neutral autonomy research stack. C#/.NET owns high-level autonomy; Rust/HydRust owns the future portable embedded and physical I/O layer. D315-1/Jetson AGX Orin 64GB is a reference target, not a required hardware dependency. Pico, Python and retired native C sources are archived, not active targets.
 

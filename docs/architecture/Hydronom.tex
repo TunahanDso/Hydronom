@@ -1,0 +1,305 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage{fontspec,geometry,xcolor,fancyhdr,amsmath,tabularx,tikz,hyperref}
+\geometry{left=23mm,right=23mm,top=26mm,bottom=25mm,headheight=16pt}
+\setmainfont{Noto Serif}\setsansfont{Noto Sans}
+\definecolor{ink}{HTML}{123147}\definecolor{sea}{HTML}{00736F}\definecolor{pale}{HTML}{E8F4F2}\definecolor{gold}{HTML}{F8B875}
+\hypersetup{pdftitle={Hydronom | Bütünleşik otonomi mimarisi},colorlinks=true,urlcolor=sea,linkcolor=sea}
+\pagestyle{fancy}\fancyhf{}\fancyhead[L]{\sffamily\bfseries HYDRONOM}\fancyhead[R]{\sffamily\small MİMARİ KARAR BELGESİ \quad / \quad 1.0}
+\fancyfoot[L]{\sffamily\small 16 Aralık 2026 \quad / \quad Sivil otonomi araştırmaları}\fancyfoot[R]{\sffamily\bfseries\thepage}
+\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}\linespread{1.12}\raggedright
+\newcommand{\pg}[3]{\clearpage\pdfbookmark[1]{#2}{p#1}{\sffamily\bfseries\color{sea}#1 \quad / \quad #3\par}\vspace{3mm}{\sffamily\bfseries\fontsize{23}{28}\selectfont #2\par}\vspace{3mm}}
+\newcommand{\sub}[1]{\par\vspace{2mm}{\sffamily\large\bfseries\color{sea}#1\par}\nopagebreak}
+\newcommand{\note}[1]{\par\medskip\begingroup\setlength{\fboxsep}{10pt}\colorbox{pale}{\parbox{\dimexpr\linewidth-20pt}{\sffamily\raggedright #1}}\endgroup\par}
+\newcommand{\tbl}[1]{\par\begingroup\renewcommand{\arraystretch}{1.35}\sffamily\small\begin{tabularx}{\linewidth}{@{}>{\bfseries\raggedright\arraybackslash}p{36mm}>{\raggedright\arraybackslash}X@{}}\hline #1\end{tabularx}\endgroup\par}
+\newcommand{\riga}[2]{#1&#2\\[3pt]\hline}
+\newcommand{\src}[2]{\href{https://github.com/TunahanDso/Hydronom/blob/0a38ae09f8eb1ff533236c269896a02becc1da3a/#1}{#2}}
+\begin{document}\color{ink}
+\thispagestyle{empty}\pagecolor{ink}\color{white}
+{\sffamily\bfseries HYDRONOM \hfill MİMARİ KARAR BELGESİ \quad 1.0\par}
+\vspace{23mm}
+{\sffamily\bfseries\fontsize{39}{46}\selectfont Tek bir zekâ gibi\\davranmak\par}
+\vspace{5mm}{\sffamily\Large Bütünleşik ve sürekli çalışan bir otonomi\\mimarisi için teknik kararlar\par}
+\vspace{13mm}
+\begin{tikzpicture}[x=1cm,y=1cm]
+\clip (0,0) rectangle (16,6.6);
+\foreach \i in {0,...,23}{\draw[teal!55!white,opacity=.68,line width=.6pt] (0,.3+\i*.25) .. controls (5,.1+\i*.1) and (4,6-\i*.08) .. (8,3.3) .. controls (11,.2+\i*.12) and (12,6.3-\i*.25)..(16,1+\i*.17);}
+\draw[gold,line width=1.4pt] (0,3.9) .. controls (5,1.2) and (5,5.7).. (8,3.3) .. controls (11,.9) and (13,4.8)..(16,4.1);
+\fill[gold] (8,3.3) circle (.12);
+\end{tikzpicture}
+\vfill
+{\sffamily\large\color{gold} “Makinenin ruhunu üflemek gibi olmalı.”\par}
+{\sffamily Tunahan Delisalihoğlu, tasarım görüşmesi\par}
+\vspace{10mm}
+{\sffamily 16 Aralık 2026 \hfill Araştırma ve geliştirme \quad / \quad Türkçe\par}
+\clearpage\nopagecolor\color{ink}
+\pg{01}{Birlikte karar verebilmek}{ÖZ}
+Mavera bir iskeleyi incelerken iki turuncu şekil görüyor. Aynı anda kıyıya göre beklenenden hızlı sürükleniyor. Kamera işleme yazılımı nesnelerden birini şamandıra olarak tanırsa ve rota planlayıcısı eski hareket hesabını kullanırsa, iki modül kendi ölçütlerine göre başarılı görünürken araç gereğinden fazla yaklaşabilir. Bu örnek, Hydronom'un temel tasarım sorusunu ortaya koyar. Ayrı çalışan süreçler nasıl tek ve tutarlı bir davranış üretir?
+
+\textbf{Tez.} Bir araç için her anda bir geçerli görev niyeti, kaynağı izlenebilir bir çevre ve araç kestirimi, yürütme için tek bir yetki zinciri bulunur. Yeni kanıt herhangi bir varsayımı bozduğunda ona dayanan kararlar tekrar değerlendirilir. Sistemin bütünlüğünü bu ilişkiler üzerinden sınarız.
+
+\sub{Kararın kapsamı}
+Bu belge Hydronom'un sivil araştırma mimarisini tanımlar. Kararlar hedef davranışı bağlar. Uygulamanın bugünkü sınırları son bölümde kaynak koduna bağlanır. Örnek olaylar ve sayılar tasarım deneyidir. Hiçbiri saha ölçümü veya sertifika anlamına gelmez.
+
+\sub{Okuma yolu}
+\tbl{\riga{02–04}{Bütünlük, bilgi sahipliği, zaman ve karar geçerliliği}
+\riga{05–07}{Fizik, durum kestirimi, algı ve sürekli öğrenme}
+\riga{08–10}{Niyet, planlama, kontrol, HydRust ve işlem alanları}
+\riga{11–13}{Mavera deneyi, dijital ikiz, kabul ve işletim}
+\riga{14–15}{Kod tabanı, geliştirme kararları ve kaynaklar}}
+\note{\textbf{Başarı ölçütü.} Bir karar kaydından hangi gözlemin neyi değiştirdiğini, hangi alternatifin neden elendiğini ve sonucun hangi yetkiyle uygulandığını yeniden kurabilmeliyiz.}
+
+\pg{02}{Tek davranışın mimarisi}{KARAR K01}
+Birlikte çalışan süreçler birbirlerine doğrudan komut vermeden de aynı amaç doğrultusunda hareket edebilir. Her süreç, kendi sorumluluğundaki bilgiyi yayımlar. Runtime, karar anında birbiriyle uyumlu kayıtları seçer. Kontrolcü aynı anda iki farklı görev sürümünü izleyemez.
+
+\begin{center}
+\begin{tikzpicture}[x=1cm,y=1cm,every node/.style={font=\sffamily\small,align=center},b/.style={fill=pale,rounded corners=3pt,minimum width=4.4cm,minimum height=1.15cm},a/.style={->,>=stealth,thick,sea}]
+\node[b] (p) at (2.3,5) {Algı ve füzyon\\Gözlem, nesne izi};
+\node[b] (w) at (7.5,5) {Fizik ve öğrenme\\Tahmin, model hatası};
+\node[b] (m) at (12.7,5) {Görev ve muhakeme\\Niyet, kısıt, öneri};
+\node[b,fill=ink,text=white,minimum width=14.8cm] (s) at (7.5,3) {Sürümlü ortak durum \quad / \quad zaman, kaynak, belirsizlik, geçerlilik};
+\foreach \n in {p,w,m}{\draw[a,<->] (\n.south)--(\n.south |- s.north);}
+\node[b] (k) at (2.3,1) {Karar ve kontrol\\Tek yürütme adayı};
+\node[b] (e) at (7.5,1) {Yetki ve emniyet\\Kabul, sınır veya ret};
+\node[b] (h) at (12.7,1) {HydRust\\Yerel denetim ve I/O};
+\draw[a] (k.north |- s.south)--(k.north);\draw[a] (k)--(e);\draw[a] (e)--(h);\draw[a] (h.north)--(h.north |- s.south);
+\end{tikzpicture}
+\end{center}
+{\small\sffamily Şekil 1. Hedef bilgi akışı. Sağ alttan geri dönen bilgi, cihazın ölçülen tepkisini ve yerel kabul durumunu taşır.}
+
+\sub{Ortaklık hangi düzeyde kurulur?}
+Araç başına bir bağlam tutulur. Algılama, planlama ve öğrenme aynı nesne kimliklerini, koordinat dönüşümlerini ve görev hedefini kullanır. Bir hizmetin durması diğer süreçlerde bekleme zinciri yaratmaz. Birden çok araç varsa paylaşılan gözlem her araçta kendi zaman ve yetki denetiminden geçer.
+
+\sub{Tasarım bedeli}
+Bütün modüllerin aynı belleğe sınırsız yazması kolay görünür. Bu seçim, çelişkide son yazanın kazanmasına ve geçmiş kararın açıklanamamasına yol açar. Buna karşılık sürümlü kayıtlar ek bellek ve eşleme maliyeti getirir. Büyük görüntüler sabit ömürlü tamponlarda kalır. Karar kaydı bunların kimliğini ve özetini taşır.
+
+\note{K01 kabulü için bir görev değişimi sırasında eski ve yeni görevlerden gelen iki aday çarpıştırılır. Yalnızca güncel niyete bağlı aday yürütmeye ulaşabilir.}
+
+\pg{03}{Ortak durumun sahipleri}{KARAR K02}
+Bir ölçüm, ölçümden çıkarılan yorum ve geleceğe ilişkin tahmin ayrı kayıtlardır. Örneğin kameranın kaydettiği turuncu bölgeyi saklarız. Daha sonra nesne sınıfı değişse bile ilk gözlem değişmez. Bir nesne izinin kimliği ile ona verilen sınıfın sürümü bu nedenle ayrılır.
+
+\tbl{\riga{Ölçüm}{Adaptör, cihaz kimliği ile örnekleme anını yayımlar. Eksik örnek sıfır değerine çevrilmez.}
+\riga{Araç kestirimi}{Füzyon, poz, hız, sapma ve kovaryansı üretir. Tahminle geçirilen süre artarken güven yeniden hesaplanır.}
+\riga{Çevre}{Dünya modeli, nesne izlerini, serbest alanı ve bilinmeyen bölgeleri ayrı tutar.}
+\riga{Öngörü}{Tahmin hizmeti başlangıç sürümü, ufuk ve belirsizlikle birlikte olası gelecekleri yayımlar.}
+\riga{Görev}{Görev yöneticisi onaylanan hedefin ve iptal durumunun tek yazarıdır.}
+\riga{Öğrenme}{Model yöneticisi aday sürümü, deney verisini ve kullanım kapsamını izler.}
+\riga{Sağlık ve yetki}{Her bileşen kendi sağlığını bildirir. Yetki yöneticisi izin verir. Yerel emniyet bu izni daraltabilir.}}
+\sub{Kayıt sözleşmesi}
+Her kayıt araç, çalışma, oturum, kaynak, sıra numarası ve şema sürümü taşır. Ölçüm ve alım anı, saat alanı, birim, referans çerçevesi, kalite, belirsizlik ve son geçerlilik zamanı belirtilir. Türetilen kayıtlar üst kayıt kimliklerini ve kullanılan model sürümünü ekler.
+
+\sub{Bir hatanın iki kanıt sayılmasını önlemek}
+Aynı kameranın hem sınıflandırıcı hem video modeli tarafından işlenmesi iki bağımsız gözlem oluşturmaz. Ortak köken varsa füzyon korelasyonu hesaba katar. Korelasyon bilinmiyorsa iki güven değerini bağımsızmış gibi çarpmak yasaktır. Bir itiraz kaydı her iki hipotezi de görünür tutar.
+
+\note{K02 sınaması aynı kareyi iki sağlayıcıdan yeniden sunar. Nesnenin güveni yalnızca kopya sayısı arttığı için yükselirse tasarım başarısızdır.}
+
+\pg{04}{Süreklilik ve zaman}{KARAR K03}
+Süreklilik, her yeni gözlemin önceki bağlamla ilişki kurması ve gerektiğinde süren bir kararı değiştirebilmesidir. Karar döngüsü bir dil modelinin yanıtına kilitlenmez. Tahminci, yeni ölçüm gelmeyen aralıkta geçen zamanı ve artan belirsizliği hesaba katar.
+
+\sub{Bir karar hangi zamana aittir?}
+Ölçüm zamanı $t_m$, alım zamanı $t_a$ ve karar zamanı $t_k$ ortak bir monoton saat alanına eşlenir. Eşlemenin hata üst sınırı $\epsilon$ ise verinin ihtiyatlı yaşını
+\[
+ A_{\max}=t_k-\widehat{t_m}+\epsilon
+\]
+olarak alırız. Saatler eşlenemiyorsa yaş bilinmiyordur. Negatif ya da tutarsız bir zaman farkı sıfıra yuvarlanıp taze sayılamaz. Yaş sınırı, araç profili ve veriyi kullanan işlev tarafından belirlenir.
+
+\sub{Tutarlı bir kesit}
+Karar için gerekli kayıtlar ortak bir referans anına taşınır. Kısa bir geçmiş penceresine düşen gecikmiş ölçüm, kestirimin yeni sürümünü üretebilir. Geçmişte verilmiş komutun kaydı korunur. Pencerenin gerisindeki ölçüm analiz arşivine gider. Gereken bir kayıt eksikse sadece eldeki kanıtla desteklenen davranışlara izin verilir.
+
+\sub{Zamanlayıcı ve kuyruklar}
+\tbl{\riga{Periyodik}{Yerel kontrol ve gözetim kendilerine ayrılmış süre içinde çalışır. Süre aşımı sayılır ve tepki profili uygulanır.}
+\riga{Olay güdümlü}{İptal, yetki kaybı ve sağlık değişimi önceliklidir. Teslim kaybı sessizce geçilemez.}
+\riga{Asenkron}{Görüntü ve model işçileri sınırlı kuyruk kullanır. Eski görüntü atılabilir. Atma sayısı ve veri boşluğu kaydedilir.}}
+\note{K03 sınaması sırasında eski bir plan sonucu görev iptalinden sonra gelir. Sonuç doğru hesaplanmış olsa bile iptal edilen sürüm yeniden etkinleşemez.}
+
+\pg{05}{Farklı bedenlerin ortak dili}{KARAR K04}
+Ortak çekirdek, hedef ve kısıtları ifade eder. Araç profili hangi hareketlerin mümkün olduğunu, hangi ölçümlerin bulunacağını ve hangi yerel davranışın kabul edildiğini bildirir. Bir aracın yapamadığı hareket, planlama sırasında elenir. Kontrolcüye ulaştığında düzeltilmesi beklenmez.
+
+\tbl{\riga{Mavera}{Su üstünde akıntıya göre hız ile yere göre hız ayrılır. Yanal hareket yeteneği gerçek itki düzeninden çıkarılır.}
+\riga{Derun}{Derinlik, kaldırma kuvveti, yönelim ve su altındaki konum belirsizliği birlikte izlenir. Kesintisiz GNSS varsayılmaz.}
+\riga{Ata ve ARAZİ}{Direksiyon geometrisi, dönüş yarıçapı, eğim ve kayma ayrı parametrelerdir. Tekerlek hızı tek başına yer hızını doğrulamaz.}
+\riga{Demirağ}{Uçuş evresi, hava hızı, rüzgâr ve uçuş zarfı erişilebilir hareketleri değiştirir. Evre geçişi ayrıca doğrulanır.}}
+\sub{Fiziksel model}
+Deniz aracı için bir başlangıç formu Fossen'in rijit cisim ve hidrodinamik terimlerini birlikte ele alan modelidir [1].
+\[
+ \dot\eta=J(\eta)\nu,\qquad
+ M\dot\nu+C(\nu)\nu+D(\nu)\nu+g(\eta)=\tau+\tau_{env}
+\]
+Burada $\eta$ poz ve yönelimi, $\nu$ gövde hızlarını, $M$ eylemsizliği, $C$ dönme kaynaklı bağlaşımı, $D$ sönümü ve $g$ geri çağırıcı etkileri temsil eder. Akıntı eklendiğinde bağıl hız terimleri açıkça modellenir. Aynı etki hem sürüklemede hem dış kuvvette iki kez kullanılmaz.
+
+\sub{Geometri sözleşmesi}
+Ortak yerel harita için doğu, kuzey, yukarı eksenlerini ve gövde için ileri, sol, yukarı eksenlerini seçiyoruz. NED ve FRD kullanan araçlar sınırda dönüştürülür. SI birimleri, radyan, dönüş yönü ve kuaterniyon bileşen sırası şemada tanımlanır. Dönüşüm zamanına ait kalibrasyon bulunamazsa gözlem birleştirilmez.
+
+\note{K04 kabulü birim vektör, dönüş ve ters dönüş testlerini içerir. Aynı hedefi iki profile verdiğimizde farklı uygulanabilir rotalar üretilebilmelidir.}
+
+\pg{06}{Ölçümden geleceğe}{KARAR K05}
+Aracın kendi hareketindeki bir hata çevredeki her nesneyi hareketli gösterebilir. Bu nedenle görsel algı ile araç kestirimi arasında ölçüm zamanına bağlı bir ilişki kurulur. Kamera görüntüsü, işlendiği andaki konumla eşleştirilirse virajlarda sistematik sapma oluşabilir.
+
+\sub{Durum kestirimi}
+İlk karşılaştırma yöntemi olarak araç modeline uygun genişletilmiş Kalman filtresi kullanılır. Durum vektörü ihtiyaç duyulan poz, hız, yönelim ve sensör sapmalarını taşır. Ölçüm yeniliği $r=z-h(\hat x^-)$ ve yenilik kovaryansı $S$ ile
+\[
+ d^2=r^\mathsf{T}S^{-1}r
+\]
+hesaplanır. Büyük bir değer sensör arızası, zaman hatası veya eksik fizik modeliyle açıklanabilir. Tek bir eşiğin aşılması bu nedenlerden birini ispatlamaz. Kaynak sağlığı ve tekrarlı sapmalar ayrı incelenir.
+
+\sub{Geometrik dünya ve JEPA}
+Geometrik katman nesnenin konumunu, boyutunu, iz geçmişini ve belirsizliğini taşır. JEPA tabanlı süreç, geçmiş görüntülerin temsilinden gelecek temsilini kestirir [4]. Araç hareketi kullanılacaksa modele eşzamanlı hareket girdisi sağlanır ve bu koşullandırma ayrıca eğitilir. Genel bir video modelinin deniz yansımalarını bildiği varsayılmaz.
+
+\sub{Mavera ikinci kez baktığında}
+Görüntüde iki turuncu bölge vardır. Her biri için gerçek nesne, yansıma ve bilinmeyen hipotezleri korunur. Takipçi, kamera hareketini telafi ederek görsel tutarlılığı ölçer. Uygun bir uzaklık sensörü varsa zaman ve görüş alanı eşleşmesi denetlenir. Bir sensörde dönüş olmaması tek başına boş alan kanıtı sayılmaz.
+
+Sistem ancak görüşü iyileştirmenin beklenen faydası yeterliyse ve manevra güvenli bulunursa yeni bir bakış noktası ister. Aksi halde belirsiz bölge korunur, görev profiline göre yaklaşma sınırlandırılır.
+
+\note{K05 deneyinde güneş açısı, dalga ve kısmi örtülme ayrı gruplarda sınanır. Yanlış serbest alan, kaçırılan nesne, iz kopması ve güven kalibrasyonu birlikte raporlanır.}
+
+\pg{07}{Öğrenmenin sürekliliği}{KARAR K06}
+Hydronom her çalışma boyunca tahminini ölçümle karşılaştırır. Bu farkın kaydedilmesi, o anda çalışan modelin değiştirildiği anlamına gelmez. Üç farklı zaman ölçeği kullanırız. Durum kestirimi her ölçümde yenilenir. İzinli parametreler kanıt yeterli olduğunda uyarlanır. Ağırlık ve politika değişimleri sürümlü kabul sürecinden geçer.
+
+\sub{PINN ile tanımlama}
+Fizik bilgili ağ, ölçüm hatası ile hareket denklemi kalıntısını birlikte azaltabilir [2]. Bir aday amaç fonksiyonu şöyledir.
+\[
+ \mathcal L=\lambda_z\mathcal L_{\text{ölçüm}}+
+ \lambda_f\lVert\dot{x}_{\phi}-f(x_{\phi},u;\theta)\rVert^2+
+ \lambda_b\mathcal L_{\text{sınır}}
+\]
+Terimler uygun ölçeklere getirilir. Sabit hızdaki tek bir seyirden akıntı ve sürükleme katsayısını ayrı ayrı öğrenmek mümkün olmayabilir. Yeterli uyarım yoksa parametre dondurulur. Fizik kaybının küçülmesi kapalı çevrim kararlılığı kanıtlamaz [5].
+
+\sub{LNN, Neural ODE ve CfC}
+Zamansal model, ölçümler arasındaki gerçek süreyi kullanarak kısa vadeli bozucu etkiyi tahmin eder. Sayısal çözücüye dayanan model ile kapalı form yaklaşımı CfC [3], aynı veri ve hesap bütçesinde karşılaştırılır. Gizli durum araç veya oturum değişiminde sıfırlanır. Uzun veri boşluğundan sonra güven yeniden kurulmalıdır.
+
+\sub{Pekiştirmeli öğrenme}
+RL, simülasyonda kabul edilebilir eylem adaylarını sıralamayı öğrenir. Ödül ilerleme, enerji ve gözlem kalitesini içerebilir. İhlal edilemez kısıtlar aday kümesine uygulanır. Ajan gerçek araçta serbest keşif yapmaz. Kısa yol uğruna gözlemi erken bitiren bir politika, toplam ödülü yüksek olsa bile görevi başaramamıştır.
+
+\note{K06 için PINN, klasik parametre kestirimiyle, LNN bir bozucu gözlemleyicisiyle, RL sabit maliyetli planlayıcıyla karşılaştırılır. Her biri için başarısızlığın hangi koşulda başladığı kaydedilir.}
+
+\pg{08}{Niyetten yürütülebilir göreve}{KARAR K07}
+“İskeleyi incele ve B kapısına dön” isteği iki hedef içerir. B adında birden fazla kapı varsa doğru tepki bir koordinat uydurmak yerine belirsizliği operatöre sunmaktır. Dil modeli, izinli görev sözlüğünü kullanarak bir taslak oluşturur. Taslağın her hedefi gerçek bir harita kaydına bağlanmalıdır.
+
+\sub{Nöro-sembolik görev yönetimi}
+\tbl{\riga{SLM}{Doğal dili çözümler, eksik bilgiyi sorar, taslağı ve varsayımlarını sunar. Bir arıza özeti yürütülebilir görev tipine dönüşemez.}
+\riga{Şema}{İzinli işlem, birim, parametre sınırı, bağımlılık, bitiş koşulu ve zaman aşımını denetler. Tanımsız işlem reddedilir.}
+\riga{Kural motoru}{Araç yeteneği, bölge, enerji rezervi, sensör sağlığı ve geri dönüş olanağını sınar. Reddi kural kimliğiyle kaydeder.}
+\riga{Operatör}{Görev sürümünü, sınırları ve varsayımları görür. Onay belirli taslağın özeti ve araç kimliğiyle ilişkilidir.}
+\riga{Görev yöneticisi}{Başlatma anında güncel koşulları yeniden doğrular. Devam, duraklatma, iptal ve tamamlanma geçişlerini kaydeder.}}
+\sub{Sürekli muhakeme}
+İskeleye giden yol kapanırsa onaylı sınırlar içinde rota yeniden hesaplanabilir. İnceleme alanını genişletmek veya yeni bir hedef eklemek görev niyetini değiştirir ve yeni onay gerektirir. Bu ayrım, operatörün her yerel düzeltmeyi tek tek onaylaması ihtiyacını kaldırır.
+
+SLM için yerel ve nicemlenmiş 3–8 milyar parametreli seçenekler deney adayıdır. Operatör bilgisayarı ilk yerleşim seçeneğidir. Dil modeli erişilemezken onaylı görevin gerektirdiği koşullar sağlanıyorsa yürütme sürdürülebilir. Yeni doğal dil talebi beklemeye alınır.
+
+\note{K07 sınamasında şeması geçerli ama araç yeteneğini aşan bir taslak reddedilir. Onaydan sonra hedef kimliğini değiştirmek önceki onayı geçersiz kılar.}
+
+\pg{09}{Karar, kontrol ve fiziksel yetki}{KARAR K08}
+Görev yöneticisi amacı, planlayıcı uygulanabilir yolu, kontrolcü ise yolu izlemek için gereken düzeltmeyi üretir. Aynı anda birden fazla çözüm hesaplanabilir. Yürütme için seçilen referansın hangi görev ve durum sürümlerinden doğduğu tekil olarak belirlenir.
+
+\sub{Önce uygulanabilirlik, sonra tercih}
+Geometri, dinamik sınırlar, zaman, enerji ve belirsizlik kısıtlarını karşılayan adaylar $\mathcal F$ kümesini oluşturur. Deneysel bir seçim kuralı
+\[
+ p^\star=\arg\min_{p\in\mathcal F}
+ (w_t T_p+w_e E_p+w_u U_p+w_c C_p)
+\]
+şeklinde yazılabilir. Terimler sırasıyla normalize edilmiş süre, enerji, belirsizlik ve önceki plandan sapmadır. Son terim küçük gözlem değişikliklerinde gereksiz yön değiştirmeyi azaltır. Küme boşsa en az kötü ihlal seçilmez. Profilin önceden sınanmış gerileme davranışı değerlendirilir.
+
+\sub{Geri besleme ve tahsis}
+PID ve uygun araçlarda model öngörülü kontrol (MPC) aynı izleme deneyinde sınanır. Kontrolcü istenen hareketi üretir. Tahsis katmanı araç geometrisi, kullanılabilir aktüatörler ve doygunluğu hesaba katar. Talep ile uygulanabilir çıktı arasındaki fark kontrolcüye geri bildirilir. Bir komutun kabul edildiği bilgisi, beklenen hareketin gerçekleştiğini kanıtlamaz.
+
+\sub{İki ayrı denetim noktası}
+Runtime güncel görev yetkisini, çevreyi ve planın geçerliliğini denetler. HydRust yerel sağlık ve zaman sınırlarını bağımsız uygular. Üst katman yerel ret kararını geçersiz kılamaz. Bağlantı kaybında Mavera'nın sürüklenmesi, Derun'un derinliği ve Demirağ'ın uçuş evresi farklı riskler yaratır. Her profile özel davranış cihaz kabulünde ayrıca sınanır.
+
+\note{K08 sınaması bir aktüatörün kullanılabilirliğini değiştirir. Eski tahsis çözümü geçersizleşmeli, gerçekleştirilemeyen hareket kaba bir doygunluk işlemiyle gizlenmemelidir.}
+
+\pg{10}{Çalışma ortamı ve HydRust}{KARAR K09}
+C\# ve .NET, üst seviye orkestrasyon ile alan algoritmalarını taşır. Rust ve \texttt{no\_std} gömülü çekirdek, hedefe özgü sürücülerden ayrılır. Üretim kaynaklarında eski Python hub, Pico ve C köprüleri yeniden açılmaz. Üçüncü taraf hızlandırıcı kitaplıklarının bağımlılıkları ayrıca kaydedilir.
+
+\tbl{\riga{Core}{Ortak alan tipleri ve algoritma sözleşmeleri. Donanım sağlayıcısı, ekran veya dil modeli istemcisine bağlanmaz.}
+\riga{Runtime}{Zamanlayıcı, ortak durum, görev, karar, üst kontrol ve kaynak bütçesi. Kritik işçi hatalarını gözetir.}
+\riga{Model işçileri}{Görüntü ve kestirim modelleri sınırlı kaynaklarla çalışır. CPU referansı ile ONNX Runtime ve TensorRT adayları karşılaştırılır.}
+\riga{HydRust}{Yerel gözetim, zamanlama ve hedef adaptörleri. Öğrenen model çalıştırılmaz. Sürücü hataları yerel duruma yansır.}
+\riga{Gateway ve Studio}{Sürümlü gözlem, kayıt çözümleme ve yetkili operasyon arayüzü. Ağ erişimi fiziksel yetki sağlamaz.}}
+\sub{Donanım kararı}
+D315-1 ve Jetson AGX Orin 64 GB ilk referans adayıdır. Linux ile SPE/FreeRTOS alanlarının açılış, saat, IVC iletişimi ve pin sahipliği gerçek kartta doğrulanmalıdır. Aynı yongayı paylaşan iki alanın güç ve sıfırlama arızaları ortak olabilir. HydroCard tasarımında bu ortak arızalar ayrıca incelenir. Alternatif bir MCU aynı sözleşmeye bağlanabilir.
+
+\sub{Zaman bütçesi}
+Örnek bir 10 ms çevrimde giriş, hesap, çıkış, bekleme ve zamanlama sapmalarının toplamı bütçe içinde kalmalıdır. Bu sayı henüz cihaz garantisi değildir. GPU yükü, sıcaklık, yeniden başlatma ve bellek baskısı altında en kötü gözlem ve son tarih kaçırmaları kaydedilir. Sert zaman iddiası için ölçümlere ek olarak yürütme süresi ve zamanlanabilirlik analizi gerekir.
+
+\note{K09 sınamasında görüntü işçisi zorla durdurulur. Gömülü gözetim beklememeli, bilgi kaybı üst katmanda görünmeli ve bağımlı kararlar yeniden değerlendirilmelidir.}
+
+\pg{11}{Mavera'nın kararını yeniden kurmak}{ÖRNEK DENEY}
+İnceleme görevi G7 onaylanmıştır. Mavera, iskeleye bakan bir koridorda ilerlemektedir. Aşağıdaki sayılar elle kurulmuş bir sınama örneğine aittir. Amaç, tek bir yanlış varsayımın hangi kararları geçersizleştirdiğini görünür kılmaktır.
+
+\tbl{\riga{12,00 s}{Kamera K41 iki turuncu bölge kaydeder. İzleyici iki aday açar. Plan P8, G7 görevi ve D20 dünya sürümüyle ilişkilidir.}
+\riga{12,04 s}{Yanal yer hızı tahmini 0,10 m/s iken ölçüm 0,35 m/s gelir. Fark kaydedilir. Akıntı, yönelim hatası ve ölçüm sapması henüz ayrıştırılamaz.}
+\riga{12,08 s}{Yeni D21 kestirimi yaklaşma koridorunun yeterli açıklık sağlamadığını gösterir. P8'in dayandığı açıklık koşulu bozulur. Yeni bir karar beklenirken profilin kısıtlı davranışı seçilir.}
+\riga{12,12 s}{JEPA işçisi K41 için sonuç verir. K41 aynı zamanda ilk algılayıcının kaynağıdır. İkinci bir kamera gözlemi gibi sayılamaz.}
+\riga{12,20 s}{D20 ile başlatılan plan hesabı biter. Aday güncel açıklık kontrolünü geçemez. G7 geçerlidir, P8 yeniden yürütülmez.}
+\riga{12,40 s}{Yeni görüşten alınan K42, bir izin yansıma olasılığını artırır. Diğer izin uzaklığı belirsiz kalır. Gözlem yeterli olana dek bölge serbest sayılmaz.}}
+\sub{Hesabın yorumu}
+Yanal hız farkı 0,25 m/s olarak iki saniye sürerse basit sabit hız yaklaşımında ek sapma 0,50 m olur. Örnek planda kalan pay 0,40 m ise belirsizliği eklemeden bile koridor yeterli değildir. Planı sorgulamak için önce sapmanın kesin nedenini teşhis etmek gerekmez.
+
+\note{\textbf{Beklenen iz.} K41 ve hız ölçümü, D21, P8'in geçersizleşme nedeni, seçilen davranış, yerel kabul ve ölçülen tepki aynı olay zincirinde bulunur. İptal edilen rota ile devam eden inceleme niyeti ayrı kayıtlardır.}
+
+\pg{12}{Dijital ikiz ve deney yöntemi}{KARAR K10}
+Simülatörün bildiği gerçek konuma erişen bir kestirici, sensör arızasında gerçekte sahip olmayacağı bir avantaj kazanır. Bu sızıntıyı önlemek için simülasyon gerçeği, sensör akışı ve algoritmanın iç modeli ayrı tutulur. Değerlendirici gerçeği okuyabilir. Karar verici yalnızca profilin sunduğu ölçümleri görür.
+
+\sub{Üç çalışma biçimi}
+\tbl{\riga{Simülasyon}{Sanal saat, senaryo ve rastgelelik tohumu kaydedilir. Gecikme, gürültü, doygunluk ve veri kaybı sensör sınırında üretilir.}
+\riga{Replay}{Kaydedilmiş olaylar özgün sıra ve zaman ilişkisiyle okunur. Yeni karar eski kaydın geleceğini değiştiremez. Karşı olgusal manevra ayrı simülasyona taşınır.}
+\riga{Fiziksel}{Ölçüm yokluğu sağlık durumuna yansır. Sentetik poz canlı kaynak olarak devreye giremez. Tahmin, ölçümden ayrı işaretlenir.}}
+\sub{Deney tasarımı}
+Aynı başlangıç ve bozucu etkiler altında sabit fizik, klasik kalibrasyon, PINN ve sınırlandırılmış artık model karşılaştırılır. Görsel deneylerde geometrik izleyici ile video modeli eklenmiş izleyici ayrı çalıştırılır. RL politikası devreden çıkarılarak katkısı ölçülür. Ardından birleşik yapı denenir. Böylece tek bileşendeki iyileşmenin görev sonucuna yansıyıp yansımadığı anlaşılır.
+
+Eğitim, doğrulama ve test ayrımı sefer, saha ve gün düzeyinde yapılır. Komşu video kareleri iki kümeye dağıtılmaz. Deney kaydı kod sürümü, profil, model özeti, kalibrasyon, tohum, veri kümesi sürümü ve değerlendirme kodunu içerir. Ortalama hatanın yanında kötü koşullar, dağılım ve başarısız seferler de yayımlanır.
+
+\note{K10 için aynı kayıt tekrar oynatılır. Deterministik kurallarda karar ve ret nedenleri eşleşmelidir. Sayısal model farkları için toleranslar testten önce ilan edilir. Fiziksel cihaz kabulü ayrı kalır.}
+
+\pg{13}{İşletim ve kabul ölçütleri}{KARAR K11}
+Her çalışma tekil bir kimlik alır. Studio'da operatör kararın zaman çizgisini açtığında ölçüm ile tahmini, seçilen plan ile reddedilen alternatifi, iletilen komut ile cihazın kabulünü ayırabilmelidir. Sağlık ve bağlantı durumu son başarılı mesajın yaşını gösterir.
+
+\sub{Yetki ve oturum}
+Gateway gözlem ve komut izinlerini ayırır. Gelecek komut yolunda doğrulanmış oturum, araç kimliği, artan sıra, geçerlilik süresi, iptal ve olumlu ya da olumsuz yanıt zorunludur. Yeniden başlatma eski yetkiyi devralmaz. HR/1 çerçevesindeki CRC rastlantısal hataları yakalamaya yarar. Kaynak kimliğinin doğrulanması ayrı bir gereksinimdir.
+
+\sub{Kabul matrisi}
+\tbl{\riga{Bütünlük}{İki görev yarışır, eski sürüm geç gelir. Aynı araç ve anda birden çok yürütme sahibi veya iptal sonrası yeniden başlatma kabul edilmez.}
+\riga{Veri kaybı}{Saat sıçrar, GNSS kesilir, görüntü yinelenir. Sahte tazelik, sentetik kaynak geçişi ve desteklenmeyen güven artışı aranır.}
+\riga{Öğrenme}{Model bilinmeyen koşula girer. Güven kalibrasyonu, reddetme oranı, hata büyümesi ve geri dönüş süresi izlenir.}
+\riga{Görev ve kontrol}{İzleme hatası, en küçük açıklık, enerji rezervi, hedef kapsamı ve kısıt ihlalleri birlikte raporlanır.}
+\riga{İşletim}{İşçi çökmesi, ağ kesintisi ve yüksek yük uygulanır. Gecikme yüzdelikleri, en yüksek değer, kaçırılan süre, bellek ve sıcaklık kaydedilir.}}
+\sub{Sürümün geri alınması}
+Model paketi girdi şeması, eğitim kapsamı, dosya özeti, yetkili sürüm ve uyumlu profilleri taşır. Aday önce kayıt üzerinde, ardından kararı etkilemeden gölge kipinde değerlendirilir. Geri dönüşte önceki uyumlu sürüm seçilir ve yeni modelin gizli durumu taşınmaz. Uygun sürüm yoksa ilgili yetenek kapalı görünür.
+
+\pg{14}{Kod tabanına etkisi}{UYGULAMA SINIRI}
+\textbf{İncelenen taban} \src{README.md}{0a38ae09f8eb · 16 Aralık 2026}. Depoda M00 yazılım temeli kabul edilmiştir. M01.04 sırasında kaynak kökeni ve durum yetkisinin denetimi sürmektedir. Aşağıdaki eşleme hedef mimarinin mevcut koda nasıl taşınacağını tarif eder.
+
+\tbl{\riga{M01}{\src{src/Hydronom.Runtime/ProgramParts/Program.SyntheticPhysics.cs}{SyntheticPhysics} dış poz uygulanmadığında yapılandırmaya bağlı sentetik entegrasyon içerir. Kaynak seçiminin tüm çağrı zincirinde açık oturum kipine bağlı olduğu kanıtlanmalıdır.}
+\riga{M02}{Contracts içinde ölçüm, tahmin, niyet ve karar kökeni tanımlanır. K01–K03 için eski sürüm, çelişki ve kopya veri testleri eklenir.}
+\riga{M03–M04}{\src{hydrust/README.md}{HydRust} temelinde codec ve bağlantı gözetimi vardır. Canlı taşıma, cihaz adaptörleri, kimlik ve yerel yetki ayrıca doğrulanır.}
+\riga{M05–M06}{Füzyon, JEPA, PINN, sürekli zamanlı kestirim, RL ve görev doğrulama ortak senaryolarda karşılaştırılır. Profil ve emniyet sınırları korunur.}
+\riga{M07–M08}{Studio bugün salt okunur. Karar izleri ve görev onayı ayrı yetkilerle eklenir. Gerçek cihazda zamanlama ve donanım döngüde testleri yürütülür.}
+\riga{M09}{Çoklu araç, taşınabilirlik, model dağıtımı ve saha olgunluğu değerlendirilir. Bilişsel işlevler ilk tasarımdan beri ilgili aşamalarda yer alır.}}
+\sub{Mevcut AI kodunun sınırı}
+\src{src/Hydronom.AI/Policies/AiAuthorityPolicy.cs}{SuggestOnly} doğrudan komutu kapatır. \src{src/Hydronom.AI/Planning/Validation/AiPlanValidator.cs}{AiPlanValidator} metin ve araç izinlerini inceler. Buradaki onay uyarısının yürütme yetkisine bağlanması ve fiziksel uygulanabilirlik denetimi ayrıca sınanmalıdır. \src{src/Hydronom.AI/Orchestration/AiRuntimeOrchestrator.cs}{Orkestratör} farklı analizlerde ortak plan biçimi kullanır. K07 bu çıktı tiplerini ayırır.
+
+\note{Bu yayın belge değişikliğidir. M01–M09 kutularını tamamlanmış saymaz. Model başarımı, cihaz zamanlaması ve fiziksel çıkış için yeni kabul kanıtı sunmaz.}
+
+\pg{15}{Sonuç ve kaynaklar}{İZLENEBİLİRLİK}
+Bir makinenin tek bir zekâ gibi davrandığını en iyi, daha önce verdiği bir kararı değiştirmek zorunda kaldığında görürüz. Mavera'nın örneğinde inceleme amacı sürerken yaklaşma izni geri çekilir. Araç, açıklık hesabının değiştiğini bilir fakat henüz bunun akıntıdan mı yoksa bir ölçüm hatasından mı kaynaklandığını bilemez. Bu iki yargıyı birlikte korumak, hem görevi hem belirsizliği doğru temsil etmenin sonucudur.
+
+\sub{Kararların yeniden değerlendirilmesi}
+K01–K11'in her değişikliğinde hangi varsayımın bozulduğu, etkilenen araç profilleri, karşılaştırma deneyi ve geri dönüş yolu yazılır. Model ailesi değişebilir. Ortak niyetin izlenmesi, kaynağın korunması ve yerel ret hakkı yeni çözümde de sınanır. Tasarımın açıklayamadığı bir saha olayı, sonraki sürümün regresyon deneyine dönüştürülür.
+
+\sub{Bilimsel dayanaklar}
+{\small
+[1] T. I. Fossen. \href{https://www.fossen.biz/html/marineCraftModel.html}{Marine Craft Model}. Deniz aracı kinematiği, hidrodinamik terimler ve bağıl hız modeli.
+
+[2] M. Raissi, P. Perdikaris ve G. E. Karniadakis (2019). \href{https://doi.org/10.1016/j.jcp.2018.10.045}{Physics-informed neural networks}. Journal of Computational Physics, 378, 686–707.
+
+[3] R. Hasani ve diğerleri (2022). \href{https://doi.org/10.1038/s42256-022-00556-7}{Closed-form continuous-time neural networks}. Nature Machine Intelligence, 4, 992–1003.
+
+[4] M. Assran ve diğerleri (2025). \href{https://arxiv.org/abs/2506.09985}{V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning}. arXiv:2506.09985.
+
+[5] A. Krishnapriyan ve diğerleri (2021). \href{https://arxiv.org/abs/2109.01050}{Characterizing possible failure modes in physics-informed neural networks}. NeurIPS 34.
+}
+\sub{Birincil proje kayıtları}
+\src{ARCHITECTURE.md}{Mimari sahiplik kuralları} \quad / \quad \src{archive/development/0007-2026-12-16-module-audit.md}{Modül denetimi} \quad / \quad \src{hydrust/docs/hr1.md}{HR/1 sözleşmesi} \quad / \quad \src{archive/development/0019-2026-12-16-bounded-tcp-transport-acceptance.md}{0019 taşıma kabulü} \quad / \quad \src{README.md}{Yetkili yol haritası}
+
+{\small\sffamily Bağlantılar incelenen sürüme sabitlenmiştir. Bilimsel çalışmalar yöntem seçimine dayanak sağlar. Hydronom'a özgü kabul ölçütleri bu belgenin tasarım kararlarıdır.}
+
+\end{document}
