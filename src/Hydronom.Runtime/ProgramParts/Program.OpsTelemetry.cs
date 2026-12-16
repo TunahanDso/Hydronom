@@ -5,6 +5,8 @@ using System.Threading.Tasks;
 using Hydronom.Core.Domain;
 using Hydronom.Runtime.Actuators;
 using Hydronom.Runtime.Scenarios.Runtime;
+using Hydronom.Core.State.Authority;
+using Hydronom.Runtime.StateRuntime;
 
 partial class Program
 {
@@ -23,10 +25,9 @@ partial class Program
         TcpJsonFrameSource? tcpFrameSource,
         RuntimeScenarioController runtimeScenarioController,
         ActuatorManager actuatorManager,
-        VehicleState state,
+        SimulationControlSnapshot committed,
         long tickIndex,
-        DateTime? externalPoseUtc,
-        bool syntheticIntegrated,
+        bool movementAvailable,
         CancellationToken cancellationToken)
     {
         if (tcpFrameSource is null)
@@ -49,12 +50,14 @@ partial class Program
              * Bu yüzden OpsTelemetry burada ayrıca config okumaz.
              * Telemetry, mission, actuator ve world frame'leri aynı snapshot vehicle id ile yayınlanır.
              */
-            var runtimeVehicleId = NormalizeVehicleId(scenarioSnapshot.VehicleId);
+            var runtimeVehicleId = committed.VehicleId;
+            var state = committed.State;
+            if (!string.Equals(NormalizeVehicleId(scenarioSnapshot.VehicleId), runtimeVehicleId,
+                StringComparison.Ordinal))
+                throw new InvalidOperationException("Control and scenario vehicle identities differ.");
 
             // Keep mission and world updates independent of movement availability.
-            var telemetryFrame = BuildRuntimeTelemetryFrame(
-                scenarioSnapshot, state, now, runtimeVehicleId, externalPoseUtc, syntheticIntegrated);
-            if (telemetryFrame is not null)
+            if (movementAvailable && BuildRuntimeTelemetryFrame(scenarioSnapshot, committed, now) is { } telemetryFrame)
                 await tcpFrameSource.Server.BroadcastAsync(telemetryFrame).ConfigureAwait(false);
 
             var missionFrame = BuildRuntimeMissionStateFrame(
@@ -98,18 +101,20 @@ partial class Program
 
     private static object? BuildRuntimeTelemetryFrame(
         RuntimeScenarioSnapshot snapshot,
-        VehicleState state,
-        DateTime now,
-        string vehicleId,
-        DateTime? externalPoseUtc,
-        bool syntheticIntegrated)
+        SimulationControlSnapshot committed,
+        DateTime now)
     {
-        if (externalPoseUtc.HasValue && syntheticIntegrated)
-            throw new InvalidOperationException("Ambiguous movement source.");
-        if (!externalPoseUtc.HasValue && !syntheticIntegrated)
+        if (committed.SampleUtc is not { } sampleUtc)
             return null;
 
-        var safeVehicleId = NormalizeVehicleId(vehicleId);
+        var poseSource = committed.Source switch
+        {
+            VehicleStateSourceKind.PhysicsTruth => "SyntheticPhysics",
+            VehicleStateSourceKind.ExternalPose => "ExternalXYHeading",
+            _ => throw new InvalidOperationException("Unsupported control source.")
+        };
+        var state = committed.State;
+        var safeVehicleId = committed.VehicleId;
 
         var vx = state.LinearVelocity.X;
         var vy = state.LinearVelocity.Y;
@@ -121,8 +126,10 @@ partial class Program
         {
             type = "RuntimeTelemetry",
             executionMode = "Sim",
-            poseSource = externalPoseUtc.HasValue ? "ExternalXYHeading" : "SyntheticPhysics",
-            timestampUtc = externalPoseUtc ?? now,
+            poseSource,
+            stateRevision = committed.Revision,
+            frameId = SimulationControlSnapshot.FrameId,
+            timestampUtc = sampleUtc,
             publishedUtc = now,
             vehicleId = safeVehicleId,
 

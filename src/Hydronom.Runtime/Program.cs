@@ -13,6 +13,7 @@ using Hydronom.Core.Modules;
 using Hydronom.Core.Modules.Control;
 using Hydronom.Runtime.Scenarios.Runtime;
 using Hydronom.Runtime.Scheduling;
+using Hydronom.Runtime.StateRuntime;
 using Hydronom.Runtime.Tuning;
 using Hydronom.Runtime.Vehicles;
 using Hydronom.Runtime.World.Runtime;
@@ -89,7 +90,10 @@ partial class Program
 
         var limiter = CreateSafetyLimiter(config);
 
-        var state = VehicleState.Zero;
+        var controlState = new SimulationControlState(
+            RuntimeVehicleIdentity.Resolve(config, activeVehicleContext),
+            runtime.AllowExternalPoseOverrideInSim && externalPoseOptions.PreferExternalEffective);
+        var state = controlState.Current.State;
         var externalPoseState = new ExternalPoseState();
 
         IFrameSource frameSource;
@@ -122,9 +126,8 @@ partial class Program
                 runtimeTelemetryRuntime = CreateRuntimeTelemetryRuntime(
                     config,
                     tcpFrameSource.Server,
-                    state,
-                    runtimeWorldModel,
-                    activeVehicleContext: activeVehicleContext
+                    controlState.Current.VehicleId,
+                    runtimeWorldModel
                 );
                 lifetime.RegisterCleanup("runtime telemetry", runtimeTelemetryRuntime.DisposeAsync);
             }
@@ -762,9 +765,10 @@ partial class Program
                 runtime,
                 externalPoseOptions,
                 ref externalPoseState,
-                ref state,
+                controlState,
                 loopState.TickIndex
             );
+            state = controlState.Current.State;
 
             var frameToUse = BuildRuntimeFrame(
                 frameSource,
@@ -836,7 +840,7 @@ partial class Program
                 );
             }
 
-            state = IntegrateSyntheticStateIfNeeded(
+            var candidate = IntegrateSyntheticStateIfNeeded(
                 state,
                 lastForceBody,
                 lastTorqueBody,
@@ -848,6 +852,12 @@ partial class Program
                 ref loopState,
                 out var syntheticIntegrated
             );
+            if (syntheticIntegrated)
+                controlState.CommitSynthetic(candidate, DateTime.UtcNow);
+
+            var committed = controlState.Current;
+            state = committed.State;
+            bool movementAvailable = externalApplied || syntheticIntegrated;
 
             TickScenarioRuntimeWithGeometryGuard(
                 runtimeScenarioController,
@@ -859,17 +869,16 @@ partial class Program
                 tcpFrameSource,
                 runtimeScenarioController,
                 actuatorManager,
-                state,
+                committed,
                 loopState.TickIndex,
-                externalApplied ? externalPoseState.PreviousUtc : null,
-                syntheticIntegrated,
+                movementAvailable,
                 ct
             );
 
             await TryTickRuntimeTelemetryPipelineAsync(
                 runtimeTelemetryRuntime,
                 runtime,
-                state,
+                syntheticIntegrated ? committed : null,
                 loopState.TickIndex,
                 ct
             );

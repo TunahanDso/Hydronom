@@ -203,11 +203,13 @@ Require(runtimeDiagnostics.Issues.Count == 0, "Diagnostics projection issue coun
 Require(vehicle.Fields!["runtime.poseSource"] == "Unknown", "Legacy movement stays unclassified.");
 var sampleTime = DateTime.UtcNow;
 var tagged = new { type = "RuntimeTelemetry", movement.vehicleId, timestampUtc = sampleTime,
-    executionMode = "Sim", poseSource = "ExternalXYHeading", x = 4.0, y = 2.0, z = 0.0, headingDeg = 9.0 };
+    executionMode = "Sim", poseSource = "ExternalXYHeading", stateRevision = 2L, frameId = "map", x = 4.0, y = 2.0, z = 0.0, headingDeg = 9.0 };
 parser.ProcessLine(JsonSerializer.Serialize(tagged));
 var first = stateStore.GetCurrent();
 Require(first.VehicleTelemetry!.Fields!["runtime.poseSource"] == "ExternalXYHeading" &&
-    first.VehicleTelemetry.Fields!["runtime.executionMode"] == "Sim", "Gateway preserves declared simulation source.");
+    first.VehicleTelemetry.Fields!["runtime.executionMode"] == "Sim" &&
+    first.VehicleTelemetry.Fields!["runtime.stateRevision"] == "2" &&
+    first.VehicleTelemetry.Fields!["runtime.frameId"] == "map", "Gateway preserves declared simulation source and revision.");
 parser.ProcessLine(JsonSerializer.Serialize(tagged with { x = 42.0 }));
 parser.ProcessLine(JsonSerializer.Serialize(tagged with { x = 43.0, timestampUtc = timestampUtc }));
 var held = stateStore.GetCurrent();
@@ -219,7 +221,9 @@ foreach (var invalid in new object[] {
     tagged with { executionMode = "Real" },
     tagged with { timestampUtc = sampleTime.AddDays(1) },
     tagged with { vehicleId = " " },
-    tagged with { poseSource = "Unknown" }
+    tagged with { poseSource = "Unknown" },
+    tagged with { stateRevision = 0L },
+    tagged with { frameId = "body" }
 })
     parser.ProcessLine(JsonSerializer.Serialize(invalid));
 Require(stateStore.GetCurrent().TotalMessagesReceived == held.TotalMessagesReceived,

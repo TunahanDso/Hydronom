@@ -16,7 +16,7 @@ namespace Hydronom.Runtime.Scenarios.Runtime;
 
 public sealed partial class RuntimeScenarioController
 {
-    private const string DefaultRuntimeVehicleId = "hydronom-main";
+    private readonly string _runtimeVehicleId;
 
     private readonly IConfiguration _config;
     private readonly ITaskManager _taskManager;
@@ -45,6 +45,7 @@ public sealed partial class RuntimeScenarioController
         _taskManager = taskManager ?? throw new ArgumentNullException(nameof(taskManager));
         _runtimeWorld = runtimeWorld;
         _activeVehicleContext = activeVehicleContext;
+        _runtimeVehicleId = RuntimeVehicleIdentity.Resolve(config, activeVehicleContext);
     }
 
     public bool IsRunning
@@ -423,26 +424,7 @@ public sealed partial class RuntimeScenarioController
         }.Sanitized();
     }
 
-        private string ResolveRuntimeVehicleId()
-    {
-        if (_activeVehicleContext?.HasProfile == true &&
-            !string.IsNullOrWhiteSpace(_activeVehicleContext.VehicleId))
-        {
-            return _activeVehicleContext.VehicleId.Trim();
-        }
-
-        var scenarioRuntimeVehicleId = _config["ScenarioRuntime:VehicleId"];
-
-        if (!string.IsNullOrWhiteSpace(scenarioRuntimeVehicleId))
-            return scenarioRuntimeVehicleId.Trim();
-
-        var runtimeVehicleId = _config["Runtime:TelemetrySummary:VehicleId"];
-
-        if (!string.IsNullOrWhiteSpace(runtimeVehicleId))
-            return runtimeVehicleId.Trim();
-
-        return DefaultRuntimeVehicleId;
-    }
+        private string ResolveRuntimeVehicleId() => _runtimeVehicleId;
 
     private bool ReadBool(string key, bool fallback)
     {

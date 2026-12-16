@@ -277,7 +277,7 @@ Bu bölüm tek yetkili geliştirme kontrol listemizdir. İş kimlikleri ve kabul
 
 ## Bir sonraki güncelleme nasıl ilerleyecek?
 
-1. **M01.04–M01.05** gerçek Runtime akışını ve kalan gömülü sınırını denetle; envanter ve 44 proje grafiği güncel; TCP taşıma sınırları kabul edildi; Sim dışı ana executable modlarının startup reddi kabul edildi; ham aday ve eşzamanlı kayıt kontrolleri [0025](archive/development/0025-2026-12-16-state-authority-acceptance.md) ile kabul edildi. [0026](archive/development/0026-2026-12-16-movement-provenance.md) hareket kaynağı ve zamanını Gateway'e taşır. [0027](archive/development/0027-2026-12-16-movement-acceptance.md) ile kabul edildi. Ana döngü ile füzyonun ortak durum yetkisi açık.
+1. **M01.04–M01.05** gerçek Runtime akışını ve kalan gömülü sınırını denetle; envanter ve 44 proje grafiği güncel; TCP taşıma sınırları kabul edildi; Sim dışı ana executable modlarının startup reddi kabul edildi; ham aday ve eşzamanlı kayıt kontrolleri [0025](archive/development/0025-2026-12-16-state-authority-acceptance.md) ile kabul edildi. [0026](archive/development/0026-2026-12-16-movement-provenance.md) hareket kaynağı ve zamanını Gateway'e taşır. [0027](archive/development/0027-2026-12-16-movement-acceptance.md) ile kabul edildi. Sim kontrol durumunun tek yazarlı sahipliği [0028](archive/development/0028-2026-12-17-simulation-control-state.md) ile ayrıştırılıyor; tanısal füzyon ayrı kalır, CI bekleniyor.
 2. **M01.06–M01.08** kalan kod/konfigürasyon borçlarını ve test sonuçlarını kaydet.
 3. Açık bulguları önceliklendir; küçük ve geri alınabilir değişiklikler tasarla.
 4. İlgili otomatik testleri ekle ve tam kabul testini çalıştır.
@@ -358,6 +358,8 @@ Her tutarlı güncelleme grubu, kaynak değişikliğiyle beraber [iki dilli geli
 | [0026](archive/development/0026-2026-12-16-movement-provenance.md) | Hareket kaynağı ve örnek zamanı |
 | [0027](archive/development/0027-2026-12-16-movement-acceptance.md) | PR #15 hareket kaynağı kabulü |
 
+| [0028](archive/development/0028-2026-12-17-simulation-control-state.md) | Sim kontrol durumunun tek yazarlı sahibi; CI bekleniyor |
+
 Her rapor: **tarih ve temel commit · neden · alternatifler · değişen dosyalar · mimari etkiler · kesin test komutları ve sonuçları · çalıştırılmayan kontroller · risk · geri dönüş · kabul edilen görevler · sonraki görev.**
 
 Her işin bitiş koşulu: uygulanmış kaynak + doğrulama kanıtı + güncellenmiş kontrol listesi + iki dilli rapor. Kod değişikliği gerektiren PR'lar geçerli kabul kontrolleri başarılı olmadan main'e girmez. Sadece belge güncellemeleri de bağlantı/tutarlılık kontrolüyle ve ayrı raporla kaydedilir. Geçmiş raporlar başarısızlıkları gizlemek için değiştirilmez.
@@ -375,7 +377,7 @@ Hydronom is an independent civilian, platform-neutral autonomy research stack. C
 
 **Accepted (M00):** structural cleanup, no_std Rust foundation, bounded HR/1 codec and link supervision, cross-language contract smoke test, read-only Studio/Gateway status, Windows/Linux Release builds and live local HTTP checks. No physical board, firmware, HIL, graphical desktop session or certification is claimed.
 
-**Current (M01):** module inventory and declared project graph recorded; retired device-specific serial and Python ingress removed; Runtime lifetime and bounded TCP transport accepted; simulation-only executable boundary accepted (0023); raw candidate validation and atomic submission passed CI (0025). Movement provenance through Gateway passed CI (0027). Main-loop and diagnostic fusion state remain separate. **Upcoming:** shared contracts and simulation/physical separation (M02); portable HydRust host and target adapters (M03); authorization and safety gates (M04); sensing and estimation (M05); digital twin, missions and control (M06); Studio operations (M07); hardware/HIL and portability (M08); fleet/AI and deployment maturity (M09).
+**Current (M01):** module inventory and declared project graph recorded; retired device-specific serial and Python ingress removed; Runtime lifetime and bounded TCP transport accepted; simulation-only executable boundary accepted (0023); raw candidate validation and atomic submission passed CI (0025). Movement provenance through Gateway passed CI (0027). Simulation control state ownership is explicit (0028, CI pending); diagnostic fusion remains separate. **Upcoming:** shared contracts and simulation/physical separation (M02); portable HydRust host and target adapters (M03); authorization and safety gates (M04); sensing and estimation (M05); digital twin, missions and control (M06); Studio operations (M07); hardware/HIL and portability (M08); fleet/AI and deployment maturity (M09).
 
 The Turkish checklist above is the single canonical backlog: task IDs, milestone dependencies and acceptance evidence govern completion. English and Turkish development records preserve the decision, implementation, test evidence, limitations and next step of every increment. An item is never complete solely because corresponding files exist.
 
