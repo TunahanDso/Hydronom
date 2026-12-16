@@ -153,3 +153,12 @@ Ve gelecekte geliştirilecek daha büyük sistemlerin üzerine inşa edileceği 
 ## HydRust ve geliştirme arşivi
 
 16.12.2026 itibarıyla referans hedef D315-1 / Jetson AGX Orin 64GB; çekirdek donanımdan bağımsızdır. Pico ve Python sensör hub kaynakları aktif hedef değildir. [HydRust](hydrust/README.md) • [Geliştirme arşivi](archive/README.md) • [Donanım doğrulama kapıları](hydrust/docs/reference-d315.md).
+
+
+## Active development foundation / Aktif geliştirme temeli
+
+- [HydRust (Rust embedded)](hydrust/README.md)
+- [Hydronom Studio (Windows/Linux)](src/Hydronom.Studio/README.md) — read-only status, not a physical controller.
+- [Architecture / Mimari](ARCHITECTURE.md)
+- [Bilingual engineering archive / İki dilli mühendislik arşivi](archive/development/INDEX.md)
+- Retired Pico/Python/native C sources are historical only; not active build or deployment targets.

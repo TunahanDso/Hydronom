@@ -67,6 +67,7 @@ app.MapGet("/", () => Results.Ok(new
 }));
 
 app.MapStatusEndpoints();
+app.MapRuntimeStatusV1();
 app.MapSnapshotEndpoints();
 app.MapRuntimeOpsEndpoints();
 app.MapWebSocketEndpoints();

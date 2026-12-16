@@ -1,17 +1,31 @@
-# Hydronom System Architecture (active direction)
+# Hydronom system architecture / Sistem mimarisi
 
-Hydronom is a platform-neutral autonomy architecture. Runtime (C#/.NET) owns sensor fusion, world model, mission, decision, control and simulation; HydRust (Rust) is the portable embedded layer. Hydronom Ops and gateway observe and supervise. Vehicle-specific geometry and capabilities remain profile based.
+Hydronom is a platform-neutral civilian autonomy stack. Implemented components are distinguished from design targets.
 
 ```text
-Sensor adapters / simulation
-        ↓
-Hydronom C# Runtime (fusion → world → mission → decision → limiter)
-        ↕  versioned transport contract (HR/1 foundation)
-HydRust no_std core + target-specific RTOS/device adapter
-        ↓  [future verified hardware/output layer]
-Physical world
+Studio (Windows / Linux)      Existing Ops / GroundStation
+       | read-only v1 status             |
+       +---------- Gateway --------------+
+                         |
+Hydronom Runtime (.NET)  |   fusion, world, mission, decision, control, simulation
+                         |
+            HR/1 shared codec (foundation; live transport pending)
+                         |
+HydRust (Rust no_std)        embedded supervision foundation
+                         |
+       Target-specific Rust device/RTOS adapters (not implemented)
+                         |
+                 Physical sensors and outputs
 ```
 
-Jetson AGX Orin 64GB on D315-1 is the reference, not a dependency. Jetson Linux runs the upper-level system; the FreeRTOS-based SPE is a candidate embedded execution target. Alternate targets require adapters. No physical I/O is implemented by the new shared core yet. Current legacy generic C# sensor/serial interfaces remain; archived Pico and Python targets are excluded and disabled. Serial output is opt-in. HR/1 is not backward compatible with retired Pico or the generic legacy COBS interface.
+## Ownership rules / Sorumluluklar
 
-See [HydRust](hydrust/README.md), [reference target and verification gates](hydrust/docs/reference-d315.md), [HR/1](hydrust/docs/hr1.md), and [engineering archive](archive/README.md). The preceding architecture document is preserved under archive/legacy/docs/ARCHITECTURE.md.
+- HydRust: future physical I/O, embedded watchdogs, deterministic timing and device safety; hardware-specific code belongs in Rust target adapters. No C, Python or Pico production targets.
+- Hydronom Runtime: high-level autonomy and simulated inputs; no new direct GPIO/PWM/native sensor control. Existing generic host transport is audited separately.
+- Contracts: versioned data only, no dependencies on UI or Gateway.
+- Gateway: state observations and compatibility APIs. Studio: presentation and supervision; initial release is strictly read-only.
+- D315-1 / Jetson AGX Orin 64 GB is a reference only. Linux and SPE/FreeRTOS remain separate execution domains; board BSP and IVC must be verified before live operation.
+
+Studio'nun gerçek Gateway verisi olmayan bir değer göstermesi yasaktır. Fiziksel I/O HydRust'ta olacak; gerçek cihaz bağdaştırıcıları henüz uygulanmadı. Mevcut sentetik ve fiziksel yolların ayrımı sonraki kabul adımıdır. Yeni işlev ancak çalışan kod ve testle aktif ağaca girer.
+
+See [HydRust](hydrust/README.md), [reference target](hydrust/docs/reference-d315.md), [HR/1](hydrust/docs/hr1.md), [Studio](src/Hydronom.Studio/README.md), and [development archive](archive/development/INDEX.md).

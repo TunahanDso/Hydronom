@@ -24,8 +24,6 @@ partial class Program
         var config = BuildRuntimeConfiguration();
         ConfigureRuntimeCulture();
 
-        NativeSensors.TryInit();
-
         var runtime = ReadRuntimeOptions(config);
         var physics = ReadPhysicsOptions(config);
         var world = await ReadScenarioAwareWorldOptionsAsync(
@@ -54,8 +52,7 @@ partial class Program
 
         // Python sensor hub retired: do not launch archived code.
         if (ReadBool(config, "Python:AutoStart", false))
-            throw new InvalidOperationException("Python sensor hub is archived. Use the C# sensor runtime.");
-        Process? pythonProc = null; // Kept until the legacy shutdown signature is retired.
+            throw new InvalidOperationException("Python sensor hub is archived. Use the active Hydronom sensor runtime.");
 
         var analysisImpl = CreateAnalysisModule(config);
         IAnalysisModule analysis = analysisImpl;
@@ -893,16 +890,6 @@ partial class Program
                     cts.Token
                 );
 
-                if (runtime.EnableNativeTick)
-                {
-                    NativeSensors.TickIfAvailable(
-                        currentDtSeconds,
-                        state,
-                        lastLimitedCommand.Throttle01,
-                        lastLimitedCommand.RudderNeg1To1
-                    );
-                }
-
                 if (twinPublisher is not null)
                 {
                     try
@@ -974,7 +961,7 @@ partial class Program
                 await runtimeTelemetryRuntime.DisposeAsync();
             }
 
-            await ShutdownRuntimeAsync(frameSource, pythonProc, actuatorManager);
+            await ShutdownRuntimeAsync(frameSource, actuatorManager);
         }
     }
 

@@ -1,0 +1,54 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Hydronom.Studio.MainWindow" Title="Hydronom Studio"
+        Width="900" Height="640" MinWidth="640" MinHeight="540"
+        Background="#101820" Foreground="#E7EDF3">
+  <Window.Styles>
+    <Style Selector="TextBlock.label">
+      <Setter Property="Foreground" Value="#9BAFBE"/>
+      <Setter Property="FontSize" Value="13"/>
+    </Style>
+    <Style Selector="TextBlock.value">
+      <Setter Property="FontSize" Value="19"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style Selector="Border.panel">
+      <Setter Property="Background" Value="#1A2631"/>
+      <Setter Property="BorderBrush" Value="#30424F"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="Padding" Value="18"/>
+    </Style>
+  </Window.Styles>
+  <ScrollViewer>
+    <StackPanel Margin="30" Spacing="18">
+      <TextBlock Text="HYDRONOM" Foreground="#F1A052" FontWeight="Bold" FontSize="15"/>
+      <TextBlock Text="Studio" FontSize="36" FontWeight="SemiBold"/>
+      <Border Classes="panel">
+        <StackPanel Spacing="12">
+          <TextBlock Text="Gateway connection" FontSize="18" FontWeight="SemiBold"/>
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+            <TextBox x:Name="GatewayAddress" Text="http://127.0.0.1:5186" Watermark="Gateway origin"/>
+            <Button x:Name="ConnectButton" Grid.Column="1" Click="ConnectClicked"
+                    Background="#E68A42" Foreground="#101820" Content="Monitor"/>
+            <Button x:Name="StopButton" Grid.Column="2" Click="StopClicked" IsEnabled="False" Content="Stop"/>
+          </Grid>
+          <TextBlock x:Name="ConnectionStatus" Text="Not monitoring" FontWeight="SemiBold" TextWrapping="Wrap"/>
+          <TextBlock Text="Local Gateway · read-only · refresh every second after a response" Classes="label" TextWrapping="Wrap"/>
+        </StackPanel>
+      </Border>
+      <TextBlock Text="Runtime observations" FontSize="21" FontWeight="SemiBold"/>
+      <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="12">
+        <Border Classes="panel"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Runtime link"/><TextBlock x:Name="RuntimeLink" Classes="value" Text="—"/></StackPanel></Border>
+        <Border Classes="panel" Grid.Column="1"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Messages received"/><TextBlock x:Name="Messages" Classes="value" Text="—"/></StackPanel></Border>
+        <Border Classes="panel" Grid.Row="1"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Reported vehicle"/><TextBlock x:Name="Vehicle" Classes="value" Text="—"/></StackPanel></Border>
+        <Border Classes="panel" Grid.Row="1" Grid.Column="1"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Runtime sensor summary"/><TextBlock x:Name="Sensor" Classes="value" Text="—"/></StackPanel></Border>
+        <Border Classes="panel" Grid.Row="2"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Last runtime message (UTC)"/><TextBlock x:Name="Ingress" Classes="value" Text="—"/></StackPanel></Border>
+        <Border Classes="panel" Grid.Row="2" Grid.Column="1"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Last vehicle telemetry (UTC)"/><TextBlock x:Name="Telemetry" Classes="value" Text="—"/></StackPanel></Border>
+      </Grid>
+      <TextBlock x:Name="Observed" Classes="label" Text="No Gateway observation."/>
+      <TextBlock Classes="label" TextWrapping="Wrap" Text="Observations older than 5 seconds are stale. This screen does not authorize physical outputs or establish hardware safety."/>
+    </StackPanel>
+  </ScrollViewer>
+</Window>

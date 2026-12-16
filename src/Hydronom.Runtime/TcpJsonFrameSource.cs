@@ -31,7 +31,6 @@ public sealed class TcpJsonFrameSource : IFrameSource, IExternalPoseProvider, IA
     // ----------------------------------------------------------------
     // true  -> Her sensÃ¶r iÃ§in detaylÄ± [CAP] satÄ±rlarÄ±
     // false -> Tek satÄ±r Ã¶zet [CAP]
-    private const bool VerboseCapabilityLogging = false;
 
     // Ã–zet [PY] satÄ±rlarÄ± arasÄ±nda minimum sÃ¼re
     private static readonly TimeSpan SummaryLogInterval = TimeSpan.FromSeconds(1);
@@ -354,53 +353,25 @@ public sealed class TcpJsonFrameSource : IFrameSource, IExternalPoseProvider, IA
         {
             int count = sensors?.Count ?? 0;
 
-            if (!VerboseCapabilityLogging)
-            {
-                int simCount = 0;
-                int realCount = 0;
+            int simCount = 0;
+            int realCount = 0;
 
-                if (sensors is not null)
+            if (sensors is not null)
+            {
+                foreach (var s in sensors)
                 {
-                    foreach (var s in sensors)
+                    if (s.Simulate.HasValue)
                     {
-                        if (s.Simulate.HasValue)
-                        {
-                            if (s.Simulate.Value) simCount++;
-                            else realCount++;
-                        }
+                        if (s.Simulate.Value) simCount++;
+                        else realCount++;
                     }
                 }
-
-                Console.WriteLine(
-                    $"[CAP] prefer_external_state={PreferExternal} sensors={count} " +
-                    $"sim={simCount} real={realCount}"
-                );
-                return;
             }
 
-            if (sensors is null || sensors.Count == 0)
-            {
-                Console.WriteLine($"[CAP] prefer_external_state={PreferExternal} (sensors: none)");
-                return;
-            }
-
-            Console.WriteLine($"[CAP] prefer_external_state={PreferExternal} sensors={sensors.Count}");
-
-            foreach (var s in sensors)
-            {
-                var name = s.Name ?? "?";
-                var type = s.Type ?? "?";
-                var backend = s.Backend ?? "?";
-                var fid = s.FrameId ?? "?";
-                var rate = s.RateHz.HasValue ? $"{s.RateHz:0.#}Hz" : "-";
-                var simMode = s.Simulate.HasValue ? (s.Simulate.Value ? "sim" : "real") : "?";
-                var simSource = s.SimSource ?? "?";
-
-                Console.WriteLine(
-                    $"[CAP]  - {name} type={type} backend={backend} frame={fid} " +
-                    $"rate={rate} mode={simMode} sim_source={simSource}"
-                );
-            }
+            Console.WriteLine(
+                $"[CAP] prefer_external_state={PreferExternal} sensors={count} " +
+                $"sim={simCount} real={realCount}"
+            );
         }
         catch
         {

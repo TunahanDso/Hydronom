@@ -1,0 +1,52 @@
+name: Foundation and Studio
+on:
+  push:
+    branches: [main, 'development/hydrust-*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  foundation:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Repository guard
+        shell: pwsh
+        run: ./scripts/check-repository.ps1
+      - name: Build Runtime
+        run: dotnet build src/Hydronom.Runtime/Hydronom.Runtime.csproj -c Release
+      - name: Build GroundStation
+        run: dotnet build src/Hydronom.GroundStation/Hydronom.GroundStation.csproj -c Release
+      - name: Build Studio
+        run: dotnet build src/Hydronom.Studio/Hydronom.Studio.csproj -c Release
+      - name: Build Gateway and contract tests
+        run: dotnet build tests/Hydronom.Studio.ContractSmokeTest/Hydronom.Studio.ContractSmokeTest.csproj -c Release
+      - name: Live Gateway contract and failure cases
+        shell: pwsh
+        run: |
+          $gateway = Join-Path $PWD 'src/HydronomOps.Gateway/bin/Release/net8.0/HydronomOps.Gateway.dll'
+          $process = Start-Process dotnet -ArgumentList @($gateway, '--urls', 'http://127.0.0.1:5186') -PassThru
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 30; $i++) {
+              try {
+                Invoke-RestMethod 'http://127.0.0.1:5186/api/v1/runtime/status' -TimeoutSec 2 | Out-Null
+                $ready = $true
+                break
+              } catch { Start-Sleep -Seconds 1 }
+              if ($process.HasExited) { throw 'Gateway exited early' }
+            }
+            if (-not $ready) { throw 'Gateway endpoint unavailable' }
+            dotnet run --no-build -c Release --project tests/Hydronom.Studio.ContractSmokeTest -- http://127.0.0.1:5186
+            if ($LASTEXITCODE -ne 0) { throw 'Studio contract test failed' }
+          } finally {
+            if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+          }
