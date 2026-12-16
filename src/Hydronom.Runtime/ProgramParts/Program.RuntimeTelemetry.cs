@@ -196,8 +196,10 @@ partial class Program
 
         var sensorRuntime = new SensorRuntimeBuilder(registry).Build(sensorOptions);
 
-        var policy = StateAuthorityPolicy.CSharpPrimary with
+        // This diagnostic estimator reads simulated sensors, not physical observations.
+        var policy = StateAuthorityPolicy.Simulation with
         {
+            AllowPhysicsTruthAsAuthorityInSimulation = false,
             MaxStateAgeMs = ReadDouble(config, "Runtime:TelemetrySummary:StateAuthority:MaxStateAgeMs", 2_000.0),
 
             /*
@@ -213,7 +215,7 @@ partial class Program
         };
 
         var authority = new StateAuthorityManager(policy);
-        var stateStore = new VehicleStateStore(vehicleId, StateAuthorityMode.CSharpPrimary);
+        var stateStore = new VehicleStateStore(vehicleId, StateAuthorityMode.Simulation);
         var statePipeline = new StateUpdatePipeline(authority, stateStore);
         var stateTelemetryBridge = new StateTelemetryBridge();
 

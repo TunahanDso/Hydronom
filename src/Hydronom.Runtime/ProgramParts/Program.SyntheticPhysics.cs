@@ -28,6 +28,7 @@ partial class Program
         ref LoopRuntimeState loopState)
     {
         bool shouldIntegrateSyntheticState =
+            runtime.SimMode &&
             runtime.UseSyntheticStateWhenNoExternal &&
             !externalApplied;
 
