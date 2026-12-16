@@ -147,10 +147,10 @@ Bu bölüm tek yetkili geliştirme kontrol listemizdir. İş kimlikleri ve kabul
 ### M01 — Mimari ve sorumluluk denetimi | 🟠 Yapılıyor
 
 - [x] **M01.01** Aşamaları, iş kimliklerini, bağımlılıkları, kabul kapılarını ve değişiklik kayıt düzenini README'de tanımla ([0006](archive/development/0006-2026-12-16-roadmap.md)).
-- [ ] 🟠 **M01.02 — ŞİMDİKİ İŞ:** Aktif kaynak ağacının modül envanterini çıkar; Core, Runtime, AI, GroundStation, Gateway, ControlApp, Studio ve HydRust için gerçek sorumluluk/çağrı yönlerini belgeleyen denetimi başlat. Bu kayıt ile kapsam tanımlanmıştır; ayrıntılı kaynak incelemesi henüz yapılacaktır.
-- [ ] **M01.03** Çözüm ve proje referanslarını, bağımlılık sürümlerini, döngüleri ve ters katman bağımlılıklarını çıkar; gereksiz/kopya projeleri kanıtla.
-- [ ] **M01.04** Runtime'ın mevcut başlangıç/kapanış, sensör, karar, limiter, aktüatör ve simülasyon yollarını uçtan uca denetle.
-- [ ] **M01.05** Gömülüye ait olup C# içinde kalan düşük seviyeli fiziksel sorumlulukları belirle; yalnızca güvenli geçiş planıyla taşı veya emekliye ayır.
+- [x] **M01.02** Aktif kaynak ağacının modül envanterini ve hedefli sahiplik denetimini çıkar ([0007](archive/development/0007-2026-12-16-module-audit.md)); tam algoritma doğrulaması M01.04–M01.08'de.
+- [x] **M01.03** 43 proje referansını, sürümleri, döngü ve çözüm üyeliğini çıkar; 6 eksik projeyi ekle ve üyelik denetimini kur ([0007](archive/development/0007-2026-12-16-module-audit.md), [0008](archive/development/0008-2026-12-16-legacy-boundary-cleanup.md)).
+- [ ] 🟠 **M01.04 — ŞİMDİKİ İŞ:** Runtime'ın mevcut başlangıç/kapanış, sensör, karar, limiter, aktüatör ve simülasyon yollarını uçtan uca denetle.
+- [ ] 🟠 **M01.05** Gömülüye ait olup C# içinde kalan düşük seviyeli fiziksel sorumlulukları belirle; yalnızca güvenli geçiş planıyla taşı veya emekliye ayır.
 - [ ] **M01.06** Ulaşılmayan, mükerrer, geçici, sahte ve kullanılmayan kodları test/çağrı kanıtıyla ayır; çalışan yolu doğrulanmış alternatif olmadan kaldırma.
 - [ ] **M01.07** Konfigürasyon, araç profili, varsayılan değer ve simülasyon başlangıç koşullarını denetle.
 - [ ] **M01.08** Tam çözümü ve dışarıda kalan aktif projeleri Windows/Linux'ta derle; eski smoke testleri envanterle, çalıştır ve her sonucunu kaydet.
@@ -265,8 +265,8 @@ Bu bölüm tek yetkili geliştirme kontrol listemizdir. İş kimlikleri ve kabul
 
 ## Bir sonraki güncelleme nasıl ilerleyecek?
 
-1. **M01.02** envanter ve mimari sahiplik denetimini tamamla.
-2. **M01.03–M01.05** bağımlılıkları, gerçek Runtime akışını ve gömülü sınırını kanıtla.
+1. **M01.04–M01.05** gerçek Runtime akışını ve kalan gömülü sınırını denetle; envanter ve 43 proje grafiği tamamlandı.
+2. **M01.06–M01.08** kalan kod/konfigürasyon borçlarını ve test sonuçlarını kaydet.
 3. Açık bulguları önceliklendir; küçük ve geri alınabilir değişiklikler tasarla.
 4. İlgili otomatik testleri ekle ve tam kabul testini çalıştır.
 5. README'de yalnızca kabul edilen işlerin kutusunu işaretle. Bir sonraki işe geçildiğini gerçek durumuyla belirt.
@@ -324,6 +324,8 @@ Her tutarlı güncelleme grubu, kaynak değişikliğiyle beraber [iki dilli geli
 | [0004](archive/development/0004-2026-12-16-guard-finding.md) | Kalite denetiminin yakaladığı tarihsel karar modülü |
 | [0005](archive/development/0005-2026-12-16-foundation-acceptance.md) | Windows/Linux, HydRust kabulü ve main birleşimi |
 | [0006](archive/development/0006-2026-12-16-roadmap.md) | README ve kimliklendirilmiş aşamalı yol haritası |
+| [0007](archive/development/0007-2026-12-16-module-audit.md) | Modül envanteri ve proje grafiği |
+| [0008](archive/development/0008-2026-12-16-legacy-boundary-cleanup.md) | Eski fiziksel/Python yollarını kaldırma ve tam çözüm CI |
 
 Her rapor: **tarih ve temel commit · neden · alternatifler · değişen dosyalar · mimari etkiler · kesin test komutları ve sonuçları · çalıştırılmayan kontroller · risk · geri dönüş · kabul edilen görevler · sonraki görev.**
 
@@ -339,7 +341,7 @@ Hydronom is an independent civilian, platform-neutral autonomy research stack. C
 
 **Accepted (M00):** structural cleanup, no_std Rust foundation, bounded HR/1 codec and link supervision, cross-language contract smoke test, read-only Studio/Gateway status, Windows/Linux Release builds and live local HTTP checks. No physical board, firmware, HIL, graphical desktop session or certification is claimed.
 
-**Current (M01):** roadmap established; audit of active modules, dependency graph, actual Runtime paths, ownership and test inventory is next. **Upcoming:** shared contracts and simulation/physical separation (M02); portable HydRust host and target adapters (M03); authorization and safety gates (M04); sensing and estimation (M05); digital twin, missions and control (M06); Studio operations (M07); hardware/HIL and portability (M08); fleet/AI and deployment maturity (M09).
+**Current (M01):** module inventory and declared project graph recorded; retired device-specific serial and Python ingress removed; remaining Runtime ownership and regression audit is next. **Upcoming:** shared contracts and simulation/physical separation (M02); portable HydRust host and target adapters (M03); authorization and safety gates (M04); sensing and estimation (M05); digital twin, missions and control (M06); Studio operations (M07); hardware/HIL and portability (M08); fleet/AI and deployment maturity (M09).
 
 The Turkish checklist above is the single canonical backlog: task IDs, milestone dependencies and acceptance evidence govern completion. English and Turkish development records preserve the decision, implementation, test evidence, limitations and next step of every increment. An item is never complete solely because corresponding files exist.
 

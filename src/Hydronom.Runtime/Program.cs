@@ -72,7 +72,7 @@ partial class Program
         var feedback = CreateFeedbackRecorder(config);
         var motors = CreateMotorController(config);
 
-        var actuatorSystem = CreateActuatorSystem(config, runtime, motors, activeVehicleContext);
+        var actuatorSystem = CreateActuatorSystem(config, motors, activeVehicleContext);
         var actuatorManager = actuatorSystem.Manager;
         var actuatorBus = actuatorSystem.Bus;
 
@@ -204,7 +204,6 @@ partial class Program
             cmdPort,
             tasks,
             tuner,
-            actuatorManager,
             ai: aiGateway,
             scenarioController: runtimeScenarioController
         );

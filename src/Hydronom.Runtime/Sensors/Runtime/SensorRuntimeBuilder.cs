@@ -11,7 +11,7 @@ namespace Hydronom.Runtime.Sensors.Runtime;
 /// - SensorRuntimeOptions'a bakmak
 /// - Doğru runtime modunu seçmek
 /// - CSharpPrimary modunda registry üzerinden backend'leri oluşturmak
-/// - PythonBackup ve Disabled modlarını ayrı tutmak
+/// - Unsupported modes are rejected explicitly.
 ///
 /// Bu sınıf sensör okumaz.
 /// Sadece runtime nesnesini kurar.
@@ -39,10 +39,8 @@ public sealed class SensorRuntimeBuilder
         return safeOptions.Mode switch
         {
             SensorRuntimeMode.CSharpPrimary => BuildCSharpPrimary(safeOptions),
-            SensorRuntimeMode.CompareOnly => BuildCSharpPrimary(safeOptions),
-            SensorRuntimeMode.PythonBackup => BuildPythonBackup(safeOptions),
             SensorRuntimeMode.Disabled => BuildDisabled(),
-            _ => BuildCSharpPrimary(safeOptions)
+            _ => throw new NotSupportedException($"Sensor runtime mode {safeOptions.Mode} is not implemented.")
         };
     }
 
@@ -66,18 +64,6 @@ public sealed class SensorRuntimeBuilder
         }
 
         return runtime;
-    }
-
-    /// <summary>
-    /// Python backup runtime kurar.
-    ///
-    /// PythonBackup is retained only as a rejected legacy configuration value.
-    /// </summary>
-    public ISensorRuntime BuildPythonBackup(SensorRuntimeOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-
-        throw new NotSupportedException("PythonBackup is archived; select CSharpPrimary or Disabled.");
     }
 
     /// <summary>

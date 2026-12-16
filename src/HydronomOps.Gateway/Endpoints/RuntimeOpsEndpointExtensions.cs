@@ -50,7 +50,6 @@ public static class RuntimeOpsEndpointExtensions
             HasCriticalIssue = hasCritical,
             HasWarnings = hasWarnings,
             RuntimeConnected = state.RuntimeConnected,
-            PythonConnected = state.PythonConnected,
             WebSocketClientCount = state.WebSocketClientCount,
             TotalMessagesReceived = state.TotalMessagesReceived,
             TotalMessagesBroadcast = state.TotalMessagesBroadcast,
@@ -107,7 +106,6 @@ public static class RuntimeOpsEndpointExtensions
             HasWarnings = hasWarnings,
 
             RuntimeConnected = state.RuntimeConnected,
-            PythonConnected = state.PythonConnected,
             WebSocketClientCount = state.WebSocketClientCount,
             IngressMessageCount = state.TotalMessagesReceived,
             BroadcastMessageCount = state.TotalMessagesBroadcast,

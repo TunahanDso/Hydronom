@@ -106,111 +106,31 @@ partial class Program
         var type = ReadString(config, "MotorController:Type", "Mock");
 
         if (!type.Equals("Mock", StringComparison.OrdinalIgnoreCase))
-            Console.WriteLine($"[CFG] MotorController:Type={type} desteklenmiyor, MockMotorController kullanılacak.");
+            throw new NotSupportedException($"MotorController type {type} is not implemented; only the host simulation model is available.");
 
         Console.WriteLine("[CFG] MotorController → MockMotorController");
         return new MockMotorController();
     }
 
     /// <summary>
-    /// ActuatorManager ve ActuatorBus oluşturur.
-    ///
-    /// Kritik güvenlik kuralı:
-    /// - DevMode=true ise fiziksel serial çıkışı HER ZAMAN kapalıdır.
-    /// - SimMode / Hybrid / Twin serial kararına karışmaz.
-    /// - Gerçek kalibrasyon veya twin ile gerçek araç çalıştırmak için DevMode=false olmalıdır.
-    /// - Actuator:Serial:ForceEnabled, DevMode kilidini delemez.
+    /// Builds the host-side allocation model. Physical output belongs to HydRust.
+    /// Reject old requested serial settings rather than silently ignoring them.
     /// </summary>
     private static (ActuatorManager Manager, ActuatorBus Bus) CreateActuatorSystem(
         IConfiguration config,
-        RuntimeOptions runtime,
         IMotorController motors,
         ActiveVehicleContext? activeVehicleContext)
     {
-        var configuredSerialPortName = config["Actuator:Serial:Port"];
-        var serialPortName = string.IsNullOrWhiteSpace(configuredSerialPortName)
-            ? null
-            : configuredSerialPortName.Trim();
-
-        var serialBaud = ReadInt(config, "Actuator:Serial:Baud", 115200);
-
-        bool serialEnabled =
-            ReadBool(config, "Actuator:Serial:Enabled", false);
-
-        bool forceEnableSerialRequested =
-            ReadBool(config, "Actuator:Serial:ForceEnabled", false);
-
-        bool devModeSerialLock =
-            runtime.DevMode;
-
-        bool forceEnableSerialEffective =
-            !devModeSerialLock &&
-            forceEnableSerialRequested;
-
-        bool serialRequested =
-            serialEnabled ||
-            forceEnableSerialEffective;
-
-        string serialDecisionReason;
-
-        if (devModeSerialLock)
-        {
-            serialPortName = null;
-            serialDecisionReason = forceEnableSerialRequested
-                ? "disabled:DevMode=true; ForceEnabled ignored"
-                : "disabled:DevMode=true";
-        }
-        else if (!serialRequested)
-        {
-            serialPortName = null;
-            serialDecisionReason = "disabled:Actuator:Serial:Enabled=false";
-        }
-        else if (serialPortName is null)
-        {
-            serialDecisionReason = "disabled:port-not-configured";
-        }
-        else if (forceEnableSerialEffective)
-        {
-            serialDecisionReason = "enabled:ForceEnabled=true";
-        }
-        else
-        {
-            serialDecisionReason = "enabled:SerialEnabled=true";
-        }
-
-        Console.WriteLine(
-            $"[CFG] Actuator Serial → {(serialPortName ?? "<disabled>")} @ {serialBaud} | " +
-            $"Reason={serialDecisionReason} | " +
-            $"DevMode={runtime.DevMode} SimMode={runtime.SimMode} " +
-            $"SerialEnabled={serialEnabled} ForceEnabled={forceEnableSerialRequested}"
-        );
-
-        if (runtime.DevMode && forceEnableSerialRequested)
-        {
-            Console.WriteLine(
-                "[CFG] Actuator Serial Guard → Actuator:Serial:ForceEnabled=true yok sayıldı; " +
-                "DevMode fiziksel serial çıkışını mutlak kapatır."
-            );
-        }
-
-        if (!runtime.DevMode &&
-            serialPortName is not null &&
-            serialPortName.StartsWith("/dev/", StringComparison.OrdinalIgnoreCase) &&
-            OperatingSystem.IsWindows())
-        {
-            Console.WriteLine(
-                $"[CFG] Actuator Serial Warning → Windows üzerinde Linux port adı görünüyor: {serialPortName}. " +
-                "Gerçek Windows donanım testinde COMx kullanılmalı."
-            );
-        }
+        if (ReadBool(config, "Actuator:Serial:Enabled", false) ||
+            ReadBool(config, "Actuator:Serial:ForceEnabled", false) ||
+            !string.IsNullOrWhiteSpace(config["Actuator:Serial:Port"]))
+            throw new InvalidOperationException("Direct Runtime actuator serial output is retired; HydRust physical I/O is not enabled.");
 
         var thrusterDescs = LoadThrusterDescriptions(config, activeVehicleContext);
-        var actuatorManager = new ActuatorManager(thrusterDescs, motors, serialPortName, serialBaud);
+        var actuatorManager = new ActuatorManager(thrusterDescs, motors);
         var actuatorBus = new ActuatorBus(new IActuator[] { actuatorManager });
 
-        Console.WriteLine($"[CFG] Actuator Authority → {actuatorManager.AuthorityProfile}");
-        Console.WriteLine($"[CFG] Vehicle Capability → {actuatorManager.CapabilitySummary}");
-
+        Console.WriteLine("[CFG] Actuator allocation is host-side; no physical output transport.");
         return (actuatorManager, actuatorBus);
     }
 
@@ -315,48 +235,25 @@ partial class Program
         return toolRegistry;
     }
 
-    /// <summary>
-    /// AI client oluşturur.
-    /// Config'e göre LLaMA veya fake client seçer.
-    /// </summary>
-    private static IAiClient CreateAiClient(IConfiguration config)
+    /// <summary>Explicit AI suggestion provider; never substitute a fake provider at runtime.</summary>
+    private static AiGateway? CreateAiGateway(IConfiguration config)
     {
-        var aiProvider = (config["AI:Provider"] ?? "fake").Trim();
-        var llamaEndpoint = config["AI:Llama:Endpoint"] ?? config["AI:Endpoint"];
-
-        if (aiProvider.Equals("llama", StringComparison.OrdinalIgnoreCase))
+        var provider = (config["AI:Provider"] ?? "disabled").Trim();
+        if (provider.Equals("disabled", StringComparison.OrdinalIgnoreCase))
         {
-            if (string.IsNullOrWhiteSpace(llamaEndpoint))
-            {
-                Console.WriteLine("[AI] UYARI: AI:Provider=llama seçilmiş ama endpoint boş. FakeAiClient fallback kullanılacak.");
-                return new FakeAiClient();
-            }
-
-            var timeoutSeconds = ReadInt(config, "AI:Llama:TimeoutSeconds", 45);
-            if (timeoutSeconds < 5)
-                timeoutSeconds = 5;
-
-            var httpClient = new HttpClient
-            {
-                Timeout = TimeSpan.FromSeconds(timeoutSeconds)
-            };
-
-            Console.WriteLine($"[AI] Provider=LLaMA Endpoint={llamaEndpoint} Timeout={timeoutSeconds}s");
-            return new LlamaJsonClient(httpClient, llamaEndpoint);
+            Console.WriteLine("[AI] Disabled");
+            return null;
         }
 
-        Console.WriteLine("[AI] Provider=FakeAiClient");
-        return new FakeAiClient();
-    }
+        if (!provider.Equals("llama", StringComparison.OrdinalIgnoreCase))
+            throw new NotSupportedException($"AI provider {provider} is not implemented.");
 
-    /// <summary>
-    /// AI gateway oluşturur.
-    /// </summary>
-    private static AiGateway CreateAiGateway(IConfiguration config)
-    {
-        var registry = CreateToolRegistry();
-        var client = CreateAiClient(config);
+        var endpoint = config["AI:Llama:Endpoint"] ?? config["AI:Endpoint"];
+        if (string.IsNullOrWhiteSpace(endpoint))
+            throw new InvalidOperationException("AI:Llama:Endpoint is required for the llama provider.");
 
-        return new AiGateway(client, registry);
+        var timeoutSeconds = Math.Max(5, ReadInt(config, "AI:Llama:TimeoutSeconds", 45));
+        var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(timeoutSeconds) };
+        return new AiGateway(new LlamaJsonClient(httpClient, endpoint), CreateToolRegistry());
     }
 }

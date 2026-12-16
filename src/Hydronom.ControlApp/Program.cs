@@ -142,8 +142,6 @@ class Program
         Console.WriteLine("  ana fov <deg>              → analysis fov");
         Console.WriteLine("  tick <ms>                  → runtime tick");
         Console.WriteLine("  status                     → durum iste");
-        Console.WriteLine("  serial <port> [baud]       → runtime serial ayarla");
-        Console.WriteLine("  serial off                 → serial kapat");
         Console.WriteLine("  ai <goal text>             → AI suggest");
         Console.WriteLine("  help                       → yardım");
         Console.WriteLine("  exit                       → çık");
@@ -370,26 +368,6 @@ class Program
         // -----------------------------------------------------------------
         if (parts.Length == 1 && parts[0].Equals("status", StringComparison.OrdinalIgnoreCase))
             return "{\"Type\":\"GetStatus\"}";
-
-        // -----------------------------------------------------------------
-        // SERIAL
-        // -----------------------------------------------------------------
-        if (parts.Length >= 2 && parts[0].Equals("serial", StringComparison.OrdinalIgnoreCase))
-        {
-            var arg = parts[1].Trim();
-            int baud = 115200;
-            if (parts.Length >= 3) int.TryParse(parts[2], out baud);
-
-            if (arg.Equals("off", StringComparison.OrdinalIgnoreCase) ||
-                arg.Equals("none", StringComparison.OrdinalIgnoreCase) ||
-                arg.Equals("disable", StringComparison.OrdinalIgnoreCase))
-            {
-                return $"{{\"Type\":\"SetSerial\",\"Port\":null,\"Baud\":{baud}}}";
-            }
-
-            var portEscaped = arg.Replace("\\", "\\\\").Replace("\"", "\\\"");
-            return $"{{\"Type\":\"SetSerial\",\"Port\":\"{portEscaped}\",\"Baud\":{baud}}}";
-        }
 
         // -----------------------------------------------------------------
         // AI

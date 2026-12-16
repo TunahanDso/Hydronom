@@ -30,7 +30,6 @@ public static class SnapshotEndpointExtensions
                 lastError = state.LastError,
 
                 runtimeConnected = state.RuntimeConnected,
-                pythonConnected = state.PythonConnected,
                 webSocketClientCount = state.WebSocketClientCount,
                 totalMessagesReceived = state.TotalMessagesReceived,
                 totalMessagesBroadcast = state.TotalMessagesBroadcast,

@@ -13,4 +13,7 @@
 
 | [0006](0006-2026-12-16-roadmap.md) | 2026-12-16 | Canonical README, milestone IDs, acceptance gates / Yol haritası ve kabul kapıları | Documentation only / Belge güncellemesi |
 
+| [0007](0007-2026-12-16-module-audit.md) | 2026-12-16 | Module inventory and declared graph / Envanter ve proje grafiği | Static audit / Statik inceleme |
+| [0008](0008-2026-12-16-legacy-boundary-cleanup.md) | 2026-12-16 | Legacy output and Python ingress retirement / Eski çıktı ve Python giriş emekliliği | CI pending / CI bekleniyor |
+
 New entries must accompany code updates (see [archive rules](../README.md)).

@@ -101,7 +101,6 @@ export interface GatewayVehicleTelemetryDto {
 export interface VehicleConnectionInfo {
   runtimeConnected: boolean;
   gatewayConnected: boolean;
-  pythonConnected: boolean;
   twinActive: boolean;
 }
 
@@ -437,7 +436,6 @@ export const mapGatewayVehicleTelemetryToVehicleTelemetry = (
     connections: {
       runtimeConnected: true,
       gatewayConnected: true,
-      pythonConnected: false,
       twinActive: true
     },
 
@@ -515,7 +513,6 @@ export const createEmptyVehicleTelemetry = (
   connections: {
     runtimeConnected: false,
     gatewayConnected: false,
-    pythonConnected: false,
     twinActive: false
   },
 

@@ -18,7 +18,6 @@ public sealed class GatewayRuntimeTelemetrySummaryDto
 
     public bool RuntimeConnected { get; set; }
 
-    public bool PythonConnected { get; set; }
 
     public int WebSocketClientCount { get; set; }
 

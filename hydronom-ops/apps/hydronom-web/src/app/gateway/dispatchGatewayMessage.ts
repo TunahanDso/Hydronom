@@ -944,7 +944,6 @@ function mapRuntimeSummaryToVehicleTelemetry(
     connections: {
       runtimeConnected: payload.runtimeConnected ?? false,
       gatewayConnected: true,
-      pythonConnected: payload.pythonConnected ?? false,
       twinActive: false
     },
 

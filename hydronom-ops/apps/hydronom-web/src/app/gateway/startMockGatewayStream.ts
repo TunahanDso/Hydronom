@@ -220,7 +220,6 @@ export function startMockGatewayStream() {
           connections: {
             runtimeConnected: true,
             gatewayConnected: true,
-            pythonConnected: true,
             twinActive: true
           },
 

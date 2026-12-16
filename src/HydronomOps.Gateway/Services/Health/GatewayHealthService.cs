@@ -48,7 +48,6 @@ public sealed class GatewayHealthService : IGatewayHealthService
             service = "HydronomOps.Gateway",
             vehicleId = state.VehicleId,
             runtimeConnected = state.RuntimeConnected,
-            pythonConnected = state.PythonConnected,
             webSocketClientCount = state.WebSocketClientCount,
             totalMessagesReceived = state.TotalMessagesReceived,
             totalMessagesBroadcast = state.TotalMessagesBroadcast,

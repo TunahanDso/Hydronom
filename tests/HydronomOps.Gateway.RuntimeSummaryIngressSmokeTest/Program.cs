@@ -14,6 +14,13 @@ var mapper = new RuntimeToGatewayMapper(clock);
 var parser = new RuntimeFrameParser(stateStore, mapper);
 var projection = new GatewayRuntimeOpsProjectionService();
 
+// Retired and unknown frames must not fabricate a connected Runtime or vehicle.
+foreach (var type in new[] { "FusedState", "ExternalState", "Sample", "Health", "Event", "Capability", "Unknown", "StreamSubscribe" })
+    parser.ProcessLine(JsonSerializer.Serialize(new { type }));
+var before = stateStore.GetCurrent();
+Require(!before.RuntimeConnected && before.TotalMessagesReceived == 0 && before.VehicleTelemetry is null,
+    "Retired/unknown frames must not create runtime observations.");
+
 var timestampUtc = DateTime.UtcNow;
 
 var runtimeSummary = new
@@ -61,7 +68,6 @@ var state = stateStore.GetCurrent();
 Console.WriteLine("[2] Gateway state after parser");
 Console.WriteLine($"VehicleId              : {state.VehicleTelemetry?.VehicleId}");
 Console.WriteLine($"Runtime connected      : {state.RuntimeConnected}");
-Console.WriteLine($"Python connected       : {state.PythonConnected}");
 Console.WriteLine($"Total ingress messages : {state.TotalMessagesReceived}");
 Console.WriteLine($"Has vehicle telemetry  : {state.VehicleTelemetry is not null}");
 Console.WriteLine($"Has sensor state       : {state.SensorState is not null}");
@@ -69,7 +75,6 @@ Console.WriteLine($"Has diagnostics state  : {state.DiagnosticsState is not null
 Console.WriteLine();
 
 Require(state.RuntimeConnected, "RuntimeConnected true olmalı.");
-Require(!state.PythonConnected, "RuntimeTelemetrySummary PythonConnected true yapmamalı.");
 Require(state.TotalMessagesReceived == 1, "Ingress message count 1 olmalı.");
 Require(state.VehicleTelemetry is not null, "Vehicle telemetry oluşmalı.");
 Require(state.SensorState is not null, "Sensor state oluşmalı.");
@@ -136,7 +141,6 @@ Console.WriteLine("[6] Runtime ops telemetry projection");
 Console.WriteLine($"RuntimeId           : {telemetrySummary.RuntimeId}");
 Console.WriteLine($"OverallHealth       : {telemetrySummary.OverallHealth}");
 Console.WriteLine($"RuntimeConnected    : {telemetrySummary.RuntimeConnected}");
-Console.WriteLine($"PythonConnected     : {telemetrySummary.PythonConnected}");
 Console.WriteLine($"VehicleId           : {telemetrySummary.VehicleId}");
 Console.WriteLine($"HasVehicleTelemetry : {telemetrySummary.HasVehicleTelemetry}");
 Console.WriteLine($"Pose                : X={telemetrySummary.X:F3}, Y={telemetrySummary.Y:F3}, Z={telemetrySummary.Z:F3}, Yaw={telemetrySummary.YawDeg:F3}");
@@ -146,7 +150,6 @@ Console.WriteLine();
 
 Require(telemetrySummary.OverallHealth == "Healthy", "Projection overall health Healthy olmalı.");
 Require(telemetrySummary.RuntimeConnected, "Projection runtime connected true olmalı.");
-Require(!telemetrySummary.PythonConnected, "Projection python connected false kalmalı.");
 Require(telemetrySummary.VehicleId == "RUNTIME-SUMMARY-INGRESS-001", "Projection vehicle id doğru olmalı.");
 Require(telemetrySummary.HasVehicleTelemetry, "Projection has vehicle telemetry true olmalı.");
 Require(Math.Abs(telemetrySummary.X - 18.75) < 0.001, "Projection X doğru olmalı.");

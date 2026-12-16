@@ -60,7 +60,6 @@ stateStore.SetVehicleTelemetry(vehicleTelemetry);
 stateStore.SetSensorState(sensorState);
 stateStore.SetDiagnosticsState(diagnosticsState);
 stateStore.SetRuntimeConnected(true);
-stateStore.SetPythonConnected(false);
 stateStore.SetWebSocketClientCount(3);
 
 for (var i = 0; i < 15; i++)
@@ -78,7 +77,6 @@ var state = stateStore.GetCurrent();
 Console.WriteLine("[1] Gateway state");
 Console.WriteLine($"VehicleId         : {state.VehicleId}");
 Console.WriteLine($"Runtime connected : {state.RuntimeConnected}");
-Console.WriteLine($"Python connected  : {state.PythonConnected}");
 Console.WriteLine($"WS clients        : {state.WebSocketClientCount}");
 Console.WriteLine($"Ingress count     : {state.TotalMessagesReceived}");
 Console.WriteLine($"Broadcast count   : {state.TotalMessagesBroadcast}");

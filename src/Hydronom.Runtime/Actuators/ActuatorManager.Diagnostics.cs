@@ -106,7 +106,6 @@ namespace Hydronom.Runtime.Actuators
                 }
 
                 WrenchComputed?.Invoke(Vec3.Zero, Vec3.Zero);
-                EnqueueActuatorCommandFrame();
                 EnqueueLog($"[FAILSAFE] {reason} -> all thrusters neutralized");
 
                 if (_motorController != null)
@@ -225,21 +224,8 @@ namespace Hydronom.Runtime.Actuators
             try { _watchdogTimer.Dispose(); } catch { }
             try { _cts.Cancel(); } catch { }
 
-            _txSignal.Set();
             _logSignal.Set();
-
-            try { _txThread.Join(200); } catch { }
             try { _logThread.Join(200); } catch { }
-            try { _rxThread?.Join(200); } catch { }
-
-            lock (_serialLock)
-            {
-                try { _serial?.Close(); } catch { }
-                try { _serial?.Dispose(); } catch { }
-                _serial = null;
-            }
-
-            _txSignal.Dispose();
             _logSignal.Dispose();
             _cts.Dispose();
 

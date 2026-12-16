@@ -1,7 +1,6 @@
 using Hydronom.Core.Domain;
 using Hydronom.Core.Interfaces;
 using Hydronom.Runtime.Tuning;
-using Hydronom.Runtime.Actuators;
 using Hydronom.Runtime.AI;
 using Hydronom.Runtime.Scenarios.Runtime;
 using Hydronom.Core.Domain.AI;
@@ -21,11 +20,10 @@ using System.Threading.Tasks;
 
 public class CommandServer
 {
-    private readonly string _host;
+    private readonly IPAddress _listenAddress;
     private readonly int _port;
     private readonly ITaskManager _taskManager;
     private readonly ITuningSink? _tuning;
-    private readonly ActuatorManager? _actuator;
     private readonly AiGateway? _ai;
     private readonly RuntimeScenarioController? _scenarioController;
 
@@ -66,7 +64,6 @@ public class CommandServer
         int port,
         ITaskManager taskManager,
         ITuningSink? tuning = null,
-        ActuatorManager? actuator = null,
         AiGateway? ai = null,
         RuntimeScenarioController? scenarioController = null)
     {
@@ -76,11 +73,10 @@ public class CommandServer
         if (port <= 0 || port > 65535)
             throw new ArgumentOutOfRangeException(nameof(port), "Port 1-65535 aralığında olmalıdır.");
 
-        _host = host.Trim();
+        _listenAddress = ParseLoopbackAddress(host);
         _port = port;
         _taskManager = taskManager ?? throw new ArgumentNullException(nameof(taskManager));
         _tuning = tuning;
-        _actuator = actuator;
         _ai = ai;
         _scenarioController = scenarioController;
 
@@ -92,7 +88,7 @@ public class CommandServer
 
     public async Task StartAsync(CancellationToken ct)
     {
-        var ip = ParseIpAddress(_host);
+        var ip = _listenAddress;
         _listener = new TcpListener(ip, _port);
         _listener.Start();
         Console.WriteLine($"[CMD] Listening on {ip}:{_port} ...");
@@ -531,28 +527,6 @@ public class CommandServer
                             var lineOut = JsonSerializer.Serialize(status, JsonOpts);
                             await SafeWriteAsync(writer, lineOut + "\n").ConfigureAwait(false);
                         }
-                        else if (type.Equals("SetSerial", StringComparison.OrdinalIgnoreCase))
-                        {
-                            if (_actuator is null)
-                            {
-                                await SendAckAsync(writer, false, "ActuatorManager not available on server").ConfigureAwait(false);
-                            }
-                            else
-                            {
-                                string? port = string.IsNullOrWhiteSpace(cmd.Port) ? null : cmd.Port.Trim();
-                                int baud = cmd.Baud ?? 115200;
-
-                                try
-                                {
-                                    _actuator.SetSerialPort(port, baud);
-                                    await SendAckAsync(writer, ok: true, msg: $"Serial set to {(port ?? "<disabled>")}@{baud}").ConfigureAwait(false);
-                                }
-                                catch (Exception ex)
-                                {
-                                    await SendAckAsync(writer, ok: false, msg: "SetSerial failed: " + ex.Message).ConfigureAwait(false);
-                                }
-                            }
-                        }
                         else
                         {
                             await SendAckAsync(writer, ok: false, msg: $"Unknown Type '{type}'").ConfigureAwait(false);
@@ -600,15 +574,6 @@ public class CommandServer
                 Pitch = _manualDrive.Pitch,
                 Yaw = _manualDrive.Yaw
             },
-            serial = _actuator is null
-                ? null
-                : new SerialStatusDto
-                {
-                    port = _actuator.SerialPortName,
-                    baud = _actuator.SerialBaud,
-                    isOpen = _actuator.IsSerialOpen,
-                    lastError = _actuator.LastSerialError
-                },
             scenario = _scenarioController?.GetSnapshot()
         };
     }
@@ -843,33 +808,13 @@ public class CommandServer
         return $"{value}.json";
     }
 
-    private static IPAddress ParseIpAddress(string host)
+    private static IPAddress ParseLoopbackAddress(string host)
     {
-        if (string.IsNullOrWhiteSpace(host) || host == "*" || host == "0.0.0.0")
-            return IPAddress.Any;
-
-        if (host == "::")
-            return IPAddress.IPv6Any;
-
-        if (IPAddress.TryParse(host, out var ip))
+        if (host.Trim().Equals("localhost", StringComparison.OrdinalIgnoreCase))
+            return IPAddress.Loopback;
+        if (IPAddress.TryParse(host.Trim(), out var ip) && IPAddress.IsLoopback(ip))
             return ip;
-
-        try
-        {
-            var entry = Dns.GetHostEntry(host);
-
-            foreach (var a in entry.AddressList)
-            {
-                if (a.AddressFamily == AddressFamily.InterNetwork)
-                    return a;
-            }
-
-            return entry.AddressList.First();
-        }
-        catch
-        {
-            return IPAddress.Any;
-        }
+        throw new ArgumentException("Legacy unauthenticated command listener is restricted to loopback.", nameof(host));
     }
 
     private sealed class CommandDto
@@ -881,8 +826,6 @@ public class CommandServer
         public LimiterDto? Limiter { get; set; }
         public AnalysisDto? Analysis { get; set; }
         public int? TickMs { get; set; }
-        public string? Port { get; set; }
-        public int? Baud { get; set; }
         public string? Goal { get; set; }
         public string? ScenarioPath { get; set; }
         public string? ScenarioId { get; set; }
@@ -971,16 +914,7 @@ public class CommandServer
         public int activeClientCount { get; set; }
         public bool aiEnabled { get; set; }
         public ManualDriveDto? manual { get; set; }
-        public SerialStatusDto? serial { get; set; }
         public RuntimeScenarioSnapshot? scenario { get; set; }
-    }
-
-    private sealed class SerialStatusDto
-    {
-        public string? port { get; set; }
-        public int baud { get; set; }
-        public bool isOpen { get; set; }
-        public string? lastError { get; set; }
     }
 
     private sealed class AiPlanDto

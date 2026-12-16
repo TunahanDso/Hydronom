@@ -73,22 +73,6 @@ public sealed partial class RuntimeFrameParser
 
             switch (type)
             {
-                case "FusedState":
-                    ProcessFusedState(root);
-                    break;
-
-                case "ExternalState":
-                    ProcessExternalState(root);
-                    break;
-
-                case "Sample":
-                    ProcessSample(root);
-                    break;
-
-                case "Health":
-                    ProcessHealth(root);
-                    break;
-
                 case "RuntimeTelemetrySummary":
                 case "RuntimeSummary":
                     ProcessRuntimeTelemetrySummary(root);
@@ -111,14 +95,6 @@ public sealed partial class RuntimeFrameParser
                     ProcessRuntimeWorldObjects(root);
                     break;
 
-                case "Event":
-                    ProcessEvent(root);
-                    break;
-
-                case "Capability":
-                    ProcessCapability(root);
-                    break;
-
                 case "TwinImu":
                     ProcessTwinImu(root);
                     break;
@@ -128,7 +104,6 @@ public sealed partial class RuntimeFrameParser
                     break;
 
                 case "StreamSubscribe":
-                    _stateStore.TouchRuntimeMessage("StreamSubscribe");
                     break;
 
                 default:
@@ -141,7 +116,6 @@ public sealed partial class RuntimeFrameParser
                         TimestampUtc = DateTime.UtcNow
                     });
 
-                    _stateStore.TouchRuntimeMessage(type);
                     break;
             }
         }
@@ -168,8 +142,4 @@ public sealed partial class RuntimeFrameParser
         _stateStore.TouchRuntimeMessage("RuntimeTelemetry");
     }
 
-    private void MarkPythonConnected()
-    {
-        _stateStore.SetPythonConnected(true);
-    }
 }
