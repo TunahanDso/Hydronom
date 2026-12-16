@@ -16,4 +16,6 @@
 | [0007](0007-2026-12-16-module-audit.md) | 2026-12-16 | Module inventory and declared graph / Envanter ve proje grafiği | Static audit / Statik inceleme |
 | [0008](0008-2026-12-16-legacy-boundary-cleanup.md) | 2026-12-16 | Legacy output and Python ingress retirement / Eski çıktı ve Python giriş emekliliği | CI pending / CI bekleniyor |
 
+| [0009](0009-2026-12-16-legacy-authority-cleanup.md) | 2026-12-16 | Retired sensor and state authority identifiers / Emekli sensör ve durum yetkisi | Initial build finding; retest pending / İlk derleme bulgusu; tekrar test bekleniyor |
+
 New entries must accompany code updates (see [archive rules](../README.md)).

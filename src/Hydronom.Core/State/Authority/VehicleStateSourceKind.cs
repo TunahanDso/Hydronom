@@ -16,9 +16,6 @@ namespace Hydronom.Core.State.Authority
         ReplayEstimate = 30,
 
         ExternalPose = 40,
-        ManualOverride = 50,
-
-        PythonBackup = 60,
-        PythonCompareOnly = 61
+        ManualOverride = 50
     }
 }

@@ -30,6 +30,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Sensor runtime smoke failed' }
           dotnet run --no-build -c Release --project tests/HydronomOps.Gateway.RuntimeSummaryIngressSmokeTest
           if ($LASTEXITCODE -ne 0) { throw 'Gateway ingress smoke failed' }
+          dotnet run --no-build -c Release --project tests/Hydronom.Runtime.PipelineSmokeTest
+          if ($LASTEXITCODE -ne 0) { throw 'State authority pipeline smoke failed' }
       - name: Live Gateway contract and failure cases
         shell: pwsh
         run: |

@@ -4,7 +4,6 @@ namespace Hydronom.Core.State.Authority
     /// State authority Ã§alÄ±ÅŸma modu.
     ///
     /// Normal Hydronom Ã§alÄ±ÅŸma modu CSharpPrimary olmalÄ±dÄ±r.
-    /// Python yalnÄ±zca backup veya compare/debug amacÄ±yla kullanÄ±labilir.
     /// </summary>
     public enum StateAuthorityMode
     {
@@ -12,7 +11,6 @@ namespace Hydronom.Core.State.Authority
 
         CSharpPrimary = 10,
 
-        PythonBackup = 20,
 
         CompareOnly = 30,
 

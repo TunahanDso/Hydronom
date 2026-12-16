@@ -26,7 +26,6 @@ namespace Hydronom.Core.State.Authority
 
         public bool AllowPhysicsTruthAsAuthorityInSimulation { get; init; } = true;
 
-        public bool AllowPythonBackupAuthority { get; init; } = false;
 
         public IReadOnlySet<VehicleStateSourceKind> ExplicitAllowedSources { get; init; } =
             new HashSet<VehicleStateSourceKind>
@@ -38,7 +37,7 @@ namespace Hydronom.Core.State.Authority
         public static StateAuthorityPolicy CSharpPrimary => new()
         {
             Mode = StateAuthorityMode.CSharpPrimary,
-            AllowPythonBackupAuthority = false,
+
             ExplicitAllowedSources = new HashSet<VehicleStateSourceKind>
             {
                 VehicleStateSourceKind.CSharpFusion,
