@@ -2,6 +2,7 @@
 
 | ID | Date | Change | State |
 |---|---|---|---|
-| [0001](0001-2026-12-16-hydrust-foundation.md) | 2026-12-16 | D315 reference, Rust foundation, HR/1, retire Python and Pico | Implementation / verification pending |
+| [0001](0001-2026-12-16-hydrust-foundation.md) | 2026-12-16 | D315 reference, Rust foundation, HR/1, retire Python and Pico | Implementation / CI passed; hardware pending |
+| [0002](0002-2026-12-16-ci-validation.md) | 2026-12-16 | Rust, .NET and Armv7-R CI evidence | Passed; hardware pending |
 
 New entries must accompany code updates (see [archive rules](../README.md)).

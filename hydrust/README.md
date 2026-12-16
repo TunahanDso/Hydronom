@@ -5,13 +5,13 @@ The D315-1 + Jetson AGX Orin 64GB is the reference development target, not a req
 
 | Layer | Responsibility | Status |
 |---|---|---|
-| hydrust-core | bounded HR/1 codec, monotonic link supervision, no_std | implemented, CI pending |
+| hydrust-core | bounded HR/1 codec, monotonic link supervision, no_std | implemented; host and Armv7-R CI passed |
 | host example | deterministic link timeout demonstration, no I/O | implemented |
 | Linux AArch64 adapter | device discovery, IVC transport, timestamping, diagnostics | next |
 | Cortex-R5/SPE adapter | FreeRTOS FSP integration, independent local supervision | planned, BSP validation needed |
 | Other RTOS / MCU | alternative adapters implementing identical contracts | planned |
 | Runtime (C#) | world, mission, decisions, safety limiter, vehicle profiles | existing |
-| C# HR/1 codec | shared envelope and cross-language vector | implemented; not connected to live actuation |
+| C# HR/1 codec | shared envelope and cross-language vector | contract smoke test passed; not connected to live actuation |
 
 ## Run locally
 
