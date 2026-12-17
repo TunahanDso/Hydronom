@@ -27,7 +27,7 @@ Gerçek Sim Runtime süreci LLM kapalıyken her iki işletim sisteminde eşlenmi
 
 Ayrı analitik smoke vakası sabit ivme altında 0.5 s ufukta sabit hız referansında 0.25 m hata ve regresyon tahmininde tolerans içinde sıfır hata bekler; test her iki işletim sisteminde geçti. Zaman/epoch ayrımı, bounded enterpolasyon, stale/duplicate reddi, external pose dışlama, non-authoritative injection ve operatör onayı sınırı da test edildi.
 
-C01 kabul edildi; gerçek fiziksel araç, HIL, neural artifact doğrulaması, kalibre uncertainty, deterministik WCET, öğrenilmiş kontrol/residual veya RL yetkisi kabul edilmiş değildir. Model identity sözleşmesi hash alanı biçimini denetler; artifact doğrulaması sonraki C03 kapısıdır. Sıradaki M01 işi sensor lifecycle/configuration ve external component telemetry projeksiyonudur. C02–C10, [mimari kapılar](../../docs/architecture/COGNITION.md) doğrultusunda M02/M05/M06/M09'a bağlanır.
+C01 kabul edildi; gerçek fiziksel araç, HIL, neural artifact doğrulaması, kalibre uncertainty, deterministik WCET, öğrenilmiş kontrol/residual veya RL yetkisi kabul edilmiş değildir. Model identity sözleşmesi hash alanı biçimini denetler; artifact doğrulaması sonraki C02 kapısıdır. Sıradaki M01 işi sensor lifecycle/configuration ve external component telemetry projeksiyonudur. C02–C10, [mimari kapılar](../../docs/architecture/COGNITION.md) doğrultusunda M02/M05/M06/M09'a bağlanır.
 
 ## English
 
@@ -35,4 +35,4 @@ With its language-model provider disabled, the actual simulation Runtime produce
 
 A separate analytical constant-acceleration smoke case expects a 0.25 m constant-velocity reference error over a 0.5 s horizon and a regression forecast error within tolerance of zero. Both platforms passed. Epoch/time isolation, bounded interpolation, stale/duplicate rejection, external-pose exclusion, non-authoritative injection and operator approval boundaries were exercised.
 
-C01 accepted. No physical vehicle, HIL, trained neural artifact verification, calibrated uncertainty, deterministic WCET, learned residual/control or RL authority is accepted here. Model identity checks digest field shape, not artifact authenticity; C03 owns artifact verification. Resume M01 sensor lifecycle/configuration and external component telemetry projection. C02–C10 remain gated by the [architecture](../../docs/architecture/COGNITION.md) and M02/M05/M06/M09.
+C01 accepted. No physical vehicle, HIL, trained neural artifact verification, calibrated uncertainty, deterministic WCET, learned residual/control or RL authority is accepted here. Model identity checks digest field shape, not artifact authenticity; C02 owns artifact verification. Resume M01 sensor lifecycle/configuration and external component telemetry projection. C02–C10 remain gated by the [architecture](../../docs/architecture/COGNITION.md) and M02/M05/M06/M09.
