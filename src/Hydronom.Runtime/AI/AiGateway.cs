@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Hydronom.AI.Orchestration;
+using Hydronom.AI.Policies;
 using Hydronom.Core.Domain.AI;
 
 namespace Hydronom.Runtime.AI
@@ -15,7 +16,8 @@ namespace Hydronom.Runtime.AI
     /// </summary>
     public sealed class AiGateway
     {
-        private readonly AiOrchestrator _orchestrator;
+        private readonly AiRuntimeOrchestrator _orchestrator;
+        private readonly string _provider;
         private readonly ToolRegistry _toolRegistry;
 
         public AiGateway(IAiClient client, ToolRegistry toolRegistry)
@@ -23,7 +25,8 @@ namespace Hydronom.Runtime.AI
             ArgumentNullException.ThrowIfNull(client);
             ArgumentNullException.ThrowIfNull(toolRegistry);
 
-            _orchestrator = new AiOrchestrator(client);
+            _orchestrator = new AiRuntimeOrchestrator(client);
+            _provider = client.GetType().Name;
             _toolRegistry = toolRegistry;
         }
 
@@ -48,11 +51,12 @@ namespace Hydronom.Runtime.AI
             Console.WriteLine($"[AI] Tool count: {tools.Count}");
             Console.WriteLine($"[AI] Context count: {context.Count}");
 
-            var plan = await _orchestrator
-                .PlanAsync(context, tools, policy, ct)
+            var result = await _orchestrator
+                .SuggestPlanAsync(context, tools, policy, AiAuthorityPolicy.SuggestOnly(), _provider, ct)
                 .ConfigureAwait(false);
-
-            ValidatePlan(plan);
+            if (!result.Safety.Allowed || !result.Safety.RequiresHumanApproval)
+                throw new InvalidOperationException("Language-model advisory rejected by text validation.");
+            var plan = result.Plan;
 
             Console.WriteLine($"[AI] Plan oluÅŸturuldu. Id={plan.Id}, Steps={plan.Steps.Count}");
 
@@ -85,33 +89,6 @@ namespace Hydronom.Runtime.AI
             return context;
         }
 
-        private static void ValidatePlan(MissionPlan? plan)
-        {
-            if (plan is null)
-                throw new InvalidOperationException("AI null MissionPlan dÃ¶ndÃ¼rdÃ¼.");
 
-            if (string.IsNullOrWhiteSpace(plan.Id))
-                throw new InvalidOperationException("MissionPlan.Id boÅŸ olamaz.");
-
-            if (string.IsNullOrWhiteSpace(plan.Goal))
-                throw new InvalidOperationException("MissionPlan.Goal boÅŸ olamaz.");
-
-            if (plan.Steps is null)
-                throw new InvalidOperationException("MissionPlan.Steps null olamaz.");
-
-            for (int i = 0; i < plan.Steps.Count; i++)
-            {
-                var step = plan.Steps[i];
-
-                if (string.IsNullOrWhiteSpace(step.Title))
-                    throw new InvalidOperationException($"MissionStep[{i}].Title boÅŸ olamaz.");
-
-                if (string.IsNullOrWhiteSpace(step.Description))
-                    throw new InvalidOperationException($"MissionStep[{i}].Description boÅŸ olamaz.");
-
-                if (step.ExpectedTools is null)
-                    throw new InvalidOperationException($"MissionStep[{i}].ExpectedTools null olamaz.");
-            }
-        }
     }
 }

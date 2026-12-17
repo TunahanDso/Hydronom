@@ -2,7 +2,6 @@ using System;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
-using Hydronom.AI.Clients;
 using Hydronom.AI.Clients.Local;
 using Hydronom.AI.Orchestration;
 using Hydronom.AI.Planning.Validation;
@@ -23,9 +22,6 @@ public sealed class GroundAiMissionAssistant
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _providerName = string.IsNullOrWhiteSpace(providerName) ? "custom" : providerName.Trim();
     }
-
-    public static GroundAiMissionAssistant CreateFake()
-        => new(new FakeAiClient(), "fake");
 
     public static GroundAiMissionAssistant CreateLocalLlama(
         HttpClient http,

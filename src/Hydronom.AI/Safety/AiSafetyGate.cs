@@ -52,21 +52,19 @@ public sealed class AiSafetyGate
             );
         }
 
-        if (safetyPolicy.Mode == AiMode.Suggest || authorityPolicy.RequireHumanApprovalForMissionStart)
+        // Language-model text validation is not physical, task or operator authority.
+        // Even a caller-supplied permissive policy cannot turn this adapter into a command source.
+        if (authorityPolicy.AllowRuntimeCommandEmission)
         {
-            return new AiSafetyDecision(
-                Allowed: true,
-                RequiresHumanApproval: true,
-                Reason: "Plan güvenli öneri olarak kabul edildi; uygulama için operatör onayı gerekir.",
-                BlockingIssues: blocking,
-                Warnings: warnings
-            );
+            return new AiSafetyDecision(false, true,
+                "Language-model runtime command emission is not supported.",
+                blocking.Append("LANGUAGE_MODEL_COMMAND_AUTHORITY_FORBIDDEN").ToArray(), warnings);
         }
 
         return new AiSafetyDecision(
             Allowed: true,
-            RequiresHumanApproval: false,
-            Reason: "Plan safety gate tarafından kabul edildi.",
+            RequiresHumanApproval: true,
+            Reason: "Textual advisory accepted for review only; physical feasibility and mission authority are unverified.",
             BlockingIssues: blocking,
             Warnings: warnings
         );

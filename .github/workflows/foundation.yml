@@ -27,6 +27,9 @@ jobs:
       - name: Runtime execution mode rejection (real process)
         shell: pwsh
         run: ./scripts/check-runtime-mode.ps1
+      - name: Runtime cognition shadow integration (real process)
+        shell: pwsh
+        run: ./scripts/check-runtime-cognition.ps1
       - name: Complete standalone smoke inventory
         shell: pwsh
         run: ./scripts/run-smoke-suite.ps1

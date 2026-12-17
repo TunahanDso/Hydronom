@@ -6,13 +6,10 @@ using System.Threading.Tasks;
 using Hydronom.AI.Orchestration;
 using Hydronom.Core.Domain.AI;
 
-namespace Hydronom.AI.Clients
+namespace Hydronom.AI.GroundStationSmokeTest.Fixtures
 {
-    /// <summary>
-    /// GerÃ§ek LLaMA/LLM entegrasyonu gelene kadar sistemi uÃ§tan uca derleyip Ã§alÄ±ÅŸtÄ±rmak iÃ§in
-    /// deterministik MissionPlan Ã¼reten sahte istemci.
-    /// </summary>
-    public sealed class FakeAiClient : IAiClient
+    /// <summary>Deterministic test fixture only; never a runtime provider.</summary>
+    public sealed class FixtureAiClient : IAiClient
     {
         public Task<MissionPlan> GeneratePlanAsync(
             IReadOnlyList<AiMessage> context,
@@ -30,12 +27,12 @@ namespace Hydronom.AI.Clients
                 new(
                     Index: 0,
                     Title: "Goal Assessment",
-                    Description: $"FAKE client received goal: {goal}",
+                    Description: $"Fixture client received goal: {goal}",
                     ExpectedTools: expectedTools
                 ),
                 new(
                     Index: 1,
-                    Title: "Plan Stub",
+                    Title: "Fixture Plan",
                     Description: $"Generate a safe initial plan in {policy.Mode} mode.",
                     ExpectedTools: expectedTools
                 )
@@ -63,12 +60,12 @@ namespace Hydronom.AI.Clients
                 new(
                     Index: 0,
                     Title: "Review Recent Results",
-                    Description: $"FAKE client reviewed tool results. Success={okCount}, Fail={failCount}.",
+                    Description: $"Fixture client reviewed tool results. Success={okCount}, Fail={failCount}.",
                     ExpectedTools: expectedTools
                 ),
                 new(
                     Index: 1,
-                    Title: "Replan Stub",
+                    Title: "Fixture Replan",
                     Description: $"Replan goal '{goal}' safely in {policy.Mode} mode.",
                     ExpectedTools: expectedTools
                 )
