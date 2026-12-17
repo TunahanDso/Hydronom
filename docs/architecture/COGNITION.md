@@ -75,7 +75,7 @@ The stages below are part of M02/M05/M06/M09, not independent promises. M01 sens
 
 | ID | Expert / Uzman | Prerequisite / Önkoşul | Acceptance evidence / Kabul kanıtı |
 |---|---|---|---|
-| C01 | Common provenance, model identity, bounded shadow motion experiment | M01 committed state, task/world and temporal contracts | Analytical acceleration comparison; invalid/time/epoch tests; CI and actual Sim process. Implemented in 0042 (CI separate). |
+| C01 | Common provenance, model identity, bounded shadow motion experiment | M01 committed state, task/world and temporal contracts | Analytical acceleration comparison; invalid/time/epoch tests; CI and actual Sim process. Implemented in 0042, accepted in [0043](../../archive/development/0043-2026-12-17-cognition-foundation-acceptance.md). |
 | C02 | Model/dataset registry, offline replay and experiment ledger | M02 versioned data, units, domain, capture, uncertainty | Content-addressed immutable artifacts, verified SHA-256 bytes, dataset lineage and held-out split, reproducible run, version rollback; no self-approval. |
 | C03 | Classical state/perception baselines and uncertainty | M05 measurements, calibration, clocks, observation models | Reference error distributions, covariance consistency, dropout/latency, OOD and missingness; no unverified physical truth. |
 | C04 | JEPA / temporal latent perception | C02–03, camera/sonar/LiDAR observation identities, calibrated geometry | Separate latent vs metric hypotheses, observation/action history; held-out detection/tracking or prediction metrics; uncertainty, latency/VRAM and missing-data tests; no collision guarantees. |
