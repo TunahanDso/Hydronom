@@ -234,6 +234,12 @@ Console.WriteLine($"Rejected count : {telemetry.RejectedUpdateCount}");
 Console.WriteLine($"Summary        : {telemetry.Summary}");
 Console.WriteLine();
 
+Require(current.TemporalEvidence is { } acceptedEvidence &&
+    acceptedEvidence.HorizontalPosition.Mode == FusionComponentMode.Unavailable &&
+    acceptedEvidence.VerticalPosition.Observation!.Value.CaptureUtc == truth.TimestampUtc,
+    "Accepted diagnostic state preserves unavailable XY and original depth capture.");
+Require(telemetry.TemporalEvidence == current.TemporalEvidence && telemetry.StateTimestampUtc == current.TimestampUtc,
+    "Telemetry preserves component evidence and state time separately from publication.");
 Require(telemetry.HasState, "Telemetry has state true olmalı.");
 Require(telemetry.LastUpdateAccepted, "Telemetry son update accepted göstermeli.");
 Require(telemetry.LastDecision == StateUpdateDecision.Accepted, "Telemetry last decision Accepted olmalı.");

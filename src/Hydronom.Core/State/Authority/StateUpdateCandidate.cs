@@ -1,3 +1,4 @@
+using Hydronom.Core.Fusion.Models;
 using System;
 using System.Collections.Generic;
 using Hydronom.Core.State.Models;
@@ -25,6 +26,8 @@ namespace Hydronom.Core.State.Authority
         string TraceId
     )
     {
+        public FusionTemporalEvidence? TemporalEvidence { get; init; }
+
         public static StateUpdateCandidate FromOperationalState(
             VehicleOperationalState state,
             string reason
@@ -45,7 +48,7 @@ namespace Hydronom.Core.State.Authority
                 Reason: string.IsNullOrWhiteSpace(reason) ? "STATE_CANDIDATE" : reason.Trim(),
                 InputSampleIds: Array.Empty<string>(),
                 TraceId: safe.TraceId
-            );
+            ) { TemporalEvidence = safe.TemporalEvidence };
         }
 
         public bool IsFinite =>
@@ -59,7 +62,7 @@ namespace Hydronom.Core.State.Authority
             return new StateUpdateCandidate(
                 CandidateId: string.IsNullOrWhiteSpace(CandidateId) ? Guid.NewGuid().ToString("N") : CandidateId.Trim(),
                 VehicleId: string.IsNullOrWhiteSpace(VehicleId) ? "UNKNOWN" : VehicleId.Trim(),
-                TimestampUtc: TimestampUtc == default ? DateTime.UtcNow : TimestampUtc,
+                TimestampUtc: TimestampUtc,
                 Pose: Pose.Sanitized(),
                 Twist: Twist.Sanitized(),
                 Attitude: Attitude.Sanitized(),
@@ -69,7 +72,7 @@ namespace Hydronom.Core.State.Authority
                 Reason: string.IsNullOrWhiteSpace(Reason) ? "UNSPECIFIED" : Reason.Trim(),
                 InputSampleIds: InputSampleIds ?? Array.Empty<string>(),
                 TraceId: string.IsNullOrWhiteSpace(TraceId) ? Guid.NewGuid().ToString("N") : TraceId.Trim()
-            );
+            ) { TemporalEvidence = TemporalEvidence };
         }
 
         private static double Clamp(double value, double min, double max)

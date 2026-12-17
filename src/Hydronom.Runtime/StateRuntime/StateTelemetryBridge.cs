@@ -38,6 +38,6 @@ public sealed class StateTelemetryBridge
             AcceptedUpdateCount: safe.AcceptedUpdateCount,
             RejectedUpdateCount: safe.RejectedUpdateCount,
             Summary: safe.Summary
-        ).Sanitized();
+        ) { StateTimestampUtc = state.TimestampUtc, TemporalEvidence = state.TemporalEvidence }.Sanitized();
     }
 }

@@ -1,3 +1,4 @@
+using Hydronom.Core.Fusion.Models;
 using Hydronom.Core.State.Authority;
 using Hydronom.Core.State.Models;
 
@@ -24,6 +25,9 @@ public readonly record struct StateAuthorityTelemetry(
     string Summary
 )
 {
+    public DateTime StateTimestampUtc { get; init; }
+    public FusionTemporalEvidence? TemporalEvidence { get; init; }
+
     public StateAuthorityTelemetry Sanitized()
     {
         return new StateAuthorityTelemetry(
@@ -42,7 +46,7 @@ public readonly record struct StateAuthorityTelemetry(
             AcceptedUpdateCount: AcceptedUpdateCount < 0 ? 0 : AcceptedUpdateCount,
             RejectedUpdateCount: RejectedUpdateCount < 0 ? 0 : RejectedUpdateCount,
             Summary: string.IsNullOrWhiteSpace(Summary) ? "State authority telemetry." : Summary.Trim()
-        );
+        ) { StateTimestampUtc = StateTimestampUtc, TemporalEvidence = TemporalEvidence };
     }
 
     private static double Clamp01(double value)

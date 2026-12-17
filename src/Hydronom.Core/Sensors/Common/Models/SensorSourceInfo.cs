@@ -27,7 +27,7 @@ namespace Hydronom.Core.Sensors.Common.Models
                 RuntimeMode: SensorRuntimeMode.Simulation,
                 BackendName: Normalize(backendName, "sim"),
                 Transport: "inproc",
-                Endpoint: "physics_truth",
+                Endpoint: "procedural_sim",
                 Simulated: true,
                 Replay: false,
                 External: false,

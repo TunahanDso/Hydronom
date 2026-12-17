@@ -114,6 +114,7 @@ partial class Program
         }
 
         var maxSampleAgeMs = ReadDouble(config, "Runtime:TelemetrySummary:MaxSampleAgeMs", 2_000.0);
+        var maxInterSampleSkewMs = ReadDouble(config, "Runtime:TelemetrySummary:MaxInterSampleSkewMs", 250.0);
         if (!double.IsFinite(maxSampleAgeMs) || maxSampleAgeMs <= 0.0)
         {
             maxSampleAgeMs = 2_000.0;
@@ -234,7 +235,8 @@ partial class Program
             telemetryHost: telemetryHost,
             vehicleId: vehicleId,
             frameId: frameId,
-            maxSampleAgeMs: maxSampleAgeMs
+            maxSampleAgeMs: maxSampleAgeMs,
+            maxInterSampleSkewMs: maxInterSampleSkewMs
         );
 
         var runtime = new RuntimeTelemetryRuntime(

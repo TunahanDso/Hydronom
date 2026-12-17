@@ -55,6 +55,8 @@ namespace Hydronom.Core.State.Authority
             if (!double.IsFinite(squaredDistance) || !candidate.IsFinite || candidate.Confidence is < 0 or > 1 ||
                 candidate.TimestampUtc == default || candidate.TimestampUtc.Kind != DateTimeKind.Utc ||
                 now.Kind != DateTimeKind.Utc || candidate.TimestampUtc > now ||
+                (candidate.TemporalEvidence is { } evidence &&
+                 (!evidence.IsValidFor(candidate.TimestampUtc) || evidence.EvaluatedUtc > now)) ||
                 string.IsNullOrWhiteSpace(candidate.VehicleId) ||
                 string.Equals(safeCandidate.VehicleId, "UNKNOWN", StringComparison.OrdinalIgnoreCase) ||
                 string.IsNullOrWhiteSpace(candidate.FrameId) || string.IsNullOrWhiteSpace(candidate.Pose.FrameId) ||
@@ -104,6 +106,7 @@ namespace Hydronom.Core.State.Authority
             }
 
             if (candidateAgeMs > policy.MaxStateAgeMs ||
+                (candidate.TemporalEvidence is { } temporal && temporal.AgeMsAt(now) > policy.MaxStateAgeMs) ||
                 (!IsInitialAuthoritativeAcquisition(current, safeCandidate) &&
                  safeCandidate.TimestampUtc <= current.TimestampUtc))
             {
@@ -230,7 +233,7 @@ namespace Hydronom.Core.State.Authority
                     ? $"INITIAL_ACQUISITION: {safeCandidate.Reason}"
                     : safeCandidate.Reason,
                 TraceId: safeCandidate.TraceId
-            ).Sanitized();
+            ) { TemporalEvidence = safeCandidate.TemporalEvidence }.Sanitized();
 
             return StateUpdateResult.Accept(
                 before: current,

@@ -33,203 +33,52 @@ public sealed class CapabilityDrivenStateEstimator : StateEstimator
         FusionContext context)
     {
         var safeContext = context.Sanitized();
-        var inputSamples = samples ?? Array.Empty<SensorSample>();
+        var input = samples ?? Array.Empty<SensorSample>();
+        var used = FusionSampleCohort.Select(input, safeContext, includeDepth: true);
 
-        if (inputSamples.Count == 0)
+        if (_lastEstimate is { } cached &&
+            (cached.VehicleId != safeContext.VehicleId || cached.FrameId != safeContext.FrameId ||
+             (used.Length > 0 && cached.TemporalEvidence?.Domain != FusionSampleCohort.Domain(used[0]))))
+            _lastEstimate = null;
+
+        if (used.Length == 0 || (_lastEstimate is { } last && used.Max(x => x.TimestampUtc) < last.TimestampUtc))
         {
-            LastDiagnostics = FusionDiagnostics.Empty(Name);
+            LastDiagnostics = BuildDiagnostics(input, Array.Empty<SensorSample>(),
+                FusionSampleCohort.Rejected(input, Array.Empty<SensorSample>()), 0, false,
+                "CDSE no coherent or monotonic sample cohort.");
             return null;
         }
 
-        var usableSamples = inputSamples
-            .Where(x => x.IsValid && !x.IsStale(safeContext.MaxSampleAgeMs, safeContext.TimestampUtc) &&
-                x.MatchesSimulationContext(safeContext.VehicleId, safeContext.FrameId))
-            .Select(x => x.Sanitized())
-            .ToArray();
-
-        var rejected = inputSamples
-            .Where(x => !usableSamples.Any(u => u.SampleId == x.SampleId))
-            .Select(x => x.SampleId)
-            .ToArray();
-
-        var gpsSample = LatestSample<GpsSampleData>(usableSamples);
-        var imuSample = LatestSample<ImuSampleData>(usableSamples);
-        var depthSample = LatestSample<DepthSampleData>(usableSamples);
-
-        var hasGps = gpsSample.Data is GpsSampleData gpsRaw && gpsRaw.Sanitized().HasLocalPosition;
+        var gpsSample = used.FirstOrDefault(x => x.DataKind == SensorDataKind.Gps);
+        var imuSample = used.FirstOrDefault(x => x.DataKind == SensorDataKind.Imu);
+        var depthSample = used.FirstOrDefault(x => x.DataKind == SensorDataKind.Depth);
+        var hasGps = gpsSample.Data is GpsSampleData;
         var hasImu = imuSample.Data is ImuSampleData;
-        var hasDepth = depthSample.Data is DepthSampleData depthRaw && depthRaw.Sanitized().Valid;
+        var hasDepth = depthSample.Data is DepthSampleData;
+        var gps = hasGps ? (GpsSampleData)gpsSample.Data! : GpsSampleData.Empty;
 
-        if (!hasGps && !hasImu && !hasDepth)
+        var end = used.Max(x => x.TimestampUtc);
+        var hasHeldXY = _lastEstimate?.TemporalEvidence is { } previousEvidence &&
+            previousEvidence.Domain == FusionSampleCohort.Domain(used[0]) &&
+            previousEvidence.HorizontalPosition.Hold(safeContext, end).Mode == FusionComponentMode.Held;
+        var confidence = ComputeConfidence(gps, imuSample, depthSample, hasGps, hasImu, hasDepth, hasHeldXY);
+        var rejected = FusionSampleCohort.Rejected(input, used);
+        var summary = BuildModeSummary(hasGps, hasImu, hasDepth, hasHeldXY);
+        var fused = FusionEstimateBuilder.Build(used, safeContext, _lastEstimate, confidence, rejected.Length, summary);
+
+        if (!fused.IsValid)
         {
-            LastDiagnostics = BuildDiagnostics(
-                inputSamples,
-                used: Array.Empty<SensorSample>(),
-                rejected: rejected,
-                confidence: 0.0,
-                produced: false,
-                summary: "CDSE usable GPS/IMU/Depth sample bulamadı."
-            );
-
+            LastDiagnostics = BuildDiagnostics(input, Array.Empty<SensorSample>(),
+                FusionSampleCohort.Rejected(input, Array.Empty<SensorSample>()), 0, false, "CDSE invalid result.");
             return null;
         }
+        // Repeated observations cannot replace estimator history or advance capture time.
+        if (_lastEstimate is null || fused.TimestampUtc > _lastEstimate.Value.TimestampUtc)
+            _lastEstimate = fused;
 
-        var usedSamples = new List<SensorSample>();
-
-        if (hasGps)
-        {
-            usedSamples.Add(gpsSample);
-        }
-
-        if (hasImu)
-        {
-            usedSamples.Add(imuSample);
-        }
-
-        if (hasDepth)
-        {
-            usedSamples.Add(depthSample);
-        }
-
-        var gps = hasGps ? ((GpsSampleData)gpsSample.Data!).Sanitized() : GpsSampleData.Empty;
-        var imu = hasImu ? ((ImuSampleData)imuSample.Data!).Sanitized() : ImuSampleData.Zero;
-        var depth = hasDepth ? ((DepthSampleData)depthSample.Data!).Sanitized() : DepthSampleData.Empty;
-
-        var last = _lastEstimate?.Sanitized();
-
-        var timestamp = MaxTimestamp(usedSamples.Select(x => x.TimestampUtc));
-
-        var yawDeg = FirstFinite(
-            imu.YawDeg,
-            gps.CourseDeg,
-            last?.Pose.YawDeg,
-            0.0);
-
-        var rollDeg = FirstFinite(
-            imu.RollDeg,
-            last?.Attitude.RollDeg,
-            0.0);
-
-        var pitchDeg = FirstFinite(
-            imu.PitchDeg,
-            last?.Attitude.PitchDeg,
-            0.0);
-
-        var yawRateDegSec = hasImu
-            ? RadToDeg(imu.GzRadSec)
-            : last?.Twist.YawRateDegSec ?? 0.0;
-
-        var z = hasDepth
-            ? -depth.DepthMeters
-            : FirstFinite(
-                gps.Z,
-                gps.AltitudeMeters,
-                last?.Pose.Z,
-                0.0);
-
-        var x = hasGps
-            ? gps.X ?? 0.0
-            : last?.Pose.X ?? 0.0;
-
-        var y = hasGps
-            ? gps.Y ?? 0.0
-            : last?.Pose.Y ?? 0.0;
-
-        var pose = new VehiclePose(
-            X: x,
-            Y: y,
-            Z: z,
-            YawDeg: yawDeg,
-            FrameId: safeContext.FrameId
-        ).Sanitized();
-
-        var speed = gps.SpeedMps ?? 0.0;
-        var courseDeg = gps.CourseDeg ?? yawDeg;
-        var courseRad = courseDeg * Math.PI / 180.0;
-
-        var vx = hasGps && gps.SpeedMps.HasValue
-            ? speed * Math.Cos(courseRad)
-            : 0.0;
-
-        var vy = hasGps && gps.SpeedMps.HasValue
-            ? speed * Math.Sin(courseRad)
-            : 0.0;
-
-        var vz = EstimateVerticalSpeed(last, pose, timestamp);
-
-        var twist = new VehicleTwist(
-            Vx: vx,
-            Vy: vy,
-            Vz: vz,
-            YawRateDegSec: yawRateDegSec
-        ).Sanitized();
-
-        var attitude = new VehicleAttitude(
-            RollDeg: rollDeg,
-            PitchDeg: pitchDeg,
-            YawDeg: yawDeg,
-            RollRateDegSec: hasImu ? RadToDeg(imu.GxRadSec) : 0.0,
-            PitchRateDegSec: hasImu ? RadToDeg(imu.GyRadSec) : 0.0,
-            YawRateDegSec: yawRateDegSec
-        ).Sanitized();
-
-        var freshnessMs = usedSamples
-            .Select(x => Math.Max(0.0, (safeContext.TimestampUtc - x.TimestampUtc).TotalMilliseconds))
-            .DefaultIfEmpty(0.0)
-            .Max();
-
-        var confidence = ComputeConfidence(
-            gps,
-            imuSample,
-            depthSample,
-            hasGps,
-            hasImu,
-            hasDepth,
-            last.HasValue);
-
-        var modeSummary = BuildModeSummary(hasGps, hasImu, hasDepth, last.HasValue);
-
-        var quality = FusionQuality.FromInputs(
-            confidence: confidence,
-            freshnessMs: freshnessMs,
-            usedSampleCount: usedSamples.Count,
-            rejectedSampleCount: rejected.Length,
-            summary: modeSummary
-        );
-
-        var fused = new FusedState(
-            VehicleId: safeContext.VehicleId,
-            TimestampUtc: timestamp,
-            Pose: pose,
-            Twist: twist,
-            Attitude: attitude,
-            Quality: quality,
-            FrameId: safeContext.FrameId,
-            InputSampleIds: usedSamples.Select(x => x.SampleId).ToArray(),
-            TraceId: safeContext.TraceId
-        ).Sanitized();
-
-        _lastEstimate = fused;
-
-        LastDiagnostics = BuildDiagnostics(
-            inputSamples,
-            usedSamples,
-            rejected,
-            confidence,
-            produced: true,
-            summary: quality.Summary
-        );
-
+        LastDiagnostics = BuildDiagnostics(input, used, rejected, confidence, true, fused.Quality.Summary)
+            with { TemporalEvidence = fused.TemporalEvidence };
         return fused;
-    }
-
-    private static SensorSample LatestSample<T>(IReadOnlyList<SensorSample> samples)
-        where T : struct
-    {
-        return samples
-            .Where(x => x.Data is T)
-            .OrderByDescending(x => x.TimestampUtc)
-            .FirstOrDefault();
     }
 
     private static double ComputeConfidence(
@@ -318,7 +167,7 @@ public sealed class CapabilityDrivenStateEstimator : StateEstimator
 
         if (!hasGps)
         {
-            parts.Add(hasLastEstimate ? "xy=held_from_last_estimate" : "xy=low_confidence_origin");
+            parts.Add(hasLastEstimate ? "xy=held_from_last_estimate" : "xy=unavailable_placeholder");
             parts.Add("mode=degraded_estimated");
         }
         else
@@ -352,88 +201,6 @@ public sealed class CapabilityDrivenStateEstimator : StateEstimator
             ProducedCandidate: produced,
             Summary: summary
         ).Sanitized();
-    }
-
-    private static DateTime MaxTimestamp(IEnumerable<DateTime> timestamps)
-    {
-        var values = timestamps
-            .Where(x => x != default)
-            .ToArray();
-
-        if (values.Length == 0)
-        {
-            return DateTime.UtcNow;
-        }
-
-        return values.Max();
-    }
-
-    private static double EstimateVerticalSpeed(
-        FusedState? last,
-        VehiclePose pose,
-        DateTime timestamp)
-    {
-        if (!last.HasValue)
-        {
-            return 0.0;
-        }
-
-        var previous = last.Value.Sanitized();
-        var dt = (timestamp - previous.TimestampUtc).TotalSeconds;
-
-        if (!double.IsFinite(dt) || dt <= 1e-6)
-        {
-            return 0.0;
-        }
-
-        return (pose.Z - previous.Pose.Z) / dt;
-    }
-
-    private static double FirstFinite(
-        double? first,
-        double? second,
-        double? third,
-        double fallback)
-    {
-        if (first.HasValue && double.IsFinite(first.Value))
-        {
-            return first.Value;
-        }
-
-        if (second.HasValue && double.IsFinite(second.Value))
-        {
-            return second.Value;
-        }
-
-        if (third.HasValue && double.IsFinite(third.Value))
-        {
-            return third.Value;
-        }
-
-        return double.IsFinite(fallback) ? fallback : 0.0;
-    }
-
-    private static double FirstFinite(
-        double? first,
-        double? second,
-        double fallback)
-    {
-        if (first.HasValue && double.IsFinite(first.Value))
-        {
-            return first.Value;
-        }
-
-        if (second.HasValue && double.IsFinite(second.Value))
-        {
-            return second.Value;
-        }
-
-        return double.IsFinite(fallback) ? fallback : 0.0;
-    }
-
-    private static double RadToDeg(double rad)
-    {
-        return rad * 180.0 / Math.PI;
     }
 
     private static double Clamp01(double value)

@@ -20,17 +20,21 @@ public readonly record struct FusedState(
     string TraceId
 )
 {
+    public FusionTemporalEvidence? TemporalEvidence { get; init; }
+
     public bool IsValid =>
         Pose.IsFinite &&
         Twist.IsFinite &&
         Attitude.IsFinite &&
-        Quality.Valid;
+        Quality.Valid && TimestampUtc != default && TimestampUtc.Kind == DateTimeKind.Utc &&
+        (TemporalEvidence is not { } evidence || evidence.IsValidFor(TimestampUtc));
 
     public StateUpdateCandidate ToCandidate(
         VehicleStateSourceKind sourceKind,
         string reason)
     {
-        var safe = Sanitized();
+        if (!IsValid) throw new InvalidOperationException("Invalid fused state cannot become a candidate.");
+        var safe = this;
 
         return new StateUpdateCandidate(
             CandidateId: Guid.NewGuid().ToString("N"),
@@ -45,7 +49,7 @@ public readonly record struct FusedState(
             Reason: string.IsNullOrWhiteSpace(reason) ? safe.Quality.Summary : reason.Trim(),
             InputSampleIds: safe.InputSampleIds,
             TraceId: safe.TraceId
-        ).Sanitized();
+        ) { TemporalEvidence = safe.TemporalEvidence };
     }
 
     public FusedState Sanitized()
@@ -54,7 +58,7 @@ public readonly record struct FusedState(
 
         return new FusedState(
             VehicleId: string.IsNullOrWhiteSpace(VehicleId) ? "UNKNOWN" : VehicleId.Trim(),
-            TimestampUtc: TimestampUtc == default ? DateTime.UtcNow : TimestampUtc,
+            TimestampUtc: TimestampUtc,
             Pose: Pose.Sanitized(),
             Twist: Twist.Sanitized(),
             Attitude: Attitude.Sanitized(),
@@ -62,7 +66,7 @@ public readonly record struct FusedState(
             FrameId: string.IsNullOrWhiteSpace(FrameId) ? Pose.FrameId : FrameId.Trim(),
             InputSampleIds: NormalizeIds(InputSampleIds),
             TraceId: string.IsNullOrWhiteSpace(TraceId) ? Guid.NewGuid().ToString("N") : TraceId.Trim()
-        );
+        ) { TemporalEvidence = TemporalEvidence };
     }
 
     private static IReadOnlyList<string> NormalizeIds(IReadOnlyList<string>? ids)

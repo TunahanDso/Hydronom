@@ -34,7 +34,7 @@ public abstract class StateEstimator : IFusionEngine
 
         return fused.Value.ToCandidate(
             sourceKind: VehicleStateSourceKind.CSharpFusion,
-            reason: $"{Name}: fusion estimate"
+            reason: $"{Name}: {fused.Value.Quality.Summary}"
         );
     }
 

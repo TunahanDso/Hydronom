@@ -24,150 +24,31 @@ public sealed class GpsImuStateEstimator : StateEstimator
         FusionContext context)
     {
         var safeContext = context.Sanitized();
-        var inputSamples = samples ?? Array.Empty<SensorSample>();
-
-        if (inputSamples.Count == 0)
-        {
-            LastDiagnostics = FusionDiagnostics.Empty(Name);
-            return null;
-        }
-
-        var usableSamples = inputSamples
-            .Where(x => x.IsValid && !x.IsStale(safeContext.MaxSampleAgeMs, safeContext.TimestampUtc) &&
-                x.MatchesSimulationContext(safeContext.VehicleId, safeContext.FrameId))
-            .Select(x => x.Sanitized())
-            .ToArray();
-
-        var rejected = inputSamples
-            .Where(x => !usableSamples.Any(u => u.SampleId == x.SampleId))
-            .Select(x => x.SampleId)
-            .ToArray();
-
-        var gpsSample = usableSamples
-            .Where(x => x.DataKind == SensorDataKind.Gps && x.Data is GpsSampleData)
-            .OrderByDescending(x => x.TimestampUtc)
-            .FirstOrDefault();
-
-        var imuSample = usableSamples
-            .Where(x => x.DataKind == SensorDataKind.Imu && x.Data is ImuSampleData)
-            .OrderByDescending(x => x.TimestampUtc)
-            .FirstOrDefault();
-
+        var input = samples ?? Array.Empty<SensorSample>();
+        var used = FusionSampleCohort.Select(input, safeContext, includeDepth: false);
+        var gpsSample = used.FirstOrDefault(x => x.DataKind == SensorDataKind.Gps);
         if (gpsSample.Data is not GpsSampleData gps)
         {
-            LastDiagnostics = BuildDiagnostics(
-                inputSamples,
-                used: Array.Empty<SensorSample>(),
-                rejected: rejected,
-                confidence: 0.0,
-                produced: false,
-                summary: "GPS sample bulunamadı."
-            );
-
+            LastDiagnostics = BuildDiagnostics(input, Array.Empty<SensorSample>(),
+                FusionSampleCohort.Rejected(input, Array.Empty<SensorSample>()), 0, false,
+                "GPS required in the latest coherent cohort.");
             return null;
         }
 
-        if (!gps.HasLocalPosition)
-        {
-            LastDiagnostics = BuildDiagnostics(
-                inputSamples,
-                used: Array.Empty<SensorSample>(),
-                rejected: rejected.Append(gpsSample.SampleId).ToArray(),
-                confidence: 0.0,
-                produced: false,
-                summary: "GPS local X/Y position yok."
-            );
-
-            return null;
-        }
-
-        var hasImu = imuSample.Data is ImuSampleData;
-        var imu = hasImu ? (ImuSampleData)imuSample.Data! : ImuSampleData.Zero;
-
-        var timestamp = MaxTimestamp(gpsSample.TimestampUtc, hasImu ? imuSample.TimestampUtc : gpsSample.TimestampUtc);
-
-        var yawDeg = imu.YawDeg ?? gps.CourseDeg ?? 0.0;
-        var rollDeg = imu.RollDeg ?? 0.0;
-        var pitchDeg = imu.PitchDeg ?? 0.0;
-
-        var yawRateDegSec = hasImu
-            ? RadToDeg(imu.GzRadSec)
-            : 0.0;
-
-        var speed = gps.SpeedMps ?? 0.0;
-        var courseDeg = gps.CourseDeg ?? yawDeg;
-        var courseRad = courseDeg * Math.PI / 180.0;
-
-        var vx = speed * Math.Cos(courseRad);
-        var vy = speed * Math.Sin(courseRad);
-        var vz = 0.0;
-
-        var pose = new VehiclePose(
-            X: gps.X ?? 0.0,
-            Y: gps.Y ?? 0.0,
-            Z: gps.Z ?? gps.AltitudeMeters ?? 0.0,
-            YawDeg: yawDeg,
-            FrameId: safeContext.FrameId
-        ).Sanitized();
-
-        var twist = new VehicleTwist(
-            Vx: vx,
-            Vy: vy,
-            Vz: vz,
-            YawRateDegSec: yawRateDegSec
-        ).Sanitized();
-
-        var attitude = new VehicleAttitude(
-            RollDeg: rollDeg,
-            PitchDeg: pitchDeg,
-            YawDeg: yawDeg,
-            RollRateDegSec: hasImu ? RadToDeg(imu.GxRadSec) : 0.0,
-            PitchRateDegSec: hasImu ? RadToDeg(imu.GyRadSec) : 0.0,
-            YawRateDegSec: yawRateDegSec
-        ).Sanitized();
-
-        var usedSamples = hasImu
-            ? new[] { gpsSample, imuSample }
-            : new[] { gpsSample };
-
-        var freshnessMs = usedSamples
-            .Select(x => Math.Max(0.0, (safeContext.TimestampUtc - x.TimestampUtc).TotalMilliseconds))
-            .DefaultIfEmpty(0.0)
-            .Max();
-
+        var hasImu = used.Any(x => x.DataKind == SensorDataKind.Imu);
+        var rejected = FusionSampleCohort.Rejected(input, used);
         var confidence = ComputeConfidence(gps, hasImu);
+        var fused = FusionEstimateBuilder.Build(used, safeContext, null, confidence, rejected.Length,
+            hasImu ? "GPS local position + IMU attitude fusion." : "GPS local position fusion without IMU.");
+        if (!fused.IsValid)
+        {
+            LastDiagnostics = BuildDiagnostics(input, Array.Empty<SensorSample>(),
+                FusionSampleCohort.Rejected(input, Array.Empty<SensorSample>()), 0, false, "Invalid fusion result.");
+            return null;
+        }
 
-        var quality = FusionQuality.FromInputs(
-            confidence: confidence,
-            freshnessMs: freshnessMs,
-            usedSampleCount: usedSamples.Length,
-            rejectedSampleCount: rejected.Length,
-            summary: hasImu
-                ? "GPS local position + IMU attitude fusion."
-                : "GPS local position fusion without IMU."
-        );
-
-        var fused = new FusedState(
-            VehicleId: safeContext.VehicleId,
-            TimestampUtc: timestamp,
-            Pose: pose,
-            Twist: twist,
-            Attitude: attitude,
-            Quality: quality,
-            FrameId: safeContext.FrameId,
-            InputSampleIds: usedSamples.Select(x => x.SampleId).ToArray(),
-            TraceId: safeContext.TraceId
-        ).Sanitized();
-
-        LastDiagnostics = BuildDiagnostics(
-            inputSamples,
-            usedSamples,
-            rejected,
-            confidence,
-            produced: true,
-            summary: quality.Summary
-        );
-
+        LastDiagnostics = BuildDiagnostics(input, used, rejected, confidence, true, fused.Quality.Summary)
+            with { TemporalEvidence = fused.TemporalEvidence };
         return fused;
     }
 
@@ -229,26 +110,6 @@ public sealed class GpsImuStateEstimator : StateEstimator
         }
 
         return Clamp01(gpsConfidence);
-    }
-
-    private static DateTime MaxTimestamp(DateTime a, DateTime b)
-    {
-        if (a == default)
-        {
-            return b == default ? DateTime.UtcNow : b;
-        }
-
-        if (b == default)
-        {
-            return a;
-        }
-
-        return a > b ? a : b;
-    }
-
-    private static double RadToDeg(double rad)
-    {
-        return rad * 180.0 / Math.PI;
     }
 
     private static double Clamp01(double value)
