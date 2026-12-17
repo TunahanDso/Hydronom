@@ -23,6 +23,7 @@ public sealed class RuntimeTelemetryPipeline : IAsyncDisposable
     private readonly string _vehicleId;
     private readonly string _frameId;
     private readonly double _maxSampleAgeMs;
+    private readonly double _maxInterSampleSkewMs;
 
     private bool _started;
     private long _tickIndex;
@@ -34,7 +35,8 @@ public sealed class RuntimeTelemetryPipeline : IAsyncDisposable
         RuntimeTelemetryHost telemetryHost,
         string vehicleId,
         string frameId = "map",
-        double maxSampleAgeMs = 2_000.0)
+        double maxSampleAgeMs = 2_000.0,
+        double maxInterSampleSkewMs = 250.0)
     {
         _sensorRuntime = sensorRuntime ?? throw new ArgumentNullException(nameof(sensorRuntime));
         _fusionHost = fusionHost ?? throw new ArgumentNullException(nameof(fusionHost));
@@ -52,6 +54,9 @@ public sealed class RuntimeTelemetryPipeline : IAsyncDisposable
         _maxSampleAgeMs = double.IsFinite(maxSampleAgeMs) && maxSampleAgeMs > 0.0
             ? maxSampleAgeMs
             : 2_000.0;
+        if (!double.IsFinite(maxInterSampleSkewMs) || maxInterSampleSkewMs < 0)
+            throw new ArgumentOutOfRangeException(nameof(maxInterSampleSkewMs));
+        _maxInterSampleSkewMs = maxInterSampleSkewMs;
     }
 
     public bool IsStarted => _started;
@@ -118,7 +123,8 @@ public sealed class RuntimeTelemetryPipeline : IAsyncDisposable
             vehicleId: _vehicleId,
             frameId: _frameId,
             maxSampleAgeMs: _maxSampleAgeMs,
-            traceId: $"runtime-telemetry-pipeline-{_tickIndex}"
+            traceId: $"runtime-telemetry-pipeline-{_tickIndex}",
+            maxInterSampleSkewMs: _maxInterSampleSkewMs
         );
 
         var fusionTick = _fusionHost

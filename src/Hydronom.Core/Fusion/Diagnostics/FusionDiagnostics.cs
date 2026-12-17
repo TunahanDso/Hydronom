@@ -1,3 +1,5 @@
+using Hydronom.Core.Fusion.Models;
+
 namespace Hydronom.Core.Fusion.Diagnostics;
 
 /// <summary>
@@ -16,6 +18,8 @@ public readonly record struct FusionDiagnostics(
     string Summary
 )
 {
+    public FusionTemporalEvidence? TemporalEvidence { get; init; }
+
     public static FusionDiagnostics Empty(string engineName = "fusion")
     {
         return new FusionDiagnostics(
@@ -45,7 +49,7 @@ public readonly record struct FusionDiagnostics(
             Confidence: Clamp01(Confidence),
             ProducedCandidate: ProducedCandidate,
             Summary: Normalize(Summary, "Fusion diagnostics.")
-        );
+        ) { TemporalEvidence = TemporalEvidence };
     }
 
     private static IReadOnlyList<string> NormalizeList(IReadOnlyList<string>? values)

@@ -54,7 +54,7 @@ public sealed class SimLidarBackend : ISensorBackend
             displayName: "Sim LiDAR"
         );
 
-        Source = SensorSourceInfo.Sim("sim_lidar");
+        Source = SensorSourceInfo.Sim("sim_lidar") with { Endpoint = "physics_truth" };
 
         Capabilities = SensorCapabilitySet.Empty
             .AddOrUpdate(SensorCapability.Create(

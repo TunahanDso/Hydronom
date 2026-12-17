@@ -28,6 +28,6 @@ public sealed class StateEstimatorRunner
         FusionContext context)
     {
         var candidate = _estimator.Estimate(samples, context);
-        return candidate?.Sanitized();
+        return candidate;
     }
 }

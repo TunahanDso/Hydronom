@@ -11,29 +11,37 @@ public readonly record struct FusionContext(
     string TraceId
 )
 {
+    public double MaxInterSampleSkewMs { get; init; } = 250.0;
+
+    public bool IsValid => !string.IsNullOrWhiteSpace(VehicleId) && !string.IsNullOrWhiteSpace(FrameId) &&
+        TimestampUtc != default && TimestampUtc.Kind == DateTimeKind.Utc &&
+        double.IsFinite(MaxSampleAgeMs) && MaxSampleAgeMs > 0 &&
+        double.IsFinite(MaxInterSampleSkewMs) && MaxInterSampleSkewMs >= 0;
+
     public static FusionContext Create(
         string vehicleId,
         string frameId = "map",
         double maxSampleAgeMs = 1000.0,
-        string traceId = "")
+        string traceId = "",
+        double maxInterSampleSkewMs = 250.0)
     {
         return new FusionContext(
-            VehicleId: string.IsNullOrWhiteSpace(vehicleId) ? "UNKNOWN" : vehicleId.Trim(),
+            VehicleId: vehicleId?.Trim() ?? "",
             TimestampUtc: DateTime.UtcNow,
-            FrameId: string.IsNullOrWhiteSpace(frameId) ? "map" : frameId.Trim(),
-            MaxSampleAgeMs: maxSampleAgeMs <= 0.0 || !double.IsFinite(maxSampleAgeMs) ? 1000.0 : maxSampleAgeMs,
+            FrameId: frameId?.Trim() ?? "",
+            MaxSampleAgeMs: maxSampleAgeMs,
             TraceId: string.IsNullOrWhiteSpace(traceId) ? Guid.NewGuid().ToString("N") : traceId.Trim()
-        );
+        ) { MaxInterSampleSkewMs = maxInterSampleSkewMs };
     }
 
     public FusionContext Sanitized()
     {
         return new FusionContext(
-            VehicleId: string.IsNullOrWhiteSpace(VehicleId) ? "UNKNOWN" : VehicleId.Trim(),
-            TimestampUtc: TimestampUtc == default ? DateTime.UtcNow : TimestampUtc,
-            FrameId: string.IsNullOrWhiteSpace(FrameId) ? "map" : FrameId.Trim(),
-            MaxSampleAgeMs: MaxSampleAgeMs <= 0.0 || !double.IsFinite(MaxSampleAgeMs) ? 1000.0 : MaxSampleAgeMs,
+            VehicleId: VehicleId?.Trim() ?? "",
+            TimestampUtc: TimestampUtc,
+            FrameId: FrameId?.Trim() ?? "",
+            MaxSampleAgeMs: MaxSampleAgeMs,
             TraceId: string.IsNullOrWhiteSpace(TraceId) ? Guid.NewGuid().ToString("N") : TraceId.Trim()
-        );
+        ) { MaxInterSampleSkewMs = MaxInterSampleSkewMs };
     }
 }

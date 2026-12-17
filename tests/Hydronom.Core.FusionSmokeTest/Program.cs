@@ -7,6 +7,7 @@ using Hydronom.Core.Sensors.Depth.Models;
 using Hydronom.Core.Sensors.Gps.Models;
 using Hydronom.Core.Sensors.Imu.Models;
 using Hydronom.Core.State.Authority;
+using Hydronom.Core.State.Models;
 
 Console.WriteLine("=== Hydronom Core Fusion Smoke Test ===");
 Console.WriteLine();
@@ -203,7 +204,8 @@ Console.WriteLine(noUsableResult is null
 
 Require(noUsableResult is null, "CDSE hiç usable sample yokken null dönmeli.");
 
-var cdseCandidate = cdse.Estimate(cdseFullSamples, context);
+Require(cdse.Fuse(cdseFullSamples, context) is null, "CDSE may not regress estimator history.");
+var cdseCandidate = new CapabilityDrivenStateEstimator().Estimate(cdseFullSamples, context);
 
 if (cdseCandidate is null)
 {
@@ -238,6 +240,78 @@ foreach (var rejected in new[] { CreateGpsSample(now.AddSeconds(1)), CreateGpsSa
         "GPS/IMU estimator must reject unusable observation.");
 }
 Console.WriteLine("PASS: invalid, future, stale and cross-vehicle observations rejected.");
+
+// Current component provenance and bounded hold: no new timestamp for old position.
+var fullEvidence = safeCdseFull.TemporalEvidence!.Value;
+var heldEvidence = safeCdseDegraded.TemporalEvidence!.Value;
+Require(fullEvidence.HorizontalPosition.Mode == FusionComponentMode.Measured &&
+    fullEvidence.HorizontalPosition.Observation!.Value.CaptureUtc == now, "Fresh GPS evidence retained.");
+Require(heldEvidence.HorizontalPosition.Mode == FusionComponentMode.Held &&
+    heldEvidence.HorizontalPosition.Observation == fullEvidence.HorizontalPosition.Observation &&
+    safeCdseDegraded.Quality.InputFreshnessMs >= 100, "Held XY retains original identity and age.");
+Require(heldEvidence.VerticalVelocity.Mode == FusionComponentMode.Derived &&
+    heldEvidence.VerticalVelocity.PreviousObservation!.Value.CaptureUtc == now &&
+    Math.Abs(safeCdseDegraded.Twist.Vz + 1.5) < 0.001, "Vertical derivative uses actual same-sensor capture times.");
+Require(safeCdseCandidate.TemporalEvidence is { } ce && ce.CohortEndUtc == now,
+    "Candidate retains component evidence.");
+
+var strictPolicy = new StateAuthorityManager(StateAuthorityPolicy.CSharpPrimary with { MaxStateAgeMs = 50, MinConfidence = 0.1 });
+var heldCandidate = safeCdseDegraded.ToCandidate(VehicleStateSourceKind.CSharpFusion, "held time regression");
+var strictDecision = strictPolicy.Evaluate(VehicleOperationalState.CreateInitial(context.VehicleId), heldCandidate, later);
+Require(!strictDecision.Accepted && strictDecision.Decision == StateUpdateDecision.RejectedStaleTimestamp,
+    "Authority checks oldest component evidence, not only latest cohort time.");
+
+var beyondHold = now.AddMilliseconds(1100);
+var expired = cdse.Fuse(new[] { CreateImuSample(beyondHold), CreateDepthSample(beyondHold) },
+    context with { TimestampUtc = beyondHold });
+Require(expired is { } expiredState && expiredState.TemporalEvidence!.Value.HorizontalPosition.Mode == FusionComponentMode.Unavailable &&
+    expiredState.TemporalEvidence.Value.HorizontalPosition.Observation is null && expiredState.Pose.X == 0,
+    "Held XY expires instead of taking a new timestamp.");
+var otherTime = beyondHold.AddMilliseconds(1);
+var otherContext = context with { VehicleId = "OTHER", TimestampUtc = otherTime };
+var other = cdse.Fuse(new[] { CreateImuSample(otherTime) }, otherContext);
+Require(other is { } otherState && otherState.TemporalEvidence!.Value.HorizontalPosition.Mode == FusionComponentMode.Unavailable,
+    "No XY history crosses vehicle identity.");
+
+var oldGps = CreateGpsSample(now.AddMilliseconds(-500));
+var coherent = new CapabilityDrivenStateEstimator();
+var skewed = coherent.Fuse(new[] { oldGps, imuSample, depthSample }, context);
+Require(skewed is { } skewState && skewState.InputSampleIds.Count == 2 &&
+    coherent.LastDiagnostics.RejectedSampleIds.Contains(oldGps.SampleId),
+    "Individual freshness is insufficient: out-of-cohort GPS rejected.");
+Require(new GpsImuStateEstimator().Fuse(new[] { oldGps, imuSample }, context) is null,
+    "GPS/IMU estimator requires GPS in newest cohort.");
+var truthGps = gpsSample with
+{
+    SimulationProvenance = new SimObservationProvenance(context.VehicleId, context.FrameId, "truth-A", now),
+    Source = gpsSample.Source with { Endpoint = "physics_truth" }
+};
+var truthImuOther = imuSample with
+{
+    SimulationProvenance = new SimObservationProvenance(context.VehicleId, context.FrameId, "truth-B", now),
+    Source = imuSample.Source with { Endpoint = "physics_truth" }
+};
+var truthImu = truthImuOther with
+{
+    SimulationProvenance = new SimObservationProvenance(context.VehicleId, context.FrameId, "truth-A", now)
+};
+var truthCohort = new CapabilityDrivenStateEstimator().Fuse(new[] { truthGps, truthImu, depthSample }, context);
+Require(truthCohort is { } truthState && truthState.TemporalEvidence!.Value.Domain == FusionInputDomain.SimulationTruth &&
+    truthState.InputSampleIds.Count == 2 && !truthState.InputSampleIds.Contains(depthSample.SampleId),
+    "Truth and procedural samples cannot share a cohort.");
+var conflict = new CapabilityDrivenStateEstimator().Fuse(new[] { truthGps, truthImuOther }, context);
+Require(conflict is { } conflictState && conflictState.InputSampleIds.Count == 1,
+    "Equal timestamp but differing truth trace cannot share a cohort.");
+var malformed = imuSample with { Data = ((ImuSampleData)imuSample.Data!) with { GzRadSec = double.NaN } };
+Require(new CapabilityDrivenStateEstimator().Fuse(new[] { malformed }, context) is null,
+    "Raw non-finite IMU cannot be repaired into valid fusion input.");
+Require(new CapabilityDrivenStateEstimator().Fuse(new[] { gpsSample, gpsSample }, context) is null,
+    "Duplicate observation identity is rejected.");
+Require(new CapabilityDrivenStateEstimator().Fuse(new[] { truthGps with { SimulationProvenance = null } }, context) is null,
+    "Physics truth label without evidence is rejected.");
+Require(new CapabilityDrivenStateEstimator().Fuse(new[] { gpsSample }, context with { TimestampUtc = default }) is null,
+    "Missing fusion evaluation time is rejected.");
+Console.WriteLine("PASS: coherent cohorts, source-domain isolation, bounded component holds, derivative timing and monotonic history.");
 
 Console.ForegroundColor = ConsoleColor.Green;
 Console.WriteLine();
