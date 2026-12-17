@@ -129,7 +129,6 @@ public static class MissionPlanningPromptBuilder
             list.Add(AiMessage.User("Runtime/Görev durumu / kısıt: " + runtimeContext.Trim()));
 
         // Bilerek en sona ekliyoruz:
-        // FakeAiClient son User mesajını Goal kabul ediyor.
         // LLM tarafında da son kullanıcı mesajının ana görev hedefi olması daha temiz.
         list.Add(AiMessage.User("Goal: " + story.Trim()));
 

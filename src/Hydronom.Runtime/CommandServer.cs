@@ -1005,6 +1005,9 @@ public class CommandServer
     {
         public bool ok { get; set; }
         public string type { get; set; } = "AiSuggestResult";
+        public bool advisoryOnly { get; set; } = true;
+        public bool requiresHumanApproval { get; set; } = true;
+        public bool physicalFeasibilityValidated { get; set; } = false;
         public string planId { get; set; } = "";
         public string goal { get; set; } = "";
         public DateTime createdUtc { get; set; }

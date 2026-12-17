@@ -20,6 +20,7 @@ public sealed class RuntimeTaskAuthority : ITaskManager
     public RuntimeTaskAuthority(AdvancedTaskManager manager) =>
         _manager = manager ?? throw new ArgumentNullException(nameof(manager));
 
+    public long Revision { get { lock (_gate) return _revision; } }
     public TaskDefinition? CurrentTask => Snapshot().Task;
     public TaskPhase Phase { get { lock (_gate) return _manager.Phase; } }
     public AdvancedTaskReport LastReport { get { lock (_gate) return _manager.LastReport; } }

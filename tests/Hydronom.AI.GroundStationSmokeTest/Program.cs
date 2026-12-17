@@ -1,7 +1,23 @@
 using Hydronom.GroundStation.AI;
+using Hydronom.AI.GroundStationSmokeTest.Fixtures;
 using System.Net.Http;
+using Hydronom.AI.Safety;
+using Hydronom.AI.Planning.Validation;
+using Hydronom.AI.Policies;
+using Hydronom.Core.Domain.AI;
 
 Console.OutputEncoding = System.Text.Encoding.UTF8;
+var advisory = MissionPlan.Create("Review mission feasibility", new List<MissionStep>
+{
+    new(0, "Review", "Review mission constraints independently", Array.Empty<string>())
+});
+var advisoryGate = new AiSafetyGate();
+var permissive = AiAuthorityPolicy.AdvisoryAutopilot() with { RequireHumanApprovalForMissionStart = false };
+if (!advisoryGate.Evaluate(advisory, AiPlanValidationResult.Ok(), authorityPolicy: permissive).RequiresHumanApproval ||
+    advisoryGate.Evaluate(advisory, AiPlanValidationResult.Ok(),
+        authorityPolicy: permissive with { AllowRuntimeCommandEmission = true }).Allowed)
+    throw new InvalidOperationException("Language-model text advisory must never confer execution authority.");
+Console.WriteLine("PASS: language-model advisory cannot grant command authority or waive operator review.");
 
 var useLocalLlama =
     args.Any(a => string.Equals(a, "--local", StringComparison.OrdinalIgnoreCase)) ||
@@ -35,12 +51,12 @@ if (useLocalLlama)
 }
 else
 {
-    assistant = GroundAiMissionAssistant.CreateFake();
+    assistant = new GroundAiMissionAssistant(new FixtureAiClient(), "fixture");
 }
 
 Console.WriteLine("=== HYDRONOM AI GROUND STATION SMOKE TEST ===");
 Console.WriteLine();
-Console.WriteLine($"Provider mode: {(useLocalLlama ? "local-llama" : "fake")}");
+Console.WriteLine($"Provider mode: {(useLocalLlama ? "local-llama" : "fixture")}");
 Console.WriteLine($"Model: {model}");
 Console.WriteLine($"Endpoint: {endpoint}");
 Console.WriteLine($"Gateway snapshot: {gatewaySnapshotUrl}");
@@ -215,7 +231,7 @@ static async Task RunCaseAsync(
     var elapsedMs = (DateTime.UtcNow - started).TotalMilliseconds;
 
     if (result.ResultKind != expectedKind || result.Plan.Steps.Count == 0 ||
-        (!liveProvider && result.Provider != "fake") ||
+        (!liveProvider && result.Provider != "fixture") ||
         (liveProvider && !result.Provider.StartsWith("local-llama:", StringComparison.Ordinal)))
         throw new InvalidOperationException($"Unexpected AI contract result for {title}.");
 

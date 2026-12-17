@@ -1,4 +1,8 @@
 using System.Net;
+using Hydronom.AI.Cognition.Motion;
+using Hydronom.Core.Cognition.Models;
+using Hydronom.Core.Cognition.Motion;
+using Hydronom.Runtime.Cognition;
 using System.Net.Sockets;
 using Hydronom.Core.Domain;
 using Hydronom.Core.Modules;
@@ -35,8 +39,101 @@ await WorldAuthorityContracts();
 await CommandAuthorityTransitions();
 PerceptionValidationContracts();
 await FrameIngressAndExpiry();
+await CognitionContracts();
 
 Console.WriteLine("PASS: Runtime lifetime, service failure and real loopback shutdown contracts.");
+
+static async Task CognitionContracts()
+{
+    var session = Guid.NewGuid();
+    var start = DateTime.UtcNow.AddSeconds(-5);
+    MotionObservation Observe(int index, double seconds, long taskRevision = 0, long worldRevision = 0) =>
+        new(new CognitiveContextStamp(session, "cognition-test", "test-profile", "map",
+            CognitiveObservationDomain.SimulationTruth, index, taskRevision, worldRevision,
+            start.AddSeconds(seconds), start.AddSeconds(seconds).AddMilliseconds(1)),
+            new Vec3(seconds * seconds, 0, 0), new Vec3(2 * seconds, 0, 0));
+
+    var horizon = TimeSpan.FromMilliseconds(500);
+    var engine = new MotionComparisonEngine(horizon);
+    MotionEvaluationPair? paired = null;
+    MotionForecastPair? fitted = null;
+
+    for (int i = 0; i <= 10; i++)
+    {
+        var observation = Observe(i + 1, i / 10.0);
+        var step = engine.Advance(observation, observation.Context.ContextCapturedUtc);
+        Check(step.Accepted, "Ordered simulation observation must be accepted.");
+        if (step.NewForecast is { Adaptive: not null } forecast) fitted = forecast;
+        if (step.Evaluation is { Adaptive: not null } evaluation) paired = evaluation;
+    }
+    Check(paired.HasValue && paired.Value.Adaptive.HasValue &&
+        Math.Abs(paired.Value.Baseline.PositionErrorMeters - 0.25) < 1e-9 &&
+        paired.Value.Adaptive.Value.PositionErrorMeters < 1e-9 &&
+        paired.Value.Baseline.ReferenceKind == MotionReferenceKind.ExactCapture,
+        "Matched constant-acceleration experiment: fitted predictor improves known analytical baseline.");
+    Check(fitted.HasValue && fitted.Value.Adaptive.HasValue &&
+        fitted.Value.Adaptive.Value.FitStateRevisions!.Count >= 3 &&
+        fitted.Value.Adaptive.Value.FitStateRevisions![^1] == fitted.Value.Adaptive.Value.Origin.StateRevision,
+        "Regression preserves exact bounded fit input revision identities.");
+
+    var origin = Observe(1, 0);
+    Check(MotionForecastModels.TryBaseline(origin, horizon, origin.Context.ContextCapturedUtc, out var forecast0),
+        "Baseline forecast valid.");
+    Check(MotionForecastEvaluator.TryEvaluate(forecast0, Observe(5, 0.4), Observe(7, 0.6),
+        MotionForecastModels.MaximumWindowGap, out var interpolated) &&
+        interpolated.ReferenceKind == MotionReferenceKind.InterpolatedBetweenCaptures,
+        "Bracketing evaluation explicitly labels interpolated truth reference.");
+    Check(!MotionForecastEvaluator.TryEvaluate(forecast0, Observe(3, 0.2), Observe(7, 0.6),
+        MotionForecastModels.MaximumWindowGap, out _), "Large reference gap cannot be silently interpolated.");
+    Check(!MotionForecastEvaluator.TryEvaluate(forecast0, Observe(5, 0.4), Observe(7, 0.6, taskRevision: 1),
+        MotionForecastModels.MaximumWindowGap, out _), "Forecast evaluation rejects cross-task evidence.");
+    Check(!forecast0.IsCurrentFor(Observe(2, 0.1, worldRevision: 1).Context, start.AddMilliseconds(110)),
+        "World revision change invalidates prediction use.");
+    Check(!forecast0.IsCurrentFor(Observe(6, 0.5).Context, start.AddMilliseconds(501)),
+        "Expired prediction does not become current.");
+    Check(!MotionForecastModels.TryAdaptive(new[] { Observe(1, 0), Observe(2, 0.1) }, horizon,
+        start.AddMilliseconds(101), out _), "Insufficient history produces no fitted forecast.");
+    Check(!MotionForecastModels.TryAdaptive(new[] { Observe(1, 0), Observe(2, 0.1), Observe(2, 0.1) }, horizon,
+        start.AddMilliseconds(101), out _), "Duplicate time/revision cannot train a fit.");
+    var malformed = origin with { VelocityMps = new Vec3(double.NaN, 0, 0) };
+    Check(!MotionForecastModels.TryBaseline(malformed, horizon, start.AddMilliseconds(1), out _),
+        "Non-finite observed motion is rejected, not repaired.");
+    Check(!(MotionForecastModels.Adaptive with { Kind = CognitiveModelKind.TrainedArtifact }).IsValid,
+        "Trained artifact identity cannot omit artifact, dataset and evaluation hashes.");
+    var changed = Observe(12, 1.1, taskRevision: 1);
+    var reset = engine.Advance(changed, changed.Context.ContextCapturedUtc);
+    Check(reset.EpochChanged && reset.WindowCount == 1 && reset.NewForecast?.Adaptive is null,
+        "Task change resets local fit rather than transferring history across epochs.");
+    Check(!engine.Advance(Observe(11, 1.0), start.AddSeconds(1.2)).Accepted,
+        "Regressing observation cannot update cognition.");
+
+    // Actual host injection: no language model, no fake provider, no control-state mutation.
+    await using var host = new RuntimeCognitionHost("cognition-injection");
+    var owner = new SimulationControlState("cognition-injection", allowExternalPose: true);
+    Check(!host.TryOffer(owner.Current, null, 0, 0, DateTime.UtcNow), "Uncommitted initial state rejected.");
+    var externalTime = DateTime.UtcNow.AddMilliseconds(-5);
+    Check(owner.TryCommitExternal(VehicleState.Zero, externalTime, DateTime.UtcNow, TimeSpan.FromSeconds(1)),
+        "External pose fixture committed.");
+    Check(!host.TryOffer(owner.Current, null, 0, 0, DateTime.UtcNow), "External pose does not enter truth-only cognition.");
+    var actualState = VehicleState.Zero with { Position = new Vec3(2, 3, 0), LinearVelocity = new Vec3(1, 0, 0) };
+    owner.CommitSynthetic(actualState, DateTime.UtcNow);
+    var committed = owner.Current;
+    Check(host.TryOffer(committed, "test-profile", 0, 0, DateTime.UtcNow), "Committed physics state offered to worker.");
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+    while (host.Snapshot().Processed == 0 && !host.Snapshot().Failed)
+        await Task.Delay(5, deadline.Token);
+    var diagnostics = host.Snapshot();
+    Check(!diagnostics.Failed && diagnostics.LastForecast is { } injected &&
+        injected.Baseline.Origin.StateRevision == committed.Revision &&
+        injected.Baseline.Origin.StateSampleUtc == committed.SampleUtc &&
+        Math.Abs(injected.Baseline.PositionMeters.X - 2.5) < 1e-9 && owner.Current == committed,
+        "Asynchronous worker predicts from actual committed state without modifying it.");
+    await host.DisposeAsync();
+    Check(host.Snapshot().Stopped && !host.TryOffer(committed, null, 0, 0, DateTime.UtcNow),
+        "Worker shutdown rejects new work and is idempotent.");
+
+    Console.WriteLine("PASS: cognition epoch isolation, bounded measured-time regression, matched forecast evaluation and non-authoritative Runtime injection.");
+}
 
 static void PerceptionValidationContracts()
 {

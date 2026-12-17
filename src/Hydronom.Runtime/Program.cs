@@ -6,6 +6,7 @@ using Hydronom.Runtime.Planning;
 using Hydronom.Runtime.Lifecycle;
 using Hydronom.Runtime.Actuators;
 using Hydronom.Runtime.Control;
+using Hydronom.Runtime.Cognition;
 using Hydronom.Runtime.Tasks;
 using Hydronom.AI.Orchestration;
 using Hydronom.Core.Control;
@@ -171,6 +172,8 @@ partial class Program
         await runtimeScenarioController.AutoStartFromConfigAsync(
             state,
             ct);
+
+        var cognition = CreateRuntimeCognition(config, lifetime, controlState.Current.VehicleId);
 
         var geometryAuthority = CreateScenarioGeometryAuthority(
             config,
@@ -779,6 +782,8 @@ partial class Program
                 EmitSchedulerSnapshot(
                     runtimeScheduler.Snapshot(),
                     runtime.LogVerbose);
+                if (cognition is not null)
+                    EmitCognitionDiagnostics(cognition.Snapshot());
 
                 return RuntimeModuleTickResult.Ok("HEARTBEAT_DIAGNOSTICS");
             });
@@ -901,6 +906,9 @@ partial class Program
                 var guard = UpdateScenarioGeometrySnapshot(geometryAuthority, RuntimePlanningSnapshot.Empty,
                     tasks.Snapshot(), runtimeWorldModel.Capture(), state, loopState.TickIndex);
                 TickScenarioRuntimeWithGeometryGuard(runtimeScenarioController, state, loopState.TickIndex, guard);
+                if (syntheticIntegrated && cognition is not null)
+                    cognition.TryOffer(committed, activeVehicleContext.HasProfile ? activeVehicleContext.ProfileId : null,
+                        tasks.Revision, runtimeWorldModel.Capture().Revision, DateTime.UtcNow);
             });
 
             await TryPublishOpsTelemetryFramesAsync(
