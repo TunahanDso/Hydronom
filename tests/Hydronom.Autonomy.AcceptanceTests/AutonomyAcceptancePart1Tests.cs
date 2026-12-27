@@ -47,6 +47,10 @@ namespace Hydronom.Autonomy.AcceptanceTests;
 /// Scope note: Passing these Reference SIL gates verifies C# Runtime autonomy integration and does NOT
 /// claim physical hardware readiness or HydRust Host acceptance.
 /// </summary>
+[CollectionDefinition("RuntimeAutonomyHost", DisableParallelization = true)]
+public sealed class RuntimeAutonomyHostCollection { }
+
+[Collection("RuntimeAutonomyHost")]
 public sealed class AutonomyAcceptancePart1Tests
 {
     private static readonly DateTime FixedEpochUtc = new(2026, 7, 1, 12, 0, 0, DateTimeKind.Utc);
