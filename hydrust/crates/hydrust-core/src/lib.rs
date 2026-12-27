@@ -3,3 +3,4 @@
 //! Hardware-neutral link and supervision primitives. No direct hardware I/O.
 pub mod wire;
 pub mod supervision;
+pub mod handshake;

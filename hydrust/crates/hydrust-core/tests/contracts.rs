@@ -1,5 +1,6 @@
 use hydrust_core::wire::*;
 use hydrust_core::supervision::*;
+use hydrust_core::handshake::*;
 
 #[test]
 fn crc_reference() { assert_eq!(crc16(b"123456789"), 0x29b1); }
@@ -130,4 +131,107 @@ fn hyd_l01_fragmentation_and_legacy_kind_overloading_are_explicitly_classified()
     let mut bad_crc = expected;
     bad_crc[11] ^= 1;
     assert_eq!(classify_hr1_frame(&bad_crc), FrameStatus::BadCrc);
+}
+
+const SHARED_PROFILE_DIGEST: [u8; PROFILE_DIGEST_LEN] = [
+    0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
+    0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
+    0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
+    0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
+];
+
+fn nominal_hello(executor: &[u8]) -> SessionHello {
+    SessionHello {
+        vehicle_id: fixed_id_from_bytes(b"mavera-usv-01").unwrap(),
+        executor_id: fixed_id_from_bytes(executor).unwrap(),
+        profile_digest: SHARED_PROFILE_DIGEST,
+        session_id: 0x0102030405060708,
+        session_epoch: 7,
+        supported_modes: MODE_DIAGNOSTIC_ONLY | MODE_INTEGRATED_SIL | MODE_HIL,
+        supported_frames: FRAME_MAP | FRAME_ODOM | FRAME_BASE_LINK,
+        supported_features: FEATURE_MOTION_TARGETS_V2 | FEATURE_PROFILE_DIGEST_BINDING | FEATURE_MEASUREMENT_HEALTH_V2,
+        required_features: FEATURE_MOTION_TARGETS_V2 | FEATURE_PROFILE_DIGEST_BINDING,
+        boundary_version: CURRENT_BOUNDARY_VERSION,
+        flags: 0,
+    }
+}
+
+#[test]
+fn hyd_l02_nominal_handshake_computes_common_capability_and_never_grants_actuation() {
+    let host = nominal_hello(b"hydronom-rt");
+    let mut peer = nominal_hello(b"hydrust-host");
+    peer.supported_modes = MODE_DIAGNOSTIC_ONLY | MODE_INTEGRATED_SIL;
+    peer.supported_frames = FRAME_ODOM | FRAME_BASE_LINK;
+    peer.supported_features = FEATURE_MOTION_TARGETS_V2 | FEATURE_PROFILE_DIGEST_BINDING;
+
+    let d = evaluate_handshake(&host, &peer, 7);
+    assert!(d.accepted);
+    assert_eq!(d.status, HandshakeStatus::Accepted);
+    assert!(d.allows_motion_targets);
+    assert!(!d.allows_actuation);
+    assert_eq!(d.common_modes, MODE_DIAGNOSTIC_ONLY | MODE_INTEGRATED_SIL);
+    assert_eq!(d.common_frames, FRAME_ODOM | FRAME_BASE_LINK);
+    assert_eq!(d.common_features, FEATURE_MOTION_TARGETS_V2 | FEATURE_PROFILE_DIGEST_BINDING);
+    assert_eq!(d.accepted_session_id, 0x0102030405060708);
+    assert_eq!(d.accepted_session_epoch, 7);
+}
+
+#[test]
+fn hyd_l02_rejects_wrong_vehicle_stale_session_changed_profile_and_unknown_mandatory_feature() {
+    let host = nominal_hello(b"hydronom-rt");
+    let base = nominal_hello(b"hydrust-host");
+
+    // 1. Wrong vehicle
+    let mut wrong_v = base;
+    wrong_v.vehicle_id = fixed_id_from_bytes(b"derun-uuv-01").unwrap();
+    let d1 = evaluate_handshake(&host, &wrong_v, 7);
+    assert!(!d1.accepted && !d1.allows_motion_targets && d1.status == HandshakeStatus::RejectedVehicleMismatch);
+
+    // 2. Old session epoch
+    let mut old_epoch = base;
+    old_epoch.session_epoch = 6;
+    let d2 = evaluate_handshake(&host, &old_epoch, 7);
+    assert!(!d2.accepted && d2.status == HandshakeStatus::RejectedStaleSession);
+
+    // 3. Changed profile digest
+    let mut changed_profile = base;
+    changed_profile.profile_digest[0] ^= 0xff;
+    let d3 = evaluate_handshake(&host, &changed_profile, 7);
+    assert!(!d3.accepted && d3.status == HandshakeStatus::RejectedProfileDigestMismatch);
+
+    // 4. Unknown mandatory feature
+    let mut unknown_feat = base;
+    unknown_feat.required_features = 1u32 << 31;
+    let d4 = evaluate_handshake(&host, &unknown_feat, 7);
+    assert!(!d4.accepted && d4.status == HandshakeStatus::RejectedUnknownMandatoryFeature);
+
+    // 5. Boundary mismatch
+    let mut bad_boundary = base;
+    bad_boundary.boundary_version = 3;
+    let d5 = evaluate_handshake(&host, &bad_boundary, 7);
+    assert!(!d5.accepted && d5.status == HandshakeStatus::RejectedBoundaryVersionMismatch);
+}
+
+#[test]
+fn hyd_l02_hr2_session_hello_wire_roundtrip_and_crc_check() {
+    let hello = nominal_hello(b"hydrust-host");
+    let mut payload = [0u8; SESSION_HELLO_PAYLOAD_LEN];
+    assert_eq!(hello.encode_payload(&mut payload), Ok(SESSION_HELLO_PAYLOAD_LEN));
+
+    let mut frame_buf = [0u8; 112];
+    let n = encode_hr2_frame(
+        Hr2Frame { kind: Hr2Kind::SessionHello, sequence: 42, payload: &payload },
+        &mut frame_buf,
+    ).unwrap();
+    assert_eq!(n, 112);
+
+    let decoded_frame = decode_hr2_frame(&frame_buf[..n]).unwrap();
+    assert_eq!(decoded_frame.kind, Hr2Kind::SessionHello);
+    assert_eq!(decoded_frame.sequence, 42);
+    let decoded_hello = SessionHello::decode_payload(decoded_frame.payload).unwrap();
+    assert_eq!(decoded_hello, hello);
+
+    // Single-bit corruption -> BadCrc
+    frame_buf[50] ^= 1;
+    assert_eq!(decode_hr2_frame(&frame_buf[..n]), Err(FrameStatus::BadCrc));
 }
