@@ -1,6 +1,7 @@
 using Hydronom.Core.Control;
 using Hydronom.Core.Domain;
 using Hydronom.Core.Modules;
+using Hydronom.Core.State;
 using Hydronom.Core.Time;
 using Hydronom.Runtime.Actuators;
 using Hydronom.Runtime.Control;
@@ -34,6 +35,7 @@ public sealed record RuntimeAutonomyStepResult(
     ActuatorAllocationReport AllocationReport,
     DecisionChainValidationResult? LastDecisionChainValidation,
     MissionObservabilityDecision? LastObservabilityDecision,
+    DecisionStateProvenanceRecord? LastDecisionStateProvenance,
     RuntimeTelemetryPipelineTickResult? TelemetryTickResult,
     bool SyntheticIntegrated,
     bool ExternalApplied);
@@ -85,8 +87,10 @@ public sealed class RuntimeAutonomyHost : IAsyncDisposable
     public CommandServer CommandServer => _engine.CommandServer;
     public RuntimeScenarioController ScenarioController => _engine.ScenarioController;
     public VehicleActuationWriterRegistry WriterRegistry => _engine.WriterRegistry;
+    public DualStateSourceRegistry DualStateSources => _engine.DualStateSources;
     public DecisionChainValidationResult? LastDecisionChainValidation => _engine.LastDecisionChainValidation;
     public MissionObservabilityDecision? LastObservabilityDecision => _engine.LastObservabilityDecision;
+    public DecisionStateProvenanceRecord? LastDecisionStateProvenance => _engine.LastDecisionStateProvenance;
     public RuntimeAutonomyStepResult? LastStepResult => _engine.LastStepResult;
 
     public ValueTask InitializeAsync(CancellationToken ct = default) =>

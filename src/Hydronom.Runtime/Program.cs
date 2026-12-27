@@ -15,6 +15,7 @@ using Hydronom.Core.Control;
 using Hydronom.Core.Domain;
 using Hydronom.Core.Interfaces;
 using Hydronom.Core.Modules;
+using Hydronom.Core.State;
 using Hydronom.Core.Modules.Control;
 using Hydronom.Core.Time;
 using Hydronom.Runtime.Scenarios.Runtime;
@@ -134,6 +135,8 @@ partial class Program
         private AdvancedDecisionReport _lastDecisionReport = AdvancedDecisionReport.Empty;
         private DecisionChainValidationResult? _lastDecisionChainValidation;
         private MissionObservabilityDecision? _lastObservabilityDecision;
+        private DecisionStateProvenanceRecord? _lastDecisionStateProvenance;
+        private DualStateSourceRegistry _dualStateSources = new();
         private RuntimeAutonomyStepResult? _lastStepResult;
 
         public RuntimeHostEngine(
@@ -166,8 +169,10 @@ partial class Program
         public CommandServer CommandServer => _cmdSrv;
         public RuntimeScenarioController ScenarioController => _runtimeScenarioController;
         public VehicleActuationWriterRegistry WriterRegistry => _writerRegistry;
+        public DualStateSourceRegistry DualStateSources => _dualStateSources;
         public DecisionChainValidationResult? LastDecisionChainValidation => _lastDecisionChainValidation;
         public MissionObservabilityDecision? LastObservabilityDecision => _lastObservabilityDecision;
+        public DecisionStateProvenanceRecord? LastDecisionStateProvenance => _lastDecisionStateProvenance;
         public RuntimeAutonomyStepResult? LastStepResult => _lastStepResult;
 
         private DateTime NowUtc() => _timeSource.UtcNow;
@@ -228,6 +233,14 @@ partial class Program
                 _runtime.AllowExternalPoseOverrideInSim && _externalPoseOptions.PreferExternalEffective);
             _state = _controlState.Current.State;
             _externalPoseState = new ExternalPoseState();
+
+            var decisionStateModeText = _config["Runtime:DecisionStateMode"]?.Trim();
+            var decisionStatePolicy = string.Equals(decisionStateModeText, "EstimatedOnly", StringComparison.OrdinalIgnoreCase)
+                ? DecisionStateSourcePolicy.EstimatedOnly
+                : DecisionStateSourcePolicy.ReferenceSilTruthAllowed;
+            _dualStateSources = new DualStateSourceRegistry(
+                policy: decisionStatePolicy,
+                throwOnDecisionTruthRead: decisionStatePolicy == DecisionStateSourcePolicy.EstimatedOnly);
 
             _writerRegistry = new VehicleActuationWriterRegistry(HydronomExecutionMode.ReferenceSil);
             var actuatorSystem = CreateActuatorSystem(
@@ -629,7 +642,22 @@ partial class Program
                             };
                         }
 
-                        var intent = advancedDecision.DecideIntent(insights, taskForDecision, _state, _currentDtSeconds);
+                        if (!_dualStateSources.TryReadForDecision(
+                                _loopState.TickIndex,
+                                nowUtc,
+                                TimeSpan.FromMilliseconds(SimulationActuationGate.MaxControlAgeMs),
+                                out var decisionState,
+                                out var stateProvenance))
+                        {
+                            _lastDecisionStateProvenance = stateProvenance;
+                            _lastDecisionReport = AdvancedDecisionReport.Empty with { Reason = stateProvenance.ReasonCode };
+                            _intentCache.Update(ControlIntent.Idle, _lastDecisionReport, nowUtc);
+                            _lastControlMode = "ESTIMATE_UNAVAILABLE";
+                            return RuntimeModuleTickResult.Warn(stateProvenance.ReasonCode);
+                        }
+                        _lastDecisionStateProvenance = stateProvenance;
+
+                        var intent = advancedDecision.DecideIntent(insights, taskForDecision, decisionState, _currentDtSeconds);
 
                         if (geometryHardBlocked)
                         {
@@ -887,6 +915,15 @@ partial class Program
                 _controlState,
                 _loopState.TickIndex);
             _state = _controlState.Current.State;
+            _dualStateSources.PublishTruth(_state, NowUtc(), _activeVehicleContext.ProfileDigest);
+
+            if (_runtimeTelemetryRuntime?.Pipeline is { } preTickPipeline &&
+                preTickPipeline.StateStore.AcceptedUpdateCount > 0)
+            {
+                _dualStateSources.PublishAcceptedOperationalEstimate(
+                    preTickPipeline.StateStore.AcceptedUpdateCount,
+                    preTickPipeline.StateStore.Current);
+            }
 
             (_loopTask, _loopWorld) = _runtimeScenarioController.WithAuthority(() => (_tasks.Snapshot(), _runtimeWorldModel.Capture()));
             _latestPerception = BuildRuntimeFrameAt(
@@ -981,6 +1018,14 @@ partial class Program
                 _loopState.TickIndex,
                 ct);
 
+            if (_runtimeTelemetryRuntime?.Pipeline is { } postTickPipeline &&
+                postTickPipeline.StateStore.AcceptedUpdateCount > 0)
+            {
+                _dualStateSources.PublishAcceptedOperationalEstimate(
+                    postTickPipeline.StateStore.AcceptedUpdateCount,
+                    postTickPipeline.StateStore.Current);
+            }
+
             EmitVerboseModuleReports(_runtime, _state, diagnostics);
 
             if (analysisUsable && _latestPerception.Frame is { } frameToUse)
@@ -1027,6 +1072,7 @@ partial class Program
                 AllocationReport: _lastAllocationReport,
                 LastDecisionChainValidation: _lastDecisionChainValidation,
                 LastObservabilityDecision: _lastObservabilityDecision,
+                LastDecisionStateProvenance: _lastDecisionStateProvenance,
                 TelemetryTickResult: telemetryResult,
                 SyntheticIntegrated: syntheticIntegrated,
                 ExternalApplied: externalApplied);
