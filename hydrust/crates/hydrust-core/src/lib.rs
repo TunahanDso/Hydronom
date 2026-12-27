@@ -6,3 +6,4 @@ pub mod supervision;
 pub mod handshake;
 pub mod measurement;
 pub mod motion_target;
+pub mod clock_sync;

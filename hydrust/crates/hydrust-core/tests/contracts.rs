@@ -3,6 +3,7 @@ use hydrust_core::supervision::*;
 use hydrust_core::handshake::*;
 use hydrust_core::measurement::*;
 use hydrust_core::motion_target::*;
+use hydrust_core::clock_sync::*;
 
 #[test]
 fn crc_reference() { assert_eq!(crc16(b"123456789"), 0x29b1); }
@@ -342,4 +343,40 @@ fn hyd_l04_motion_target_idempotency_conflict_unauthorized_axis_and_expiry() {
     let exp = guard.tick(1600).unwrap();
     assert_eq!(exp.state, MotionTargetLifecycleState::Expired);
     assert_eq!(exp.command_id, 12);
+}
+
+#[test]
+fn hyd_l05_clock_mapping_epoch_invariance_uncertainty_rejection_and_regression_latch() {
+    // Two identical elapsed-duration streams from completely different start epochs yield identical decisions
+    let mut m_a = ClockMapper::new(20_000, 500).unwrap();
+    let mut m_b = ClockMapper::new(20_000, 500).unwrap();
+
+    assert_eq!(m_a.update_calibration(1_000, 50_000, 3_000), ClockMappingStatus::Valid);
+    assert_eq!(m_b.update_calibration(9_000_001_000, 77_000_050_000, 9_000_003_000), ClockMappingStatus::Valid);
+
+    let r_a = m_a.map_peer_event(50_000 + 80_000, 2_000 + 100_000, 50_000);
+    let r_b = m_b.map_peer_event(77_000_050_000 + 80_000, 9_000_002_000 + 100_000, 50_000);
+    assert_eq!(r_a.is_usable, r_b.is_usable);
+    assert!(r_a.is_usable);
+    assert_eq!(r_a.effective_age_us, r_b.effective_age_us);
+
+    // Uncertain target (excessive RTT or accumulated drift beyond budget) rejected
+    let mut m_unc = ClockMapper::new(5_000, 500).unwrap();
+    assert_eq!(m_unc.update_calibration(1_000, 10_000, 25_000), ClockMappingStatus::UncertaintyExceeded);
+    assert!(!m_unc.map_peer_event(10_000, 25_000, 100_000).is_usable);
+
+    // Backward clock jump latches regression and refuses to extend authority
+    let reg = m_a.map_peer_event(50_000 + 80_000, 1_000, 500_000);
+    assert_eq!(reg.status, ClockMappingStatus::ClockRegressionDetected);
+    assert!(!reg.is_usable);
+    assert!(m_a.is_regression_latched());
+
+    // Wrapping sequence & reboot epoch requirement
+    let mut seq = EpochSequenceGuard::new();
+    assert_eq!(seq.observe(1, u32::MAX, false), SequenceOrderingStatus::Accepted);
+    assert_eq!(seq.observe(1, 0, false), SequenceOrderingStatus::Accepted);
+    assert_eq!(seq.observe(1, 0, false), SequenceOrderingStatus::RejectedDuplicate);
+    assert_eq!(seq.observe(1, u32::MAX, false), SequenceOrderingStatus::RejectedReorderedOrStale);
+    assert_eq!(seq.observe(1, 1, true), SequenceOrderingStatus::RejectedEpochAdvanceRequired);
+    assert_eq!(seq.observe(2, 0, true), SequenceOrderingStatus::AcceptedNewEpoch);
 }
