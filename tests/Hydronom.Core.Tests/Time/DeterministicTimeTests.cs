@@ -271,12 +271,27 @@ public sealed class DeterministicTimeTests
         Assert.NotNull(fused1);
         Assert.True(fused1!.Value.TemporalEvidence is { } ev1 && ev1.IsValidFor(clock.UtcNow));
         Assert.Equal(clock.UtcNow, fused1.Value.TimestampUtc);
+        Assert.Equal(clock.UtcNow, estimator.LastDiagnostics.TimestampUtc);
+
+        var gpsImuEstimator = new GpsImuStateEstimator();
+        var gpsImuFused = gpsImuEstimator.Fuse(batch1, context1);
+        Assert.NotNull(gpsImuFused);
+        Assert.Equal(clock.UtcNow, gpsImuEstimator.LastDiagnostics.TimestampUtc);
 
         var candidate1 = fused1.Value.ToCandidate(VehicleStateSourceKind.CSharpFusion, "DET_TICK_1");
 
         var res1 = authority.Evaluate(current, candidate1, utcNow: clock.UtcNow);
         Assert.True(res1.Accepted);
+        Assert.Equal(clock.UtcNow, res1.EvaluatedUtc);
         current = res1.StateAfter;
+
+        // Rejected authority evaluation must also stamp EvaluatedUtc with the active deterministic clock, not wall clock.
+        var rejectedFuture = authority.Evaluate(
+            current,
+            candidate1 with { TimestampUtc = clock.UtcNow.AddMilliseconds(50) },
+            utcNow: clock.UtcNow);
+        Assert.False(rejectedFuture.Accepted);
+        Assert.Equal(clock.UtcNow, rejectedFuture.EvaluatedUtc);
 
         // Tick 2 at t = +200ms (100ms later -> fresh, strictly monotonic)
         clock.Step();
@@ -286,6 +301,7 @@ public sealed class DeterministicTimeTests
 
         Assert.NotNull(fused2);
         Assert.Equal(clock.UtcNow, fused2!.Value.TimestampUtc);
+        Assert.Equal(clock.UtcNow, estimator.LastDiagnostics.TimestampUtc);
         Assert.False(batch2[0].IsStale(500.0, clock.UtcNow));
 
         // Advancing clock by 600ms without new samples causes batch2 to become stale deterministically!
@@ -294,6 +310,35 @@ public sealed class DeterministicTimeTests
         var staleContext = FusionContext.Create("hydronom-uuv-main", clock, frameId: "map", maxSampleAgeMs: 500.0);
         var staleFused = estimator.Fuse(batch2, staleContext);
         Assert.Null(staleFused);
+        Assert.Equal(clock.UtcNow, estimator.LastDiagnostics.TimestampUtc);
+    }
+
+    [Fact]
+    public void TelemetryUtcContract_RemainsValidUtcWithoutWallClockLeakageAcrossDomains()
+    {
+        var simClock = new DeterministicSimulationClock(FixedEpochUtc, TimeSpan.FromMilliseconds(50));
+        simClock.Step();
+        var snap = simClock.CaptureSnapshot();
+
+        // Telemetry wire timestamps remain DateTimeKind.Utc (Offset == TimeSpan.Zero),
+        // while RealWallClockUtc stays null to preserve domain honesty.
+        Assert.Equal(DateTimeKind.Utc, snap.TimestampUtc.Kind);
+        Assert.Null(snap.RealWallClockUtc);
+
+        var observedOffset = new DateTimeOffset(snap.TimestampUtc, TimeSpan.Zero);
+        var status = new Hydronom.Contracts.RuntimeStatusV1
+        {
+            SchemaVersion = Hydronom.Contracts.RuntimeStatusV1.Version,
+            ObservedUtc = observedOffset,
+            RuntimeConnected = true,
+            LastIngressUtc = observedOffset,
+            LastVehicleTelemetryUtc = observedOffset,
+            ObservedVehicleId = "hydronom-uuv-main",
+            ReceivedMessages = 1,
+            RuntimeSensorHealthy = true,
+            LastRuntimeSensorObservationUtc = observedOffset
+        };
+        Assert.True(status.IsValid());
     }
 
     private static TimeStampSnapshot[] RunMixedSequence(DeterministicSimulationClock clock)

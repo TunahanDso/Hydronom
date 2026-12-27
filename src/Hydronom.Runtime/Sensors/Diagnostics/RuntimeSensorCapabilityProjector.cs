@@ -24,15 +24,15 @@ public sealed class RuntimeSensorCapabilityProjector
         "power_monitoring"
     };
 
-    public RuntimeSensorCapabilitySnapshot Project(ISensorRuntime? runtime)
+    public RuntimeSensorCapabilitySnapshot Project(ISensorRuntime? runtime, DateTime? timestampUtc = null)
     {
         if (runtime is null)
-            return Project(SensorCapabilitySet.Empty);
+            return Project(SensorCapabilitySet.Empty, timestampUtc);
         
-        return Project(runtime.Capabilities);
+        return Project(runtime.Capabilities, timestampUtc);
     }
 
-    public RuntimeSensorCapabilitySnapshot Project(SensorCapabilitySet capabilitySet)
+    public RuntimeSensorCapabilitySnapshot Project(SensorCapabilitySet capabilitySet, DateTime? timestampUtc = null)
     {
         var safe = capabilitySet.Sanitized();
 
@@ -63,8 +63,12 @@ public sealed class RuntimeSensorCapabilityProjector
             entries.Add(RuntimeSensorCapabilityEntry.Missing(tracked));
         }
 
+        var resolvedTimestamp = timestampUtc is { } explicitUtc && explicitUtc != default && explicitUtc.Kind == DateTimeKind.Utc
+            ? explicitUtc
+            : DateTime.UtcNow;
+
         return new RuntimeSensorCapabilitySnapshot(
-            TimestampUtc: DateTime.UtcNow,
+            TimestampUtc: resolvedTimestamp,
             Capabilities: entries,
             CapabilityCount: entries.Count,
             AvailableCount: 0,

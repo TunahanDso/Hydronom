@@ -30,14 +30,19 @@ namespace Hydronom.Core.State.Authority
             double positionDeltaMeters,
             double impliedSpeedMps,
             double yawDeltaDeg,
-            double impliedYawRateDegSec
+            double impliedYawRateDegSec,
+            DateTime? evaluatedUtc = null
         )
         {
+            var resolvedUtc = evaluatedUtc is { } explicitUtc && explicitUtc != default && explicitUtc.Kind == DateTimeKind.Utc
+                ? explicitUtc
+                : DateTime.UtcNow;
+
             return new StateUpdateResult(
                 Decision: StateUpdateDecision.Accepted,
                 Accepted: true,
                 Reason: reason,
-                EvaluatedUtc: DateTime.UtcNow,
+                EvaluatedUtc: resolvedUtc,
                 StateBefore: before,
                 StateAfter: after,
                 Candidate: candidate,
@@ -58,14 +63,19 @@ namespace Hydronom.Core.State.Authority
             double positionDeltaMeters,
             double impliedSpeedMps,
             double yawDeltaDeg,
-            double impliedYawRateDegSec
+            double impliedYawRateDegSec,
+            DateTime? evaluatedUtc = null
         )
         {
+            var resolvedUtc = evaluatedUtc is { } explicitUtc && explicitUtc != default && explicitUtc.Kind == DateTimeKind.Utc
+                ? explicitUtc
+                : DateTime.UtcNow;
+
             return new StateUpdateResult(
                 Decision: decision,
                 Accepted: false,
                 Reason: reason,
-                EvaluatedUtc: DateTime.UtcNow,
+                EvaluatedUtc: resolvedUtc,
                 StateBefore: current,
                 StateAfter: current,
                 Candidate: candidate,

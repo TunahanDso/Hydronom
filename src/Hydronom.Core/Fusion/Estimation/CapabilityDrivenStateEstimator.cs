@@ -45,7 +45,7 @@ public sealed class CapabilityDrivenStateEstimator : StateEstimator
         {
             LastDiagnostics = BuildDiagnostics(input, Array.Empty<SensorSample>(),
                 FusionSampleCohort.Rejected(input, Array.Empty<SensorSample>()), 0, false,
-                "CDSE no coherent or monotonic sample cohort.");
+                "CDSE no coherent or monotonic sample cohort.", safeContext.TimestampUtc);
             return null;
         }
 
@@ -69,14 +69,14 @@ public sealed class CapabilityDrivenStateEstimator : StateEstimator
         if (!fused.IsValid)
         {
             LastDiagnostics = BuildDiagnostics(input, Array.Empty<SensorSample>(),
-                FusionSampleCohort.Rejected(input, Array.Empty<SensorSample>()), 0, false, "CDSE invalid result.");
+                FusionSampleCohort.Rejected(input, Array.Empty<SensorSample>()), 0, false, "CDSE invalid result.", safeContext.TimestampUtc);
             return null;
         }
         // Repeated observations cannot replace estimator history or advance capture time.
         if (_lastEstimate is null || fused.TimestampUtc > _lastEstimate.Value.TimestampUtc)
             _lastEstimate = fused;
 
-        LastDiagnostics = BuildDiagnostics(input, used, rejected, confidence, true, fused.Quality.Summary)
+        LastDiagnostics = BuildDiagnostics(input, used, rejected, confidence, true, fused.Quality.Summary, safeContext.TimestampUtc)
             with { TemporalEvidence = fused.TemporalEvidence };
         return fused;
     }
@@ -184,11 +184,12 @@ public sealed class CapabilityDrivenStateEstimator : StateEstimator
         IReadOnlyList<string> rejected,
         double confidence,
         bool produced,
-        string summary)
+        string summary,
+        DateTime timestampUtc)
     {
         return new FusionDiagnostics(
             FusionEngineName: Name,
-            TimestampUtc: DateTime.UtcNow,
+            TimestampUtc: timestampUtc == default ? DateTime.UtcNow : timestampUtc,
             InputSampleCount: input.Count,
             UsedSampleCount: used.Count,
             RejectedSampleCount: rejected.Count,

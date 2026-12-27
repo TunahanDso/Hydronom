@@ -1,3 +1,4 @@
+using Hydronom.Core.Time;
 using Hydronom.Core.World.Diagnostics;
 using Hydronom.Core.World.Models;
 
@@ -10,8 +11,17 @@ namespace Hydronom.Runtime.World.Runtime;
 public sealed class RuntimeWorldModel
 {
     private readonly object _gate = new();
+    private readonly ITimeSource _timeSource;
     private Dictionary<string, HydronomWorldObject> _objects = new(StringComparer.OrdinalIgnoreCase);
-    private RuntimeWorldSnapshot _current = new(0, DateTimeOffset.UtcNow, Array.Empty<HydronomWorldObject>());
+    private RuntimeWorldSnapshot _current;
+
+    public RuntimeWorldModel(ITimeSource? timeSource = null)
+    {
+        _timeSource = timeSource ?? SystemTimeSource.Shared;
+        _current = new(0, new DateTimeOffset(_timeSource.UtcNow, TimeSpan.Zero), Array.Empty<HydronomWorldObject>());
+    }
+
+    public ITimeSource TimeSource => _timeSource;
 
     public DateTimeOffset UpdatedUtc => Capture().Diagnostics.UpdatedUtc;
     public int Count => Capture().Diagnostics.ObjectCount;
@@ -61,7 +71,7 @@ public sealed class RuntimeWorldModel
             return;
 
         var snapshot = new RuntimeWorldSnapshot(checked(_current.Revision + 1),
-            DateTimeOffset.UtcNow, next.Values);
+            new DateTimeOffset(_timeSource.UtcNow, TimeSpan.Zero), next.Values);
         _objects = next;
         _current = snapshot;
     }

@@ -31,7 +31,7 @@ public sealed class GpsImuStateEstimator : StateEstimator
         {
             LastDiagnostics = BuildDiagnostics(input, Array.Empty<SensorSample>(),
                 FusionSampleCohort.Rejected(input, Array.Empty<SensorSample>()), 0, false,
-                "GPS required in the latest coherent cohort.");
+                "GPS required in the latest coherent cohort.", safeContext.TimestampUtc);
             return null;
         }
 
@@ -43,11 +43,11 @@ public sealed class GpsImuStateEstimator : StateEstimator
         if (!fused.IsValid)
         {
             LastDiagnostics = BuildDiagnostics(input, Array.Empty<SensorSample>(),
-                FusionSampleCohort.Rejected(input, Array.Empty<SensorSample>()), 0, false, "Invalid fusion result.");
+                FusionSampleCohort.Rejected(input, Array.Empty<SensorSample>()), 0, false, "Invalid fusion result.", safeContext.TimestampUtc);
             return null;
         }
 
-        LastDiagnostics = BuildDiagnostics(input, used, rejected, confidence, true, fused.Quality.Summary)
+        LastDiagnostics = BuildDiagnostics(input, used, rejected, confidence, true, fused.Quality.Summary, safeContext.TimestampUtc)
             with { TemporalEvidence = fused.TemporalEvidence };
         return fused;
     }
@@ -58,11 +58,12 @@ public sealed class GpsImuStateEstimator : StateEstimator
         IReadOnlyList<string> rejected,
         double confidence,
         bool produced,
-        string summary)
+        string summary,
+        DateTime timestampUtc)
     {
         return new FusionDiagnostics(
             FusionEngineName: Name,
-            TimestampUtc: DateTime.UtcNow,
+            TimestampUtc: timestampUtc == default ? DateTime.UtcNow : timestampUtc,
             InputSampleCount: input.Count,
             UsedSampleCount: used.Count,
             RejectedSampleCount: rejected.Count,

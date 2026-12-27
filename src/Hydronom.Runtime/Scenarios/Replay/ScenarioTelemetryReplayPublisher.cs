@@ -1,3 +1,4 @@
+using Hydronom.Core.Time;
 using Hydronom.Runtime.Scenarios.Execution;
 using Hydronom.Runtime.Scenarios.Telemetry;
 using Hydronom.Runtime.Telemetry;
@@ -12,14 +13,19 @@ public sealed class ScenarioTelemetryReplayPublisher
 {
     private readonly ScenarioExecutionTelemetryProjector _projector;
     private readonly IRuntimeTelemetryPublisher _publisher;
+    private readonly ITimeSource _timeSource;
 
     public ScenarioTelemetryReplayPublisher(
         ScenarioExecutionTelemetryProjector projector,
-        IRuntimeTelemetryPublisher publisher)
+        IRuntimeTelemetryPublisher publisher,
+        ITimeSource? timeSource = null)
     {
         _projector = projector ?? throw new ArgumentNullException(nameof(projector));
         _publisher = publisher ?? throw new ArgumentNullException(nameof(publisher));
+        _timeSource = timeSource ?? SystemTimeSource.Shared;
     }
+
+    public ITimeSource TimeSource => _timeSource;
 
     /// <summary>
     /// Scenario execution timeline'ını RuntimeTelemetrySummary frame'lerine dönüştürür
@@ -43,7 +49,8 @@ public sealed class ScenarioTelemetryReplayPublisher
                 reason: "timeline_empty");
         }
 
-        var startedUtc = DateTime.UtcNow;
+        var startedUtc = _timeSource.UtcNow;
+        var replayClock = _timeSource as DeterministicSimulationClock;
         var publishedCount = 0;
         var skippedCount = 0;
 
@@ -59,13 +66,21 @@ public sealed class ScenarioTelemetryReplayPublisher
                 continue;
             }
 
+            if (replayClock is not null && !replayClock.IsPaused &&
+                timeline[i].TimestampUtc != default &&
+                timeline[i].TimestampUtc.Kind == DateTimeKind.Utc &&
+                timeline[i].TimestampUtc >= replayClock.UtcNow)
+            {
+                replayClock.AdvanceTo(timeline[i].TimestampUtc);
+            }
+
             await _publisher
                 .PublishAsync(timeline[i], cancellationToken)
                 .ConfigureAwait(false);
 
             publishedCount++;
 
-            if (safeOptions.DelayBetweenFramesMs > 0 && i < timeline.Count - 1)
+            if (replayClock is null && safeOptions.DelayBetweenFramesMs > 0 && i < timeline.Count - 1)
             {
                 await Task
                     .Delay(safeOptions.DelayBetweenFramesMs, cancellationToken)
@@ -86,7 +101,7 @@ public sealed class ScenarioTelemetryReplayPublisher
             publishedCount++;
         }
 
-        var finishedUtc = DateTime.UtcNow;
+        var finishedUtc = _timeSource.UtcNow;
 
         return new ScenarioTelemetryReplayPublishResult
         {

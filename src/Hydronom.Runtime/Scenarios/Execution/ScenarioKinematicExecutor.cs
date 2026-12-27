@@ -1,5 +1,6 @@
 using Hydronom.Core.Scenarios.Models;
 using Hydronom.Core.Scenarios.Runtime;
+using Hydronom.Core.Time;
 using Hydronom.Runtime.Testing.Scenarios;
 
 namespace Hydronom.Runtime.Scenarios.Execution;
@@ -12,15 +13,17 @@ namespace Hydronom.Runtime.Scenarios.Execution;
 public sealed class ScenarioKinematicExecutor
 {
     private readonly RuntimeScenarioTestRunner _runner;
+    private readonly ITimeSource _timeSource;
 
-    public ScenarioKinematicExecutor()
-        : this(new RuntimeScenarioTestRunner())
+    public ScenarioKinematicExecutor(ITimeSource? timeSource = null)
+        : this(new RuntimeScenarioTestRunner(), timeSource)
     {
     }
 
-    public ScenarioKinematicExecutor(RuntimeScenarioTestRunner runner)
+    public ScenarioKinematicExecutor(RuntimeScenarioTestRunner runner, ITimeSource? timeSource = null)
     {
         _runner = runner ?? throw new ArgumentNullException(nameof(runner));
+        _timeSource = timeSource ?? SystemTimeSource.Shared;
     }
 
     /// <summary>
@@ -34,7 +37,7 @@ public sealed class ScenarioKinematicExecutor
 
         var safeOptions = (options ?? new ScenarioExecutionOptions()).Sanitized();
 
-        var startedUtc = safeOptions.StartedUtc ?? DateTime.UtcNow;
+        var startedUtc = safeOptions.StartedUtc ?? _timeSource.UtcNow;
         var maxDurationSeconds = ResolveMaxDurationSeconds(scenario, safeOptions);
         var maxTicks = Math.Max(1, (int)Math.Ceiling(maxDurationSeconds / safeOptions.DtSeconds));
 
@@ -118,12 +121,14 @@ public sealed class ScenarioKinematicExecutor
             ? ScenarioRunStatus.Timeout
             : report.FinalStatus;
 
+        var finishedUtc = current.TimestampUtc ?? startedUtc.AddSeconds(simulatedElapsed);
+
         return new ScenarioExecutionResult
         {
             ScenarioId = scenario.Id,
             RunId = report.RunId,
             StartedUtc = startedUtc,
-            FinishedUtc = DateTime.UtcNow,
+            FinishedUtc = finishedUtc,
             SimulatedElapsedSeconds = simulatedElapsed,
             TickCount = tickCount,
             FinalStatus = finalStatus,

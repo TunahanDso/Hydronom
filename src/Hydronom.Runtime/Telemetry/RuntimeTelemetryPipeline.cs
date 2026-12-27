@@ -126,7 +126,7 @@ public sealed class RuntimeTelemetryPipeline : IAsyncDisposable
 
         var samples = await _sensorRuntime.ReadBatchAsync(cancellationToken).ConfigureAwait(false);
         var sensorHealth = _sensorRuntime.GetHealth();
-        var sensorCapabilities = _capabilityProjector.Project(_sensorRuntime);
+        var sensorCapabilities = _capabilityProjector.Project(_sensorRuntime, _timeSource.UtcNow);
 
         var context = FusionContext.Create(
             vehicleId: _vehicleId,

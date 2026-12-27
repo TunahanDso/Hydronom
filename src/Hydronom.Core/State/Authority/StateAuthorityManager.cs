@@ -33,6 +33,28 @@ namespace Hydronom.Core.State.Authority
         )
         {
             var now = utcNow ?? DateTime.UtcNow;
+
+            StateUpdateResult RejectWithClock(
+                VehicleOperationalState curr,
+                StateUpdateCandidate cand,
+                StateUpdateDecision dec,
+                string reason,
+                double ageMs,
+                double posDelta,
+                double speedMps,
+                double yawDelta,
+                double yawRateDegSec) =>
+                StateUpdateResult.Reject(
+                    curr,
+                    cand,
+                    dec,
+                    reason,
+                    ageMs,
+                    posDelta,
+                    speedMps,
+                    yawDelta,
+                    yawRateDegSec,
+                    now);
             var policy = _policy.Sanitized();
             var current = currentState.Sanitized();
             var safeCandidate = candidate.Sanitized();
@@ -62,7 +84,7 @@ namespace Hydronom.Core.State.Authority
                 string.IsNullOrWhiteSpace(candidate.FrameId) || string.IsNullOrWhiteSpace(candidate.Pose.FrameId) ||
                 !string.Equals(safeCandidate.FrameId, safeCandidate.Pose.FrameId, StringComparison.OrdinalIgnoreCase))
             {
-                return Reject(
+                return RejectWithClock(
                     current,
                     safeCandidate,
                     StateUpdateDecision.RejectedInvalidData,
@@ -77,7 +99,7 @@ namespace Hydronom.Core.State.Authority
 
             if (!string.Equals(current.VehicleId, safeCandidate.VehicleId, StringComparison.OrdinalIgnoreCase))
             {
-                return Reject(
+                return RejectWithClock(
                     current,
                     safeCandidate,
                     StateUpdateDecision.RejectedVehicleMismatch,
@@ -92,7 +114,7 @@ namespace Hydronom.Core.State.Authority
 
             if (!IsSourceAllowed(policy, safeCandidate.SourceKind))
             {
-                return Reject(
+                return RejectWithClock(
                     current,
                     safeCandidate,
                     StateUpdateDecision.RejectedSourceNotAuthorized,
@@ -110,7 +132,7 @@ namespace Hydronom.Core.State.Authority
                 (!IsInitialAuthoritativeAcquisition(current, safeCandidate) &&
                  safeCandidate.TimestampUtc <= current.TimestampUtc))
             {
-                return Reject(
+                return RejectWithClock(
                     current,
                     safeCandidate,
                     StateUpdateDecision.RejectedStaleTimestamp,
@@ -126,7 +148,7 @@ namespace Hydronom.Core.State.Authority
             if (policy.RequireFrameMatch &&
                 !string.Equals(current.FrameId, safeCandidate.FrameId, StringComparison.OrdinalIgnoreCase))
             {
-                return Reject(
+                return RejectWithClock(
                     current,
                     safeCandidate,
                     StateUpdateDecision.RejectedFrameMismatch,
@@ -141,7 +163,7 @@ namespace Hydronom.Core.State.Authority
 
             if (safeCandidate.Confidence < policy.MinConfidence)
             {
-                return Reject(
+                return RejectWithClock(
                     current,
                     safeCandidate,
                     StateUpdateDecision.RejectedLowConfidence,
@@ -175,7 +197,7 @@ namespace Hydronom.Core.State.Authority
             {
                 if (positionDeltaMeters > policy.MaxTeleportDistanceMeters)
                 {
-                    return Reject(
+                    return RejectWithClock(
                         current,
                         safeCandidate,
                         StateUpdateDecision.RejectedTeleportDetected,
@@ -190,7 +212,7 @@ namespace Hydronom.Core.State.Authority
 
                 if (impliedSpeedMps > policy.MaxPlausibleSpeedMps)
                 {
-                    return Reject(
+                    return RejectWithClock(
                         current,
                         safeCandidate,
                         StateUpdateDecision.RejectedPhysicallyImpossible,
@@ -205,7 +227,7 @@ namespace Hydronom.Core.State.Authority
 
                 if (impliedYawRateDegSec > policy.MaxPlausibleYawRateDegSec)
                 {
-                    return Reject(
+                    return RejectWithClock(
                         current,
                         safeCandidate,
                         StateUpdateDecision.RejectedPhysicallyImpossible,
@@ -246,7 +268,8 @@ namespace Hydronom.Core.State.Authority
                 positionDeltaMeters: positionDeltaMeters,
                 impliedSpeedMps: impliedSpeedMps,
                 yawDeltaDeg: yawDeltaDeg,
-                impliedYawRateDegSec: impliedYawRateDegSec
+                impliedYawRateDegSec: impliedYawRateDegSec,
+                evaluatedUtc: now
             );
         }
 
@@ -266,31 +289,6 @@ namespace Hydronom.Core.State.Authority
                    candidate.SourceKind == VehicleStateSourceKind.CSharpEstimator ||
                    candidate.SourceKind == VehicleStateSourceKind.PhysicsTruth ||
                    candidate.SourceKind == VehicleStateSourceKind.ReplayEstimate;
-        }
-
-        private static StateUpdateResult Reject(
-            VehicleOperationalState current,
-            StateUpdateCandidate candidate,
-            StateUpdateDecision decision,
-            string reason,
-            double candidateAgeMs,
-            double positionDeltaMeters,
-            double impliedSpeedMps,
-            double yawDeltaDeg,
-            double impliedYawRateDegSec
-        )
-        {
-            return StateUpdateResult.Reject(
-                current,
-                candidate,
-                decision,
-                reason,
-                candidateAgeMs,
-                positionDeltaMeters,
-                impliedSpeedMps,
-                yawDeltaDeg,
-                impliedYawRateDegSec
-            );
         }
 
         private static bool IsSourceAllowed(StateAuthorityPolicy policy, VehicleStateSourceKind source)
