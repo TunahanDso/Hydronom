@@ -889,10 +889,10 @@ partial class Program
             _state = _controlState.Current.State;
 
             (_loopTask, _loopWorld) = _runtimeScenarioController.WithAuthority(() => (_tasks.Snapshot(), _runtimeWorldModel.Capture()));
-            _latestPerception = BuildRuntimeFrame(
+            _latestPerception = BuildRuntimeFrameAt(
                 _frameSource, _controlState.Current, _loopTask, _loopWorld,
                 _runtime.DevMode, _runtime.LogVerbose, externalApplied,
-                nowUtcOverride: NowUtc(), nowTickOverride: NowMonotonicTicks());
+                NowUtc(), NowMonotonicTicks());
 
             if (_latestPerception.Evidence is null)
             {

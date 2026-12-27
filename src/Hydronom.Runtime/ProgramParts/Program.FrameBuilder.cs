@@ -25,9 +25,29 @@ partial class Program
         RuntimeWorldSnapshot worldSnapshot,
         bool devMode,
         bool logVerbose,
+        bool externalApplied)
+        => BuildRuntimeFrameAt(
+            frameSource,
+            committed,
+            taskSnapshot,
+            worldSnapshot,
+            devMode,
+            logVerbose,
+            externalApplied,
+            DateTime.UtcNow,
+            Stopwatch.GetTimestamp());
+
+    /// <summary>Build the simulation observation at an explicit deterministic or wall-clock instant.</summary>
+    private static RuntimePerceptionSnapshot BuildRuntimeFrameAt(
+        IFrameSource frameSource,
+        SimulationControlSnapshot committed,
+        RuntimeTaskSnapshot taskSnapshot,
+        RuntimeWorldSnapshot worldSnapshot,
+        bool devMode,
+        bool logVerbose,
         bool externalApplied,
-        DateTime? nowUtcOverride = null,
-        long? nowTickOverride = null)
+        DateTime nowUtc,
+        long nowTick)
     {
         var taskForFrame = taskSnapshot.Task;
         bool hasFreshFrame = frameSource.TryGetLatestFrame(out var latestFrame) && latestFrame is not null;
@@ -36,7 +56,7 @@ partial class Program
         double externalMaxAgeMs = tcp?.FreshnessWindow.TotalMilliseconds ?? SimulationActuationGate.MaxControlAgeMs;
 
         if (!PerceptionValidation.TryEvidence(committed, hasFreshFrame ? latestFrame : null, externalRequired,
-                externalMaxAgeMs, nowUtcOverride ?? DateTime.UtcNow, nowTickOverride ?? Stopwatch.GetTimestamp(), out var evidence, taskSnapshot.Revision, worldSnapshot.Revision))
+                externalMaxAgeMs, nowUtc, nowTick, out var evidence, taskSnapshot.Revision, worldSnapshot.Revision))
             return RuntimePerceptionSnapshot.Unavailable("PERCEPTION_SOURCE_UNAVAILABLE");
 
         var state = committed.State;
