@@ -1,5 +1,7 @@
 # HYDRONOM — Ana Geliştirme Yol Haritası (Master Roadmap)
 
+> **V2 ekosistem planı** · [Tam belge, diyagramlar ve 160 görev](roadmap-v2/HYDRONOM_MASTER_V2.md) · [JSON ve çevrimdışı rehber](roadmap-v2/README.md). V2, aşağıdaki tarihsel planın HydRust, HydroLink, araç programları ve ürün kabulü kapsamını genişletir. M00–M09 kabul kayıtları korunur.
+
 **Sürüm:** 1.0 (2026-12-27)  
 **Taban Commit:** `24835a108ca2f7b8c9a3bfa65079bed29a0b972d` (`origin/main`)  
 **Hizalama:** Depodaki `README.md` (`M00–M09`) ve `docs/architecture/COGNITION.md` (`C01–C10`) kabul kapılarını bozmadan, tüm yazılım ekosistemini (A–M) kapsayan 15 fazlı uygulanabilir mühendislik programına genişletir.  
@@ -109,3 +111,4 @@ flowchart TD
 
 F01 (`HYD-F01-01`..`HYD-F01-04`), F02 çekirdek (`HYD-F02-01`..`HYD-F02-02`) ve F03 (`HYD-F03-01`..`HYD-F03-04`) tamamlandı. Faz 04 için tüm ön koşullar (`HYD-F02-02`, `HYD-F03-01`, `HYD-F03-02`, `HYD-F03-03`, `HYD-F03-04`) sağlanmıştır. Sıradaki aktif P0 görev:
 - **`HYD-F04-01`:** `VehicleProfile` fizik, itici başına asimetrik `MaxForwardThrustN`/`MaxReverseThrustN` limitleri ve sensör setinin gerçek `ActuatorManager`, `PhysicsOptions` ve `Program.RuntimeTelemetry.cs` hattına bağlanması.
+

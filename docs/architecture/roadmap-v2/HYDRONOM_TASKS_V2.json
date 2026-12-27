@@ -1,0 +1,4054 @@
+{
+  "version": "2.0",
+  "date": "2026-12-27",
+  "repository": "TunahanDso/Hydronom",
+  "branch": "development/f01-f02-core",
+  "baseline": "9f9ab0509024538491730c0a27e4d9f078dcccab",
+  "guide": "HYDRONOM_MASTER_V2.md",
+  "recommendedFirst": "HYD-B01",
+  "statusLegend": {
+    "recorded": "Geçmiş kayıt",
+    "planned": "Planlandı",
+    "external_pending": "Dış kabul bekliyor"
+  },
+  "softwareGate": "HYD-F15-03",
+  "externalGate": "HYD-X05",
+  "tasks": [
+    {
+      "id": "HYD-F01-01",
+      "release": "R1",
+      "title": "Korunan Sensör Yaşam Döngüsü ve Konfigürasyon Doğrulama Değişikliklerinin Test ve Regresyon Kabulü",
+      "owner": "Sensör ve Runtime",
+      "modules": "`src/Hydronom.Runtime/Sensors/Runtime/CSharpSensorRuntime.cs`, `SensorRuntimeOptions.cs`, `SimImu/Gps/Depth/Lidar*Options.cs`, `SimImu/Gps/Depth/Lidar*.cs`, `RuntimeTelemetryPipeline.cs`, `Program.RuntimeTelemetry.cs`, `tests/Hydronom.Runtime.SensorSmokeTest/Program.cs`, `tests/Hydronom.Runtime.TelemetryPipelineSmokeTest/Program.cs`.",
+      "priority": "P0",
+      "requires": [],
+      "purpose": "Önceki oturumda değiştirilen 12 sensör/runtime dosyasını Release (`-warnaserror`) derlemesiyle doğrulamak, atomik rollback, çalışırken `AddBackend` reddi, yinelenen `SensorId` reddi, geçersiz seçenek reddi ve `RandomSeed` determinizmi için otomatik regresyon testleri eklemek.",
+      "implementation": "1. `SensorSmokeTest` içine 5 yeni regresyon ekle: (a) 2. backend `OpenAsync` fırlattığında 1. backend'in kapandığını ve `IsRunning == false` kaldığını kanıtla, (b) `IsRunning == true` iken `AddBackend` çağrısının `InvalidOperationException` attığını kanıtla, (c) aynı `SensorId` ile 2. backend kaydının `ArgumentException` attığını kanıtla, (d) negatif/NaN `RateHz`, `RangeMax <= RangeMin`, `BeamCount > 4096`, `OriginLat = 95`, `StaleSampleMs = 0` için `ArgumentOutOfRangeException` kanıtla, (e) aynı `RandomSeed` ile iki `SimGpsSensor` + `SimImuSensor` okumasının aynı gürültü dizisini ürettiğini kanıtla.\n2. `TelemetryPipelineSmokeTest` içine iptal edilmiş token ile `StartAsync` çağrısının `OperationCanceledException` fırlattığını ve `maxSampleAgeMs <= 0` reddi regresyonlarını ekle.",
+      "acceptance": "0 derleme uyarısı, 0 hata (`-warnaserror`), eklenen tüm negatif/pozitif vakalar 100% geçer, hiçbir mevcut doğrulama zayıflatılmaz.",
+      "tests": "`dotnet build Hydronom.sln -c Release -warnaserror -m:1 -nodeReuse:false`, `Hydronom.Runtime.SensorSmokeTest`, `Hydronom.Runtime.TelemetryPipelineSmokeTest`, `Hydronom.Runtime.TelemetryHostSmokeTest`, `Hydronom.Runtime.CdseDegradedSmokeTest`, `Hydronom.Runtime.DiagnosticsSmokeTest`.",
+      "evidence": "Tüm hedeflenen testler ExitCode=0 ile geçer, çıktı logları kayıt altına alınır.",
+      "status": "recorded",
+      "order": 1,
+      "unlocks": [
+        "HYD-F01-02",
+        "HYD-F01-03",
+        "HYD-F01-04",
+        "HYD-F06-04"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F01-02",
+      "release": "R1",
+      "title": "Harici Bileşen Kanıtı ve Simülasyon Provenance Projeksiyonunun Düzeltilmesi (`Runtime → TCP → Gateway`)",
+      "owner": "Sensör ve Runtime",
+      "modules": "`src/Hydronom.Runtime/Telemetry/TelemetryBridge.cs`, `src/Hydronom.Runtime/Telemetry/TcpRuntimeTelemetryPublisher.cs`, `src/HydronomOps.Gateway/Services/Mapping/RuntimeToGatewayMapper.RuntimeSummary.cs`, `src/HydronomOps.Gateway/Infrastructure/TcpIngress/RuntimeFrameParserParts/RuntimeFrameParser.RuntimeSummary.cs`, `tests/Hydronom.Runtime.TelemetryPipelineSmokeTest/Program.cs`, `tests/HydronomOps.Gateway.RuntimeSummaryIngressSmokeTest/Program.cs`.",
+      "priority": "P0",
+      "requires": [
+        "HYD-F01-01"
+      ],
+      "purpose": "Simüle sensörlerin Gateway tarafından fiziksel (`IsSimulated=false`) gösterilmesi kusurunu gidermek, `FusionTemporalEvidence` (domain, 8 bileşen modu, en eski bileşen zamanı) ve sensör yeteneklerini `RuntimeTelemetrySummary` → `TcpRuntimeTelemetryPublisher` → `RuntimeToGatewayMapper` hattında kayıpsız ve doğrulamalı taşımak.",
+      "implementation": "1. `TelemetryBridge.cs` içinde `RuntimeTelemetryComponentModes` kaydını ve `RuntimeTelemetrySummary` üzerine geriye uyumlu `init` alanlarını (`AnySensorSimulated`, `AllSensorsSimulated`, `AnySensorReplay`, `FusionInputDomain`, `StateTimestampUtc`, `OldestComponentObservationUtc`, `ComponentModes`) ekle, `Sanitized()` içinde koru ve `TelemetryBridge.Project(...)` içinde `SensorHealth.Sensors` + `StateTelemetry.TemporalEvidence`'tan doldur.\n2. `TcpRuntimeTelemetryPublisher.cs` NDJSON payload'ına yetenek alanlarını, simülasyon/replay bayraklarını, `fusionInputDomain`, `stateTimestampUtc`, `oldestComponentObservationUtc` ve `componentModes` alanlarını ekle.\n3. `RuntimeToGatewayMapper.RuntimeSummary.cs` içinde `timestampUtc` zorunlu ve `<= _clock.UtcNow` doğrulaması ekle, `IsSimulated` değerini sabit `false` yerine gelen provenance/domain'den hesapla, çelişkili (`Physical` + `anySensorSimulated=true`), geleceğe dönük veya bozuk bileşen modlu özetleri `JsonException` ile reddet, `Fields` ve `Metrics` içine 8 bileşen modunu ve `runtime.oldestComponentAgeMs`'i yaz.\n4. `RuntimeSummaryIngressSmokeTest` ve `TelemetryPipelineSmokeTest`'e simüle provenance, 8 bileşen modu, eski/gelecek/çelişkili özet reddi ve geriye uyumlu eski özet (`Unclassified`) testlerini ekle.",
+      "acceptance": "Simüle `RuntimeTelemetrySummary` → Gateway sonucunda `SensorStateDto.IsSimulated == true`, `Fields[\"runtime.fusionInputDomain\"] == \"SimulationTruth\"` ve 8 bileşen modu mevcut, bozuk/gelecek/çelişkili özetler `TotalMessagesReceived` sayacını artırmadan reddedilir.",
+      "tests": "`Hydronom.Runtime.TelemetryPipelineSmokeTest`, `Hydronom.Runtime.TelemetryHostSmokeTest`, `HydronomOps.Gateway.RuntimeSummaryIngressSmokeTest`, `HydronomOps.Gateway.RuntimeOpsSmokeTest`, `Hydronom.Studio.ContractSmokeTest` (canlı Gateway ile).",
+      "evidence": "İlgili 5 smoke testi yeşil, `git diff` temiz ve `check-repository.ps1` geçer.",
+      "status": "recorded",
+      "order": 2,
+      "unlocks": [
+        "HYD-F01-04",
+        "HYD-F03-03",
+        "HYD-F04-03"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F01-03",
+      "release": "R1",
+      "title": "Yapılandırma Çakışmalarının Giderilmesi ve Tekil Config Öncelik Sırası",
+      "owner": "Sensör ve Runtime",
+      "modules": "`src/Hydronom.Runtime/appsettings.json`, `src/Hydronom.Runtime/Configs/*.json`, `src/Hydronom.Runtime/ProgramParts/Program.Bootstrap.cs`, `scripts/check-runtime-mode.ps1`.",
+      "priority": "P0",
+      "requires": [
+        "HYD-F01-01"
+      ],
+      "purpose": "`appsettings.json` (`SensorSource:Type=None`, `VehicleId=hydronom-mini-rov`), `Configs/sensors.json` (`Type=TcpJson`) ve `Configs/runtime.json` (`EnableLidar=false`, `VehicleId=hydronom-main`) arasındaki gizli geçersiz kılma çakışmalarını temizlemek ve deterministik konfigürasyon yükleme + başlangıç doğrulaması kurmak.",
+      "implementation": "1. `appsettings.json` ve `Configs/*.json` arasındaki yinelenen çelişkili anahtarları temizle, tek yetkili varsayılan kaynağı belirle.\n2. `ReadPhysicsOptions` ve `ReadRuntimeOptions` için sonlu/pozitif doğrulama ekle (NaN/negatif kütle, atalet, tickMs başlangıçta reddedilir).\n3. Konfigürasyon yükleme sırasını ve etkin kaynağı başlangıç özetinde açıkça logla.",
+      "acceptance": "Aynı anahtarın birden fazla varsayılan dosyada çelişmemesi, geçersiz sayısal config ile Runtime sürecinin başlangıçta sıfır olmayan kodla çıkması.",
+      "tests": "`scripts/check-runtime-mode.ps1`, `scripts/check-runtime-cognition.ps1`, `Hydronom.Runtime.VehicleProfileBindingSmokeTest`.",
+      "evidence": "Çakışmasız varsayılan config, süreç ret testleri yeşil.",
+      "status": "recorded",
+      "order": 3,
+      "unlocks": [
+        "HYD-F01-04"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F01-04",
+      "release": "R1",
+      "title": "Değişikliklerin Arşiv Raporu ile Güvenli Dalda Sabitlenmesi",
+      "owner": "Sensör ve Runtime",
+      "modules": "`archive/development/0044-*.md`, `archive/development/INDEX.md`, `README.md`.",
+      "priority": "P0",
+      "requires": [
+        "HYD-F01-01",
+        "HYD-F01-02",
+        "HYD-F01-03"
+      ],
+      "purpose": "Depodaki `archive/development/` geleneğine uygun olarak F01 değişikliklerini tam derleme + test kanıtıyla yeni bir geliştirme dalında sabitlemek.",
+      "implementation": "İki dilli (TR/EN) `0044` kaydı yaz, `INDEX.md` ve `README.md` M01.04 durumunu yalnız doğrulanmış kanıtlarla güncelle.",
+      "acceptance": "`check-repository.ps1` geçer, tüm standalone smoke + canlı Gateway + Rust testleri yeşil.",
+      "tests": "Tam F01 doğrulama paketi + `cargo test --manifest-path hydrust/Cargo.toml --locked`.",
+      "evidence": "Temiz `git status`, belgeli kabul kanıtı.",
+      "status": "recorded",
+      "order": 4,
+      "unlocks": [
+        "HYD-F02-01"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F02-01",
+      "release": "R1",
+      "title": "Windows PowerShell 5.1 / PowerShell 7 / Linux Uyumlu Test ve Politika Betikleri",
+      "owner": "Kalite ve CI",
+      "modules": "`scripts/run-smoke-suite.ps1`, `scripts/check-repository.ps1`, `scripts/check-runtime-mode.ps1`, `scripts/check-runtime-cognition.ps1`.",
+      "priority": "P0",
+      "requires": [
+        "HYD-F01-04"
+      ],
+      "purpose": "Depo içindeki `run-smoke-suite.ps1` ve diğer betiklerin hem `pwsh` 7 (Linux/Windows CI) hem Windows PowerShell 5.1 (yerel geliştirme) üzerinde ExitCode, göreceli yol ve alt süreç sonlandırma hatası olmadan çalışmasını sağlamak.",
+      "implementation": "1. `run-smoke-suite.ps1` içinde `Start-Process -PassThru` yerine `System.Diagnostics.ProcessStartInfo` + `ReadToEndAsync` + `WaitForExit()` kullan, timeout'ta PS 7'de `Kill($true)`, PS 5.1'de `taskkill /PID ... /T /F` kullan, `GetRelativePath` yerine tüm .NET sürümlerinde çalışan URI/substring göreceli yol yardımcısı ekle, `-Filter` parametresi ekle.\n2. `check-repository.ps1`, `check-runtime-mode.ps1` ve `check-runtime-cognition.ps1`'i PS 5.1'de test edip uyumluluk sorunlarını gider.",
+      "acceptance": "`powershell -File scripts/run-smoke-suite.ps1` Windows PS 5.1'de `passed=32 failed=0 standalone=32` döndürür, `pwsh` CI iş akışı bozulmaz.",
+      "tests": "`scripts/check-repository.ps1`, `scripts/run-smoke-suite.ps1`, `scripts/check-runtime-mode.ps1`, `scripts/check-runtime-cognition.ps1`.",
+      "evidence": "Tüm betikler Windows PS 5.1'de sıfır yalancı başarısızlıkla geçer.",
+      "status": "recorded",
+      "order": 5,
+      "unlocks": [
+        "HYD-F02-02"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F02-02",
+      "release": "R1",
+      "title": "xUnit Test Çatısının ve Mimari Bağımlılık Regresyon Testlerinin Kurulması",
+      "owner": "Kalite ve CI",
+      "modules": "`Hydronom.sln`, `tests/Hydronom.Architecture.Tests/` (yeni), `scripts/smoke-inventory.json` (veya xUnit ayrım politikası), `.github/workflows/foundation.yml`.",
+      "priority": "P0",
+      "requires": [
+        "HYD-F02-01"
+      ],
+      "purpose": "Standart `dotnet test` ile çalışabilen xUnit test projesi altyapısını kurmak ve katman bağımlılık kurallarını (`Core` yaprak bağımlılığı, `Contracts` UI/Gateway bağımsızlığı, AI'ın doğrudan aktüatör bağımlılığı olmaması) otomatik zorlamak (`M01.09`).",
+      "implementation": "1. `tests/Hydronom.Architecture.Tests` xUnit projesini ekle, `Hydronom.sln`'ye kaydet ve `scripts/run-smoke-suite.ps1` envanter kuralını `xunit` modu destekleyecek şekilde genişlet.\n2. Assembly referans testleri yaz: `Hydronom.Core` sıfır Hydronom bağımlılığı, `Hydronom.Contracts` sıfır UI/Gateway/Runtime bağımlılığı, `Hydronom.AI` `Hydronom.Runtime` bağımlılığı yasak, `Hydronom.Studio.Client` `HydronomOps.Gateway` proje bağımlılığı yasak.\n3. `.github/workflows/foundation.yml` içine `dotnet test -c Release --no-build` adımını ekle.",
+      "acceptance": "`dotnet test Hydronom.sln -c Release` yeşil, `check-repository.ps1` yeşil, yapay ihlalde mimari test kesin başarısız olur.",
+      "tests": "`dotnet build Hydronom.sln -c Release -warnaserror`, `dotnet test Hydronom.sln -c Release`, `scripts/check-repository.ps1`.",
+      "evidence": "xUnit testleri çözüm + envanter + CI akışına tam entegre.",
+      "status": "recorded",
+      "order": 6,
+      "unlocks": [
+        "HYD-F02-03",
+        "HYD-F03-01",
+        "HYD-F03-02",
+        "HYD-F03-03",
+        "HYD-F03-04"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F02-03",
+      "release": "R1",
+      "title": "CI ve Yerel Geliştirme İçin Tek Komut Doğrulama Çıktısı & UTF-8 Kodlama Temizliği",
+      "owner": "Kalite ve CI",
+      "modules": "`scripts/verify-local.ps1` (yeni), `src/Hydronom.Runtime/Program.cs`, `src/Hydronom.Runtime/ProgramParts/Program.Bootstrap.cs`, `Program.RuntimeTelemetry.cs`.",
+      "priority": "P1",
+      "requires": [
+        "HYD-F02-02"
+      ],
+      "purpose": "Bozuk UTF-8 dizelerini (`Program.cs` satır 90, 154, `Program.Bootstrap.cs` vb.) temizlemek ve geliştirici/ajanların tek komutla `check-repository + build + test + smoke` koşturmasını sağlamak.",
+      "implementation": "Bozuk kodlamalı stringleri temiz UTF-8'e çevir, `scripts/verify-local.ps1` ile hedefli/tam doğrulama seçenekleri sun.",
+      "acceptance": "Tüm log çıktıları temiz UTF-8, `verify-local.ps1` PS 5.1 ve 7'de yeşil.",
+      "tests": "`scripts/verify-local.ps1`.",
+      "evidence": "Yerel tek komut doğrulaması yeşil.",
+      "status": "planned",
+      "order": 7,
+      "unlocks": [
+        "HYD-B05"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F03-01",
+      "release": "R1",
+      "title": "Deterministik Saat ve Zaman Kaynağı Soyutlaması (`ITimeSource` / `ISimulationClock`)",
+      "owner": "Core ve sözleşmeler",
+      "modules": "`src/Hydronom.Core/Time/` (yeni: `ITimeSource.cs`, `SystemTimeSource.cs`, `DeterministicSimulationClock.cs`), `src/Hydronom.Runtime/StateRuntime/SimulationControlState.cs`, `tests/Hydronom.Core.Tests/`.",
+      "priority": "P0",
+      "requires": [
+        "HYD-F02-02"
+      ],
+      "purpose": "`DateTime.UtcNow` ve `Stopwatch.GetTimestamp()` doğrudan çağrılarını soyutlayarak deterministik replay, sabit adımlı simülasyon ve Windows saat çözünürlüğü çakışmalarının (`CommitSynthetic` aynı timestamp riski) önünü kapatmak (`M02.01`, `M06.01`).",
+      "implementation": "1. `ITimeSource` (`DateTime UtcNow`, `long MonotonicTicks`, `long MonotonicFrequency`, `TimeDomainKind Domain`) ve deterministik `DeterministicSimulationClock` (sabit `Step(TimeSpan dt)`, monotonik tick + UTC üretimi) uygula.\n2. `SimulationControlState` ve `SimSensorClock`'u `ITimeSource` enjeksiyonunu destekleyecek şekilde genişlet (geriye uyumlu varsayılan `SystemTimeSource`).\n3. Monotonik UTC koruyucu: `SystemTimeSource` ardışık okumada Windows zamanlayıcı çözünürlüğü nedeniyle aynı UTC dönse bile `CommitSynthetic` için monotonik artışı güvence altına alan veya açık hata raporlayan testi ekle.",
+      "acceptance": "Deterministik saatte 1000 adımlık koşu milisaniye/tick bazında birebir tekrarlanır, geriye giden adım reddedilir.",
+      "tests": "`dotnet test tests/Hydronom.Core.Tests`, `Hydronom.Runtime.LifecycleSmokeTest`, `Hydronom.Runtime.OpsVehicleProfileTelemetrySmokeTest`.",
+      "evidence": "Birim testleri yeşil, `SystemTimeSource` + `DeterministicSimulationClock` üretimde kullanıma hazır.",
+      "status": "recorded",
+      "order": 8,
+      "unlocks": [
+        "HYD-B05",
+        "HYD-F13-01",
+        "HYD-F06-01",
+        "HYD-F04-02",
+        "HYD-F05-02"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F03-02",
+      "release": "R1",
+      "title": "Koordinat Çerçeveleri ve SI Dönüşüm Ağacı (`IFrameTransformProvider`)",
+      "owner": "Core ve sözleşmeler",
+      "modules": "`src/Hydronom.Core/Coordinates/` (yeni: `FrameId.cs`, `RigidTransform3D.cs`, `IFrameTransformProvider.cs`, `StaticFrameTree.cs`), `tests/Hydronom.Core.Tests/`.",
+      "priority": "P0",
+      "requires": [
+        "HYD-F02-02"
+      ],
+      "purpose": "`VehicleProfile` sensör ve itici montaj poz/rotasyonları ile `map ↔ base_link ↔ sensor_link` dönüşümlerini SI birimlerinde tanımlı ve testli bir çekirdek servisine taşımak (`M02.02`).",
+      "implementation": "Sağ-el koordinat kuralını (`X` ileri, `Y` sağ/sol açık tanım — mevcut `Orientation.BodyToWorld` ile birebir hizalı!), dönüşüm bileşimi, tersleme, bilinmeyen/döngüsel çerçeve reddi ve `VehicleProfile.Sensors` montajından `StaticFrameTree` inşasını uygula.",
+      "acceptance": "`BodyToWorld` ile birebir sayısal uyum (`< 1e-9`), ters dönüşüm kimlik hatası `< 1e-12`, bilinmeyen veya döngüsel çerçeve `InvalidOperationException` ile reddedilir.",
+      "tests": "`dotnet test tests/Hydronom.Core.Tests`.",
+      "evidence": "Çerçeve ağacı testleri yeşil, birim ve eksen kuralları belgelenmiş.",
+      "status": "recorded",
+      "order": 9,
+      "unlocks": [
+        "HYD-B05",
+        "HYD-F06-01",
+        "HYD-P02",
+        "HYD-F08-03"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F03-03",
+      "release": "R1",
+      "title": "`Hydronom.Contracts` Sürümlü Telemetri ve Komut Sözleşmeleri (v1)",
+      "owner": "Core ve sözleşmeler",
+      "modules": "`src/Hydronom.Contracts/` (`RuntimeStatusV1.cs` korunur; yeni `TelemetryEnvelopeV1.cs`, `VehicleMotionV1.cs`, `SensorFusionSummaryV1.cs`, `ActuatorStatusV1.cs`, `MissionWorldSummaryV1.cs`, `OperatorCommandV1.cs`, `CommandAckV1.cs`, `DomainProvenanceV1.cs`), `tests/Hydronom.Core.Tests/`.",
+      "priority": "P0",
+      "requires": [
+        "HYD-F01-02",
+        "HYD-F02-02"
+      ],
+      "purpose": "Şu an yalnızca `RuntimeStatusV1` barındıran `Hydronom.Contracts` projesini araç hareketi, sensör/füzyon bileşen kanıtı, aktüatör tahsisi, görev/dünya özeti, alarm/olay ve komut/ACK yaşam döngüsü için sürümlü (`SchemaVersion`, `Domain`, `VehicleId`, `ObservedUtc`, `IsValid()`) sözleşmelerle genişletmek (`M02.01`, `M02.03`, Phase 4 gereği).",
+      "implementation": "1. Tüm sözleşmeleri immutable C# `record` + `IsValid()` doğrulama metotlarıyla tanımla (`RuntimeStatusV1` geriye dönük kırılmaz).\n2. `DomainProvenanceV1` (`SimulationTruth`, `SimulationEstimated`, `Replay`, `Physical` — asla karıştırılmaz) alanını zorunlu kıl.\n3. C# + JSON altın vektör (golden vector) serileştirme/red testlerini yaz (bozuk/gelecek zaman damgası, NaN/Inf, bilinmeyen domain, eksik vehicleId reddi).",
+      "acceptance": "`Hydronom.Contracts` sıfır UI/Gateway/Runtime bağımlılığını korur, tüm geçerli/geçersiz altın vektör testleri yeşil.",
+      "tests": "`dotnet test tests/Hydronom.Core.Tests`, `Hydronom.Studio.ContractSmokeTest`.",
+      "evidence": "Sözleşmeler tanımlı, belgeli ve altın vektör testli.",
+      "status": "recorded",
+      "order": 10,
+      "unlocks": [
+        "HYD-F07-01",
+        "HYD-B01",
+        "HYD-F13-01",
+        "HYD-F07-03",
+        "HYD-F07-04",
+        "HYD-F08-01",
+        "HYD-F09-01",
+        "HYD-F10-01",
+        "HYD-F10-03",
+        "HYD-F14-01"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F03-04",
+      "release": "R1",
+      "title": "`VehicleProfile` Katı Şema Doğrulayıcısı ve Eksik Profil Temizliği",
+      "owner": "Core ve sözleşmeler",
+      "modules": "`src/Hydronom.Core/Vehicles/Validation/`, `src/Hydronom.Runtime/Vehicles/Loading/VehicleProfilePackageLoader.cs`, `src/Hydronom.Runtime/Vehicles/Profiles/hydronom_mini_rov_2026/control.json`, `tests/Hydronom.VehicleProfile.SmokeTest/`.",
+      "priority": "P0",
+      "requires": [
+        "HYD-F02-02"
+      ],
+      "purpose": "`hydronom_mini_rov_2026/control.json` dosyasının 0 byte (boş) olması gibi profil kusurlarını gidermek, kütle, atalet, itici limitleri, sensör tanımları ve emniyet limitleri için katı doğrulama eklemek (`M02.04`).",
+      "implementation": "1. `hydronom_mini_rov_2026/control.json` dosyasını geçerli mini ROV kontrol parametreleriyle doldur.\n2. `VehicleProfileValidator` ile pozitif kütle/atalet, geçerli birim vektör yönü, pozitif `MaxForwardThrustN`, `CanReverse` tutarlılığı, yinelenen thruster/sensor ID reddi ve boş JSON dosya reddi ekle.\n3. 3 mevcut profil (`hydronom_surface_mk1`, `hydronom_uuv_main_2026`, `hydronom_mini_rov_2026`) + negatif bozuk profil testlerini koş.",
+      "acceptance": "Tüm geçerli profiller doğrulamadan geçer, boş JSON, sıfır yön vektörü, negatif kütle veya yinelenen kanal içeren profiller kesin reddedilir.",
+      "tests": "`Hydronom.VehicleProfile.SmokeTest`, `Hydronom.Runtime.VehicleProfileBindingSmokeTest`, `dotnet test tests/Hydronom.Core.Tests`.",
+      "evidence": "Profil paketleri eksiksiz ve şema doğrulamalı.",
+      "status": "recorded",
+      "order": 11,
+      "unlocks": [
+        "HYD-F04-01",
+        "HYD-F06-01",
+        "HYD-F06-03",
+        "HYD-F08-02",
+        "HYD-F14-01"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F07-01",
+      "release": "R1",
+      "title": "Tehdit Modeli ve Siber Güvenlik / Otonomi Emniyeti Sınır Belgesi",
+      "owner": "Gateway ve güvenlik",
+      "modules": "`docs/security/THREAT_MODEL.md` (yeni), `src/Hydronom.Core/Security/` (yeni politika sözleşmeleri).",
+      "priority": "P0",
+      "requires": [
+        "HYD-F03-03"
+      ],
+      "purpose": "Yerel loopback, LAN ve uzak operasyon tehdit yüzeylerini, güven sınırlarını, anahtar yaşam döngüsünü ve siber güvenlik ile otonomi emniyeti arasındaki kesin ayrımı tanımlamak.",
+      "implementation": "STRIDE tabanlı tehdit modeli, yetki matrisi (`Observer`, `Operator`, `SafetyOfficer`, `Admin`), anahtar rotasyonu ve ağ kısıt politikasını yaz.",
+      "acceptance": "Her Gateway ve Runtime uç noktası tehdit matrisinde bir yetki seviyesine ve koruma mekanizmasına eşlenmiştir.",
+      "tests": "Belge ve şema inceleme kontrolü.",
+      "evidence": "Tehdit modeli onaylı ve F07 uygulama görevlerine girdi hazır.",
+      "status": "planned",
+      "order": 12,
+      "unlocks": [
+        "HYD-B05",
+        "HYD-F07-02",
+        "HYD-L01"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F04-01",
+      "release": "R1",
+      "title": "Profil fiziği, itici limitleri ve sensör setinin Runtime simülasyonuna bağlanması",
+      "owner": "Runtime entegrasyonu",
+      "modules": "`src/Hydronom.Runtime/Actuators/ActuatorModels.cs`, `ActuatorManager.cs`, `ActuatorManager.Allocation.cs`, `src/Hydronom.Runtime/ProgramParts/Program.Thrusters.cs`, `Program.Bootstrap.cs`, `Program.RuntimeTelemetry.cs`, `Program.cs`.",
+      "priority": "P0",
+      "requires": [
+        "HYD-F03-04"
+      ],
+      "purpose": "Doğrulanan iki kritik kopukluğu gidermek: (1) `ActuatorManager`'ın tüm iticiler için tek sabit `MaxThrustN=22.0 N` kullanması yerine profildeki itici başına ileri/geri itki sınırlarını kullanması, (2) `ReadPhysicsOptions` ve `Program.RuntimeTelemetry.cs`'nin aktif `VehicleProfile` fizik ve sensör (ör. UUV derinlik sensörü) bilgilerini tüketmesi.",
+      "implementation": "1. `ThrusterDesc` ve `Thruster` modeline opsiyonel `MaxForwardThrustN` ve `MaxReverseThrustN` (varsayılan `ActuatorManager.MaxThrustN`) ekle, `BuildThrusterMatrixFromGeometry`, `ComputeAchievedWrench_NoLock`, `RecomputeAuthorityProfile_NoLockRequired` ve saturation hesabını itici başına asimetrik limitlerle çalışacak şekilde güncelle.\n2. `Program.Thrusters.cs` içinde `VehicleProfile.Actuation` iticilerinin gerçek `MaxForwardThrustN`/`MaxReverseThrustN` değerlerini `ThrusterDesc`'ye geçir.\n3. `Program.Bootstrap.cs` içinde `activeVehicleContext.HasProfile` ise kütle, atalet ve hidrodinamik sürüklenme değerlerini profilden çöz (açık config override seçeneğini koruyarak).\n4. `Program.RuntimeTelemetry.cs` içinde aktif profilde `DepthSensor` varsa ve config açıkça kapatmadıysa `EnableDepth=true` bağla, `SensorSource:Type=None` iken de isteğe bağlı bellek/diagnostik sensör+füzyon çalıştırılabilmesini destekle.",
+      "acceptance": "`hydronom_uuv_main_2026` yüklendiğinde surge iticileri 18 N / -12 N, heave 14 N / -10 N, sway 10 N / -8 N sınırlar, `PhysicsOptions.MassKg == 13.5`, UUV profilinde derinlik sensörü otomatik aktiftir.",
+      "tests": "`Hydronom.Runtime.VehicleProfileBindingSmokeTest`, `Hydronom.Runtime.LifecycleSmokeTest`, yeni xUnit itici/fizik bağlama testleri.",
+      "evidence": "Profil parametreleri tek kaynaktan Runtime'a uçtan uca bağlanmış ve testle kanıtlanmış.",
+      "status": "recorded",
+      "order": 13,
+      "unlocks": [
+        "HYD-B01",
+        "HYD-F04-02",
+        "HYD-F05-04"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-B01",
+      "release": "R1",
+      "title": "Yürütme sınırı kararı",
+      "owner": "Mimari ve kontrol yetkisi",
+      "modules": "Core, Runtime, Architecture.Tests",
+      "priority": "P0",
+      "requires": [
+        "HYD-F04-01",
+        "HYD-F03-03"
+      ],
+      "purpose": "Yürütme sınırı kararı · Mimari ve kontrol yetkisi",
+      "implementation": "Program.Modules, PlatformControlModule, ActuationGate ve Apply çağrılarını giriş, çıkış, yazıcı ve kip bazında çıkar. C# deniz tahsisini referans simülasyona ayır.",
+      "acceptance": "Derlenmiş bağımlılık ve çalışma zamanı çağrı iziyle fiziksel çıkışa erişen Sim yolu sayısı sıfır. İkinci yazıcıyı bilinçli ekleyen negatif örnek yakalanır.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Karar kaydı ve sahiplik testi",
+      "status": "planned",
+      "order": 14,
+      "unlocks": [
+        "HYD-B02",
+        "HYD-B03",
+        "HYD-B04",
+        "HYD-L01",
+        "HYD-H01"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-B02",
+      "release": "R1",
+      "title": "İticisiz durumda eski kuvvet",
+      "owner": "Mimari ve kontrol yetkisi",
+      "modules": "Core, Runtime, Architecture.Tests",
+      "priority": "P0",
+      "requires": [
+        "HYD-B01"
+      ],
+      "purpose": "İticisiz durumda eski kuvvet · Mimari ve kontrol yetkisi",
+      "implementation": "Önceki başarılı tahsisten sonra boş veya kullanılamaz kümede raporu ve son uygulanmış kuvveti incele. NO_THRUSTERS yolundaki ApplyAsync yan etkisini izole et.",
+      "acceptance": "Önce dolu sonra kullanılamaz ve baştan boş iki ayrı deneyde yeni uygulama sıfır. Bir önceki komut tekrarlanmaz. Fizik simülatörü yalnız yeni sonucu alır.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Çağrı sayacı ve ardışık kuvvet izi",
+      "status": "planned",
+      "order": 15,
+      "unlocks": [
+        "HYD-B05"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-B03",
+      "release": "R1",
+      "title": "Kaynak ve yetenek sınırı",
+      "owner": "Mimari ve kontrol yetkisi",
+      "modules": "Core, Runtime, Architecture.Tests",
+      "priority": "P0",
+      "requires": [
+        "HYD-B01"
+      ],
+      "purpose": "Kaynak ve yetenek sınırı · Mimari ve kontrol yetkisi",
+      "implementation": "0.45 güven eşiği ile bileşen geçerliliğini ayrı tut. Görev zorunlu eksenlerini profil, gözlem yaşı ve belirsizlikten çöz.",
+      "acceptance": "IMU ve derinliği geçerli GPS’siz araç derinlik hedefini değerlendirebilir. Küresel hedefi yalnızca toplam güven nedeniyle kabul edemez. Eski yatay ölçüm de ret alır.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Görev × ölçüm geçerlilik matrisi",
+      "status": "planned",
+      "order": 16,
+      "unlocks": [
+        "HYD-B05",
+        "HYD-L03",
+        "HYD-P04"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-B04",
+      "release": "R1",
+      "title": "Profil görünümleri",
+      "owner": "Mimari ve kontrol yetkisi",
+      "modules": "Core, Runtime, Architecture.Tests",
+      "priority": "P0",
+      "requires": [
+        "HYD-B01"
+      ],
+      "purpose": "Profil görünümleri · Mimari ve kontrol yetkisi",
+      "implementation": "Profil sürümü ve özetinden yetenek, simülasyon ve cihaz bağlamalarını ayrı üret. Mantıksal kimliği kanal numarası sanma. Config geçersiz kılımlarının kaynağını kaydet.",
+      "acceptance": "Aynı kanal, belirsiz kanal etiketi ve yanlış profil sürümü reddedilir. Simülasyon hiçbir pin bilgisine ihtiyaç duymaz. Sessiz sayısal kanal türetme fiziksel yolda yasak.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Üç görünümün şeması ve fark raporu",
+      "status": "planned",
+      "order": 17,
+      "unlocks": [
+        "HYD-B05",
+        "HYD-L02",
+        "HYD-H06",
+        "HYD-U02"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-B05",
+      "release": "R1",
+      "title": "Tek karar zinciri",
+      "owner": "Mimari ve kontrol yetkisi",
+      "modules": "Core, Runtime, Architecture.Tests",
+      "priority": "P0",
+      "requires": [
+        "HYD-B02",
+        "HYD-B03",
+        "HYD-B04",
+        "HYD-F02-03",
+        "HYD-F03-01",
+        "HYD-F03-02",
+        "HYD-F07-01"
+      ],
+      "purpose": "Tek karar zinciri · Mimari ve kontrol yetkisi",
+      "implementation": "Görev, plan, dünya, kestirim ve yürütme revizyonlarını aynı adımın değişmez görüntüsüne bağla. Süresi dolan hedefi yeniden kullanma.",
+      "acceptance": "Planlama ile uygulama arasına iptal ve dünya değişimi yerleştir. Eski hedefin uygulanması sıfır. Ret gerekçesinden hangi revizyonun değiştiği anlaşılır.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Yarış durumu testleri",
+      "status": "planned",
+      "order": 18,
+      "unlocks": [
+        "HYD-F04-02",
+        "HYD-L04",
+        "HYD-S01"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-F13-01",
+      "release": "R2",
+      "title": "`Hydronom.Data` Projesi ve Değişmez Kayıt Arşivi (`HydronomRunArchive v1`)",
+      "owner": "Kayıt ve replay",
+      "modules": "`src/Hydronom.Data/Hydronom.Data.csproj` (yeni), `Hydronom.sln`, `src/Hydronom.Runtime/`, `src/HydronomOps.Gateway/`, `tests/Hydronom.Data.Tests/` (yeni xUnit).",
+      "priority": "P1",
+      "requires": [
+        "HYD-F03-01",
+        "HYD-F03-03"
+      ],
+      "purpose": "Her simülasyon veya operasyon koşusunu, git/sürüm bilgisi, araç profili hash'i, senaryo hash'i, simülasyon tohumu, telemetri zaman serisi, olaylar ve karar kayıtlarıyla tek bir değişmez ve indekslenmiş arşiv formatında saklamak.",
+      "implementation": "Manifest (SHA-256 doğrulamalı), zaman indeksli stream yazıcı/okuyucu, bozuk kayıt tespiti, CSV/JSON/NDJSON dışa aktarıcı.",
+      "acceptance": "Yazılan 10.000 çerçevelik kayıt kayıpsız geri okunur, rasgele zaman erişimi (`Seek(utc)`) `< 10 ms`, değiştirilmiş arşiv manifest doğrulamasında reddedilir.",
+      "tests": "`dotnet test tests/Hydronom.Data.Tests -c Release`, `scripts/check-repository.ps1`.",
+      "evidence": "Kayıt/okuma/bütünlük/dışa aktarma testleri yeşil.",
+      "status": "planned",
+      "order": 19,
+      "unlocks": [
+        "HYD-F13-02",
+        "HYD-S03",
+        "HYD-F13-03",
+        "HYD-F08-05",
+        "HYD-F09-05",
+        "HYD-F11-01"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F06-01",
+      "release": "R2",
+      "title": "Bağımsız `Hydronom.Simulation` Projesi ve Deterministik 6-DoF Rijit Cisim Çekirdeği",
+      "owner": "Simülasyon",
+      "modules": "`src/Hydronom.Simulation/Hydronom.Simulation.csproj` (yeni), `Hydronom.sln`, `src/Hydronom.Runtime/Hydronom.Runtime.csproj`, `tests/Hydronom.Simulation.Tests/` (yeni xUnit).",
+      "priority": "P0",
+      "requires": [
+        "HYD-F03-01",
+        "HYD-F03-02",
+        "HYD-F03-04"
+      ],
+      "purpose": "Runtime içine gömülü sentetik fizik kodunu bağımsız, deterministik, 3×3 atalet tensörlü ve RK4 integratörlü `Hydronom.Simulation` kütüphanesine çıkarmak (`M06.01`, `M06.02`).",
+      "implementation": "`IDynamicsModel`, `RigidBody6DofIntegrator` (RK4 + yarı-örtük Euler seçimi, Coriolis/merkezcil terimler, enerji ve sonluluk denetimi) ve `SimulationEngine` (sabit `dt`, `DeterministicSimulationClock`) uygula.",
+      "acceptance": "Analitik testlerde (sabit kuvvet altında $x(t)=\\frac{1}{2}at^2$, serbest dönme, doğrusal sönümleme $v(t)=v_0 e^{-(c/m)t}$) bağıl hata `< 1e-4`, 10.000 adımda sayısal kararsızlık/NaN sıfır.",
+      "tests": "`dotnet test tests/Hydronom.Simulation.Tests -c Release`, `scripts/check-repository.ps1`.",
+      "evidence": "Bağımsız `Hydronom.Simulation` derlenir, analitik fizik testleri yeşil.",
+      "status": "planned",
+      "order": 20,
+      "unlocks": [
+        "HYD-F06-02",
+        "HYD-F06-04",
+        "HYD-F13-02",
+        "HYD-F06-03",
+        "HYD-P06",
+        "HYD-F14-01"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F07-02",
+      "release": "R2",
+      "title": "`HydronomOps.Gateway` Kimlik Doğrulama, RBAC ve Denetim Günlüğü",
+      "owner": "Gateway ve güvenlik",
+      "modules": "`src/HydronomOps.Gateway/Security/` (yeni: `GatewayAuthOptions.cs`, `TokenAuthenticationHandler.cs`, `OperatorRolePolicy.cs`, `AuditLogService.cs`), `src/HydronomOps.Gateway/Program.cs`, `src/Hydronom.Studio.Client/`.",
+      "priority": "P0",
+      "requires": [
+        "HYD-F07-01"
+      ],
+      "purpose": "Gateway'i açık/anonim loopback durumundan çıkarıp rol tabanlı yetkilendirme, geçersiz/süresi dolmuş kimlik reddi, CORS/origin kısıtı ve her komut denemesi için kalıcı denetim günlüğüyle güvenceye almak.",
+      "implementation": "1. `Observer` (salt okunur), `Operator` (görev/mod), `SafetyOfficer` (`EStop`/Clear/Disarm), `Admin` rollerini uygula, anahtarlar yalnızca ortam değişkeni veya dış gizli depodan okunur (repo'da sabit gizli anahtar yasak).\n2. Yerel geliştirme için açık opt-in loopback salt-okunur modu ile uzak/komut modunun zorunlu auth + TLS gereksinimini ayır.\n3. Her komut isteği (kabul/ret, operatör ID, rol, komut özeti, UTC zaman, sonuç) yapısal denetim günlüğüne yazılır.",
+      "acceptance": "Yetkisiz veya `Observer` rolündeki istemci komut uç noktasından `401`/`403` alır, süresi dolmuş token reddedilir, tüm kabul/ret kararları denetim kaydına düşer.",
+      "tests": "`tests/Hydronom.Security.Tests/` (yeni xUnit), `Hydronom.Studio.ContractSmokeTest`.",
+      "evidence": "AuthN/AuthZ/Audit entegrasyon testleri yeşil.",
+      "status": "planned",
+      "order": 21,
+      "unlocks": [
+        "HYD-F07-03",
+        "HYD-L07",
+        "HYD-F08-01",
+        "HYD-F10-01",
+        "HYD-F10-03",
+        "HYD-F11-05"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F06-02",
+      "release": "R2",
+      "title": "Hidrodinamik, Kaldırma Kuvveti, Ek Kütle ve Deniz/Su Altı Ortam Modeli",
+      "owner": "Simülasyon",
+      "modules": "`src/Hydronom.Simulation/Dynamics/MarineHydrodynamicsModel.cs`, `src/Hydronom.Simulation/Environment/OceanEnvironmentField.cs`, `tests/Hydronom.Simulation.Tests/`.",
+      "priority": "P0",
+      "requires": [
+        "HYD-F06-01"
+      ],
+      "purpose": "`VehicleProfile.Physical` (`buoyancy`, `hydrodynamics`, `addedMass`) verilerini tam kullanan gerçekçi deniz/su altı kuvvet modeli kurmak.",
+      "implementation": "Arşimet kaldırma kuvveti + CoB–CoM doğrultucu momenti, eksenel ek kütle, doğrusal/kuadratik sürüklenme, 3D su akıntısı vektör alanı, yüzey rüzgârı ve spektral/sinüzoidal dalga bozucusu ekle.",
+      "acceptance": "Nötr kaldırmalı UUV derinlik dengesinde sürüklenmez, pozitif kaldırmalı UUV beklenen terminal yükselme hızına yakınsar, bilinen sabit akıntıda sürüklenme hızı analitik beklentiyle `< 2%` uyumludur.",
+      "tests": "`dotnet test tests/Hydronom.Simulation.Tests -c Release`.",
+      "evidence": "Hidrodinamik ve ortam kuvveti doğrulama testleri yeşil.",
+      "status": "planned",
+      "order": 22,
+      "unlocks": [
+        "HYD-S03",
+        "HYD-F06-05",
+        "HYD-M01",
+        "HYD-D01",
+        "HYD-Y01",
+        "HYD-F08-04",
+        "HYD-F11-03"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F06-04",
+      "release": "R2",
+      "title": "Aktüatör Dinamiği, Batarya/Enerji ve Sensör Hata Enjeksiyon Modelleri",
+      "owner": "Simülasyon",
+      "modules": "`src/Hydronom.Simulation/Actuators/ActuatorDynamicsModel.cs`, `BatteryEnergyModel.cs`, `src/Hydronom.Simulation/Sensors/SensorFaultInjector.cs`, `tests/Hydronom.Simulation.Tests/`.",
+      "priority": "P1",
+      "requires": [
+        "HYD-F06-01",
+        "HYD-F01-01"
+      ],
+      "purpose": "Gerçek dünya bozucularını (ESC 1. derece gecikme, itici sıkışma/kaybı, batarya gerilim düşümü, sensör bias/random-walk/latency/dropout/stuck/outlier, su altı GPS kesintisi) deterministik olarak simüle etmek.",
+      "implementation": "Tohumlu (seeded) hata profilleri, zamanlanmış arıza enjeksiyon çizelgesi ve batarya/enerji tüketim integrasyonu ekle.",
+      "acceptance": "Aynı tohumla hata dizisi %100 tekrarlanabilir, enjekte edilen dropout/stuck/outlier füzyon ve güvenlik testlerinde beklenen sapma/reddi tetikler.",
+      "tests": "`dotnet test tests/Hydronom.Simulation.Tests -c Release`.",
+      "evidence": "Arıza enjeksiyonu ve enerji modeli birim/entegrasyon testleri yeşil.",
+      "status": "planned",
+      "order": 23,
+      "unlocks": [
+        "HYD-S04",
+        "HYD-F06-05",
+        "HYD-P05",
+        "HYD-F11-02"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F13-02",
+      "release": "R2",
+      "title": "Dosya Tabanlı Deterministik Replay Motoru ve Dijital İkiz Karşılaştırıcısı",
+      "owner": "Kayıt ve replay",
+      "modules": "`src/Hydronom.Data/Replay/RunArchiveReplayer.cs`, `src/Hydronom.Data/DigitalTwin/TwinComparisonService.cs`, `tests/Hydronom.Data.Tests/`.",
+      "priority": "P1",
+      "requires": [
+        "HYD-F13-01",
+        "HYD-F06-01"
+      ],
+      "purpose": "`HydronomRunArchive` kaydını tekrar oynatarak aynı girdiler altında yeni algoritma veya kalibre edilmiş dijital ikiz modelinin eski koşuya göre konum, hız, yönelim, itki ve enerji farklarını ölçmek.",
+      "implementation": "Zaman hizalı karşılaştırma (RMSE, max sapma, faz gecikmesi, enerji farkı), regresyon eşik denetleyicisi.",
+      "acceptance": "Aynı model+tohum replay'inde sapma `0.0` (`< 1e-12`), kasıtlı parametre bozulmasında sapma raporu doğru ekseni ve büyüklüğü bildirir.",
+      "tests": "`dotnet test tests/Hydronom.Data.Tests -c Release`.",
+      "evidence": "Replay ve dijital ikiz karşılaştırma testleri yeşil.",
+      "status": "planned",
+      "order": 24,
+      "unlocks": [
+        "HYD-S05",
+        "HYD-F11-03",
+        "HYD-F14-02"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-L01",
+      "release": "R2",
+      "title": "HR/1 uyumluluk kararı",
+      "owner": "HydroLink",
+      "modules": "Hydronom.Contracts, HydRust wire, host adaptörü",
+      "priority": "P0",
+      "requires": [
+        "HYD-B01",
+        "HYD-F07-01"
+      ],
+      "purpose": "HR/1 uyumluluk kararı · HydroLink",
+      "implementation": "Üç eski tipi, 256 bayt yük sınırını ve eski okuyucuları envanterle. Yeni anlamları eski kimliklere yükleme. Yeni ana sürüm ya da uzantı kararını belgeye bağla.",
+      "acceptance": "Eski vektörler iki dilde değişmeden geçer. Sürüm uzlaşması başarısızsa yalnız tanı durumu oluşur. Mesajın parçalanması tanımsız kalmaz.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Sürüm matrisi ve bayt bütçesi",
+      "status": "planned",
+      "order": 25,
+      "unlocks": [
+        "HYD-L02",
+        "HYD-H01"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-L02",
+      "release": "R2",
+      "title": "Yetenek ve oturum tanıtımı",
+      "owner": "HydroLink",
+      "modules": "Hydronom.Contracts, HydRust wire, host adaptörü",
+      "priority": "P0",
+      "requires": [
+        "HYD-L01",
+        "HYD-B04"
+      ],
+      "purpose": "Yetenek ve oturum tanıtımı · HydroLink",
+      "implementation": "Araç, yürütücü, oturum, profil özeti, desteklenen kipler, çerçeveler ve sınır sürümünü karşılaştır. Ortak yeteneği hesapla.",
+      "acceptance": "Yanlış araç, aynı araç eski oturum, değişmiş profil, bilinmeyen zorunlu özellikte hareket isteği reddedilir. Bağlantı tek başına izin vermez.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "İki dilde tanıtım vektörleri",
+      "status": "planned",
+      "order": 26,
+      "unlocks": [
+        "HYD-L03",
+        "HYD-L04",
+        "HYD-H02"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-H01",
+      "release": "R2",
+      "title": "Taşınabilir çekirdek",
+      "owner": "HydRust taşınabilir yürütme",
+      "modules": "hydrust/crates/hydrust-core, host ve test adaptörleri",
+      "priority": "P0",
+      "requires": [
+        "HYD-B01",
+        "HYD-L01"
+      ],
+      "purpose": "Taşınabilir çekirdek · HydRust taşınabilir yürütme",
+      "implementation": "Saat, ölçüm, hedef ve sonuç için sınırlı Rust arayüzleri oluştur. İşletim sistemi ve cihaz bağımlılıklarını adaptörlere bırak.",
+      "acceptance": "Host testleri ve seçilen no_std derleme kontrolü geçer. Çekirdek UI, dinamik ağ istemcisi ve ML modeli olmadan derlenir.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Bellek haritası ve derleme raporu",
+      "status": "planned",
+      "order": 27,
+      "unlocks": [
+        "HYD-H02",
+        "HYD-H04"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-F04-02",
+      "release": "R2",
+      "title": "Test Edilebilir `RuntimeAutonomyHost` Ayrıştırması (`Program.cs` Kompozisyonu)",
+      "owner": "Runtime entegrasyonu",
+      "modules": "`src/Hydronom.Runtime/Hosting/RuntimeAutonomyHost.cs` (yeni), `src/Hydronom.Runtime/Program.cs`, `src/Hydronom.Runtime/ProgramParts/`.",
+      "priority": "P0",
+      "requires": [
+        "HYD-F03-01",
+        "HYD-F04-01",
+        "HYD-B05"
+      ],
+      "purpose": "Referans SIL kapsamı. `Program.cs` (1086 satır) içindeki gerçek otonomi döngüsünü kopyalamadan, hem gerçek `Hydronom.Runtime.exe` giriş noktası hem de uçtan uca kabul testleri (deterministik saat ve gerçek TCP/CommandServer ile) tarafından doğrudan çalıştırılabilir temiz bir `RuntimeAutonomyHost` sınıfına sarmalamak.",
+      "implementation": "1. `RuntimeAutonomyHost` oluştur: `InitializeAsync()`, `StepOnceAsync(CancellationToken)` (tek gerçek döngü tick'i: ExternalPose → Perception → Scheduler [Analysis/Planning/Decision/Control/ActuatorCommand] → ActuationGate → Physics → Scenario → TelemetryPipeline → Cognition), `RunLoopAsync(CancellationToken)` ve `DisposeAsync()`.\n2. Enjekte edilebilir `ITimeSource` desteği ekle (üretimde `SystemTimeSource`, deterministik replay/testlerde `DeterministicSimulationClock`).\n3. `Program.cs`'yi ince giriş noktası yaparak `RuntimeAutonomyHost`'u çağırmasını sağla — sıfır davranış sapması.",
+      "acceptance": "`check-runtime-mode.ps1` ve `check-runtime-cognition.ps1` gerçek süreç kontrolleri geçer, `StepOnceAsync` ile gerçek döngü birebir çalışır. Bu kartın geçmesi kestirimli veya HydRust Host kabulü vermez.",
+      "tests": "`scripts/check-runtime-mode.ps1`, `scripts/check-runtime-cognition.ps1`, `Hydronom.Runtime.LifecycleSmokeTest`.",
+      "evidence": "`Program.cs` ve kabul testleri aynı `RuntimeAutonomyHost` motorunu çalıştırır.",
+      "status": "planned",
+      "order": 28,
+      "unlocks": [
+        "HYD-F07-03",
+        "HYD-S01",
+        "HYD-F04-03",
+        "HYD-H08",
+        "HYD-F06-05"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-L03",
+      "release": "R2",
+      "title": "Ölçüm ve sağlık yükleri",
+      "owner": "HydroLink",
+      "modules": "Hydronom.Contracts, HydRust wire, host adaptörü",
+      "priority": "P0",
+      "requires": [
+        "HYD-L02",
+        "HYD-B03"
+      ],
+      "purpose": "Ölçüm ve sağlık yükleri · HydroLink",
+      "implementation": "Ölçüm kimliği, birim, kaynak, yerel yakalama sayacı, dönüştürülmüş zaman, belirsizlik, kalite ve montaj revizyonu taşı. Büyük taramayı bağlanmış ayrı veri akışına ayır.",
+      "acceptance": "Yarım tarama geçerli sayılmaz. Aynı ölçüm iki kere füzyona giremez. Sensör çevrimiçi fakat ölçüm bayat durumu gösterilebilir.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "IMU, GNSS, derinlik ve tarama örnekleri",
+      "status": "planned",
+      "order": 29,
+      "unlocks": [
+        "HYD-H04",
+        "HYD-L05"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-L04",
+      "release": "R2",
+      "title": "Hedef ve yanıt yaşam döngüsü",
+      "owner": "HydroLink",
+      "modules": "Hydronom.Contracts, HydRust wire, host adaptörü",
+      "priority": "P0",
+      "requires": [
+        "HYD-L02",
+        "HYD-B05"
+      ],
+      "purpose": "Hedef ve yanıt yaşam döngüsü · HydroLink",
+      "implementation": "Hedefin eksenlerini, anlamını, referansını, işlem kimliğini, kira süresini ve değiştirdiği hedefi bildir. Kabul, uygulanma, kısıt, red ve sona ermeyi ayır.",
+      "acceptance": "Aynı kimlik ve içerik iki kez işlenmez. Aynı kimlik farklı içerikle reddedilir. ACK kaybında uygulama uydurulmaz. Yetkisiz eksen yok.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Geçiş tablosu ve komut geçmişi",
+      "status": "planned",
+      "order": 30,
+      "unlocks": [
+        "HYD-L05",
+        "HYD-H05",
+        "HYD-O01"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-H02",
+      "release": "R2",
+      "title": "Oturum ve yerel veto",
+      "owner": "HydRust taşınabilir yürütme",
+      "modules": "hydrust/crates/hydrust-core, host ve test adaptörleri",
+      "priority": "P0",
+      "requires": [
+        "HYD-H01",
+        "HYD-L02"
+      ],
+      "purpose": "Oturum ve yerel veto · HydRust taşınabilir yürütme",
+      "implementation": "Başlangıç, gözlem, hazır, etkin, bozulmuş ve kilitli hata durumlarını açık olaylarla yönet. Yerel ret üst katman tarafından kaldırılamasın.",
+      "acceptance": "Başlangıçta izin kapalı. Kimlik değişiminde eski hedef geçersiz. Yeniden bağlanmak tek başına yeniden etkinleştirmez.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Durum tablosu ve tüm geçiş testleri",
+      "status": "planned",
+      "order": 31,
+      "unlocks": [
+        "HYD-H03"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-F07-03",
+      "release": "R2",
+      "title": "`Gateway ↔ Runtime` İmzalı Komut / ACK Köprüsü (`Core.Communication` Entegrasyonu)",
+      "owner": "Gateway ve güvenlik",
+      "modules": "`src/Hydronom.Runtime/CommandServer.cs`, `src/HydronomOps.Gateway/Services/Commands/RuntimeCommandBridgeService.cs` (yeni), `src/HydronomOps.Gateway/Endpoints/CommandEndpoints.cs` (yeni), `src/Hydronom.Contracts/`.",
+      "priority": "P0",
+      "requires": [
+        "HYD-F03-03",
+        "HYD-F07-02",
+        "HYD-F04-02"
+      ],
+      "purpose": "`Hydronom.Core.Communication` ve `Core.Commanding` içinde zaten test edilmiş olan HMAC-SHA256, sequence anti-replay ve `CommandAuthority` katmanını canlı `Gateway → Runtime CommandServer` komut yoluna bağlamak, komut yaşam döngüsü (`Queued`, `Accepted`, `Rejected`, `Expired`, `Executed`, `Cancelled`) ACK'lerini döndürmek.",
+      "implementation": "1. `CommandServer`'a sürümlü, HMAC imzalı, TTL ve monotonik sequence doğrulamalı `OperatorCommandV1` kabul katmanı ekle (imzasız/bozuk/tekrarlanan/süresi dolmuş/yanlış `VehicleId` komutlar `CommandAckV1(Rejected)` döner).\n2. Gateway üzerinden `POST /api/v1/vehicles/{vehicleId}/commands` uç noktasını (RBAC korumalı) `CommandServer`'a bağla ve ACK sonucunu hem HTTP hem WebSocket olay olarak yayınla.\n3. Bağlantı kalitesi (RTT, paket kaybı, son heartbeat yaşı) metriklerini ve kopmada otomatik güvenli yeniden bağlanmayı uygula.",
+      "acceptance": "Yetki, oturum, sürüm ve süre koşulları sağlanmış simülasyon isteğinde doğru ACK üretilir. Reddedilen istek yan etki oluşturmaz. Gateway yanıtı hareket kanıtına dönüşmez. Bağlantı kesildiğinde kiraya bağlı yetki zamanında geri alınır.",
+      "tests": "`dotnet test tests/Hydronom.Security.Tests`, `Hydronom.Core.RuntimeCommandBridgeAckSmokeTest`, `Hydronom.Core.SecureCommandReceiverSmokeTest`.",
+      "evidence": "Canlı Gateway → Runtime güvenli komut/ACK zinciri uçtan uca doğrulanmış.",
+      "status": "planned",
+      "order": 32,
+      "unlocks": [
+        "HYD-F07-04",
+        "HYD-S03",
+        "HYD-F10-01",
+        "HYD-F10-03",
+        "HYD-F12-01"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-S01",
+      "release": "R2",
+      "title": "İki ayrı durum kaynağı",
+      "owner": "Kapalı çevrim ve kayıt",
+      "modules": "RuntimeAutonomyHost, Simulation, Gateway, Data",
+      "priority": "P0",
+      "requires": [
+        "HYD-F04-02",
+        "HYD-B05"
+      ],
+      "purpose": "İki ayrı durum kaynağı · Kapalı çevrim ve kayıt",
+      "implementation": "Truth deposu ve karar görüntüsünü ayır. Kestirimli kipte karar modülüne yalnız kabul edilmiş kestirim arayüzünü ver. Hakemi salt okunur tut.",
+      "acceptance": "Testte truth erişimini yasaklayan okuyucu ile görev ilerler. Karar kaydında her adım için kestirim kimliği veya açık ret vardır.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Kaynak erişim sayacı",
+      "status": "planned",
+      "order": 33,
+      "unlocks": [
+        "HYD-F04-03",
+        "HYD-F05-01",
+        "HYD-S02",
+        "HYD-P01"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-H04",
+      "release": "R2",
+      "title": "Sanal cihaz katmanı",
+      "owner": "HydRust taşınabilir yürütme",
+      "modules": "hydrust/crates/hydrust-core, host ve test adaptörleri",
+      "priority": "P0",
+      "requires": [
+        "HYD-H01",
+        "HYD-L03"
+      ],
+      "purpose": "Sanal cihaz katmanı · HydRust taşınabilir yürütme",
+      "implementation": "Ölçüm zamanını okuma anından ayır. Kanal başına sıra, kalibrasyon ve hataları koru. Host adaptörü simülasyon ölçümlerini alsın.",
+      "acceptance": "Sensörlerin farklı hızlarında aynı kayıt aynı sıra ve zamanları üretir. Kayıp örnek sahte sıfıra dönüşmez.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Sanal cihaz yeniden oynatma testi",
+      "status": "planned",
+      "order": 34,
+      "unlocks": [
+        "HYD-H05"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-L05",
+      "release": "R2",
+      "title": "Saat eşleme ve sıra",
+      "owner": "HydroLink",
+      "modules": "Hydronom.Contracts, HydRust wire, host adaptörü",
+      "priority": "P0",
+      "requires": [
+        "HYD-L04",
+        "HYD-L03"
+      ],
+      "purpose": "Saat eşleme ve sıra · HydroLink",
+      "implementation": "Bağımsız saatler için kayma ve belirsizlik bütçesi tanımla. Sayaç sarma, yeniden başlatma ve yeniden sıralamada yeni epoch gereksinimini belirle.",
+      "acceptance": "İki farklı başlangıçtan gelen eş süreli akışta aynı karar çıkar. Süresi belirsiz hedef reddedilir. Saat geri sıçramasında eski yetki uzamaz.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Sanal saat izleri",
+      "status": "planned",
+      "order": 35,
+      "unlocks": [
+        "HYD-L06",
+        "HYD-H03"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-F07-04",
+      "release": "R2",
+      "title": "Sürümlü Telemetri Akışı, TLS Taşıması ve İletişim Kalitesi Gözlemlenebilirliği",
+      "owner": "Gateway ve güvenlik",
+      "modules": "`src/Hydronom.Runtime/TcpJsonServer.cs`, `src/HydronomOps.Gateway/Infrastructure/TcpIngress/RuntimeTcpClientService.cs`, `RuntimeFrameParser.cs`.",
+      "priority": "P1",
+      "requires": [
+        "HYD-F03-03",
+        "HYD-F07-03"
+      ],
+      "purpose": "`TcpJsonServer` ↔ `RuntimeTcpClientService` bağlantısını `TelemetryEnvelopeV1` sürümleme, opsiyonel TLS 1.3 (uzak dağıtım için zorunlu), gecikme/kayıp metrikleri ve kopma-kurtarma regresyonlarıyla olgunlaştırmak.",
+      "implementation": "Sürüm uyumsuzluğu reddi, TLS sertifika yapılandırması (loopback düz TCP + uzak zorunlu TLS), bağlantı kalitesi (`LinkQualityMetrics`) yayını ve kopma/yeniden bağlanma entegrasyon testi.",
+      "acceptance": "Sürüm uyumsuz veya bozuk çerçeveler düşürülür, TCP kesilip geri geldiğinde Gateway otomatik yeniden bağlanır ve tazelik göstergesi doğru geçiş yapar.",
+      "tests": "`dotnet test tests/Hydronom.Security.Tests`, `Hydronom.Runtime.LifecycleSmokeTest`, `Hydronom.Core.TcpTransportSmokeTest`.",
+      "evidence": "Sürümlü/TLS destekli taşıma ve kopma-kurtarma testleri yeşil.",
+      "status": "planned",
+      "order": 36,
+      "unlocks": [
+        "HYD-S04",
+        "HYD-F10-03",
+        "HYD-O03",
+        "HYD-F12-03",
+        "HYD-Q02",
+        "HYD-X01"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F04-03",
+      "release": "R2",
+      "title": "Uçtan Uca Kabul Test Paketi — Bölüm 1 (Senaryolar 1–4)",
+      "owner": "Runtime entegrasyonu",
+      "modules": "`tests/Hydronom.Autonomy.AcceptanceTests/` (yeni xUnit projesi), `Hydronom.sln`, `scripts/smoke-inventory.json`.",
+      "priority": "P0",
+      "requires": [
+        "HYD-F04-02",
+        "HYD-F01-02",
+        "HYD-S01"
+      ],
+      "purpose": "Referans SIL kapsamı. F04 aşamasının ilk 4 zorunlu kabul senaryosunu `RuntimeAutonomyHost` + `HydronomOps.Gateway` gerçek hattında otomatik doğrulamak.",
+      "implementation": "1. **Test 1 — Başarılı Görev Yürütme:** `hydronom_uuv_main_2026` veya `hydronom_surface_mk1` profiliyle çok hedefli bir görevi `CommandServer` üzerinden `ARM` edip gerçek `Analysis → Planning → Decision → Control → SafetyLimiter → SimulationActuationGate → ActuatorManager → IntegrateMarine → ScenarioController → RuntimeTelemetryPipeline` döngüsünde tamamlat, nihai konum hatası `< tolerance`, tüm görev hedefleri tamamlandı, füzyon `VehicleStateStore` kabul edilmiş güncellemeler içerir, `RuntimeTelemetrySummary` `IsSimulated=true` ve geçerli 8 bileşen kanıtı üretir.\n2. **Test 2 — Geçersiz Sensör Verisi Reddi:** NaN/Inf, gelecek zaman damgası, yanlış `VehicleId`/`FrameId`, bozuk `LaserScan` aralığı ve kohort dışı skew enjekte et, `CSharpSensorRuntime` / `CapabilityDrivenStateEstimator` / `StateAuthorityManager` tarafından reddedildiğini ve önceki geçerli durumun bozulmadığını doğrula.\n3. **Test 3 — Bayat Telemetri Yönetimi:** Dış TCP çerçevesi veya kontrol durumu `MaxControlAgeMs` (500 ms) ötesine yaşlandığında algı ve aktüasyon kapısının anında nötrlediğini, tutulan füzyon bileşeninin `MaxSampleAgeMs` sonrası `Unavailable` olduğunu ve Gateway'in bayat/gelecek telemetriyi doğru işaretlediğini/reddettiğini doğrula.\n4. **Test 4 — Güvenlik Kısıtı Zorlaması:** `ESTOP`, `DISARM`, manuel lease zaman aşımı, `SafetyLimiter` eksen hız/mutlak limitleri, geçersiz `dt > 0.25s` ve sonlu olmayan wrench'in nötrleme/kırpma zorladığını doğrula.",
+      "acceptance": "4/4 senaryo gerçek Runtime bileşenleriyle (sıfır sahte başarı, sıfır bypass) deterministik olarak geçer. Bu kartın geçmesi kestirimli veya HydRust Host kabulü vermez.",
+      "tests": "`dotnet test tests/Hydronom.Autonomy.AcceptanceTests -c Release`.",
+      "evidence": "4 senaryo CI'da yeşil ve ayrıntılı doğrulama raporu üretir.",
+      "status": "planned",
+      "order": 37,
+      "unlocks": [
+        "HYD-F04-04"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-L06",
+      "release": "R2",
+      "title": "Sınırlı taşıma",
+      "owner": "HydroLink",
+      "modules": "Hydronom.Contracts, HydRust wire, host adaptörü",
+      "priority": "P0",
+      "requires": [
+        "HYD-L05"
+      ],
+      "purpose": "Sınırlı taşıma · HydroLink",
+      "implementation": "Akış ve mesaj taşıyıcılarını ayır. Paket uzunluğu, kuyruk, işlem süresi ve taşmayı sınırla. Sağlık ve iptali büyük telemetriden ayrı tut.",
+      "acceptance": "Tek baytlık parçalar, bitişik paketler, aşırı boyut, kopma ve dolu kuyrukta bellek bütçesi korunur. Eksik hedef işlenmez.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Okuyucu testleri ve düşüm sayaçları",
+      "status": "planned",
+      "order": 38,
+      "unlocks": [
+        "HYD-L07"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-H03",
+      "release": "R2",
+      "title": "Bağlantı gözetimi",
+      "owner": "HydRust taşınabilir yürütme",
+      "modules": "hydrust/crates/hydrust-core, host ve test adaptörleri",
+      "priority": "P0",
+      "requires": [
+        "HYD-H02",
+        "HYD-L05"
+      ],
+      "purpose": "Bağlantı gözetimi · HydRust taşınabilir yürütme",
+      "implementation": "Geçerli hedef, heartbeat ve ölçüm tazeliğini ayrı gözet. Profil bazlı bozulma politikasını yalnız sanal çıkışta uygula.",
+      "acceptance": "Heartbeat varken hedef zaman aşımı ve tersini ayrı enjekte et. Her durumda tanımlı sürede politika tetiklenir. Host çöküşünde eski hedef yenilenmez.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Son geçerli hedef ve tepki süresi",
+      "status": "planned",
+      "order": 39,
+      "unlocks": [
+        "HYD-H05",
+        "HYD-H07"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-F04-04",
+      "release": "R2",
+      "title": "Uçtan Uca Kabul Test Paketi — Bölüm 2 (Senaryolar 5–8)",
+      "owner": "Runtime entegrasyonu",
+      "modules": "`tests/Hydronom.Autonomy.AcceptanceTests/`.",
+      "priority": "P0",
+      "requires": [
+        "HYD-F04-03"
+      ],
+      "purpose": "Referans SIL kapsamı. F04 aşamasının kalan 4 zorunlu kabul senaryosunu `RuntimeAutonomyHost` üzerinde otomatik doğrulamak.",
+      "implementation": "1. **Test 5 — Görev İptali ve Revizyon Yönetimi:** Görev ortasında `STOP` ve yeni `GoToPoint` gönder, `RuntimeTaskAuthority.Revision` artışını, önceki göreve ait kuvvetin anında nötrlendiğini ve yeni hedefe temiz geçişi doğrula.\n2. **Test 6 — Aktüatör Doyumu:** Profil itici limitlerini aşan kuvvet/tork isteğinde `ActuatorAllocationReport.HadSaturation == true`, `SaturationRatio` artışı, `ForceErrorBody`/`TorqueErrorBody` sıfırdan büyük, `CanReverse == false` kırpması (`ReverseClampCount > 0`) ve arızalı itici çıkarıldığında kalan iticilerle yeniden tahsisi doğrula.\n3. **Test 7 — Runtime Kapanış ve Kurtarma:** Aktif itki ve açık TCP/CommandServer bağlantıları varken `RuntimeLifetime` ile düzgün kapanış yap (`ActuatorManager` nötrlenir, soketler kapanır, sensörler `IsOpen == false` olur), ardından aynı portlarda yeni `RuntimeAutonomyHost` başlatılıp göreve sıfırdan devam edebildiğini doğrula.\n4. **Test 8 — Deterministik Simülasyon Replay:** `DeterministicSimulationClock` + sabit `RandomSeed` ile aynı başlangıç durumu ve görevi iki kez koş, adım bazında pozisyon/hız/yönelim, füzyon kestirimi ve itici komutlarının bit/tolerans (`< 1e-12`) düzeyinde özdeş olduğunu doğrula.",
+      "acceptance": "8/8 kabul senaryosu yeşil, henüz desteklenmeyen (ör. fiziksel I/O) alanlar açıkça ayrılmış. Bu kartın geçmesi kestirimli veya HydRust Host kabulü vermez.",
+      "tests": "`dotnet test tests/Hydronom.Autonomy.AcceptanceTests -c Release`.",
+      "evidence": "Tüm 8 uçtan uca kabul kapısı yeşil.",
+      "status": "planned",
+      "order": 40,
+      "unlocks": [
+        "HYD-F04-05",
+        "HYD-F05-01",
+        "HYD-F05-03"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-L07",
+      "release": "R2",
+      "title": "Güvenilen eş ve oturum",
+      "owner": "HydroLink",
+      "modules": "Hydronom.Contracts, HydRust wire, host adaptörü",
+      "priority": "P0",
+      "requires": [
+        "HYD-L06",
+        "HYD-F07-02"
+      ],
+      "purpose": "Güvenilen eş ve oturum · HydroLink",
+      "implementation": "Mevcut standart güvenli taşıma kütüphanesini hedef uyumuna göre seç. Kimliği kapsamla, anahtar yenileme ve iptali yönet. CRC'yi taşıma hata kontrolü olarak tut.",
+      "acceptance": "Süresi dolan veya iptal edilen oturum, eski sıra, yanlış eş ve düz metne geri düşme reddedilir. Kayıtlarda gizli veri bulunmaz.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Oturum testleri ve yapılandırma kılavuzu",
+      "status": "planned",
+      "order": 41,
+      "unlocks": [
+        "HYD-L08"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-H05",
+      "release": "R2",
+      "title": "Yerel hedef izleme",
+      "owner": "HydRust taşınabilir yürütme",
+      "modules": "hydrust/crates/hydrust-core, host ve test adaptörleri",
+      "priority": "P0",
+      "requires": [
+        "HYD-H03",
+        "HYD-H04",
+        "HYD-L04"
+      ],
+      "purpose": "Yerel hedef izleme · HydRust taşınabilir yürütme",
+      "implementation": "İlk olarak desteklenen yüzey profili için hız ve dönüş hızı hedefi izle. Ölçüm kaybı, doyum, kip geçişi ve integral birikimini test et.",
+      "acceptance": "Basamak, tersleme ve doyum sonrası toparlanmada önceden kayıtlı aşım, kalıcı hata ve yerleşme sınırları sağlanır. Eksik geri besleme veto üretir.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Kapalı çevrim eğrileri",
+      "status": "planned",
+      "order": 42,
+      "unlocks": [
+        "HYD-H06"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-F04-05",
+      "release": "R2",
+      "title": "Gerçek `Hydronom.Runtime` Süreç İçi Canlı Görev Duman Testi (Process-Level E2E)",
+      "owner": "Runtime entegrasyonu",
+      "modules": "`tests/Hydronom.Autonomy.AcceptanceTests/ProcessEndToEndTests.cs`.",
+      "priority": "P1",
+      "requires": [
+        "HYD-F04-04"
+      ],
+      "purpose": "Referans SIL kapsamı. Bellek içi barındırmanın ötesinde, ayrı süreç olarak ayağa kalkan gerçek `Hydronom.Runtime.dll` ve `HydronomOps.Gateway.dll` arasında TCP üzerinden `ARM → GoToPoint → telemetri gözlemi → varış → STOP → temiz kapanış` zincirini doğrulamak.",
+      "implementation": "Ephemeral loopback portlarla gerçek Runtime + Gateway süreçlerini başlat, `RuntimeStatusV1` üzerinden araç bağlantısını ve `IsSimulated=true` durumunu doğrula, TCP CommandServer ile görevi tamamlattır ve SIGTERM/Cancel ile temiz kapanışı doğrula.",
+      "acceptance": "Süreçler sızıntısız kapanır, çıkış kodu 0, Gateway üzerinden pozisyon ilerlemesi ve görev tamamlama kanıtlanır. Bu kartın geçmesi kestirimli veya HydRust Host kabulü vermez.",
+      "tests": "`dotnet test tests/Hydronom.Autonomy.AcceptanceTests -c Release`.",
+      "evidence": "Gerçek süreçler arası E2E testi CI'da kararlı geçer.",
+      "status": "planned",
+      "order": 43,
+      "unlocks": [
+        "HYD-S02",
+        "HYD-P04"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F05-01",
+      "release": "R2",
+      "title": "Kestirimli kapalı çevrimde durum kaynağı seçimi",
+      "owner": "Kestirim ve yönlendirme",
+      "modules": "`src/Hydronom.Runtime/Hosting/RuntimeAutonomyHost.cs`, `src/Hydronom.Runtime/StateRuntime/SimulationControlState.cs`, `src/Hydronom.Runtime/ProgramParts/Program.RuntimeTelemetry.cs`, `tests/Hydronom.Autonomy.AcceptanceTests/`.",
+      "priority": "P0",
+      "requires": [
+        "HYD-F04-04",
+        "HYD-S01"
+      ],
+      "purpose": "Fizik gerçeği (`SimulationTruth`) ile kestirilen durumu (`EstimatedState`) birbirine karıştırmadan, açıkça yapılandırılan `SimulationClosedLoopEstimated` SIL modunda algı/planlama/karar/kontrolün CDSE/EKF kestiriminden çalışmasını ve gerçek hata (`||x_est - x_truth||`) ölçümünü sağlamak (`M05.04`, `M05.07`).",
+      "implementation": "`ControlStateSourcePolicy` (`SimulationTruthControl` | `SimulationClosedLoopEstimated`) ekle, kestirim başarısız/düşük güvenli veya `HorizontalPosition == Unavailable` olduğunda aktüasyon kapısının güvenli tutma/durdurma (`ESTIMATION_DEGRADED_HOLD`) davranışına geçtiğini doğrula. Yatay konum gerekliliği küresel rota örneğine özeldir. Diğer görevlerde B03 geçerlidir.",
+      "acceptance": "Gürültülü GPS+IMU+Depth altında kapalı döngü görev tamamlanır, GPS kesildiğinde kontrol güvenli gerilemeye geçer ve fiziksel truth gizlice kontrolü devralmaz.",
+      "tests": "`dotnet test tests/Hydronom.Autonomy.AcceptanceTests`, `Hydronom.Runtime.CdseDegradedSmokeTest`.",
+      "evidence": "Kapalı döngü SIL modu ve sensör kaybı güvenli gerileme testleri yeşil.",
+      "status": "planned",
+      "order": 44,
+      "unlocks": [
+        "HYD-S02",
+        "HYD-F05-02",
+        "HYD-F05-03",
+        "HYD-F12-01"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-L08",
+      "release": "R2",
+      "title": "Dil ve sürüm uyum paketi",
+      "owner": "HydroLink",
+      "modules": "Hydronom.Contracts, HydRust wire, host adaptörü",
+      "priority": "P0",
+      "requires": [
+        "HYD-L07"
+      ],
+      "purpose": "Dil ve sürüm uyum paketi · HydroLink",
+      "implementation": "Rust ve C# kodlayıcılarını sabit ortak ikili vektörler, alan anlamları ve bozuk veri kümesiyle karşılaştır. Bekleneni test edilen kod üretmesin.",
+      "acceptance": "Her geçerli paket iki yönde aynı alana ve izin verilen bayta döner. Her geçersiz örnek aynı hata sınıfına düşer. Eski istemci matrisi geçer.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "CI vektör raporu",
+      "status": "planned",
+      "order": 45,
+      "unlocks": [
+        "HYD-H08",
+        "HYD-X01"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-H06",
+      "release": "R2",
+      "title": "Kısıtlı tahsis",
+      "owner": "HydRust taşınabilir yürütme",
+      "modules": "hydrust/crates/hydrust-core, host ve test adaptörleri",
+      "priority": "P0",
+      "requires": [
+        "HYD-H05",
+        "HYD-B04"
+      ],
+      "purpose": "Kısıtlı tahsis · HydRust taşınabilir yürütme",
+      "implementation": "Kuvvet ve momenti etkin geometriyle dağıt. İleri/geri farklı sınırları, erişilemeyen ekseni ve itici kaybını açık raporla.",
+      "acceptance": "Tek yönlü, eğik, simetrik ve arızalı dizilerde sınır ihlali sıfır. Elde edilen bileşke bağımsız kuvvet toplamıyla tutarlı. Artık hata saklanmaz.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "C# referans karşılaştırması",
+      "status": "planned",
+      "order": 46,
+      "unlocks": [
+        "HYD-H07"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-S02",
+      "release": "R2",
+      "title": "Nedensellik deneyi",
+      "owner": "Kapalı çevrim ve kayıt",
+      "modules": "RuntimeAutonomyHost, Simulation, Gateway, Data",
+      "priority": "P0",
+      "requires": [
+        "HYD-S01",
+        "HYD-F04-05",
+        "HYD-F05-01"
+      ],
+      "purpose": "Nedensellik deneyi · Kapalı çevrim ve kayıt",
+      "implementation": "Aynı başlangıçtan iki koşu üret. İlk farklı karar anına kadar hareket gerçeğini sabit tutarak tek gözlemi geçerli aralıkta değiştir.",
+      "acceptance": "Beklenen yönde kestirim ve karar farkı oluşur. Ayrı aykırı ölçümde ret görülür. Hakemden hedefe ulaşıldı sinyali denetleyiciye sızmaz.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "İlk farklı adım karşılaştırması",
+      "status": "planned",
+      "order": 47,
+      "unlocks": [
+        "HYD-S03"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-H07",
+      "release": "R2",
+      "title": "Son çıkış koruması",
+      "owner": "HydRust taşınabilir yürütme",
+      "modules": "hydrust/crates/hydrust-core, host ve test adaptörleri",
+      "priority": "P0",
+      "requires": [
+        "HYD-H06",
+        "HYD-H03"
+      ],
+      "purpose": "Son çıkış koruması · HydRust taşınabilir yürütme",
+      "implementation": "İstek, tahsis, sanal uygulama ve geri okuma aşamalarını ayır. Tek yazıcı, güncellik ve yerel limitleri son aşamada uygula.",
+      "acceptance": "Eski hedef, kapanış, yeniden başlama ve iptalde önceki çıktı yeniden yayımlanmaz. Sanal uygulama fiziksel geri bildirim diye etiketlenmez.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Çıkış denetim izi",
+      "status": "planned",
+      "order": 48,
+      "unlocks": [
+        "HYD-H08"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-H08",
+      "release": "R2",
+      "title": "HydRust Host süreci",
+      "owner": "HydRust taşınabilir yürütme",
+      "modules": "hydrust/crates/hydrust-core, host ve test adaptörleri",
+      "priority": "P0",
+      "requires": [
+        "HYD-H07",
+        "HYD-L08",
+        "HYD-F04-02"
+      ],
+      "purpose": "HydRust Host süreci · HydRust taşınabilir yürütme",
+      "implementation": "Ayrı Rust sürecini gerçek HydroLink serileştirmesiyle başlat. Durum, yaşam döngüsü, kuyruk ve kapanış kodları görünür olsun.",
+      "acceptance": "C# yürütücüsü devre dışıyken yalnız Rust sonucu sanal fiziğe girer. Rust kapanınca C# tahsisine gizli geri dönüş olmaz.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Süreçler arası SIL kaydı",
+      "status": "planned",
+      "order": 49,
+      "unlocks": [
+        "HYD-H09",
+        "HYD-S03",
+        "HYD-F05-04"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-H09",
+      "release": "R2",
+      "title": "Süre ve kaynak bütçesi",
+      "owner": "HydRust taşınabilir yürütme",
+      "modules": "hydrust/crates/hydrust-core, host ve test adaptörleri",
+      "priority": "P0",
+      "requires": [
+        "HYD-H08"
+      ],
+      "purpose": "Süre ve kaynak bütçesi · HydRust taşınabilir yürütme",
+      "implementation": "Adım başına çalışma süresi, taşma, sıra bekleme ve bellek üst sınırı için profilli stres koşusu ekle.",
+      "acceptance": "Yavaş tüketici ve zaman bütçesi aşımında sayaç ve yerel tedbir görülür. Host p99 sonucu hedef donanımın en kötü süresi diye sunulmaz.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Ölçüm dağılımları",
+      "status": "planned",
+      "order": 50,
+      "unlocks": [
+        "HYD-S06",
+        "HYD-X01"
+      ],
+      "verification": "T0 + T1 + T2",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-S03",
+      "release": "R2",
+      "title": "Birleşik süreç testi",
+      "owner": "Kapalı çevrim ve kayıt",
+      "modules": "RuntimeAutonomyHost, Simulation, Gateway, Data",
+      "priority": "P0",
+      "requires": [
+        "HYD-S02",
+        "HYD-H08",
+        "HYD-F13-01",
+        "HYD-F07-03",
+        "HYD-F06-02"
+      ],
+      "purpose": "Birleşik süreç testi · Kapalı çevrim ve kayıt",
+      "implementation": "Runtime, Gateway, HydRust Host ve simülatörü izole portlarla çalıştır. Gerçek komut yolundan yüzey görevini başlat. Ham itki enjekte etme.",
+      "acceptance": "Hedef, ACK, sanal uygulama, fizik, gözlem ve yeni karar aynı izde görülür. Bitişte tüm süreçler temiz kapanır. Görev başarısı bağımsız hakemle uyuşur.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Dört süreç günlüğü ve sonuç",
+      "status": "planned",
+      "order": 51,
+      "unlocks": [
+        "HYD-S04",
+        "HYD-S05"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-S04",
+      "release": "R2",
+      "title": "Sekiz senaryo tekrarı",
+      "owner": "Kapalı çevrim ve kayıt",
+      "modules": "RuntimeAutonomyHost, Simulation, Gateway, Data",
+      "priority": "P0",
+      "requires": [
+        "HYD-S03",
+        "HYD-F06-04",
+        "HYD-F07-04"
+      ],
+      "purpose": "Sekiz senaryo tekrarı · Kapalı çevrim ve kayıt",
+      "implementation": "ACC-E2E-01…08'i kestirim ve Rust yürütmesiyle tekrarla. Eski referans modu raporunu ayrı tut.",
+      "acceptance": "Her koşunun kendi mod etiketi ve bağımsız beklenen sonucu var. Sekizinin tamamı geçmeden entegrasyon kabulü yok.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Sekiz imzalı kapsam kaydı",
+      "status": "planned",
+      "order": 52,
+      "unlocks": [
+        "HYD-S06",
+        "HYD-A14",
+        "HYD-X03"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-S05",
+      "release": "R2",
+      "title": "Kayıt ve yeniden hesap",
+      "owner": "Kapalı çevrim ve kayıt",
+      "modules": "RuntimeAutonomyHost, Simulation, Gateway, Data",
+      "priority": "P0",
+      "requires": [
+        "HYD-S03",
+        "HYD-F13-02"
+      ],
+      "purpose": "Kayıt ve yeniden hesap · Kapalı çevrim ve kayıt",
+      "implementation": "Kaydedilmiş durumların gösterimi ile girdilerden yeniden hesaplamayı ayrı modlarda çalıştır. Sıralama, tohum ve zaman tabanını dondur.",
+      "acceptance": "Aynı platformda karar dizisi eşleşir. Kasıtlı farklılıkta ilk sapma adımı ve kaynağı bulunur. Replay hiçbir canlı komut üretmez.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "İz karşılaştırıcı çıktısı",
+      "status": "planned",
+      "order": 53,
+      "unlocks": [
+        "HYD-S06",
+        "HYD-U04",
+        "HYD-A01"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-S06",
+      "release": "R2",
+      "title": "Bağımsızlık sınavı",
+      "owner": "Kapalı çevrim ve kayıt",
+      "modules": "RuntimeAutonomyHost, Simulation, Gateway, Data",
+      "priority": "P0",
+      "requires": [
+        "HYD-S04",
+        "HYD-S05",
+        "HYD-H09"
+      ],
+      "purpose": "Bağımsızlık sınavı · Kapalı çevrim ve kayıt",
+      "implementation": "Aynı Runtime ikilisi ve aynı görev sınıfını iki farklı geçerli konfigürasyonla çalıştır. Ortak olmayan hedefi ayrıca dene.",
+      "acceptance": "Runtime dosya özeti sabit. Desteklenen iki koşu farklı ölçülebilir dinamik üretir. Yetersiz yetenek görevi başlamadan reddeder.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "İkili özetleri ve görev tablosu",
+      "status": "planned",
+      "order": 54,
+      "unlocks": [
+        "HYD-P08",
+        "HYD-Q01"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-F13-03",
+      "release": "R3",
+      "title": "Araç Konfigürasyon Geçmişi ve Deney Veri Kümesi Yönetimi",
+      "owner": "Kayıt ve replay",
+      "modules": "`src/Hydronom.Data/Datasets/`, `src/Hydronom.Data/Versioning/`, `tests/Hydronom.Data.Tests/`.",
+      "priority": "P2",
+      "requires": [
+        "HYD-F13-01"
+      ],
+      "purpose": "Birden çok koşuyu (ör. Monte Carlo veya parametre taraması) tek deney veri kümesi olarak gruplamak, profil/parametre geçmişini karşılaştırmak ve `C02` model eğitimi/değerlendirmesi için temiz veri kesitleri (train/val/test) üretmek.",
+      "implementation": "Deney grubu manifesti, profil diff izleyici, tekrarlanabilir deterministik veri bölme aracı.",
+      "acceptance": "Aynı girdi koşularından üretilen veri kümesi özeti (SHA-256) tekrarlanabilir, sızdırmasız (leak-free) koşu bazlı split doğrulanır.",
+      "tests": "`dotnet test tests/Hydronom.Data.Tests -c Release`.",
+      "evidence": "Konfigürasyon sürümleme ve veri kümesi bölme testleri yeşil.",
+      "status": "planned",
+      "order": 55,
+      "unlocks": [
+        "HYD-P07",
+        "HYD-U01",
+        "HYD-A01",
+        "HYD-Q02"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F06-03",
+      "release": "R3",
+      "title": "Kara Aracı (UGV — ARAZİ) ve Hava Aracı (UAV) Dinamik Modelleri + Referans Profiller",
+      "owner": "Simülasyon",
+      "modules": "`src/Hydronom.Simulation/Dynamics/GroundVehicleDynamicsModel.cs`, `AerialMultirotorDynamicsModel.cs`, `src/Hydronom.Simulation/Environment/TerrainHeightField.cs`, `src/Hydronom.Runtime/Vehicles/Profiles/hydronom_ugv_arazi_ref/` (yeni), `hydronom_uav_quad_ref/` (yeni).",
+      "priority": "P1",
+      "requires": [
+        "HYD-F06-01",
+        "HYD-F03-04"
+      ],
+      "purpose": "Hydronom'un yalnızca deniz araçlarıyla sınırlı olmadığını kod ve testle kanıtlamak: UGV (diferansiyel/Ackermann, zemin sürtünmesi, eğim/temas) ve UAV (multirotor itki/tork, aerodinamik sürüklenme) dinamik modellerini + referans `VehicleProfile` paketlerini oluşturmak.",
+      "implementation": "İki dinamik model + zemin yükseklik/eğim teması + iki şema-doğrulanmış profil + analitik hareket/frenleme/hover doğrulama testleri.",
+      "acceptance": "UGV eğimli zeminde sürtünme ve dönüş yarıçapı kısıtlarına uyar, zemine batmaz, UAV hover itkisinde $T=mg$ ile irtifa korur, her iki profil `VehicleProfileValidator`'dan geçer.",
+      "tests": "`dotnet test tests/Hydronom.Simulation.Tests -c Release`, `Hydronom.VehicleProfile.SmokeTest`.",
+      "evidence": "USV + UUV + UGV + UAV 4 alan dinamik testleri yeşil.",
+      "status": "planned",
+      "order": 56,
+      "unlocks": [
+        "HYD-F05-04",
+        "HYD-G01",
+        "HYD-V01"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F06-05",
+      "release": "R3",
+      "title": "Çarpışma Fiziği, Monte Carlo Deney Koşucusu ve Parametre Kalibrasyon Çerçevesi",
+      "owner": "Simülasyon",
+      "modules": "`src/Hydronom.Simulation/Collision/CollisionDetector3D.cs`, `src/Hydronom.Simulation/Experiments/MonteCarloRunner.cs`, `ParameterCalibrationEvaluator.cs`.",
+      "priority": "P1",
+      "requires": [
+        "HYD-F06-02",
+        "HYD-F06-04",
+        "HYD-F04-02"
+      ],
+      "purpose": "Görsel hareket yerine fiziksel çarpışma/temas ve istatistiksel başarım (100+ tohumlu rüzgâr/akıntı/sensör gürültüsü taraması) ölçmek.",
+      "implementation": "Küre/kapsül/OBB çarpışma tespiti, paralel deterministik Monte Carlo koşucusu (JSON/Markdown özet raporu: başarı oranı, min engel açıklığı, RMS yol hatası, enerji tüketimi).",
+      "acceptance": "10 tohumluk örnek Monte Carlo koşusu deterministik özet üretir, kasıtlı çarpışma senaryosu kesin temas olayı kaydeder.",
+      "tests": "`dotnet test tests/Hydronom.Simulation.Tests -c Release`.",
+      "evidence": "Çarpışma ve Monte Carlo koşucusu testleri yeşil.",
+      "status": "planned",
+      "order": 57,
+      "unlocks": [
+        "HYD-P06",
+        "HYD-F11-04",
+        "HYD-F14-02"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-P06",
+      "release": "R3",
+      "title": "Sayısal güvenilirlik",
+      "owner": "Dünya, görev ve model doğrulama",
+      "modules": "Core, Simulation, Runtime, senaryo hakemi",
+      "priority": "P0",
+      "requires": [
+        "HYD-F06-01",
+        "HYD-F06-05"
+      ],
+      "purpose": "Sayısal güvenilirlik · Dünya, görev ve model doğrulama",
+      "implementation": "Sabit adımı yarıya ve dörtte bire indir. Referans çözümler, enerji dengesi, temas ve çerçeve işaretlerini sınayarak geçerlilik aralığını yaz.",
+      "acceptance": "Adım küçülünce hata beklenen mertebede azalır. Sıfıra yakın referansta mutlak hata kullanılır. Kararsız koşu açıkça durur.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Yakınsama tablosu",
+      "status": "planned",
+      "order": 58,
+      "unlocks": [
+        "HYD-P07"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-P07",
+      "release": "R3",
+      "title": "Parametre kimliği",
+      "owner": "Dünya, görev ve model doğrulama",
+      "modules": "Core, Simulation, Runtime, senaryo hakemi",
+      "priority": "P0",
+      "requires": [
+        "HYD-P06",
+        "HYD-F13-03"
+      ],
+      "purpose": "Parametre kimliği · Dünya, görev ve model doğrulama",
+      "implementation": "CAD, deney, üretici, varsayım ve kestirim kaynaklarını alan düzeyinde ayır. Aralık, ölçüm koşulu, revizyon ve sahip ekle.",
+      "acceptance": "Sonuçtan kullanılan parametre kaynağına gidilir. Kalibrasyon verisi kabul kümesine karışmaz. Varsayımsal katsayı saha doğrulaması sayılmaz.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Parametre defteri",
+      "status": "planned",
+      "order": 59,
+      "unlocks": [
+        "HYD-P08",
+        "HYD-A06"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-P04",
+      "release": "R3",
+      "title": "Görev grafiği",
+      "owner": "Dünya, görev ve model doğrulama",
+      "modules": "Core, Simulation, Runtime, senaryo hakemi",
+      "priority": "P0",
+      "requires": [
+        "HYD-F04-05",
+        "HYD-B03"
+      ],
+      "purpose": "Görev grafiği · Dünya, görev ve model doğrulama",
+      "implementation": "Koşullu adım, öncelik, zaman bütçesi, iptal, yeniden planlama, operatör devri ve terminal sonucu tek revizyonla işle.",
+      "acceptance": "Çevrimli bağımlılık reddedilir. Aynı iptal iki kez etki etmez. Başarısız alt adım üst görevi başarılı yapamaz.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Görev olay geçmişi",
+      "status": "planned",
+      "order": 60,
+      "unlocks": [
+        "HYD-P05",
+        "HYD-U03",
+        "HYD-A10"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-F05-02",
+      "release": "R3",
+      "title": "Klasik EKF Durum Kestiricisi ve Kovaryans Belirsizlik Çıktısı",
+      "owner": "Kestirim ve yönlendirme",
+      "modules": "`src/Hydronom.Core/Fusion/Estimation/EkfStateEstimator.cs` (yeni), `src/Hydronom.Core/Fusion/Models/StateCovariance.cs` (yeni), `tests/Hydronom.Core.Tests/`.",
+      "priority": "P1",
+      "requires": [
+        "HYD-F03-01",
+        "HYD-F05-01"
+      ],
+      "purpose": "Sabit gürültülü sensörler altında konum/hız/yönelim belirsizliğini (kovaryans matrisi) hesaplayan, CDSE ile aynı `IStateEstimator` sözleşmesine uyan klasik bir EKF kestiricisi eklemek.",
+      "implementation": "6-DoF durum tahmini + GPS/IMU/Depth ölçüm güncellemesi + Mahalanobis aykırı değer reddi + NEES/RMSE doğrulama testi.",
+      "acceptance": "Bilinen doğrusal/dönüşlü yörüngede EKF RMSE'si ham GPS gürültüsünden düşük, aykırı GPS sıçraması Mahalanobis kapısı tarafından reddedilir, kovaryans pozitif yarı-belirli kalır.",
+      "tests": "`dotnet test tests/Hydronom.Core.Tests`, `Hydronom.Core.FusionSmokeTest`.",
+      "evidence": "EKF + kovaryans + aykırı değer testleri yeşil.",
+      "status": "planned",
+      "order": 61,
+      "unlocks": [
+        "HYD-P01",
+        "HYD-F11-02"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F05-03",
+      "release": "R3",
+      "title": "Algı-Beslemeli Engel Haritası ve 3D/Dinamik Planlama Entegrasyonu",
+      "owner": "Kestirim ve yönlendirme",
+      "modules": "`src/Hydronom.Core/Planning/`, `src/Hydronom.Runtime/Planning/RuntimePlanningHost.cs`, `src/Hydronom.Runtime/World/Runtime/RuntimeWorldModel.cs`.",
+      "priority": "P1",
+      "requires": [
+        "HYD-F04-04",
+        "HYD-F05-01"
+      ],
+      "purpose": "Şu an yalnızca `RuntimeWorldModel` statik engellerini kullanan planlayıcıya, taze sensör (LiDAR `ObstacleHints` / harici engel akışı) gözlemlerini zaman damgası ve belirsizlikle beslemek, UUV için derinlik (`Z`) profilini planlamaya katmak (`M05.06`, `M06.04`).",
+      "implementation": "Statik dünya nesneleriyle dinamik sensör engel katmanını (`ObservationSource` + `ExpiresUtc`) ayır, planlayıcının dinamik engelde güvenli sapma ürettiğini, bayat engel kaybolduğunda güvenli yeniden planladığını test et. Süresi dolan engel bilinmeyen olarak ele alınır. Yeni gözlem olmadan boş alan varsayılmaz.",
+      "acceptance": "Önüne bilinmeyen engel konulan araç çarpışma yaşamadan (`clearance > safetyMargin`) hedefe ulaşır, karar kayıtları neden kodlarını taşır.",
+      "tests": "`dotnet test tests/Hydronom.Autonomy.AcceptanceTests`.",
+      "evidence": "Dinamik engel kaçınma ve 3D derinlik takip kabul testleri yeşil.",
+      "status": "planned",
+      "order": 62,
+      "unlocks": [
+        "HYD-P03",
+        "HYD-F11-04",
+        "HYD-F12-02"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-P01",
+      "release": "R3",
+      "title": "Çok hızlı ölçüm birleştirme",
+      "owner": "Dünya, görev ve model doğrulama",
+      "modules": "Core, Simulation, Runtime, senaryo hakemi",
+      "priority": "P0",
+      "requires": [
+        "HYD-F05-02",
+        "HYD-S01"
+      ],
+      "purpose": "Çok hızlı ölçüm birleştirme · Dünya, görev ve model doğrulama",
+      "implementation": "Ölçüm zamanı, geliş zamanı ve geç kabul penceresini ayrı tut. Kalibrasyon değişince geçmişi geçersizleştir.",
+      "acceptance": "Yinelenen ve sırasız IMU, GNSS ve derinlik kayıtlarında bir örnek bir kez tüketilir. Tutulan değer süresi dolunca eksik görünür.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Kohort ve hata dağılımları",
+      "status": "planned",
+      "order": 63,
+      "unlocks": [
+        "HYD-P02",
+        "HYD-A02"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-P02",
+      "release": "R3",
+      "title": "Dinamik dönüşüm geçmişi",
+      "owner": "Dünya, görev ve model doğrulama",
+      "modules": "Core, Simulation, Runtime, senaryo hakemi",
+      "priority": "P0",
+      "requires": [
+        "HYD-P01",
+        "HYD-F03-02"
+      ],
+      "purpose": "Dinamik dönüşüm geçmişi · Dünya, görev ve model doğrulama",
+      "implementation": "Montaj, odometri ve harita dönüşümünü yakalama anında çöz. Zaman dışı örneğe keyfî en yakın dönüşüm verme.",
+      "acceptance": "Dönen araçta kayık montajlı bir sensörün sabit hedefi haritada tolerans içinde kalır. Yanlış araç çerçevesi reddedilir.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Analitik montaj örnekleri",
+      "status": "planned",
+      "order": 64,
+      "unlocks": [
+        "HYD-P03",
+        "HYD-Z01"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-F05-04",
+      "release": "R3",
+      "title": "Yeteneklerden hareket hedefi seçimi ve yerel izleme",
+      "owner": "Kestirim ve yönlendirme",
+      "modules": "Core yönlendirme, HydroLink hedef sözleşmesi, HydRust Host ve Simulation",
+      "priority": "P1",
+      "requires": [
+        "HYD-F04-01",
+        "HYD-F06-03",
+        "HYD-H08"
+      ],
+      "purpose": "USV, UUV ve UGV için çözülebilir hedef üret. Yetenek dışı ekseni reddet.",
+      "implementation": "Hydronom rota, hız ve geçerli eksen sınırlarını seçer. HydRust Host geri besleme ile takip ve doygunluk yönetir. C# tahsisi sadece karşılaştırma koşusunda açılır.",
+      "acceptance": "Her ailede basamak ve dönüş deneyinde aşım, yerleşme, hata ve doygunluk süresi profil bütçesine uyar. Eksik kabiliyet hedefi reddeder. Tek çıkış yazarı kanıtlanır.",
+      "tests": "`dotnet test tests/Hydronom.Core.Tests`, `dotnet test tests/Hydronom.Autonomy.AcceptanceTests`.",
+      "evidence": "Üç sınıfta hedef, yerel izleme, gerçekleşen hareket ve karşı örnek kayıtları.",
+      "status": "planned",
+      "order": 65,
+      "unlocks": [
+        "HYD-P08"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-P03",
+      "release": "R3",
+      "title": "Algı ve iz sürekliliği",
+      "owner": "Dünya, görev ve model doğrulama",
+      "modules": "Core, Simulation, Runtime, senaryo hakemi",
+      "priority": "P0",
+      "requires": [
+        "HYD-P02",
+        "HYD-F05-03"
+      ],
+      "purpose": "Algı ve iz sürekliliği · Dünya, görev ve model doğrulama",
+      "implementation": "Tarama, görüş alanı, örtülme ve bilinmeyen alanı ayır. İz kimliğini ve son güvenilir gözlemi yaşlandır.",
+      "acceptance": "Kesişen iki iz, geçici örtülme ve hayalet hedefte kimlik değişimi, kayıp ve yanlış alarm sayılır. Bilinmeyen alan serbest sayılmaz.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Etiketli dünya karşılaştırması",
+      "status": "planned",
+      "order": 66,
+      "unlocks": [
+        "HYD-P05",
+        "HYD-A03",
+        "HYD-A05"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-P05",
+      "release": "R3",
+      "title": "Kısıtlı rota ve enerji",
+      "owner": "Dünya, görev ve model doğrulama",
+      "modules": "Core, Simulation, Runtime, senaryo hakemi",
+      "priority": "P0",
+      "requires": [
+        "HYD-P04",
+        "HYD-P03",
+        "HYD-F06-04"
+      ],
+      "purpose": "Kısıtlı rota ve enerji · Dünya, görev ve model doğrulama",
+      "implementation": "Geçiş maliyeti, enerji rezervi, yasak alan, gözlem yaşı ve platform hareket sınırlarını tek aday değerlendirmesinde birleştir.",
+      "acceptance": "En kısa yol yasakken uygulanabilir alternatif seçilir. Tüm yollar geçersizse gerekçeli iptal oluşur. Bilinmeyen enerji sınırsız varsayılmaz.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Aday maliyet dökümü",
+      "status": "planned",
+      "order": 67,
+      "unlocks": [
+        "HYD-P08",
+        "HYD-A09"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-P08",
+      "release": "R3",
+      "title": "Profil aileleri",
+      "owner": "Dünya, görev ve model doğrulama",
+      "modules": "Core, Simulation, Runtime, senaryo hakemi",
+      "priority": "P0",
+      "requires": [
+        "HYD-P05",
+        "HYD-P07",
+        "HYD-S06",
+        "HYD-F05-04"
+      ],
+      "purpose": "Profil aileleri · Dünya, görev ve model doğrulama",
+      "implementation": "Rehberliği yeteneklere göre bağla. Üst seviye rota ve yerel hedef izleme sahiplerini ayır. Aileye özel fizik eklentisini kaydet.",
+      "acceptance": "Aynı hedef iki farklı platformda ayrı yürütülür. Çekirdekte araç adına göre dallanma testi başarısız olmalıdır. Desteksiz eksen açıktır.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Yetenek ve denetleyici matrisi",
+      "status": "planned",
+      "order": 68,
+      "unlocks": [
+        "HYD-M01",
+        "HYD-D01",
+        "HYD-G01",
+        "HYD-V01",
+        "HYD-Y01",
+        "HYD-T01"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-M01",
+      "release": "R3",
+      "title": "Gövde ve itki profili",
+      "owner": "Mavera · USV",
+      "modules": "Deniz modeli, yüzey profili, HydRust Host",
+      "priority": "P0",
+      "requires": [
+        "HYD-P08",
+        "HYD-F06-02"
+      ],
+      "purpose": "Gövde ve itki profili · Mavera · USV",
+      "implementation": "Ölçülmüş veya varsayımsal kütle, atalet, itici konumu, su hattı ve sürüklenme eğrisini kaynaklarıyla gir. surface_mk1 ayrı referans kalsın.",
+      "acceptance": "Ayna simetrisinde dönüş işareti terslenir. Düz itişte sapma toleransı korunur. Akıntı hızı suya göre hesaplanır.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Profil farkı ve çekme eğrisi",
+      "status": "planned",
+      "order": 69,
+      "unlocks": [
+        "HYD-M02"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-D01",
+      "release": "R3",
+      "title": "Denge ve yükleme",
+      "owner": "Derun · UUV",
+      "modules": "Sualtı profili, sualtı modeli, HydRust Host",
+      "priority": "P0",
+      "requires": [
+        "HYD-P08",
+        "HYD-F06-02"
+      ],
+      "purpose": "Denge ve yükleme · Derun · UUV",
+      "implementation": "Kütle, hacim, yoğunluk, ağırlık ve kaldırma merkezlerini bağla. Gerçek itici geometrisini belgeyle eşle.",
+      "acceptance": "Nötr, pozitif ve negatif kaldırmada ivmenin işareti doğru. Dengesiz yükte doğrultucu moment bağımsız hesapla karşılaştırılır.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Denge ve moment raporu",
+      "status": "planned",
+      "order": 70,
+      "unlocks": [
+        "HYD-D02"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-G01",
+      "release": "R3",
+      "title": "Tekerlek ve arazi",
+      "owner": "ARAZİ · UGV",
+      "modules": "Arazi profili, temas modeli, yerel kontrol",
+      "priority": "P0",
+      "requires": [
+        "HYD-P08",
+        "HYD-F06-03"
+      ],
+      "purpose": "Tekerlek ve arazi · ARAZİ · UGV",
+      "implementation": "Diferansiyel veya Ackermann seçimini gerçek profile bağla. Teker yarıçapı, iz genişliği, dingil, eğim ve yüzey sınıfı taşı.",
+      "acceptance": "Düz zemin, eğim ve düşük tutunmada hız ve dönüş yarıçapı analitik sınırları sağlar. Seçilmeyen direksiyon kipi reddedilir.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Kinematik referans",
+      "status": "planned",
+      "order": 71,
+      "unlocks": [
+        "HYD-G02"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-V01",
+      "release": "R3",
+      "title": "VTOL model kapsamı",
+      "owner": "Demirağ · VTOL UAV",
+      "modules": "Uçuş simülatörü ve sanal uçuş yürütücüsü",
+      "priority": "P0",
+      "requires": [
+        "HYD-P08",
+        "HYD-F06-03"
+      ],
+      "purpose": "VTOL model kapsamı · Demirağ · VTOL UAV",
+      "implementation": "Aracın gerçek konfigürasyonu için geometrik ve aerodinamik verilerin kaynağını belirle. Rotor askısı, kanatlı seyir ve geçiş bölgelerini ayır.",
+      "acceptance": "Basit quadrotor örneği tam VTOL kabulüne sayılmaz. Eksik geçiş verisi yalnız araştırma etiketiyle çalışır.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Geçerlilik zarfı",
+      "status": "planned",
+      "order": 72,
+      "unlocks": [
+        "HYD-V02"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-Y01",
+      "release": "R3",
+      "title": "Yelken ve dümen modeli",
+      "owner": "Yelkin · otonom yelkenli",
+      "modules": "Yelken modeli, rota planlayıcı, enerji izleme",
+      "priority": "P1",
+      "requires": [
+        "HYD-P08",
+        "HYD-F06-02"
+      ],
+      "purpose": "Yelken ve dümen modeli · Yelkin · otonom yelkenli",
+      "implementation": "Görünen rüzgâr, polar tablo, omurga direnci, yatma ve dümen etkisini bağla. Yardımcı motor yokken itici zorunluluğunu kaldır.",
+      "acceptance": "İticisiz ama dümen ve yelken yetenekli profil yüklenir. Rüzgârsız durumda sahte motor kuvveti oluşmaz.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Polar uyum ve sürüklenme grafiği",
+      "status": "planned",
+      "order": 73,
+      "unlocks": [
+        "HYD-Y02"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-M02",
+      "release": "R3",
+      "title": "Yüzey seyri",
+      "owner": "Mavera · USV",
+      "modules": "Deniz modeli, yüzey profili, HydRust Host",
+      "priority": "P0",
+      "requires": [
+        "HYD-M01"
+      ],
+      "purpose": "Yüzey seyri · Mavera · USV",
+      "implementation": "GNSS, IMU ve uygun tarama akışını bağla. Kapı geçişlerini sıralı, yönlü ve geometrik kaydet.",
+      "acceptance": "Ters yönde veya kapı dışında geçiş puan getirmez. İki ardışık adım arasında kesişim kaçırılmaz.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Kapı hakemi testi",
+      "status": "planned",
+      "order": 74,
+      "unlocks": [
+        "HYD-M03"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-D02",
+      "release": "R3",
+      "title": "Su altında gözlenebilirlik",
+      "owner": "Derun · UUV",
+      "modules": "Sualtı profili, sualtı modeli, HydRust Host",
+      "priority": "P0",
+      "requires": [
+        "HYD-D01"
+      ],
+      "purpose": "Su altında gözlenebilirlik · Derun · UUV",
+      "implementation": "Basınç, IMU ve varsa DVL veya akustik kaynağı ayrı bağla. Yatay konum eksikliğini belirt.",
+      "acceptance": "Yalnız basınç ve IMU ile küresel konum kesinleşmez. DVL kaybıyla belirsizlik büyür. Derinlik ve ENU z işareti tutarlıdır.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Bileşen kalite grafiği",
+      "status": "planned",
+      "order": 75,
+      "unlocks": [
+        "HYD-D03"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-G02",
+      "release": "R3",
+      "title": "Kayma ve odometri",
+      "owner": "ARAZİ · UGV",
+      "modules": "Arazi profili, temas modeli, yerel kontrol",
+      "priority": "P0",
+      "requires": [
+        "HYD-G01"
+      ],
+      "purpose": "Kayma ve odometri · ARAZİ · UGV",
+      "implementation": "Enkoder, IMU ve dış konum tutarlılığını karşılaştır. Kaymada odometri güvenini güncelle.",
+      "acceptance": "Yerinde dönen tekerlek kesin yol katetmiş sayılmaz. Eğim işareti ve geçersiz temas gözlemlenir.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Kayma deneyi",
+      "status": "planned",
+      "order": 76,
+      "unlocks": [
+        "HYD-G03"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-V02",
+      "release": "R3",
+      "title": "Sanal uçuş kipleri",
+      "owner": "Demirağ · VTOL UAV",
+      "modules": "Uçuş simülatörü ve sanal uçuş yürütücüsü",
+      "priority": "P0",
+      "requires": [
+        "HYD-V01"
+      ],
+      "purpose": "Sanal uçuş kipleri · Demirağ · VTOL UAV",
+      "implementation": "Askı, hızlanma, geçiş, seyir, dönüş ve iniş evrelerinin giriş ve iptal koşullarını tanımla.",
+      "acceptance": "Sınır dışında geçiş isteği reddedilir. Kip değişiminde konum ve momentum sıçramaz. Rüzgârla hava hızı yer hızından ayrılır.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Kip geçiş matrisi",
+      "status": "planned",
+      "order": 77,
+      "unlocks": [
+        "HYD-V03"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-Y02",
+      "release": "R3",
+      "title": "Tramola kararı",
+      "owner": "Yelkin · otonom yelkenli",
+      "modules": "Yelken modeli, rota planlayıcı, enerji izleme",
+      "priority": "P1",
+      "requires": [
+        "HYD-Y01"
+      ],
+      "purpose": "Tramola kararı · Yelkin · otonom yelkenli",
+      "implementation": "Seyredilemeyen açılar ve manevra maliyetleriyle uygun bacakları seç. Yön geçişinde histerezis uygula.",
+      "acceptance": "Doğrudan rüzgâra karşı imkânsız komut çıkmaz. Küçük yön gürültüsü sürekli tramola yaratmaz.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Rota ve manevra tarihçesi",
+      "status": "planned",
+      "order": 78,
+      "unlocks": [
+        "HYD-Y03"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-M03",
+      "release": "R3",
+      "title": "Slalom ve dönüş",
+      "owner": "Mavera · USV",
+      "modules": "Deniz modeli, yüzey profili, HydRust Host",
+      "priority": "P0",
+      "requires": [
+        "HYD-M02"
+      ],
+      "purpose": "Slalom ve dönüş · Mavera · USV",
+      "implementation": "Yanal akıntı, değişken görüş ve dönüş yarıçapıyla gidiş, U dönüşü ve dönüş rotası çalıştır.",
+      "acceptance": "Kapı sırası, en küçük açıklık, çapraz iz hatası, bitiş süresi ve enerji raporlanır. Temaslı koşu başarısızdır.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Üç çevre koşulunda görev kaydı",
+      "status": "planned",
+      "order": 79,
+      "unlocks": [
+        "HYD-M04"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-D03",
+      "release": "R3",
+      "title": "Dalış ve tarama",
+      "owner": "Derun · UUV",
+      "modules": "Sualtı profili, sualtı modeli, HydRust Host",
+      "priority": "P0",
+      "requires": [
+        "HYD-D02"
+      ],
+      "purpose": "Dalış ve tarama · Derun · UUV",
+      "implementation": "Derinlik tutma, yön koruma ve izinli yerel referansta gözlem hattı oluştur. Yatay destek yoksa yalnız derinlik görevi seç.",
+      "acceptance": "Derinlik aşımı, yerleşme, yön hatası ve ölçüm kapsamı sınır içinde. Desteksiz güzergâh reddedilir.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Sualtı SIL görev raporu",
+      "status": "planned",
+      "order": 80,
+      "unlocks": [
+        "HYD-D04"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-G03",
+      "release": "R3",
+      "title": "Koridor görevi",
+      "owner": "ARAZİ · UGV",
+      "modules": "Arazi profili, temas modeli, yerel kontrol",
+      "priority": "P0",
+      "requires": [
+        "HYD-G02"
+      ],
+      "purpose": "Koridor görevi · ARAZİ · UGV",
+      "implementation": "Engelli tarla veya inceleme koridorunda sınır, dönüş alanı ve durma mesafesini değerlendir.",
+      "acceptance": "Gövde süpürme hacmi sınır dışına çıkmaz. Çıkmazda çarpışmadan gerekçeli bekleme ya da yeniden plan oluşur.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Koridor haritası ve iz",
+      "status": "planned",
+      "order": 81,
+      "unlocks": [
+        "HYD-G04"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-V03",
+      "release": "R3",
+      "title": "Sivil gözlem uçuşu",
+      "owner": "Demirağ · VTOL UAV",
+      "modules": "Uçuş simülatörü ve sanal uçuş yürütücüsü",
+      "priority": "P0",
+      "requires": [
+        "HYD-V02"
+      ],
+      "purpose": "Sivil gözlem uçuşu · Demirağ · VTOL UAV",
+      "implementation": "Önceden tanımlı sanal alanda kalkış, gözlem hattı, dönüş ve inişi kesintisiz kaydet.",
+      "acceptance": "Tam evre sırası, yükseklik ve iz hatası, rezerv, iniş alanı ve olaylar bağımsız hakemle doğrulanır. Zaman aşımı başarı vermez.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Uçuş günlüğü ve replay",
+      "status": "planned",
+      "order": 82,
+      "unlocks": [
+        "HYD-V04"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-Y03",
+      "release": "R3",
+      "title": "Uzun süreli enerji",
+      "owner": "Yelkin · otonom yelkenli",
+      "modules": "Yelken modeli, rota planlayıcı, enerji izleme",
+      "priority": "P1",
+      "requires": [
+        "HYD-Y02"
+      ],
+      "purpose": "Uzun süreli enerji · Yelkin · otonom yelkenli",
+      "implementation": "Tüketim, varsa üretim, uyku, yeniden başlatma ve kısıtlı telemetriyi hızlandırılmış birden çok gün boyunca işlet.",
+      "acceptance": "Enerji muhasebesi dengelenir. Yeniden başlatma çift görev ilerlemesi yaratmaz. Hızlandırma ile günlük olay sırası değişmez.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Günlük enerji defteri",
+      "status": "planned",
+      "order": 83,
+      "unlocks": [
+        "HYD-Y04"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-M04",
+      "release": "R3",
+      "title": "Bozulmuş yüzey görevi",
+      "owner": "Mavera · USV",
+      "modules": "Deniz modeli, yüzey profili, HydRust Host",
+      "priority": "P0",
+      "requires": [
+        "HYD-M03"
+      ],
+      "purpose": "Bozulmuş yüzey görevi · Mavera · USV",
+      "implementation": "GNSS kesintisi ve tek itici kaybını ayrı ve birleşik senaryolarda enjekte et.",
+      "acceptance": "Yetenek kaybıyla uygun davranışa geçilir. İmkânsız dönüşte görev tamamlandı sonucu çıkmaz.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Kayıp ve toparlanma izi",
+      "status": "planned",
+      "order": 84,
+      "unlocks": [
+        "HYD-T04"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-D04",
+      "release": "R3",
+      "title": "Kısıtlı iletişim",
+      "owner": "Derun · UUV",
+      "modules": "Sualtı profili, sualtı modeli, HydRust Host",
+      "priority": "P0",
+      "requires": [
+        "HYD-D03"
+      ],
+      "purpose": "Kısıtlı iletişim · Derun · UUV",
+      "implementation": "Aralıklı bağlantı, derinlik hatası, sanal kaçak ve itici kaybını senaryolaştır. Her biri için izinli gerileme belirle.",
+      "acceptance": "Yüzeye çıkışın engelli olduğu durumda evrensel yükselme kuralı uygulanmaz. Eski uzaktan hedef canlanmaz.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Yerel veto gerekçeleri",
+      "status": "planned",
+      "order": 85,
+      "unlocks": [
+        "HYD-T04"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-G04",
+      "release": "R3",
+      "title": "Hareket kaybı",
+      "owner": "ARAZİ · UGV",
+      "modules": "Arazi profili, temas modeli, yerel kontrol",
+      "priority": "P0",
+      "requires": [
+        "HYD-G03"
+      ],
+      "purpose": "Hareket kaybı · ARAZİ · UGV",
+      "implementation": "Sanal enkoder donması, tek teker arızası ve bloke geçit ekle.",
+      "acceptance": "Talep edilen hızdan ilerleme uydurulmaz. Sıkışma algılanır. Güvenli duruş ve yeniden başlatma koşulları izlenir.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Arıza kabul tablosu",
+      "status": "planned",
+      "order": 86,
+      "unlocks": [
+        "HYD-T04"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-V04",
+      "release": "R3",
+      "title": "Bozuk uçuş verisi",
+      "owner": "Demirağ · VTOL UAV",
+      "modules": "Uçuş simülatörü ve sanal uçuş yürütücüsü",
+      "priority": "P0",
+      "requires": [
+        "HYD-V03"
+      ],
+      "purpose": "Bozuk uçuş verisi · Demirağ · VTOL UAV",
+      "implementation": "Sanal rüzgâr bozucusu, hava hızı ve konum kaybında profile özgü yerel davranışı doğrula.",
+      "acceptance": "Kontrol kaybında genel motor sıfırlama varsayımı yapılmaz. Desteklenmeyen koşul başarısız veya kapsam dışı raporlanır.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "SIL hata matrisi",
+      "status": "planned",
+      "order": 87,
+      "unlocks": [
+        "HYD-T04"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-Y04",
+      "release": "R3",
+      "title": "Değişken hava ve kopma",
+      "owner": "Yelkin · otonom yelkenli",
+      "modules": "Yelken modeli, rota planlayıcı, enerji izleme",
+      "priority": "P1",
+      "requires": [
+        "HYD-Y03"
+      ],
+      "purpose": "Değişken hava ve kopma · Yelkin · otonom yelkenli",
+      "implementation": "Uzun iletişim kesintisi, rüzgâr yönü değişimi ve düşük rezervi birleştir.",
+      "acceptance": "Yerel sınırlar korunur. Eski rota geri yüklenmez. Tamamlanma, kontrollü erteleme ve başarısızlık ayrı sonuçlardır.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Dayanıklılık raporu",
+      "status": "planned",
+      "order": 88,
+      "unlocks": [
+        "HYD-T04"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-F08-01",
+      "release": "R4",
+      "title": "Studio MVVM Mimarisi, Çalışma Alanı (Workspace) ve Proje Yönetimi",
+      "owner": "Studio",
+      "modules": "`src/Hydronom.Studio/` (`ViewModels/`, `Views/`, `Services/WorkspaceService.cs`), `tests/Hydronom.Studio.Tests/` (yeni xUnit + `Avalonia.Headless`).",
+      "priority": "P1",
+      "requires": [
+        "HYD-F07-02",
+        "HYD-F03-03"
+      ],
+      "purpose": "Tek ekranlı `MainWindow` prototipini, çalışma alanı yönetimi, çoklu sekme/panel düzeni, klavye kısayolları, tema, hata/bağlantı durum çubuğu ve başsız Avalonia UI test altyapısına sahip ölçeklenebilir bir mühendislik uygulamasına dönüştürmek.",
+      "implementation": "1. MVVM altyapısı, çalışma alanı yükleme/kaydetme (`hydronom.workspace.json`), modül sekme kabuğu (`Overview/Ops`, `Vehicle Studio`, `Scenario & Mission`, `Simulation & Replay`, `Telemetry & Debug`, `3D Viewport`, `Settings`).\n2. `Avalonia.Headless` ile pencere yükleme, boyutlandırma, bağlantı kopması/hata gösterimi ve veri yokluğu UI testlerini ekle.",
+      "acceptance": "Windows ve Linux'ta 0 uyarı ile derlenir, başsız UI testleri gerçek ViewModel ve sözleşmelerle geçer, Gateway verisi olmadan hiçbir değer uydurulmaz.",
+      "tests": "`dotnet test tests/Hydronom.Studio.Tests -c Release`, `Hydronom.Studio.ContractSmokeTest`.",
+      "evidence": "Studio modüler kabuk ve headless UI testleri yeşil.",
+      "status": "planned",
+      "order": 89,
+      "unlocks": [
+        "HYD-F08-02",
+        "HYD-F08-04",
+        "HYD-F08-05",
+        "HYD-F09-01",
+        "HYD-U01",
+        "HYD-F09-02",
+        "HYD-F10-02",
+        "HYD-F14-03"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F08-02",
+      "release": "R4",
+      "title": "Araç Profili, Fizik, Sensör ve Aktüatör Görsel Editörü + Fark Görünümü",
+      "owner": "Studio",
+      "modules": "`src/Hydronom.Studio/Views/VehicleEditor/`, `ViewModels/VehicleEditorViewModel.cs`, `src/Hydronom.Core/Vehicles/Validation/`.",
+      "priority": "P1",
+      "requires": [
+        "HYD-F08-01",
+        "HYD-F03-04"
+      ],
+      "purpose": "USV, UUV, UGV, UAV profillerinin fiziksel parametrelerini (kütle, CoM, CoB, atalet, sürüklenme), sensör montajlarını, itici konum/yön/limitlerini ve emniyet zarflarını Studio içinde canlı şema doğrulaması ve diff önizlemesiyle düzenlemek.",
+      "implementation": "Profil yükleme, şema hatası vurgulama, itici/sensör ekleme-düzenleme, değişiklik farkı (diff) önizleme ve atomik kaydetme.",
+      "acceptance": "Geçersiz parametreler (negatif kütle, sıfır itki yönü) kaydedilemez, kaydedilen profil `VehicleProfilePackageLoader` ve `VehicleProfileValidator` ile kayıpsız geri okunur.",
+      "tests": "`dotnet test tests/Hydronom.Studio.Tests -c Release`.",
+      "evidence": "Profil editörü gidiş-dönüş (load→edit→validate→save→reload) testleri yeşil.",
+      "status": "planned",
+      "order": 90,
+      "unlocks": [
+        "HYD-F08-03"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F08-04",
+      "release": "R4",
+      "title": "Senaryo, Görev, Rota ve Otonomi Algoritması Yapılandırma Editörü",
+      "owner": "Studio",
+      "modules": "`src/Hydronom.Studio/Views/ScenarioEditor/`, `ViewModels/ScenarioEditorViewModel.cs`, `src/Hydronom.Runtime/Scenarios/`.",
+      "priority": "P1",
+      "requires": [
+        "HYD-F08-01",
+        "HYD-F06-02"
+      ],
+      "purpose": "Engel, kapı, yasak bölge, hedef kuralı, waypoint dizisi, ortam koşulları ve analiz/planlama/karar/limiter parametrelerini görsel olarak düzenleyip doğrudan simülasyon koşusu başlatmak.",
+      "implementation": "2D harita tuvali üzerinde nesne/waypoint düzenleme, JSON senaryo doğrulama, algoritma profili seçimi ve başsız simülasyon koşusu tetikleme.",
+      "acceptance": "Editörde oluşturulan senaryo `ScenarioLoader` + `RuntimeAutonomyHost` tarafından hatasız yüklenip yürütülür.",
+      "tests": "`dotnet test tests/Hydronom.Studio.Tests -c Release`.",
+      "evidence": "Senaryo oluşturma→kaydetme→Runtime yürütme entegrasyon testi yeşil.",
+      "status": "planned",
+      "order": 91,
+      "unlocks": [
+        "HYD-U03"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F08-05",
+      "release": "R4",
+      "title": "Telemetri Grafikleri, Zaman Çizelgesi Replay, Hata Ayıklama ve Raporlama",
+      "owner": "Studio",
+      "modules": "`src/Hydronom.Studio/Views/Telemetry/`, `Views/Replay/`, `ViewModels/ReplayTimelineViewModel.cs`, `src/Hydronom.Data/`.",
+      "priority": "P1",
+      "requires": [
+        "HYD-F08-01",
+        "HYD-F13-01"
+      ],
+      "purpose": "Canlı veya `HydronomRunArchive` kayıtlı telemetriyi, 8 bileşenli füzyon kanıtını, limiter/allocator raporlarını, olay/hata kayıtlarını zaman çizelgesi üzerinde incelemek ve rapor dışa aktarmak.",
+      "implementation": "Sabit kapasiteli halka tamponlu (ring-buffer) grafikler, scrub/play/pause/step replay kontrolleri, dijital ikiz gerçek-vs-sim hata grafiği, CSV/JSON/Markdown rapor üretimi.",
+      "acceptance": "100.000 noktalı kayıtta bellek kullanımı sabit üst sınır içinde kalır, replay imleci hareket ettirildiğinde tüm paneller aynı UTC zamanına senkronlanır.",
+      "tests": "`dotnet test tests/Hydronom.Studio.Tests -c Release`.",
+      "evidence": "Zaman serisi, replay senkronizasyonu ve dışa aktarma testleri yeşil.",
+      "status": "planned",
+      "order": 92,
+      "unlocks": [
+        "HYD-U04"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F09-01",
+      "release": "R4",
+      "title": "Rust Görselleştirme Workspace ve Sürümlü Sahne Sözleşmesi (`hydronom-viz-core` + `VizSceneDeltaV1`)",
+      "owner": "Rust görselleştirme",
+      "modules": "`visualization/Cargo.toml`, `visualization/crates/hydronom-viz-core/` (yeni), `src/Hydronom.Contracts/Visualization/VizSceneDeltaV1.cs` (yeni), `tests/Hydronom.Visualization.ContractTests/` (yeni).",
+      "priority": "P1",
+      "requires": [
+        "HYD-F03-03",
+        "HYD-F08-01"
+      ],
+      "purpose": "Gömülü `hydrust/` no_std çekirdeğini kirletmeden ayrı `visualization/` Rust çalışma alanında `hydronom-viz-core` (`wgpu`) çekirdeğini ve .NET ↔ Rust ortak `VizSceneDeltaV1` sahne/kamera/animasyon sözleşmesini kurmak.",
+      "implementation": "1. Sahne grafiği düğümleri (araç, eklem/pervane, engel, rota/waypoint, sensör konisi/LiDAR nokta bulutu, çevre parametreleri), kamera kipi (serbest, takip, yörünge, sinematik) ve sürümlü ikili/JSON delta çözücüsünü Rust'ta yaz.\n2. Başsız (`wgpu` yazılım/GPU adaptörüyle offscreen doku) birim ve altın-vektör sözleşme testleri ekle.",
+      "acceptance": "`cargo test --manifest-path visualization/Cargo.toml --locked` ve C#↔Rust ortak sözleşme testi yeşil, bozuk sahne deltası panic üretmeden yapısal hata döner.",
+      "tests": "`cargo test --manifest-path visualization/Cargo.toml --locked`, `dotnet test tests/Hydronom.Visualization.ContractTests`.",
+      "evidence": "Rust çekirdek + ortak C#/Rust sözleşme testleri yeşil.",
+      "status": "planned",
+      "order": 93,
+      "unlocks": [
+        "HYD-F09-02",
+        "HYD-F09-03",
+        "HYD-Z01"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-U01",
+      "release": "R4",
+      "title": "Çalışma alanı ömrü",
+      "owner": "Studio ve deney yönetimi",
+      "modules": "Studio, Studio.Client, Contracts, Data",
+      "priority": "P1",
+      "requires": [
+        "HYD-F08-01",
+        "HYD-F13-03"
+      ],
+      "purpose": "Çalışma alanı ömrü · Studio ve deney yönetimi",
+      "implementation": "Proje oluşturma, açma, sürüm yükseltme, salt okunur açma, otomatik kayıt ve kurtarmayı işlemsel yap.",
+      "acceptance": "Kayıt sırasında süreci sonlandır. Eski geçerli sürüm açılır. İkinci editör kullanıcı değişikliklerini ezmez.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Kurtarma senaryosu",
+      "status": "planned",
+      "order": 94,
+      "unlocks": [
+        "HYD-U02"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-F08-03",
+      "release": "R4",
+      "title": "CAD / 3D Model İçe Aktarma ve Koordinat / Kütle Merkezi Düzenleyici",
+      "owner": "Studio",
+      "modules": "`src/Hydronom.Studio/Services/AssetImportService.cs`, `ViewModels/ModelAlignmentViewModel.cs`, `src/Hydronom.Core/Vehicles/Models/VisualAssetDescriptor.cs`.",
+      "priority": "P2",
+      "requires": [
+        "HYD-F08-02",
+        "HYD-F03-02"
+      ],
+      "purpose": "Araçların 3D geometrilerini Studio projelerine içe aktarmak, ölçek/eksen yönelimini (`Hydronom` SI çerçevesine) doğrulamak ve kütle merkezi/sensör/itici konumlarını görsel olarak hizalamak.",
+      "implementation": "Mesh başlık/sınır kutusu doğrulaması, proje varlık manifestine içerik hash'i (SHA-256) ile kayıt, eksen dönüşüm önizlemesi ve profil JSON'una bağlama.",
+      "acceptance": "Geçerli `.glb`/`.stl`/`.obj` dosyaları boyut ve çerçeve dönüşümüyle içe aktarılır, bozuk/aşırı büyük dosyalar bellek taşması olmadan reddedilir.",
+      "tests": "`dotnet test tests/Hydronom.Studio.Tests -c Release`.",
+      "evidence": "Varlık içe aktarma ve koordinat hizalama testleri yeşil.",
+      "status": "planned",
+      "order": 95,
+      "unlocks": [
+        "HYD-F09-03",
+        "HYD-U02"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F09-02",
+      "release": "R4",
+      "title": "Güvenli Native C-ABI Köprüsü (`hydronom-viz-ffi`) ve Avalonia `NativeControlHost` Entegrasyonu",
+      "owner": "Rust görselleştirme",
+      "modules": "`visualization/crates/hydronom-viz-ffi/` (yeni), `src/Hydronom.Studio/Visualization/NativeVizBridge.cs`, `VizViewportHost.cs`, `tests/Hydronom.Visualization.ContractTests/`.",
+      "priority": "P1",
+      "requires": [
+        "HYD-F09-01",
+        "HYD-F08-01"
+      ],
+      "purpose": "`hydronom-viz-ffi` (`cdylib`) üzerinden Avalonia `NativeControlHost` pencere koluna (`HWND` / `X11` / `Wayland`) canlı 3D sahne bağlamak, her FFI çağrısında `panic::catch_unwind`, yaşam süresi kolu doğrulaması ve GPU/sürücü hatasında Studio'nun 2D/Ops ekranlarını düşürmeden güvenli geri dönüş sağlamak.",
+      "implementation": "C-ABI fonksiyon seti (`viz_create`, `viz_resize`, `viz_apply_delta`, `viz_render_frame`, `viz_get_stats`, `viz_destroy`), sürüm tokalaşması (`viz_abi_version`), P/Invoke sarmalayıcı, Avalonia `NativeControlHost` bileşeni ve FFI yaşam döngüsü/hata testi.",
+      "acceptance": "ABI sürüm uyuşmazlığı reddedilir, geçersiz delta veya pencere yeniden boyutlandırmada bellek sızıntısı ve süreç çökmesi olmaz, otonomi döngüsüne 0 bağımlılık vardır.",
+      "tests": "`cargo test`, `dotnet test tests/Hydronom.Visualization.ContractTests`, `dotnet test tests/Hydronom.Studio.Tests`.",
+      "evidence": "C-ABI sözleşme, bellek temizliği ve Studio viewport barındırma testleri yeşil.",
+      "status": "planned",
+      "order": 96,
+      "unlocks": [
+        "HYD-F09-04",
+        "HYD-Z02",
+        "HYD-F14-03"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F09-03",
+      "release": "R4",
+      "title": "PBR Materyaller, Işıklandırma, Su Yüzeyi/Su Altı ve Arazi/Atmosfer Render Boru Hattı",
+      "owner": "Rust görselleştirme",
+      "modules": "`visualization/crates/hydronom-viz-core/src/render/` (PBR, shadow, water, underwater, terrain, sky, gltf_loader).",
+      "priority": "P1",
+      "requires": [
+        "HYD-F09-01",
+        "HYD-F08-03"
+      ],
+      "purpose": "glTF/GLB araç ve engel mesh'lerini PBR materyal, yönlü güneş/gölge haritası, atmosfer/gökyüzü, dalgalı su yüzeyi, su altı derinlik sisi/sönümlemesi ve kara araçları için yükseklik haritası arazisiyle render etmek.",
+      "implementation": "PBR + gölge boru hattı, su yüzeyi ve su altı hacimsel sis shader'ları (WGSL), arazi mesh üretici, GPU doku/tampon bütçe yöneticisi.",
+      "acceptance": "WGSL shader derleme testleri geçer, başsız offscreen render testi referans sahneden geçerli (sıfır olmayan, bozulmamış) RGBA kare üretir, VRAM üst sınırı aşılmaz.",
+      "tests": "`cargo test --manifest-path visualization/Cargo.toml --locked`.",
+      "evidence": "Tüm WGSL boru hatları derlenir ve offscreen kare doğrulaması geçer.",
+      "status": "planned",
+      "order": 97,
+      "unlocks": [
+        "HYD-F09-04",
+        "HYD-F09-05"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-U02",
+      "release": "R4",
+      "title": "Araç tasarım masası",
+      "owner": "Studio ve deney yönetimi",
+      "modules": "Studio, Studio.Client, Contracts, Data",
+      "priority": "P1",
+      "requires": [
+        "HYD-U01",
+        "HYD-F08-03",
+        "HYD-B04"
+      ],
+      "purpose": "Araç tasarım masası · Studio ve deney yönetimi",
+      "implementation": "Profil ve CAD, kütle merkezi, referans eksen, sensör konileri, aktüatör yönleri ve kalibrasyon kaynağını aynı görünümde düzenle.",
+      "acceptance": "Milimetre içe aktarma doğru ölçeklenir. İki kez eksen çevrimi yapılmaz. Geri al, yeniden uygula ve aç-kaydet eşdeğerdir.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Profil ve dönüşüm farkı",
+      "status": "planned",
+      "order": 98,
+      "unlocks": [
+        "HYD-U03"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-F10-01",
+      "release": "R4",
+      "title": "Ortak Operasyon İstemci Çekirdeği (`Hydronom.Ops.Client`) ve Gateway API v2 Bütünleştirmesi",
+      "owner": "Ops",
+      "modules": "`src/Hydronom.Studio.Client/` (veya `Hydronom.Ops.Client`), `src/HydronomOps.Gateway/Endpoints/`, `tests/Hydronom.Studio.ContractSmokeTest/`.",
+      "priority": "P1",
+      "requires": [
+        "HYD-F03-03",
+        "HYD-F07-02",
+        "HYD-F07-03"
+      ],
+      "purpose": "`Hydronom.Studio.Client`'ı canlı WebSocket telemetri akışı, tazelik/kopma izleme, çoklu araç seçimi, alarm/olay akışı ve RBAC'li komut/ACK çağrılarını destekleyen ortak `Hydronom.Ops.Client` katmanına yükseltmek (iş mantığı kopyalamasını önlemek).",
+      "implementation": "WebSocket otomatik yeniden bağlantı, üstel geri çekilme, `Hydronom.Contracts` doğrulamalı durum akışı ve `SendCommandAsync(OperatorCommandV1)` istemci metotları.",
+      "acceptance": "Canlı Gateway ile bağlanma, akış alma, kopmada bayat/bağlantı kesik durumuna geçiş, yeniden bağlanma ve yetkilendirilmiş komut ACK doğrulaması geçer.",
+      "tests": "`Hydronom.Studio.ContractSmokeTest`, `dotnet test tests/Hydronom.Security.Tests`.",
+      "evidence": "Paylaşılan Ops istemcisi canlı Gateway testlerinden geçer.",
+      "status": "planned",
+      "order": 99,
+      "unlocks": [
+        "HYD-F10-02",
+        "HYD-O01"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F10-03",
+      "release": "R4",
+      "title": "Web Ops (`hydronom-web`) Sözleşme Hizalama, Boş Şema Temizliği ve Mock Akış İzolasyonu",
+      "owner": "Ops",
+      "modules": "`hydronom-ops/apps/hydronom-web/src/entities/telemetry/*`, `src/app/gateway/dispatchGatewayMessage.ts`, `src/app/gateway/startMockGatewayStream.ts`, `src/pages/mission-control/MissionControlPage.tsx`, `src/pages/sensors/SensorsPage.tsx`.",
+      "priority": "P1",
+      "requires": [
+        "HYD-F03-03",
+        "HYD-F07-02",
+        "HYD-F07-03",
+        "HYD-F07-04"
+      ],
+      "purpose": "`hydronom-ops/apps/hydronom-web/src/entities/telemetry/` altındaki 4 boş (0 byte) dosyayı gerçek sürümlü şemalarla (Zod/TypeScript) doldurmak, `dispatchGatewayMessage.ts`'yi tekilleştirilmiş şema doğrulamasına bağlamak, `startMockGatewayStream.ts`'yi yalnızca açık geliştirme bayrağına kilitlemek ve RBAC token + komut/ACK akışını eklemek.",
+      "implementation": "1. 4 boş dosyayı (`telemetry.types.ts`, `telemetry.schemas.ts`, `gateway-events.ts`, `normalize-gateway-payload.ts`) `Hydronom.Contracts` JSON sözleşmesine birebir uyumlu doldur.\n2. Üretim build'inde (`import.meta.env.PROD`) mock akışı devre dışı bırak, simülasyon provenance (`isSimulated`, `fusionInputDomain`, 8 bileşen modu) ve bağlantı kesintisi uyarılarını tüm ilgili sayfalarda göster.\n3. Vitest/TypeScript şema ve golden-vector sözleşme testleri ekle.",
+      "acceptance": "`npm run build` ve yeni `npm test` yeşil, 0 byte kaynak dosya kalmaz, C# Gateway'den üretilen örnek JSON'lar Web Ops doğrulayıcısından kayıpsız geçer.",
+      "tests": "`npm ci`, `npm test`, `npm run build` (`hydronom-ops/apps/hydronom-web`).",
+      "evidence": "Web Ops ve Studio Ops aynı Gateway sözleşmesini paylaşıyor ve doğruluyor.",
+      "status": "planned",
+      "order": 100,
+      "unlocks": [
+        "HYD-F10-04"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F10-02",
+      "release": "R4",
+      "title": "Bütünleşik **Studio Ops** Ekranlarının Uygulanması (`Hydronom.Studio`)",
+      "owner": "Ops",
+      "modules": "`src/Hydronom.Studio/Views/Ops/`, `ViewModels/Ops/`.",
+      "priority": "P1",
+      "requires": [
+        "HYD-F08-01",
+        "HYD-F10-01"
+      ],
+      "purpose": "Ayrı bir Ops uygulaması açmadan Studio içinde canlı çoklu araç izleme, 2D/3D taktik harita, sensör/füzyon bileşen sağlığı, alarm/olay günlüğü ve çift onaylı görev başlatma/durdurma/EStop ekranlarını sağlamak.",
+      "implementation": "Filo özet kartları, canlı 2D harita + isteğe bağlı 3D viewport bağlantısı, simülasyon vs fiziksel alan rozetinin yüksek görünürlükle gösterimi, rol bazlı komut etkinleştirme (`Observer`'da kapalı, `Operator`/`SafetyOfficer`'da açık), EStop anlık erişimi.",
+      "acceptance": "Simülasyon telemetrisi açıkça `SIM` etiketiyle görünür, `Observer` rolünde komutlar devre dışı, bağlantı koptuğunda bayat veri açıkça uyarılır ve komutlar engellenir.",
+      "tests": "`dotnet test tests/Hydronom.Studio.Tests -c Release`.",
+      "evidence": "Studio Ops ekranları gerçek Gateway akışı ve headless UI testleriyle doğrulanmış.",
+      "status": "planned",
+      "order": 101,
+      "unlocks": [
+        "HYD-F10-04",
+        "HYD-U06"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-O01",
+      "release": "R4",
+      "title": "Yetki devri ve görünürlük",
+      "owner": "Operasyon ve kullanıcı erişimi",
+      "modules": "Gateway, Web Ops, Studio Ops, GroundStation",
+      "priority": "P0",
+      "requires": [
+        "HYD-F10-01",
+        "HYD-L04"
+      ],
+      "purpose": "Yetki devri ve görünürlük · Operasyon ve kullanıcı erişimi",
+      "implementation": "Gözlemci, operatör ve yönetici rollerini sunucu tarafında uygula. Araç bazlı tek geçerli kontrol kirası ve açık devir olayı oluştur.",
+      "acceptance": "İki istemci aynı anda sahip olamaz. Devirden sonra eski istemcinin komutu reddedilir. Yetki kaybı her ikisinde görünür.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Eşzamanlılık testi",
+      "status": "planned",
+      "order": 102,
+      "unlocks": [
+        "HYD-O02"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-F10-04",
+      "release": "R4",
+      "title": "Studio Ops ↔ Web Ops Eşdeğerlik ve Eşzamanlı Çoklu İstemci Kabul Testi",
+      "owner": "Ops",
+      "modules": "`tests/Hydronom.Autonomy.AcceptanceTests/OpsParityTests.cs`.",
+      "priority": "P1",
+      "requires": [
+        "HYD-F10-02",
+        "HYD-F10-03"
+      ],
+      "purpose": "İki farklı istemcinin aynı anda bağlıyken aynı araç durumunu, aynı alarmı, aynı yetki reddini ve aynı görev geçmişini gördüğünü otomatik doğrulamak.",
+      "implementation": "İki eşzamanlı istemci oturumu (`Observer` + `Operator`) ile Gateway senaryosu: komut gönderimi, ACK yayını, bağlantı kopması ve yeniden senkronizasyon doğrulaması.",
+      "acceptance": "Her iki istemci aynı revizyon, aynı provenance ve aynı denetim olayını gözlemler, iş mantığı ayrışması yoktur.",
+      "tests": "`dotnet test tests/Hydronom.Autonomy.AcceptanceTests`.",
+      "evidence": "Çoklu istemci parite testi yeşil.",
+      "status": "planned",
+      "order": 103,
+      "unlocks": [
+        "HYD-O02",
+        "HYD-F15-01"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-O02",
+      "release": "R4",
+      "title": "Ortak komut durumu",
+      "owner": "Operasyon ve kullanıcı erişimi",
+      "modules": "Gateway, Web Ops, Studio Ops, GroundStation",
+      "priority": "P0",
+      "requires": [
+        "HYD-O01",
+        "HYD-F10-04"
+      ],
+      "purpose": "Ortak komut durumu · Operasyon ve kullanıcı erişimi",
+      "implementation": "İstemcilerde kimlik, hedef araç, oturum, bekliyor, kabul, yerel veto ve belirsiz sonucu aynı sürümlü akıştan göster.",
+      "acceptance": "Gateway kabulü sonrasında yerel veto doğru görünür. Yanıt kaybında kullanıcıya sahte başarı gösterilmez. İki istemci yeniden bağlanınca aynı sürüme gelir.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Kontrat karşılaştırması",
+      "status": "planned",
+      "order": 104,
+      "unlocks": [
+        "HYD-O03",
+        "HYD-O04",
+        "HYD-A10",
+        "HYD-F12-01"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-O03",
+      "release": "R4",
+      "title": "Tarayıcıdan erişim",
+      "owner": "Operasyon ve kullanıcı erişimi",
+      "modules": "Gateway, Web Ops, Studio Ops, GroundStation",
+      "priority": "P0",
+      "requires": [
+        "HYD-O02",
+        "HYD-F07-04"
+      ],
+      "purpose": "Tarayıcıdan erişim · Operasyon ve kullanıcı erişimi",
+      "implementation": "Yetkili oturum, şifreli bağlantı, uzak oturum iptali, mobil dar görünüm, çevrimdışı uyarı ve düşük bant profili oluştur.",
+      "acceptance": "Telefon tarayıcısı uyku dönüşünde eski komutu yeniden iletmez. Erişim iptali uygulanır. Sunucusuz görünüm açıkça çevrimdışıdır.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Masaüstü ve mobil test izi",
+      "status": "planned",
+      "order": 105,
+      "unlocks": [
+        "HYD-O05"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-O04",
+      "release": "R4",
+      "title": "Eski uygulamaların geçişi",
+      "owner": "Operasyon ve kullanıcı erişimi",
+      "modules": "Gateway, Web Ops, Studio Ops, GroundStation",
+      "priority": "P0",
+      "requires": [
+        "HYD-O02"
+      ],
+      "purpose": "Eski uygulamaların geçişi · Operasyon ve kullanıcı erişimi",
+      "implementation": "GroundStation ve ControlApp içindeki her işlevi ortak servis, Studio, Web veya arşiv hedefiyle eşle. İkame doğrulanana kadar silme.",
+      "acceptance": "Her aktif işlev için kullanıcı yolculuğu veya belgeli bırakma kararı vardır. Aynı görev iki farklı sunucu mantığında yürütülmez.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Özellik eşdeğerlik tablosu",
+      "status": "planned",
+      "order": 106,
+      "unlocks": [
+        "HYD-T01"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-U03",
+      "release": "R4",
+      "title": "Görev derleme önizlemesi",
+      "owner": "Studio ve deney yönetimi",
+      "modules": "Studio, Studio.Client, Contracts, Data",
+      "priority": "P1",
+      "requires": [
+        "HYD-U02",
+        "HYD-F08-04",
+        "HYD-P04"
+      ],
+      "purpose": "Görev derleme önizlemesi · Studio ve deney yönetimi",
+      "implementation": "Çizilen rotayı sürümlü görev grafiğine derle. Eksik yeteneği ilgili adım ve profil alanına bağla. Önizleme hiçbir komut göndermesin.",
+      "acceptance": "Derun'un konumsuz senaryosunda global hedef reddedilir. Geçerli belge CLI ve Studio'da aynı görev özetini verir.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "İki istemci derleme çıktısı",
+      "status": "planned",
+      "order": 107,
+      "unlocks": [
+        "HYD-U04"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-Z01",
+      "release": "R4",
+      "title": "Sahne anlık görüntüsü",
+      "owner": "Görselleştirme ve video",
+      "modules": "Rust wgpu, Studio, sahne sözleşmesi",
+      "priority": "P1",
+      "requires": [
+        "HYD-F09-01",
+        "HYD-P02"
+      ],
+      "purpose": "Sahne anlık görüntüsü · Görselleştirme ve video",
+      "implementation": "Araç ve varlık kimliği, referans başlangıcı, zaman, birim, yönelim ve temel revizyonu tanımla. Büyük dünya için yerel başlangıç kullan.",
+      "acceptance": "Eksik delta veya sıra boşluğu tam görüntü ister. Gecikmiş delta başka araca uygulanmaz. Eksen test modeli doğru yöne bakar.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "C# ve Rust sahne örnekleri",
+      "status": "planned",
+      "order": 108,
+      "unlocks": [
+        "HYD-F09-04",
+        "HYD-Z02"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-F09-04",
+      "release": "R4",
+      "title": "Çoklu Araç Animasyonları, Sensör Görüş Alanları, Rota ve Taktik Katmanlar",
+      "owner": "Rust görselleştirme",
+      "modules": "`visualization/crates/hydronom-viz-core/src/scene/`, `src/Hydronom.Studio/Visualization/SceneProjectionAdapter.cs`.",
+      "priority": "P1",
+      "requires": [
+        "HYD-F09-02",
+        "HYD-F09-03",
+        "HYD-Z01"
+      ],
+      "purpose": "Canlı veya replay telemetrisinden çoklu araç pozları, aktüatör hızına bağlı pervane/dümen hareketi, sensör FOV konileri, LiDAR ışın/nokta bulutu, planlanan/izlenen rota ve yasak bölgeleri 3D sahnede gerçek zamanlı göstermek.",
+      "implementation": "Instanced mesh + dinamik çizgi/nokta bulutu katmanları, `SceneProjectionAdapter` (Gateway/Data verisinden `VizSceneDeltaV1` üretimi).",
+      "acceptance": "10 eşzamanlı araç + 181 ışınlı LiDAR + rota katmanı ile 60 Hz kare bütçesi (profilleme sayaçlarıyla ölçülü) korunur, otonomi döngüsü bloklanmaz.",
+      "tests": "`cargo test`, `dotnet test tests/Hydronom.Visualization.ContractTests`.",
+      "evidence": "Çoklu araç ve sensör/rota projeksiyon testleri yeşil.",
+      "status": "planned",
+      "order": 109,
+      "unlocks": [
+        "HYD-F09-05",
+        "HYD-Z03",
+        "HYD-F15-01"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-Z02",
+      "release": "R4",
+      "title": "GPU yaşam döngüsü",
+      "owner": "Görselleştirme ve video",
+      "modules": "Rust wgpu, Studio, sahne sözleşmesi",
+      "priority": "P1",
+      "requires": [
+        "HYD-Z01",
+        "HYD-F09-02"
+      ],
+      "purpose": "GPU yaşam döngüsü · Görselleştirme ve video",
+      "implementation": "Yüzey sahipliği, pencere taşıma, ölçek değişimi, cihaz kaybı ve kapanış sırasını yönet. FFI çökmesinin Studio sürecini etkileyebileceğini hesaba kat.",
+      "acceptance": "Yüzeyi 100 kez oluştur ve bırak. GPU yokken Studio tanı görünümü çalışır. Ayrı Runtime süreci çizici kaybında adım atar.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Kaynak ve süreç ölçümü",
+      "status": "planned",
+      "order": 110,
+      "unlocks": [
+        "HYD-Z03"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-U04",
+      "release": "R4",
+      "title": "Deney konsolu",
+      "owner": "Studio ve deney yönetimi",
+      "modules": "Studio, Studio.Client, Contracts, Data",
+      "priority": "P1",
+      "requires": [
+        "HYD-U03",
+        "HYD-F08-05",
+        "HYD-S05"
+      ],
+      "purpose": "Deney konsolu · Studio ve deney yönetimi",
+      "implementation": "Başlat, duraklat, adımla, hızlandır, iptal et ve aynı koşuyu yeni ayarla karşılaştır. Deney kaydını ve bağımsız hakemi bağla.",
+      "acceptance": "Aynı anda A ve B koşularının zamanları karışmaz. İmleçte ölçüm, karar, uygulama ve hakem aynı adımı gösterir.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "İki koşulu karşılaştırma",
+      "status": "planned",
+      "order": 111,
+      "unlocks": [
+        "HYD-U05",
+        "HYD-U06",
+        "HYD-Z04"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-F09-05",
+      "release": "R4",
+      "title": "İzole Başsız Render Worker (`hydronom-viz-worker`), Sinematik Kamera ve Video/Görüntü Çıktısı",
+      "owner": "Rust görselleştirme",
+      "modules": "`visualization/crates/hydronom-viz-worker/` (yeni), `src/Hydronom.Studio/Services/VideoExportService.cs`.",
+      "priority": "P2",
+      "requires": [
+        "HYD-F09-03",
+        "HYD-F09-04",
+        "HYD-F13-01"
+      ],
+      "purpose": "`HydronomRunArchive` kaydından sinematik kamera anahtar kareleriyle Studio'yu dondurmadan ayrı süreçte deterministik PNG/MP4 video çıktısı ve kare süresi/VRAM profili üretmek.",
+      "implementation": "Kamera spline anahtar kareleri, offscreen render döngüsü, kare dizisi + harici/sistem FFmpeg veya yerleşik kapsayıcı entegrasyonu, iptal edilebilir worker yaşam döngüsü ve GPU zamanlama raporu.",
+      "acceptance": "Örnek 2 saniyelik replay kaydından beklenen kare sayısında deterministik görüntü çıktısı üretilir, worker iptal edildiğinde 2 sn içinde temiz sonlanır.",
+      "tests": "`cargo test`, `dotnet test tests/Hydronom.Studio.Tests`.",
+      "evidence": "Çevrimdışı render worker ve iptal testleri yeşil.",
+      "status": "planned",
+      "order": 112,
+      "unlocks": [
+        "HYD-Z04"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-Z03",
+      "release": "R4",
+      "title": "Çok alanlı sahne",
+      "owner": "Görselleştirme ve video",
+      "modules": "Rust wgpu, Studio, sahne sözleşmesi",
+      "priority": "P1",
+      "requires": [
+        "HYD-Z02",
+        "HYD-F09-04"
+      ],
+      "purpose": "Çok alanlı sahne · Görselleştirme ve video",
+      "implementation": "Deniz, sualtı, arazi ve hava sahnesinde fizik verisiyle görsel katmanı ayır. Düşük ayrıntı kipinde telemetriyi koru.",
+      "acceptance": "Çizim frekansı değiştiğinde otonomi olay dizisi aynı. Görsel dalga fiziğe ikinci kuvvet eklemez. Gizli hakem katmanı işaretlidir.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Yük altında kare ve tick raporu",
+      "status": "planned",
+      "order": 113,
+      "unlocks": [
+        "HYD-Z04"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-U05",
+      "release": "R4",
+      "title": "Fizik ve sensör laboratuvarı",
+      "owner": "Studio ve deney yönetimi",
+      "modules": "Studio, Studio.Client, Contracts, Data",
+      "priority": "P1",
+      "requires": [
+        "HYD-U04"
+      ],
+      "purpose": "Fizik ve sensör laboratuvarı · Studio ve deney yönetimi",
+      "implementation": "Parametre taraması, sensör kör bölgesi, kayıp ve kalibrasyon karşılaştırmasını izole deneye yaz. Deney profilini kendiliğinden etkinleştirme.",
+      "acceptance": "Parametre taramasından tek bir sonuç seçilip tekrarlanır. Kalibrasyon adayı önceki sürümle fark ve geri dönüş bilgisi taşır.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Deney manifesti",
+      "status": "planned",
+      "order": 114,
+      "unlocks": [
+        "HYD-A13"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-U06",
+      "release": "R4",
+      "title": "Masaüstü kullanılabilirliği",
+      "owner": "Studio ve deney yönetimi",
+      "modules": "Studio, Studio.Client, Contracts, Data",
+      "priority": "P1",
+      "requires": [
+        "HYD-U04",
+        "HYD-F10-02"
+      ],
+      "purpose": "Masaüstü kullanılabilirliği · Studio ve deney yönetimi",
+      "implementation": "Klavye erişimi, ekran okuyucu etiketleri, yüksek DPI, çoklu monitör, Türkçe ve İngilizce hata metinlerini test et.",
+      "acceptance": "Windows ve Linux grafik oturumlarında odağı kaybetmeden bağlanma ve kayıt açma tamamlanır. Durumlar yalnız renkle anlatılmaz.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Gerçek oturum kontrol listesi",
+      "status": "planned",
+      "order": 115,
+      "unlocks": [
+        "HYD-O05",
+        "HYD-Q03"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-Z04",
+      "release": "R4",
+      "title": "Sinematik dışa aktarma",
+      "owner": "Görselleştirme ve video",
+      "modules": "Rust wgpu, Studio, sahne sözleşmesi",
+      "priority": "P1",
+      "requires": [
+        "HYD-Z03",
+        "HYD-F09-05",
+        "HYD-U04"
+      ],
+      "purpose": "Sinematik dışa aktarma · Görselleştirme ve video",
+      "implementation": "Anahtar kare kamera, takip, sabit görüş ve çoklu kamera kesmelerini kayıt zamanına örnekle. Kare dizisi ve isteğe bağlı video çıktısı ver.",
+      "acceptance": "10 s yarı açık aralıkta 30 fps için 300 kare. Son kare taşmaz. Kodlayıcı olmadığında kareler korunur. İptalde kısmi sonuç tamamlandı görünmez.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Kare-zaman eşleme dosyası",
+      "status": "planned",
+      "order": 116,
+      "unlocks": [
+        "HYD-F15-01",
+        "HYD-Q05"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-O05",
+      "release": "R4",
+      "title": "Arıza inceleme ekranı",
+      "owner": "Operasyon ve kullanıcı erişimi",
+      "modules": "Gateway, Web Ops, Studio Ops, GroundStation",
+      "priority": "P0",
+      "requires": [
+        "HYD-O03",
+        "HYD-U06"
+      ],
+      "purpose": "Arıza inceleme ekranı · Operasyon ve kullanıcı erişimi",
+      "implementation": "Alarm önem seviyesi, başlangıç, son görülme, operatör teyidi ve gerçek çözülmeyi ayrı sakla. Kayıttan ilgili adıma geç.",
+      "acceptance": "Alarmı okumak hatayı çözmez. Çok sayıda olayda kritik durum kaybolmaz. Sim ve replay başlıkları görünür kalır.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Alarm fırtınası deneyi",
+      "status": "planned",
+      "order": 117,
+      "unlocks": [
+        "HYD-Q03"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-F11-01",
+      "release": "R5",
+      "title": "İçerik Adresli Model/Veri Kümesi Defteri ve SHA-256 Doğrulama (`C02`)",
+      "owner": "AI ve deneyler",
+      "modules": "`src/Hydronom.Core/Cognition/Registry/` (yeni), `src/Hydronom.AI/Registry/ArtifactVerifier.cs` (yeni), `tests/Hydronom.AI.Tests/` (yeni xUnit).",
+      "priority": "P1",
+      "requires": [
+        "HYD-F13-01"
+      ],
+      "purpose": "`COGNITION.md`'deki `C02` kapısını gerçekleştirmek: gerçek dosya baytları üzerinden SHA-256 doğrulama, veri kümesi soy kütüğü (lineage), eğitim/değerlendirme ayrımı (held-out split) ve onaylı sürüm terfi/geri alma.",
+      "implementation": "Manifest şeması, gerçek dosya SHA-256 doğrulayıcı (değiştirilmiş tek byte yüklemeyi reddeder), model sürüm geri alma ve kendi kendini onaylama yasağı.",
+      "acceptance": "Bozuk/değiştirilmiş artifact kesin reddedilir, geçerli kayıt deterministik olarak yeniden üretilebilir.",
+      "tests": "`dotnet test tests/Hydronom.AI.Tests -c Release`.",
+      "evidence": "`C02` kabul kapısı yeşil.",
+      "status": "planned",
+      "order": 118,
+      "unlocks": [
+        "HYD-A01",
+        "HYD-F11-03",
+        "HYD-F11-04",
+        "HYD-F11-05"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F11-02",
+      "release": "R5",
+      "title": "İstatistiksel Sensör Anomali Tespiti ve Belirsizlik Kalibrasyonu (`C03`)",
+      "owner": "AI ve deneyler",
+      "modules": "`src/Hydronom.AI/Anomaly/SensorAnomalyDetector.cs` (yeni), `src/Hydronom.Runtime/Cognition/`, `tests/Hydronom.AI.Tests/`.",
+      "priority": "P1",
+      "requires": [
+        "HYD-F05-02",
+        "HYD-F06-04"
+      ],
+      "purpose": "EKF/CDSE yenilik (innovation) artıkları ve fiziksel tutarlılık kullanarak sensör donması, ani sıçrama ve sapmaları zamanında işaretleyip `World`/`StateAuthority`'ye tipli uyarı sunmak.",
+      "implementation": "Kayan pencere yenilik testi + donma/sıfır-varyans dedektörü + açıklanabilir `DecisionAuditRecord` çıktısı.",
+      "acceptance": "Enjekte edilen sensör donması ve 5σ sıçrama `< 5` örnekle yakalanır, temiz sensör verisinde yanlış pozitif oranı `< 1%`.",
+      "tests": "`dotnet test tests/Hydronom.AI.Tests -c Release`.",
+      "evidence": "Anomali tespiti ve belirsizlik kalibrasyon testleri yeşil.",
+      "status": "planned",
+      "order": 119,
+      "unlocks": [
+        "HYD-A02"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-A01",
+      "release": "R5",
+      "title": "C01 ve C02 deney defteri",
+      "owner": "Bilişsel otonomi ve AI Lab",
+      "modules": "Core.Cognition, AI, Runtime, Studio, Data",
+      "priority": "P1",
+      "requires": [
+        "HYD-F11-01",
+        "HYD-F13-03",
+        "HYD-S05"
+      ],
+      "purpose": "C01 ve C02 deney defteri · Bilişsel otonomi ve AI Lab",
+      "implementation": "Sabit hız ve pencere regresyonunu aynı başlangıç, ufuk ve referansla yeniden ölç. Eğitim, ayar ve kilitli test kümelerini koşu ailesine göre ayır.",
+      "acceptance": "Aynı rotanın komşu kareleri farklı bölümlere sızmaz. Etiket zamanı özellik penceresine girmez. Değişmiş veri ve model karantinaya alınır.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Veri kartı ve ikili karşılaştırma",
+      "status": "planned",
+      "order": 120,
+      "unlocks": [
+        "HYD-F11-03",
+        "HYD-F11-04",
+        "HYD-F11-05",
+        "HYD-A02",
+        "HYD-A11"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-F11-03",
+      "release": "R5",
+      "title": "Çevrimdışı Fizik Parametre Tanımlama ve Sınırlı Artık Değerlendirme (`C05`–`C06` Temeli)",
+      "owner": "AI ve deneyler",
+      "modules": "`src/Hydronom.AI/Identification/` (yeni), `src/Hydronom.Simulation/Experiments/ParameterCalibrationEvaluator.cs`, `tests/Hydronom.AI.Tests/`.",
+      "priority": "P2",
+      "requires": [
+        "HYD-F11-01",
+        "HYD-F06-02",
+        "HYD-F13-02",
+        "HYD-A01"
+      ],
+      "purpose": "Canlı fiziği asla doğrudan değiştirmeden, `HydronomRunArchive` verisinden çevrimdışı sistem tanımlama (sürüklenme/itki katsayısı kalibrasyonu) yaparak aday profil yaması üretmek ve held-out senaryoda A/B hata karşılaştırması sunmak.",
+      "implementation": "Fiziksel sınır kısıtlı (pozitif kütle/sürüklenme) çevrimdışı parametre kestirici, held-out doğrulama ve sürümlü profil aday çıktısı.",
+      "acceptance": "Bozuk başlangıç sürüklenme parametreli simülasyon kaydından gerçek katsayı `< 5%` hata ile geri kazanılır, aday canlı fiziği otomatik ezmez.",
+      "tests": "`dotnet test tests/Hydronom.AI.Tests -c Release`.",
+      "evidence": "Çevrimdışı kalibrasyon A/B testleri yeşil.",
+      "status": "planned",
+      "order": 121,
+      "unlocks": [
+        "HYD-A06"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F11-04",
+      "release": "R5",
+      "title": "Güvenlik-Filtreli Görev Optimizasyonu ve Kısıtlı RL SIL Hattı (`C07`)",
+      "owner": "AI ve deneyler",
+      "modules": "`src/Hydronom.AI/Optimization/` (yeni), `src/Hydronom.Core/Cognition/Policy/`, `tests/Hydronom.AI.Tests/`.",
+      "priority": "P2",
+      "requires": [
+        "HYD-F11-01",
+        "HYD-F06-05",
+        "HYD-F05-03",
+        "HYD-A01"
+      ],
+      "purpose": "Çok hedefli görevlerde enerji/risk/süre maliyetini optimize eden klasik + öğrenilmiş politika arayüzünü (`IMissionPolicyAdvisor`) kurmak, her politika önerisinin `SafetyLimiter` ve deterministik uygulanabilirlik kapısından geçmesini zorunlu kılmak.",
+      "implementation": "Kısıtlı görev sıralayıcı (referans klasik çözücü), güvenlik aksiyon filtresi, held-out SIL senaryolarında referans-vs-aday karşılaştırma koşucusu, doğrudan aktüatör yetkisi kesinlikle kapalı.",
+      "acceptance": "Yasak bölge ihlali veya enerji bütçesi aşımı öneren her aday %100 reddedilir/filtrelenir, kabul edilen öneriler deterministik olarak ölçülür.",
+      "tests": "`dotnet test tests/Hydronom.AI.Tests -c Release`.",
+      "evidence": "Güvenlik filtresi ve SIL politika karşılaştırma testleri yeşil.",
+      "status": "planned",
+      "order": 122,
+      "unlocks": [
+        "HYD-A09"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F11-05",
+      "release": "R5",
+      "title": "Şema ve Kısıt Doğrulamalı SLM Görev Taslağı + İzole Çıkarım İşçisi (`C08`–`C09`)",
+      "owner": "AI ve deneyler",
+      "modules": "`src/Hydronom.AI/Safety/AiSafetyGate.cs`, `src/Hydronom.AI/Planning/Validation/AiPlanValidator.cs`, `src/Hydronom.Runtime/Cognition/RuntimeCognitionHost.cs`, `tests/Hydronom.AI.Tests/`.",
+      "priority": "P1",
+      "requires": [
+        "HYD-F11-01",
+        "HYD-F07-02",
+        "HYD-A01"
+      ],
+      "purpose": "Mevcut `AiSafetyGate` ve `AiPlanValidator`'ı gerçek geometri/yetenek/enerji ön kontrolüne ve sürüm-bağlı operatör onay özetine yükseltmek, çıkarım zaman aşımında izole karantina uygulamak.",
+      "implementation": "Tipli görev taslağı JSON şeması, dünya/görev revizyonu değiştiğinde taslak onayının otomatik iptali, adversarial/bozuk LLM yanıtı reddi, zaman aşımı karantinası ve açıklanabilir karar izi.",
+      "acceptance": "Bozuk/saldırgan LLM çıktısı ve revizyonu eskimiş onay %100 reddedilir, çıkarım zaman aşımı kontrol döngüsü tick süresini etkilemez.",
+      "tests": "`dotnet test tests/Hydronom.AI.Tests -c Release`, `Hydronom.AI.GroundStationSmokeTest`.",
+      "evidence": "`C08`/`C09` güvenlik ve izolasyon testleri yeşil.",
+      "status": "planned",
+      "order": 123,
+      "unlocks": [
+        "HYD-A10",
+        "HYD-A11",
+        "HYD-F15-01"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-A02",
+      "release": "R5",
+      "title": "C03 belirsizlik",
+      "owner": "Bilişsel otonomi ve AI Lab",
+      "modules": "Core.Cognition, AI, Runtime, Studio, Data",
+      "priority": "P1",
+      "requires": [
+        "HYD-A01",
+        "HYD-F11-02",
+        "HYD-P01"
+      ],
+      "purpose": "C03 belirsizlik · Bilişsel otonomi ve AI Lab",
+      "implementation": "Sensör ve görev alanı başına hata, kalibrasyon, kapsama, veri kaybı ve alan dışı örnekleri raporla. Güven bilinmiyorsa belirt.",
+      "acceptance": "Gürültü artışı güveni yapay biçimde artırmaz. Temiz ve bozuk koşulda yanlış alarm ve kaçırma ayrı sayılır.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Kalibrasyon ve hata grafiği",
+      "status": "planned",
+      "order": 124,
+      "unlocks": [
+        "HYD-A03",
+        "HYD-A06",
+        "HYD-A09"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-A10",
+      "release": "R5",
+      "title": "C08 görev dili",
+      "owner": "Bilişsel otonomi ve AI Lab",
+      "modules": "Core.Cognition, AI, Runtime, Studio, Data",
+      "priority": "P1",
+      "requires": [
+        "HYD-F11-05",
+        "HYD-P04",
+        "HYD-O02"
+      ],
+      "purpose": "C08 görev dili · Bilişsel otonomi ve AI Lab",
+      "implementation": "Doğal dil taslağını tipli göreve dönüştür. Şema, geometri, yetenek, rezerv, görev sürümü ve operatör onayını ayrı denetle.",
+      "acceptance": "Eksik birim veya belirsiz araçta açıklama gerekir. Onay sonrası görev değişince onay geçersizleşir. Metin fiziksel komut kanalına ulaşmaz.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "TR ve EN görev örnekleri",
+      "status": "planned",
+      "order": 125,
+      "unlocks": [
+        "HYD-A12"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-A11",
+      "release": "R5",
+      "title": "C09 çıkarım süreci",
+      "owner": "Bilişsel otonomi ve AI Lab",
+      "modules": "Core.Cognition, AI, Runtime, Studio, Data",
+      "priority": "P1",
+      "requires": [
+        "HYD-A01",
+        "HYD-F11-05"
+      ],
+      "purpose": "C09 çıkarım süreci · Bilişsel otonomi ve AI Lab",
+      "implementation": "Girdi bütçesi, süre, bellek, iptal, işçi yeniden başlatma ve işlemciye dönüş politikasını sürümle. GPU ve CPU farkını ölç.",
+      "acceptance": "İşçi donması, yükleme hatası ve GPU kaybında Runtime beklemez. Geç sonuç atılır. İşlemci seçeneği bütçeyi aşarsa özellik devreden çıkar.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "p50, p95, p99, tepe bellek ve düşüm",
+      "status": "planned",
+      "order": 126,
+      "unlocks": [
+        "HYD-A12"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-A03",
+      "release": "R5",
+      "title": "Çok kipli gözlem seti",
+      "owner": "Bilişsel otonomi ve AI Lab",
+      "modules": "Core.Cognition, AI, Runtime, Studio, Data",
+      "priority": "P1",
+      "requires": [
+        "HYD-A02",
+        "HYD-P03"
+      ],
+      "purpose": "Çok kipli gözlem seti · Bilişsel otonomi ve AI Lab",
+      "implementation": "Kamera, sonar ve LiDAR için ortak zaman, kalibrasyon ve görüş alanı ilişkisinin kaydını oluştur. İlk veri olmayan kaynağı açıkça eksik işaretle.",
+      "acceptance": "Eşlenmemiş kare bir başka sensör etiketiyle değerlendirilmez. Kalibrasyon değişiminde indeks geçersizleşir.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Senaryo ve sensör kapsamı",
+      "status": "planned",
+      "order": 127,
+      "unlocks": [
+        "HYD-A04",
+        "HYD-A05"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-A06",
+      "release": "R5",
+      "title": "C05 PINN kalibrasyonu",
+      "owner": "Bilişsel otonomi ve AI Lab",
+      "modules": "Core.Cognition, AI, Runtime, Studio, Data",
+      "priority": "P1",
+      "requires": [
+        "HYD-A02",
+        "HYD-F11-03",
+        "HYD-P07"
+      ],
+      "purpose": "C05 PINN kalibrasyonu · Bilişsel otonomi ve AI Lab",
+      "implementation": "Fizik kalıntısı ile gözlem kaybını ayrı izle. Önce parametrenin veriyle belirlenebildiğini göster. Klasik en küçük karelerle karşılaştır.",
+      "acceptance": "Sabit hızdan ayırt edilemeyen parametreler için kalibrasyon reddi oluşur. Ayrık deneyde hata ve fizik sınırı raporlanır. Profil otomatik yazılmaz.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Parametre aralıkları ve klasik referans",
+      "status": "planned",
+      "order": 128,
+      "unlocks": [
+        "HYD-A07",
+        "HYD-A08"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-A09",
+      "release": "R5",
+      "title": "C07 kısıtlı RL",
+      "owner": "Bilişsel otonomi ve AI Lab",
+      "modules": "Core.Cognition, AI, Runtime, Studio, Data",
+      "priority": "P1",
+      "requires": [
+        "HYD-F11-04",
+        "HYD-A02",
+        "HYD-P05"
+      ],
+      "purpose": "C07 kısıtlı RL · Bilişsel otonomi ve AI Lab",
+      "implementation": "Eylem uzayını uygulanabilir görev seçenekleriyle sınırla. Başarı, enerji, açıklık ve süreyi ayrı kaydet. Klasik planlayıcıyla eş tohumlu kıyasla.",
+      "acceptance": "Ödülü artırıp görevi yarım bırakan aday başarısızdır. Kısıt ihlali üreten öneri yürütmeye geçmez. Yalnız çevrimdışı eğitim ve SIL.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Politika kartı ve ihlal tablosu",
+      "status": "planned",
+      "order": 129,
+      "unlocks": [
+        "HYD-A12"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-A04",
+      "release": "R5",
+      "title": "C04 JEPA deneyi",
+      "owner": "Bilişsel otonomi ve AI Lab",
+      "modules": "Core.Cognition, AI, Runtime, Studio, Data",
+      "priority": "P1",
+      "requires": [
+        "HYD-A03"
+      ],
+      "purpose": "C04 JEPA deneyi · Bilişsel otonomi ve AI Lab",
+      "implementation": "Geçmişten maskelenmiş gelecek temsili tahmin eden adayı, sabit hareket ve klasik takip ile aynı koşullarda karşılaştır. Temsili doğrudan metrik konum sayma.",
+      "acceptance": "Bağımsız rota, görüş kaybı ve yeni çevrede takip hatası, kaçırma, gecikme ve bellek raporlanır. Kazanç yoksa aday terfi etmez.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "C04 model kartı ve ret veya seçim kararı",
+      "status": "planned",
+      "order": 130,
+      "unlocks": [
+        "HYD-A12"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-A05",
+      "release": "R5",
+      "title": "Semantik izler",
+      "owner": "Bilişsel otonomi ve AI Lab",
+      "modules": "Core.Cognition, AI, Runtime, Studio, Data",
+      "priority": "P1",
+      "requires": [
+        "HYD-A03",
+        "HYD-P03"
+      ],
+      "purpose": "Semantik izler · Bilişsel otonomi ve AI Lab",
+      "implementation": "Sınıf olasılığı, kaynak, ölçüm geometrisi, iz yaşı ve belirsizliği bir hipotez olarak dünya sahibine sun.",
+      "acceptance": "Etiketi güçlü fakat geometrisi çelişkili aday işgal bilgisini silemez. Belirsiz sınıf bilinmeyen olarak korunur.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Sınıf matrisi ve iz kimliği değişimleri",
+      "status": "planned",
+      "order": 131,
+      "unlocks": [
+        "HYD-A12"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-A07",
+      "release": "R5",
+      "title": "C06 Neural ODE",
+      "owner": "Bilişsel otonomi ve AI Lab",
+      "modules": "Core.Cognition, AI, Runtime, Studio, Data",
+      "priority": "P1",
+      "requires": [
+        "HYD-A06"
+      ],
+      "purpose": "C06 Neural ODE · Bilişsel otonomi ve AI Lab",
+      "implementation": "Sadece doğrulanmış nominal modelin sınırlı artıklarını incele. Ölçülen zaman adımı, kesinti ve çözücü maliyetini kaydet.",
+      "acceptance": "Nominal model, artık ekli model ve artık devre dışı karşılaştırılır. Uzun ufukta kararsız veya sınır dışı aday reddedilir.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Ufuk başına sapma ve süre",
+      "status": "planned",
+      "order": 132,
+      "unlocks": [
+        "HYD-A12"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-A08",
+      "release": "R5",
+      "title": "C06 LNN ve CfC",
+      "owner": "Bilişsel otonomi ve AI Lab",
+      "modules": "Core.Cognition, AI, Runtime, Studio, Data",
+      "priority": "P1",
+      "requires": [
+        "HYD-A06"
+      ],
+      "purpose": "C06 LNN ve CfC · Bilişsel otonomi ve AI Lab",
+      "implementation": "Düzensiz örneklemli seri üzerinde hafızalı iki adayla basit filtreyi karşılaştır. Oturum ve profil değişiminde gizli durumu temizle.",
+      "acceptance": "Aynı dizinin yeni oturumda sonucu önceki aracın geçmişinden etkilenmez. Boşluk ve gecikme eğrileri sunulur.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Hafıza sıfırlama ve maliyet raporu",
+      "status": "planned",
+      "order": 133,
+      "unlocks": [
+        "HYD-A12"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-A12",
+      "release": "R5",
+      "title": "Uzman birleştirme",
+      "owner": "Bilişsel otonomi ve AI Lab",
+      "modules": "Core.Cognition, AI, Runtime, Studio, Data",
+      "priority": "P1",
+      "requires": [
+        "HYD-A04",
+        "HYD-A05",
+        "HYD-A07",
+        "HYD-A08",
+        "HYD-A09",
+        "HYD-A10",
+        "HYD-A11"
+      ],
+      "purpose": "Uzman birleştirme · Bilişsel otonomi ve AI Lab",
+      "implementation": "Her uzmanı zaman, görev, profil, dünya ve model sürümüne bağla. Kanıtı alan sahibi değerlendirir. Çelişki ve çekimserliği kaydet.",
+      "acceptance": "Eski öneri, aynı kanıtın iki kez sayılması ve uyuşmayan çerçeve reddedilir. Tüm uzmanlar kapalıyken klasik görev çalışır.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Uzman katkısı çıkarma deneyi",
+      "status": "planned",
+      "order": 134,
+      "unlocks": [
+        "HYD-A13"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-A13",
+      "release": "R5",
+      "title": "AI Lab",
+      "owner": "Bilişsel otonomi ve AI Lab",
+      "modules": "Core.Cognition, AI, Runtime, Studio, Data",
+      "priority": "P1",
+      "requires": [
+        "HYD-A12",
+        "HYD-U05"
+      ],
+      "purpose": "AI Lab · Bilişsel otonomi ve AI Lab",
+      "implementation": "Veri seçimi, eğitim işi, kaynak sınırı, iki model kıyası, hata örneğine geçiş, gölge çalışma, terfi ve geri alma ekranları oluştur.",
+      "acceptance": "İptal edilmiş eğitim etkin modele dönüşmez. Onaylı sürüm geri alınır. Sabit test veri kümesine yeni eğitim örneği yazılmaz.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Tekrarlanabilir operatör yolculuğu",
+      "status": "planned",
+      "order": 135,
+      "unlocks": [
+        "HYD-A14"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-A14",
+      "release": "R5",
+      "title": "C10 yazılım kabulü",
+      "owner": "Bilişsel otonomi ve AI Lab",
+      "modules": "Core.Cognition, AI, Runtime, Studio, Data",
+      "priority": "P1",
+      "requires": [
+        "HYD-A13",
+        "HYD-S04"
+      ],
+      "purpose": "C10 yazılım kabulü · Bilişsel otonomi ve AI Lab",
+      "implementation": "Gölge ve onaylı öneri modlarını ayır. Kapsam kaybında geri çekilme, açıklama, sürüm kilidi ve yayın kararını test et.",
+      "acceptance": "Aday başına kabul, ret veya veri engeli gerekçesi var. Değerlendirilmeyen aday etkinleştirilemez. C10 fiziksel bölümü ayrıca bekler.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Uzman yayın manifesti ve açık HIL listesi",
+      "status": "planned",
+      "order": 136,
+      "unlocks": [
+        "HYD-T05"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-F12-01",
+      "release": "R6",
+      "title": "Canlı Çoklu Araç Kaydı, Gateway Filo Durumu ve Heterojen Görev Tahsisi",
+      "owner": "Filo",
+      "modules": "`src/Hydronom.GroundStation/`, `src/HydronomOps.Gateway/Services/State/GatewayStateStore.cs` (çoklu araç haritası), `src/Hydronom.Runtime/Fleet/VehicleFleetAgent.cs`, `tests/Hydronom.Fleet.Tests/` (yeni xUnit).",
+      "priority": "P2",
+      "requires": [
+        "HYD-F05-01",
+        "HYD-F07-03",
+        "HYD-O02"
+      ],
+      "purpose": "Mevcut `GroundStation` filo/tahsis kodunu canlı çoklu araç telemetri akışına bağlamak, USV + UUV + Mini ROV / UGV profillerini yeteneklerine göre görevlere atamak ve Gateway/Studio/Web Ops'ta çoklu araç görünürlüğü sağlamak.",
+      "implementation": "`GatewayStateStore`'u tek araçtan `VehicleId` bazlı çoklu araç koleksiyonuna genişlet (mevcut tek araç endpoint'leriyle geriye uyumlu), `GroundStation` canlı filo kaydı + görev dağıtıcısı entegrasyonu.",
+      "acceptance": "3 eşzamanlı simülasyon aracı (`USV`, `UUV`, `UGV`) aynı Gateway üzerinden izlenir, su altı görevi yalnızca uyumlu UUV'ye atanır, yüzey aracı reddedilir.",
+      "tests": "`dotnet test tests/Hydronom.Fleet.Tests -c Release`, `Hydronom.GroundStation.SmokeTest`.",
+      "evidence": "Çoklu araç kaydı ve heterojen görev tahsisi canlı entegrasyon testleri yeşil.",
+      "status": "planned",
+      "order": 137,
+      "unlocks": [
+        "HYD-F12-02",
+        "HYD-T01"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F12-02",
+      "release": "R6",
+      "title": "Araçlar Arası (V2V) Durum Paylaşımı, Lider-Takipçi ve Çarpışmadan Kaçınma",
+      "owner": "Filo",
+      "modules": "`src/Hydronom.Core/Fleet/`, `src/Hydronom.Runtime/Fleet/VehicleFleetAgent.cs`, `src/Hydronom.GroundStation/Coordination/`, `tests/Hydronom.Fleet.Tests/`.",
+      "priority": "P2",
+      "requires": [
+        "HYD-F12-01",
+        "HYD-F05-03"
+      ],
+      "purpose": "Birden fazla aracın konum/hız niyetlerini paylaşıp öncelik/koridor kurallarıyla birbirinden güvenli mesafeyi korumasını ve lider-takipçi formasyonunda hareket etmesini sağlamak.",
+      "implementation": "V2V durum zarfı, eşler arası güvenlik yarıçapı (mutually-aware avoidance), lider-takipçi görev koordinatörü.",
+      "acceptance": "Kesişen rotalı 3 araç senaryosunda hiçbir çift arası mesafe tanımlı minimum ayırma yarıçapının altına düşmez, tüm araçlar görevini tamamlar.",
+      "tests": "`dotnet test tests/Hydronom.Fleet.Tests -c Release`.",
+      "evidence": "Kesişen rota çarpışmadan kaçınma ve lider-takipçi kabul testleri yeşil.",
+      "status": "planned",
+      "order": 138,
+      "unlocks": [
+        "HYD-F12-03",
+        "HYD-T02"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F12-03",
+      "release": "R6",
+      "title": "Filo Bağlantı Kaybı, Çelişki Çözümü ve Yerel Otonom Gerileme",
+      "owner": "Filo",
+      "modules": "`src/Hydronom.Runtime/Fleet/`, `src/Hydronom.GroundStation/LinkHealth/`, `tests/Hydronom.Fleet.Tests/`.",
+      "priority": "P2",
+      "requires": [
+        "HYD-F12-02",
+        "HYD-F07-04"
+      ],
+      "purpose": "Filo koordinatörü veya V2V bağlantısı kesildiğinde her aracın yerel `Runtime` politikasına (güvenli duruş, yüzeye çıkış veya eve dönüş) otonom geçmesini ve bağlantı geri geldiğinde görev revizyonu çakışmalarını güvenli çözmesini doğrulamak.",
+      "implementation": "Bağlantı kaybı politikası, revizyon bazlı çelişki çözümü (eski yer istasyonu komutu yeni yerel acil durumu ezemez), ağ bölünmesi (split-brain) testi.",
+      "acceptance": "Ağ bölünmesinde hiçbir araç kontrolsüz hareket etmez, yerel emniyet katmanı her koşulda uzaktan komutun üstündedir.",
+      "tests": "`dotnet test tests/Hydronom.Fleet.Tests -c Release`.",
+      "evidence": "Ağ bölünmesi ve kurtarma testleri yeşil.",
+      "status": "planned",
+      "order": 139,
+      "unlocks": [
+        "HYD-T03",
+        "HYD-F15-01"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-T01",
+      "release": "R6",
+      "title": "Yetenek tabanlı tahsis",
+      "owner": "Filo ve ortak dünya",
+      "modules": "Fleet, GroundStation, Gateway, Studio Ops",
+      "priority": "P1",
+      "requires": [
+        "HYD-F12-01",
+        "HYD-O04",
+        "HYD-P08"
+      ],
+      "purpose": "Yetenek tabanlı tahsis · Filo ve ortak dünya",
+      "implementation": "Yetenek, erişilebilir bölge, görev maliyeti ve rezervle araç seç. Görev kiralarını araç ve revizyonla bağla.",
+      "acceptance": "Aynı adım iki araçta etkin olmaz. Uyumlu araç yoksa atanmamış nedeni görünür. Ölen oturumdan gelen durum aktif kalamaz.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Tahsis geçmişi",
+      "status": "planned",
+      "order": 140,
+      "unlocks": [
+        "HYD-T02"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-T02",
+      "release": "R6",
+      "title": "Paylaşılan dünya",
+      "owner": "Filo ve ortak dünya",
+      "modules": "Fleet, GroundStation, Gateway, Studio Ops",
+      "priority": "P1",
+      "requires": [
+        "HYD-T01",
+        "HYD-F12-02"
+      ],
+      "purpose": "Paylaşılan dünya · Filo ve ortak dünya",
+      "implementation": "Komşu izini kaynağı, saati, dönüşümü ve belirsizliğiyle taşı. Tekrar yayımlanan kanıtı bağımsız gözlem sanma.",
+      "acceptance": "Aynı hedef iki kez dolaştığında güven artmaz. Çerçeve kopunca iz ayrılır. Yerel güvenlik uzak öneriye üstün gelir.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Birleşme ve ayrılma örnekleri",
+      "status": "planned",
+      "order": 141,
+      "unlocks": [
+        "HYD-T03"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-T03",
+      "release": "R6",
+      "title": "Bölünmüş filo",
+      "owner": "Filo ve ortak dünya",
+      "modules": "Fleet, GroundStation, Gateway, Studio Ops",
+      "priority": "P1",
+      "requires": [
+        "HYD-T02",
+        "HYD-F12-03"
+      ],
+      "purpose": "Bölünmüş filo · Filo ve ortak dünya",
+      "implementation": "Bağlantı bölünmesi, lider kaybı, gecikmiş iptal, yeniden katılma ve çakışan görev revizyonlarını dene.",
+      "acceptance": "Eski sahip geri dönünce görevi zorla devralamaz. Yerel davranış her araçta kayıtlıdır. İletişim yokken tutarlılık iddiası sınırlandırılır.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Hata zaman çizelgesi",
+      "status": "planned",
+      "order": 142,
+      "unlocks": [
+        "HYD-T04"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-T04",
+      "release": "R6",
+      "title": "Ortak sivil görev",
+      "owner": "Filo ve ortak dünya",
+      "modules": "Fleet, GroundStation, Gateway, Studio Ops",
+      "priority": "P1",
+      "requires": [
+        "HYD-T03",
+        "HYD-M04",
+        "HYD-D04",
+        "HYD-G04",
+        "HYD-V04",
+        "HYD-Y04"
+      ],
+      "purpose": "Ortak sivil görev · Filo ve ortak dünya",
+      "implementation": "Yüzey haritalama, sualtı gözlem, kıyı inceleme, hava gözlemi ve yelkenli veri toplama işlerini yetenekle dağıt. Ortak koordinat kökenini sabitle.",
+      "acceptance": "Bir araç çekilince görev yalnız yetenek uyuyorsa devredilir. Araç bazlı sonuçlar ve ortak kapsam bağımsız hesaplanır.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Beş araçlı SIL kaydı",
+      "status": "planned",
+      "order": 143,
+      "unlocks": [
+        "HYD-T05"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-T05",
+      "release": "R6",
+      "title": "Çok ajanlı öğrenme",
+      "owner": "Filo ve ortak dünya",
+      "modules": "Fleet, GroundStation, Gateway, Studio Ops",
+      "priority": "P1",
+      "requires": [
+        "HYD-T04",
+        "HYD-A14"
+      ],
+      "purpose": "Çok ajanlı öğrenme · Filo ve ortak dünya",
+      "implementation": "Çevrimdışı aday tahsisini klasik maliyet ve kural tabanlı referanslarla karşılaştır. İletişim maliyetini ödülden bağımsız izle.",
+      "acceptance": "Yeni filo büyüklüğünde görev başarısı, gecikme, mesaj sayısı ve çakışma raporlanır. Daha yüksek ortalama ciddi tekil ihlali örtmez.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Çok ajanlı araştırma kararı",
+      "status": "planned",
+      "order": 144,
+      "unlocks": [
+        "HYD-F15-01",
+        "HYD-Q05"
+      ],
+      "verification": "T0 + T2 + T3",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-F14-01",
+      "release": "R7",
+      "title": "Araç Profili JSON Schema ve Genişletilebilirlik SDK Arayüzleri",
+      "owner": "SDK ve araçlar",
+      "modules": "`src/Hydronom.Sdk/` (yeni), `schemas/vehicle-profile.v1.schema.json` (yeni), `schemas/scenario.v1.schema.json` (yeni), `tests/Hydronom.Sdk.Tests/` (yeni).",
+      "priority": "P2",
+      "requires": [
+        "HYD-F03-03",
+        "HYD-F03-04",
+        "HYD-F06-01"
+      ],
+      "purpose": "Üçüncü taraf veya yeni araç geliştiricilerinin çekirdeği değiştirmeden yeni araç profili, sensör adaptörü, dinamik model veya planlama stratejisi ekleyebileceği, güvenlik sınırlarını aşamayan eklenti yükleme ve şema doğrulama SDK'sını oluşturmak.",
+      "implementation": "JSON Schema dosyaları, `IHydronomPlugin` + sürüm uyumluluk kontrolü, emniyet katmanını devre dışı bırakmaya çalışan eklenti reddi, örnek 1 yeni araç eklenti projesi.",
+      "acceptance": "Örnek harici eklenti çekirdek kaynak kodu değiştirilmeden yüklenip simülasyon görevi tamamlar, uyumsuz API sürümlü eklenti reddedilir.",
+      "tests": "`dotnet test tests/Hydronom.Sdk.Tests -c Release`.",
+      "evidence": "SDK şema, eklenti yükleme ve sürüm reddi testleri yeşil.",
+      "status": "planned",
+      "order": 145,
+      "unlocks": [
+        "HYD-F14-02"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F14-02",
+      "release": "R7",
+      "title": "Birleşik Geliştirici CLI Aracı (`hydronom-cli`)",
+      "owner": "SDK ve araçlar",
+      "modules": "`src/Hydronom.Cli/` (yeni), `Hydronom.sln`, `tests/Hydronom.Sdk.Tests/`.",
+      "priority": "P2",
+      "requires": [
+        "HYD-F14-01",
+        "HYD-F13-02",
+        "HYD-F06-05"
+      ],
+      "purpose": "Dağınık betikler yerine geliştiricilerin ve CI'ın tek araçla (`hydronom validate`, `hydronom sim run`, `hydronom replay diff`, `hydronom archive export`) çalışmasını sağlamak.",
+      "implementation": "Komut ayrıştırıcı, makine okunabilir JSON + insan okunabilir tablo çıktıları, deterministik çıkış kodları.",
+      "acceptance": "Tüm CLI alt komutları geçerli ve geçersiz girdilerde doğru çıkış kodu ve yapısal rapor döndürür.",
+      "tests": "`dotnet test tests/Hydronom.Sdk.Tests -c Release`.",
+      "evidence": "CLI entegrasyon testleri yeşil.",
+      "status": "planned",
+      "order": 146,
+      "unlocks": [
+        "HYD-F14-03"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F14-03",
+      "release": "R7",
+      "title": "API Belgeleri, Örnek Projeler ve SemVer Paketleme",
+      "owner": "SDK ve araçlar",
+      "modules": "`docs/developer/` (yeni), `examples/` (yeni), `.csproj` paket meta verileri, `.github/workflows/`.",
+      "priority": "P2",
+      "requires": [
+        "HYD-F14-02",
+        "HYD-F08-01",
+        "HYD-F09-02"
+      ],
+      "purpose": "`Hydronom.Contracts`, `Hydronom.Core`, `Hydronom.Simulation`, `Hydronom.Sdk` paketlerinin sürümlü derlenebilirliğini, örnek projeleri ve Studio Windows/Linux dağıtım paketlerini doğrulamak.",
+      "implementation": "`dotnet pack -c Release`, Studio self-contained paketleme (Windows/Linux + native Rust `hydronom-viz-ffi` ikilisi dahil) ve geliştirici örnekleri.",
+      "acceptance": "Tüm paketler 0 uyarıyla paketlenir, örnek projeler paketlenmiş bağımlılıklarla derlenip geçer.",
+      "tests": "`dotnet pack -c Release`, örnek proje derleme ve testleri.",
+      "evidence": "Paketleme ve örnek doğrulamaları yeşil.",
+      "status": "planned",
+      "order": 147,
+      "unlocks": [
+        "HYD-Q01",
+        "HYD-F15-03"
+      ],
+      "verification": "T0 + T1 + T4",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-Q02",
+      "release": "R7",
+      "title": "Veri ömrü",
+      "owner": "Ürün, dağıtım ve destek",
+      "modules": "CLI, SDK, Data, CI, sürüm ekibi",
+      "priority": "P0",
+      "requires": [
+        "HYD-F13-03",
+        "HYD-F07-04"
+      ],
+      "purpose": "Veri ömrü · Ürün, dağıtım ve destek",
+      "implementation": "Kayıt kotası, kişisel alan minimizasyonu, izinli dışa aktarma, redaksiyon ve silme politikasını uygula.",
+      "acceptance": "Disk dolduğunda kontrol kilitlenmez. Dışa aktarılan tanıda anahtar yok. Silinen veri kümesiyle eğitim tekrar edilemez olarak görünür.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Saklama politikası ve örnek arşiv",
+      "status": "planned",
+      "order": 148,
+      "unlocks": [
+        "HYD-Q03"
+      ],
+      "verification": "T0 + T4 + T5",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-Q01",
+      "release": "R7",
+      "title": "Harici adaptör sınavı",
+      "owner": "Ürün, dağıtım ve destek",
+      "modules": "CLI, SDK, Data, CI, sürüm ekibi",
+      "priority": "P0",
+      "requires": [
+        "HYD-F14-03",
+        "HYD-S06"
+      ],
+      "purpose": "Harici adaptör sınavı · Ürün, dağıtım ve destek",
+      "implementation": "Temiz tüketici projesinde yalnız yayımlanmış paketlerle yeni sivil araç yeteneği ve sanal sensör ekle.",
+      "acceptance": "Çekirdek diff boş, sürüm uyuşmazlığı açık ret, kötü eklenti yetki kazanamaz. Örnek baştan kurulabilir.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Bağımsız geliştirici günlüğü",
+      "status": "planned",
+      "order": 149,
+      "unlocks": [
+        "HYD-Q04"
+      ],
+      "verification": "T0 + T4 + T5",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-Q03",
+      "release": "R7",
+      "title": "Kurulum ve geçiş",
+      "owner": "Ürün, dağıtım ve destek",
+      "modules": "CLI, SDK, Data, CI, sürüm ekibi",
+      "priority": "P0",
+      "requires": [
+        "HYD-Q02",
+        "HYD-U06",
+        "HYD-O05"
+      ],
+      "purpose": "Kurulum ve geçiş · Ürün, dağıtım ve destek",
+      "implementation": "Windows ve Linux temiz kurulum, ilk açılış, temel demo, sürüm yükseltme, çevrimdışı açma ve kaldırmayı yürüt.",
+      "acceptance": "Kullanıcı projesi korunur. Yarım güncellemede önceki sürüm ve uyumlu veri geri gelir. GPU yokken tanı ve kayıt açılır.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Kurulum matrisi",
+      "status": "planned",
+      "order": 150,
+      "unlocks": [
+        "HYD-Q04"
+      ],
+      "verification": "T0 + T4 + T5",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-Q04",
+      "release": "R7",
+      "title": "Tedarik ve yayın",
+      "owner": "Ürün, dağıtım ve destek",
+      "modules": "CLI, SDK, Data, CI, sürüm ekibi",
+      "priority": "P0",
+      "requires": [
+        "HYD-Q03",
+        "HYD-Q01"
+      ],
+      "purpose": "Tedarik ve yayın · Ürün, dağıtım ve destek",
+      "implementation": "Bağımlılık envanteri, lisanslar, kaynak özeti, paket imzası, erişim yetkisi, sürüm notu ve geri çekme kaydı oluştur.",
+      "acceptance": "Değiştirilmiş paket reddedilir. Önceki istemci ve yeni sunucu için destek matrisi denenir. Dağıtım çıktısı doğrulanmış commit'e bağlıdır.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "SBOM ve sürüm manifesti",
+      "status": "planned",
+      "order": 151,
+      "unlocks": [
+        "HYD-F15-01",
+        "HYD-Q05"
+      ],
+      "verification": "T0 + T4 + T5",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-F15-01",
+      "release": "R7",
+      "title": "Uzun Süreli Kararlılık (Soak), Bellek/GC ve Tick Jitter Performans Paketi",
+      "owner": "Sürüm kabulü",
+      "modules": "`tests/Hydronom.Performance.Tests/` (yeni), `docs/architecture/HYDRONOM_ACCEPTANCE_MATRIX.md`.",
+      "priority": "P1",
+      "requires": [
+        "HYD-F09-04",
+        "HYD-F10-04",
+        "HYD-F11-05",
+        "HYD-F12-03",
+        "HYD-T05",
+        "HYD-Q04",
+        "HYD-Z04"
+      ],
+      "purpose": "100.000+ deterministik simülasyon tick'i ve çok dakikalık canlı akış altında bellek sızıntısı, kuyruk taşması, tick overrun oranı ve 3D render kare süresi p50/p95/p99 ölçümlerini doğrulamak.",
+      "implementation": "Otomatik soak koşusu, GC/allocated-bytes bütçesi, kuyruk drop=0 (normal yükte) ve overload'da sınırlı drop doğrulaması, p95/p99 gecikme raporu.",
+      "acceptance": "Bellek artışı sabit platoda kalır (sızıntı yok), 3D render yükü altında Runtime kontrol döngüsü p99 jitter eşiği aşılmaz.",
+      "tests": "`dotnet test tests/Hydronom.Performance.Tests -c Release`.",
+      "evidence": "Ölçümlü performans ve soak raporu arşivlenmiş.",
+      "status": "planned",
+      "order": 152,
+      "unlocks": [
+        "HYD-F15-02"
+      ],
+      "verification": "T0 + T4 + T5",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-F15-02",
+      "release": "R7",
+      "title": "Sistem Çapında Hata Enjeksiyonu ve Siber/Emniyet Dayanıklılık Kampanyası",
+      "owner": "Sürüm kabulü",
+      "modules": "`tests/Hydronom.Autonomy.AcceptanceTests/CombinedFaultCampaignTests.cs`.",
+      "priority": "P1",
+      "requires": [
+        "HYD-F15-01"
+      ],
+      "purpose": "Eşzamanlı arızalar altında (ör. GPS kaybı + itici arızası + Gateway kopması + yetkisiz komut + bozuk LLM çıktısı + 3D render hatası) sistemin tüm güvenlik ve bütünlük garantilerini koruduğunu kanıtlamak.",
+      "implementation": "Çoklu bileşik hata senaryoları matrisi ve otomatik olay/denetim doğrulaması.",
+      "acceptance": "Hiçbir bileşik arıza senaryosunda kontrolsüz itki, yetkisiz komut kabulü, sahte fiziksel provenance veya süreç çökmesi oluşmaz.",
+      "tests": "`dotnet test tests/Hydronom.Autonomy.AcceptanceTests -c Release`.",
+      "evidence": "Bileşik arıza kampanyası 100% yeşil.",
+      "status": "planned",
+      "order": 153,
+      "unlocks": [
+        "HYD-Q05",
+        "HYD-F15-03"
+      ],
+      "verification": "T0 + T4 + T5",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-Q05",
+      "release": "R7",
+      "title": "Bağımsız ürün provası",
+      "owner": "Ürün, dağıtım ve destek",
+      "modules": "CLI, SDK, Data, CI, sürüm ekibi",
+      "priority": "P0",
+      "requires": [
+        "HYD-T05",
+        "HYD-Q04",
+        "HYD-Z04",
+        "HYD-F15-02"
+      ],
+      "purpose": "Bağımsız ürün provası · Ürün, dağıtım ve destek",
+      "implementation": "Temiz makinede yeni kullanıcı proje oluşturur, profil aktarır, görevi çalıştırır, Ops'ta izler, arıza inceler, replay ve video alır.",
+      "acceptance": "Depo içi geliştirici yolu gerekmez. Beş profilin raporuna sürümden erişilir. Geri alma sonrası altın görev tekrar geçer.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Kabul tutanağı ve bilinen kısıtlar",
+      "status": "planned",
+      "order": 154,
+      "unlocks": [
+        "HYD-F15-03"
+      ],
+      "verification": "T0 + T4 + T5",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-F15-03",
+      "release": "R7",
+      "title": "Yazılım Sürüm Kabul Raporu ve Açık Kısıtlar Beyanı",
+      "owner": "Sürüm kabulü",
+      "modules": "`archive/development/`, `README.md`, `docs/architecture/HYDRONOM_ACCEPTANCE_MATRIX.md`, `.github/workflows/`.",
+      "priority": "P1",
+      "requires": [
+        "HYD-F15-02",
+        "HYD-F14-03",
+        "HYD-Q05"
+      ],
+      "purpose": "Tüm yazılım kabul kapılarının (`HYDRONOM_ACCEPTANCE_MATRIX.md`) kanıtlı CI çıktılarını toplamak, `dotnet`/`cargo`/`npm` bağımlılık güvenlik denetimini çalıştırmak ve fiziksel araç / HIL kabulünün ayrı olduğunu açıkça beyan eden yazılım sürüm paketini yayınlamak.",
+      "implementation": "Tam CI koşusu, bağımlılık denetimi (`dotnet list package --vulnerable`, `cargo audit`, `npm audit`), imzalı yazılım sürüm notu ve açık fiziksel sınır beyanı.",
+      "acceptance": "Kritik/yüksek bilinen bağımlılık açığı 0, tüm yazılım kabul kapıları kanıtlı CI koşu bağlantılarıyla yeşil, fiziksel hazır olma iddiası yok. 155 yazılım kartı için kapsam ve kanıt denetimi yapılır. HIL ayrıca raporlanır.",
+      "tests": "Tam CI matrisi (Windows + Linux .NET, Rust, Web, Acceptance, Performance).",
+      "evidence": "Yazılım sürüm paketi ve kabul arşivi tamamlanmış.",
+      "status": "planned",
+      "order": 155,
+      "unlocks": [
+        "HYD-X05"
+      ],
+      "verification": "T0 + T4 + T5",
+      "origin": "F01–F15"
+    },
+    {
+      "id": "HYD-X01",
+      "release": "HIL",
+      "title": "Hedef uygunluğu",
+      "owner": "Hedef donanımda ayrı kabul",
+      "modules": "HydRust hedef adaptörü, bağımsız test sorumlusu",
+      "priority": "P0",
+      "requires": [
+        "HYD-H09",
+        "HYD-L08",
+        "HYD-F07-04"
+      ],
+      "purpose": "Hedef uygunluğu · Hedef donanımda ayrı kabul",
+      "implementation": "Seçilen kart, işletim alanı, araç sürümü, çevre birimleri, bellek ve saat bütçesini kaydet. Kart tasarımı kapsam dışı.",
+      "acceptance": "Çapraz derleme ayrı, gerçek açılış ayrı kanıttır. Hedef bulunmuyorsa engelli kalır. Referans SKU diğer kartları kapsamaz.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Hedef uyumluluk formu",
+      "status": "external_pending",
+      "order": 156,
+      "unlocks": [
+        "HYD-X02"
+      ],
+      "verification": "TX",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-X02",
+      "release": "HIL",
+      "title": "Salt okunur ölçüm kabulü",
+      "owner": "Hedef donanımda ayrı kabul",
+      "modules": "HydRust hedef adaptörü, bağımsız test sorumlusu",
+      "priority": "P0",
+      "requires": [
+        "HYD-X01"
+      ],
+      "purpose": "Salt okunur ölçüm kabulü · Hedef donanımda ayrı kabul",
+      "implementation": "İzole tezgâhta gerçek ölçümleri bağımsız referansla karşılaştır. Kaynak, birim, kalibrasyon ve saat eşlemesini kaydet.",
+      "acceptance": "Hiçbir çıkış yetkisi yok. Eksik ve bozuk ölçüm geçerli görünmez. Gerçek zaman bütçesi hedefte ölçülür.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Kalibrasyon ve gecikme dağılımı",
+      "status": "external_pending",
+      "order": 157,
+      "unlocks": [
+        "HYD-X03"
+      ],
+      "verification": "TX",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-X03",
+      "release": "HIL",
+      "title": "Bağımsız emniyet incelemesi",
+      "owner": "Hedef donanımda ayrı kabul",
+      "modules": "HydRust hedef adaptörü, bağımsız test sorumlusu",
+      "priority": "P0",
+      "requires": [
+        "HYD-X02",
+        "HYD-S04"
+      ],
+      "purpose": "Bağımsız emniyet incelemesi · Hedef donanımda ayrı kabul",
+      "implementation": "Araç başına tehlike, güvenli durum, durdurma, yetki, bağımsız kesme, bağlantı kaybı ve kurtarma gereksinimlerini incelet.",
+      "acceptance": "Açık kritik tehlike ve onaysız deney planı varken çıkışlı deneye geçilmez. Yazılım testi bağımsız değerlendirme yerine sayılmaz.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Sorumlu inceleme ve karar kaydı",
+      "status": "external_pending",
+      "order": 158,
+      "unlocks": [
+        "HYD-X04"
+      ],
+      "verification": "TX",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-X04",
+      "release": "HIL",
+      "title": "Kontrollü HIL",
+      "owner": "Hedef donanımda ayrı kabul",
+      "modules": "HydRust hedef adaptörü, bağımsız test sorumlusu",
+      "priority": "P0",
+      "requires": [
+        "HYD-X03"
+      ],
+      "purpose": "Kontrollü HIL · Hedef donanımda ayrı kabul",
+      "implementation": "Onaylı sınırlar içinde simüle yük ve izole düzenekle sürücü eşlemesi, gerçek geri okuma ve arıza tepkisini ölç. Deneme sürümünü sabitle.",
+      "acceptance": "Her desteklenen cihaz için bağımsız gözlemle talep ve ölçüm ayrılır. Zaman aşımı ve yeniden başlama onaylı politikayı sağlar.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Cihaz başına HIL raporu",
+      "status": "external_pending",
+      "order": 159,
+      "unlocks": [
+        "HYD-X05"
+      ],
+      "verification": "TX",
+      "origin": "V2"
+    },
+    {
+      "id": "HYD-X05",
+      "release": "HIL",
+      "title": "Araç bazında saha kararı",
+      "owner": "Hedef donanımda ayrı kabul",
+      "modules": "HydRust hedef adaptörü, bağımsız test sorumlusu",
+      "priority": "P0",
+      "requires": [
+        "HYD-X04",
+        "HYD-F15-03"
+      ],
+      "purpose": "Araç bazında saha kararı · Hedef donanımda ayrı kabul",
+      "implementation": "Yetkili ekip ve uygun koşullarda ayrı doğrulama dosyası hazırla. SIL ve ölçülen hareket arasındaki farkı belgele. C10 için etkin model kapsamını ayrıca değerlendir.",
+      "acceptance": "Kabul yalnız test edilen araç, ortam ve sürüm için geçerli. İkinci farklı hedef M08 taşınabilirlik için ayrı koşul. Onay yoksa saha iddiası yok.",
+      "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
+      "evidence": "Araç başına izin ve kısıt dosyası",
+      "status": "external_pending",
+      "order": 160,
+      "unlocks": [],
+      "verification": "TX",
+      "origin": "V2"
+    }
+  ]
+}
