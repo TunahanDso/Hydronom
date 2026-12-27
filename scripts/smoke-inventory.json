@@ -175,6 +175,11 @@
     "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
   },
   {
+    "project": "tests/Hydronom.Security.Tests/Hydronom.Security.Tests.csproj",
+    "mode": "xunit",
+    "reason": "Executed via dotnet test (xUnit Gateway AuthN, RBAC, TLS boundary, and persistent audit log suite) / dotnet test ile çalıştırılır (xUnit güvenlik ve RBAC test paketi)"
+  },
+  {
     "project": "tests/Hydronom.Simulation.Tests/Hydronom.Simulation.Tests.csproj",
     "mode": "xunit",
     "reason": "Executed via dotnet test (xUnit 6-DoF rigid-body, hydrodynamics, environment, and simulation determinism suite) / dotnet test ile çalıştırılır (xUnit 6-DoF fizik ve simülasyon test paketi)"
