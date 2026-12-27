@@ -2,6 +2,7 @@ using System;
 using System.Net.Http;
 using Hydronom.AI.Clients;
 using Hydronom.AI.Orchestration;
+using Hydronom.Core.Control;
 using Hydronom.Core.Domain;
 using Hydronom.Core.Interfaces;
 using Hydronom.Core.Interfaces.AI;
@@ -10,6 +11,7 @@ using Hydronom.Runtime.Actuators;
 using Hydronom.Runtime.AI;
 using Hydronom.Runtime.AI.Tools;
 using Hydronom.Runtime.Buses;
+using Hydronom.Runtime.Control;
 using Hydronom.Runtime.Tuning;
 using Hydronom.Runtime.Vehicles;
 using Microsoft.Extensions.Configuration;
@@ -116,15 +118,23 @@ partial class Program
     /// Builds the host-side allocation model. Physical output belongs to HydRust.
     /// Reject old requested serial settings rather than silently ignoring them.
     /// </summary>
-    private static (ActuatorManager Manager, ActuatorBus Bus) CreateActuatorSystem(
+    private static (ActuatorManager Manager, ActuatorBus Bus, ActuationWriterLease WriterLease) CreateActuatorSystem(
         IConfiguration config,
         IMotorController motors,
-        ActiveVehicleContext? activeVehicleContext)
+        ActiveVehicleContext? activeVehicleContext,
+        VehicleActuationWriterRegistry writerRegistry,
+        string vehicleId)
     {
         if (ReadBool(config, "Actuator:Serial:Enabled", false) ||
             ReadBool(config, "Actuator:Serial:ForceEnabled", false) ||
             !string.IsNullOrWhiteSpace(config["Actuator:Serial:Port"]))
             throw new InvalidOperationException("Direct Runtime actuator serial output is retired; HydRust physical I/O is not enabled.");
+
+        var writerLease = writerRegistry.AcquireWriter(
+            vehicleId: vehicleId,
+            writerId: "ActuatorManager.ReferenceSil",
+            writerKind: ActuationWriterKind.CSharpReferenceSimAdapter,
+            accessesPhysicalIo: false);
 
         var thrusterDescs = LoadThrusterDescriptions(config, activeVehicleContext);
         var actuatorManager = new ActuatorManager(thrusterDescs, motors);
@@ -138,8 +148,9 @@ partial class Program
         }
         var actuatorBus = new ActuatorBus(new IActuator[] { actuatorManager });
 
-        Console.WriteLine("[CFG] Actuator allocation is host-side; no physical output transport.");
-        return (actuatorManager, actuatorBus);
+        Console.WriteLine(
+            $"[CFG] Actuator allocation bound as sole ReferenceSil writer (vehicle={vehicleId}, writer={writerLease.WriterId}, physicalIo=false).");
+        return (actuatorManager, actuatorBus, writerLease);
     }
 
     /// <summary>

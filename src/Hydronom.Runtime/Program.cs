@@ -77,8 +77,16 @@ partial class Program
         var feedback = CreateFeedbackRecorder(config);
         var motors = CreateMotorController(config);
 
-        var actuatorSystem = CreateActuatorSystem(config, motors, activeVehicleContext);
+        var controlState = new SimulationControlState(
+            RuntimeVehicleIdentity.Resolve(config, activeVehicleContext),
+            runtime.AllowExternalPoseOverrideInSim && externalPoseOptions.PreferExternalEffective);
+        var state = controlState.Current.State;
+        var externalPoseState = new ExternalPoseState();
+
+        var writerRegistry = new VehicleActuationWriterRegistry(HydronomExecutionMode.ReferenceSil);
+        var actuatorSystem = CreateActuatorSystem(config, motors, activeVehicleContext, writerRegistry, controlState.Current.VehicleId);
         var actuatorManager = actuatorSystem.Manager;
+        lifetime.RegisterCleanup("actuation writer lease", () => { actuatorSystem.WriterLease.Dispose(); return ValueTask.CompletedTask; });
         lifetime.RegisterCleanup("actuator manager", () => { actuatorManager.Dispose(); return ValueTask.CompletedTask; });
 
         var controlCapability = activeVehicleContext.HasProfile
@@ -93,12 +101,6 @@ partial class Program
                 : $"[CFG] PlatformControl capability bind ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬ÂÃ‚Â¢ actuator-manager {controlModule.CapabilityProfile.Summary}");
 
         var limiter = CreateSafetyLimiter(config);
-
-        var controlState = new SimulationControlState(
-            RuntimeVehicleIdentity.Resolve(config, activeVehicleContext),
-            runtime.AllowExternalPoseOverrideInSim && externalPoseOptions.PreferExternalEffective);
-        var state = controlState.Current.State;
-        var externalPoseState = new ExternalPoseState();
 
         IFrameSource frameSource;
         TcpJsonFrameSource? tcpFrameSource = null;
