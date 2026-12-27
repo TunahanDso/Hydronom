@@ -47,8 +47,47 @@ public sealed class SimGpsSensorOptions
     /// </summary>
     public double PositionNoiseMeters { get; set; } = 0.03;
 
+    public int? RandomSeed { get; set; }
+
     public static SimGpsSensorOptions Default()
     {
         return new SimGpsSensorOptions();
+    }
+
+    public SimGpsSensorOptions CloneValidated()
+    {
+        if (string.IsNullOrWhiteSpace(Source))
+            throw new ArgumentException("Sim GPS Source is required.", nameof(Source));
+        if (string.IsNullOrWhiteSpace(FrameId))
+            throw new ArgumentException("Sim GPS FrameId is required.", nameof(FrameId));
+        if (string.IsNullOrWhiteSpace(CalibrationId))
+            throw new ArgumentException("Sim GPS CalibrationId is required.", nameof(CalibrationId));
+        if (!double.IsFinite(RateHz) || RateHz <= 0.0)
+            throw new ArgumentOutOfRangeException(nameof(RateHz), "Sim GPS RateHz must be finite and positive.");
+        if (!double.IsFinite(OriginLat) || OriginLat < -90.0 || OriginLat > 90.0)
+            throw new ArgumentOutOfRangeException(nameof(OriginLat), "OriginLat must be within [-90, 90].");
+        if (!double.IsFinite(OriginLon) || OriginLon < -180.0 || OriginLon > 180.0)
+            throw new ArgumentOutOfRangeException(nameof(OriginLon), "OriginLon must be within [-180, 180].");
+        if (!double.IsFinite(SimVxMetersPerSec) || !double.IsFinite(SimVyMetersPerSec))
+            throw new ArgumentOutOfRangeException(nameof(SimVxMetersPerSec), "Procedural GPS velocity must be finite.");
+        if (!double.IsFinite(SimHdop) || SimHdop <= 0.0)
+            throw new ArgumentOutOfRangeException(nameof(SimHdop), "SimHdop must be finite and positive.");
+        if (!double.IsFinite(PositionNoiseMeters) || PositionNoiseMeters < 0.0)
+            throw new ArgumentOutOfRangeException(nameof(PositionNoiseMeters), "PositionNoiseMeters must be finite and non-negative.");
+
+        return new SimGpsSensorOptions
+        {
+            Source = Source.Trim(),
+            FrameId = FrameId.Trim(),
+            CalibrationId = CalibrationId.Trim(),
+            RateHz = RateHz,
+            OriginLat = OriginLat,
+            OriginLon = OriginLon,
+            SimVxMetersPerSec = SimVxMetersPerSec,
+            SimVyMetersPerSec = SimVyMetersPerSec,
+            SimHdop = SimHdop,
+            PositionNoiseMeters = PositionNoiseMeters,
+            RandomSeed = RandomSeed
+        };
     }
 }

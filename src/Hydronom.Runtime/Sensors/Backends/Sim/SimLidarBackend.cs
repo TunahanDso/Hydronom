@@ -23,7 +23,7 @@ public sealed class SimLidarBackend : ISensorBackend
     private readonly SimSensorClock _clock;
     private readonly IPhysicsTruthProvider? _truthProvider;
     private readonly RuntimeWorldModel? _worldModel;
-    private readonly Random _random = new();
+    private readonly Random _random;
 
     private bool _isOpen;
     private long _sequence;
@@ -41,10 +41,11 @@ public sealed class SimLidarBackend : ISensorBackend
         IPhysicsTruthProvider? truthProvider = null,
         RuntimeWorldModel? worldModel = null)
     {
-        _options = (options ?? SimLidarBackendOptions.Default()).Sanitized();
+        _options = (options ?? SimLidarBackendOptions.Default()).CloneValidated();
         _clock = clock ?? new SimSensorClock();
         _truthProvider = truthProvider;
         _worldModel = worldModel;
+        _random = _options.RandomSeed is { } seed ? new Random(seed) : new Random();
 
         Identity = SensorIdentity.Create(
             sensorId: _options.SensorId,

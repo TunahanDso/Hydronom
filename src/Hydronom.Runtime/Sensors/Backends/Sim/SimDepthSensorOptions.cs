@@ -43,9 +43,47 @@ public sealed class SimDepthSensorOptions
     /// </summary>
     public double ProceduralDepthMeters { get; set; } = 1.0;
 
+    public int? RandomSeed { get; set; }
+
     public static SimDepthSensorOptions Default()
     {
         return new SimDepthSensorOptions();
+    }
+
+    public SimDepthSensorOptions CloneValidated()
+    {
+        if (string.IsNullOrWhiteSpace(Source))
+            throw new ArgumentException("Sim Depth Source is required.", nameof(Source));
+        if (string.IsNullOrWhiteSpace(FrameId))
+            throw new ArgumentException("Sim Depth FrameId is required.", nameof(FrameId));
+        if (string.IsNullOrWhiteSpace(CalibrationId))
+            throw new ArgumentException("Sim Depth CalibrationId is required.", nameof(CalibrationId));
+        if (!double.IsFinite(RateHz) || RateHz <= 0.0)
+            throw new ArgumentOutOfRangeException(nameof(RateHz), "Sim Depth RateHz must be finite and positive.");
+        if (!double.IsFinite(DepthNoiseMeters) || DepthNoiseMeters < 0.0)
+            throw new ArgumentOutOfRangeException(nameof(DepthNoiseMeters), "DepthNoiseMeters must be finite and non-negative.");
+        if (!double.IsFinite(SurfacePressureKPa) || SurfacePressureKPa <= 0.0)
+            throw new ArgumentOutOfRangeException(nameof(SurfacePressureKPa), "SurfacePressureKPa must be finite and positive.");
+        if (!double.IsFinite(PressureKPaPerMeter) || PressureKPaPerMeter <= 0.0)
+            throw new ArgumentOutOfRangeException(nameof(PressureKPaPerMeter), "PressureKPaPerMeter must be finite and positive.");
+        if (!double.IsFinite(SimTemperatureC))
+            throw new ArgumentOutOfRangeException(nameof(SimTemperatureC), "SimTemperatureC must be finite.");
+        if (!double.IsFinite(ProceduralDepthMeters) || ProceduralDepthMeters < 0.0)
+            throw new ArgumentOutOfRangeException(nameof(ProceduralDepthMeters), "ProceduralDepthMeters must be finite and non-negative.");
+
+        return new SimDepthSensorOptions
+        {
+            Source = Source.Trim(),
+            FrameId = FrameId.Trim(),
+            CalibrationId = CalibrationId.Trim(),
+            RateHz = RateHz,
+            DepthNoiseMeters = DepthNoiseMeters,
+            SurfacePressureKPa = SurfacePressureKPa,
+            PressureKPaPerMeter = PressureKPaPerMeter,
+            SimTemperatureC = SimTemperatureC,
+            ProceduralDepthMeters = ProceduralDepthMeters,
+            RandomSeed = RandomSeed
+        };
     }
 
     public SimDepthSensorOptions Sanitized()
@@ -60,7 +98,8 @@ public sealed class SimDepthSensorOptions
             SurfacePressureKPa = SafePositive(SurfacePressureKPa, 101.3),
             PressureKPaPerMeter = SafePositive(PressureKPaPerMeter, 9.81),
             SimTemperatureC = double.IsFinite(SimTemperatureC) ? SimTemperatureC : 22.0,
-            ProceduralDepthMeters = SafeNonNegative(ProceduralDepthMeters)
+            ProceduralDepthMeters = SafeNonNegative(ProceduralDepthMeters),
+            RandomSeed = RandomSeed
         };
     }
 

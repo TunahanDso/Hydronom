@@ -103,22 +103,18 @@ partial class Program
 
         var everyTicks = ReadInt(config, "Runtime:TelemetrySummary:Every", 10);
         if (everyTicks <= 0)
-        {
-            everyTicks = 1;
-        }
+            throw new InvalidOperationException($"Runtime:TelemetrySummary:Every must be positive (got {everyTicks}).");
 
         var logEveryTicks = ReadInt(config, "Runtime:TelemetrySummary:LogEvery", 50);
         if (logEveryTicks <= 0)
-        {
-            logEveryTicks = 50;
-        }
+            throw new InvalidOperationException($"Runtime:TelemetrySummary:LogEvery must be positive (got {logEveryTicks}).");
 
         var maxSampleAgeMs = ReadDouble(config, "Runtime:TelemetrySummary:MaxSampleAgeMs", 2_000.0);
         var maxInterSampleSkewMs = ReadDouble(config, "Runtime:TelemetrySummary:MaxInterSampleSkewMs", 250.0);
         if (!double.IsFinite(maxSampleAgeMs) || maxSampleAgeMs <= 0.0)
-        {
-            maxSampleAgeMs = 2_000.0;
-        }
+            throw new InvalidOperationException($"Runtime:TelemetrySummary:MaxSampleAgeMs must be finite and positive (got {maxSampleAgeMs}).");
+        if (!double.IsFinite(maxInterSampleSkewMs) || maxInterSampleSkewMs < 0.0)
+            throw new InvalidOperationException($"Runtime:TelemetrySummary:MaxInterSampleSkewMs must be finite and non-negative (got {maxInterSampleSkewMs}).");
 
         var truthProvider = new PhysicsTruthProvider("RuntimeTelemetryTruthProvider");
 
@@ -154,7 +150,7 @@ partial class Program
         lidarOptions.NoiseMeters = ReadDouble(config, "Runtime:TelemetrySummary:Lidar:NoiseMeters", 0.01);
         lidarOptions.CalibrationId = ReadString(config, "Runtime:TelemetrySummary:Lidar:CalibrationId", "sim-lidar-default");
 
-        lidarOptions = lidarOptions.Sanitized();
+        lidarOptions = lidarOptions.CloneValidated();
 
         var registry = new SensorBackendRegistry()
             .Register(
@@ -183,20 +179,36 @@ partial class Program
         var sensorRuntime = new SensorRuntimeBuilder(registry).Build(sensorOptions);
 
         // This diagnostic estimator reads simulated sensors, not physical observations.
+        var maxStateAgeMs = ReadDouble(config, "Runtime:TelemetrySummary:StateAuthority:MaxStateAgeMs", 2_000.0);
+        var minConfidence = ReadDouble(config, "Runtime:TelemetrySummary:StateAuthority:MinConfidence", 0.45);
+        var maxTeleportMeters = ReadDouble(config, "Runtime:TelemetrySummary:StateAuthority:MaxTeleportDistanceMeters", 50.0);
+        var maxPlausibleSpeedMps = ReadDouble(config, "Runtime:TelemetrySummary:StateAuthority:MaxPlausibleSpeedMps", 50.0);
+        var maxPlausibleYawRateDegSec = ReadDouble(config, "Runtime:TelemetrySummary:StateAuthority:MaxPlausibleYawRateDegSec", 360.0);
+        if (!double.IsFinite(maxStateAgeMs) || maxStateAgeMs <= 0.0)
+            throw new InvalidOperationException($"Runtime:TelemetrySummary:StateAuthority:MaxStateAgeMs must be finite and positive (got {maxStateAgeMs}).");
+        if (!double.IsFinite(minConfidence) || minConfidence < 0.0 || minConfidence > 1.0)
+            throw new InvalidOperationException($"Runtime:TelemetrySummary:StateAuthority:MinConfidence must be within [0, 1] (got {minConfidence}).");
+        if (!double.IsFinite(maxTeleportMeters) || maxTeleportMeters <= 0.0)
+            throw new InvalidOperationException($"Runtime:TelemetrySummary:StateAuthority:MaxTeleportDistanceMeters must be finite and positive (got {maxTeleportMeters}).");
+        if (!double.IsFinite(maxPlausibleSpeedMps) || maxPlausibleSpeedMps <= 0.0)
+            throw new InvalidOperationException($"Runtime:TelemetrySummary:StateAuthority:MaxPlausibleSpeedMps must be finite and positive (got {maxPlausibleSpeedMps}).");
+        if (!double.IsFinite(maxPlausibleYawRateDegSec) || maxPlausibleYawRateDegSec <= 0.0)
+            throw new InvalidOperationException($"Runtime:TelemetrySummary:StateAuthority:MaxPlausibleYawRateDegSec must be finite and positive (got {maxPlausibleYawRateDegSec}).");
+
         var policy = StateAuthorityPolicy.Simulation with
         {
             AllowPhysicsTruthAsAuthorityInSimulation = false,
-            MaxStateAgeMs = ReadDouble(config, "Runtime:TelemetrySummary:StateAuthority:MaxStateAgeMs", 2_000.0),
+            MaxStateAgeMs = maxStateAgeMs,
 
             /*
              * CDSE degraded modda GPS yokken IMU + Depth ile yaklaÃ…Å¸Ã„Â±k 0.48 confidence ÃƒÂ¼retebilir.
              * 0.45 eÃ…Å¸iÃ„Å¸i bu durumu kabul eder; depth-only gibi ÃƒÂ§ok dÃƒÂ¼Ã…Å¸ÃƒÂ¼k gÃƒÂ¼venli ÃƒÂ§Ã„Â±ktÃ„Â±lar ise reddedilmeye devam eder.
              */
-            MinConfidence = ReadDouble(config, "Runtime:TelemetrySummary:StateAuthority:MinConfidence", 0.45),
+            MinConfidence = minConfidence,
 
-            MaxTeleportDistanceMeters = ReadDouble(config, "Runtime:TelemetrySummary:StateAuthority:MaxTeleportDistanceMeters", 50.0),
-            MaxPlausibleSpeedMps = ReadDouble(config, "Runtime:TelemetrySummary:StateAuthority:MaxPlausibleSpeedMps", 50.0),
-            MaxPlausibleYawRateDegSec = ReadDouble(config, "Runtime:TelemetrySummary:StateAuthority:MaxPlausibleYawRateDegSec", 360.0),
+            MaxTeleportDistanceMeters = maxTeleportMeters,
+            MaxPlausibleSpeedMps = maxPlausibleSpeedMps,
+            MaxPlausibleYawRateDegSec = maxPlausibleYawRateDegSec,
             RequireFrameMatch = ReadBool(config, "Runtime:TelemetrySummary:StateAuthority:RequireFrameMatch", true)
         };
 

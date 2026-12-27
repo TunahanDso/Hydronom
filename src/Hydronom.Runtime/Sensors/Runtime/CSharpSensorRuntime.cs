@@ -13,10 +13,12 @@ namespace Hydronom.Runtime.Sensors.Runtime;
 public sealed class CSharpSensorRuntime : ISensorRuntime
 {
     private readonly List<ISensorBackend> _backends = new();
+    private readonly object _backendsLock = new();
+    private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
     private readonly SensorRuntimeOptions _options;
     private readonly SensorSupervisor _supervisor = new();
 
-    private bool _isRunning;
+    private volatile bool _isRunning;
 
     /// <summary>
     /// Runtime'a kayıtlı backend sayısı.
@@ -26,18 +28,25 @@ public sealed class CSharpSensorRuntime : ISensorRuntime
     /// - sim_imu
     /// - sim_gps
     /// </summary>
-    public int BackendCount => _backends.Count;
+    public int BackendCount
+    {
+        get
+        {
+            lock (_backendsLock)
+                return _backends.Count;
+        }
+    }
 
     /// <summary>
     /// Runtime içinde en az bir backend kayıtlı mı?
     ///
     /// CSharpPrimary modda bu değer false ise selector/builder/registry hattında bağlantı eksik olabilir.
     /// </summary>
-    public bool HasBackends => _backends.Count > 0;
+    public bool HasBackends => BackendCount > 0;
 
     public CSharpSensorRuntime(SensorRuntimeOptions? options = null)
     {
-        _options = options ?? SensorRuntimeOptions.Default();
+        _options = (options ?? SensorRuntimeOptions.Default()).CloneValidated();
     }
 
     public SensorRuntimeMode Mode => SensorRuntimeMode.CSharpPrimary;
@@ -50,7 +59,7 @@ public sealed class CSharpSensorRuntime : ISensorRuntime
         {
             var set = SensorCapabilitySet.Empty;
 
-            foreach (var backend in _backends)
+            foreach (var backend in SnapshotBackends())
             {
                 foreach (var capability in backend.Capabilities.Sanitized().Capabilities)
                     set = set.AddOrUpdate(capability);
@@ -63,7 +72,18 @@ public sealed class CSharpSensorRuntime : ISensorRuntime
     public void AddBackend(ISensorBackend backend)
     {
         ArgumentNullException.ThrowIfNull(backend);
-        _backends.Add(backend);
+        var sensorId = backend.Identity.SensorId?.Trim();
+        if (string.IsNullOrWhiteSpace(sensorId))
+            throw new ArgumentException("Sensor backend must declare a non-empty SensorId.", nameof(backend));
+
+        lock (_backendsLock)
+        {
+            if (_isRunning)
+                throw new InvalidOperationException("Cannot add sensor backends while CSharpSensorRuntime is running.");
+            if (_backends.Any(existing => string.Equals(existing.Identity.SensorId, sensorId, StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException($"Duplicate sensor backend id '{sensorId}'.", nameof(backend));
+            _backends.Add(backend);
+        }
     }
 
     public ValueTask StartAsync(CancellationToken cancellationToken = default)
@@ -73,19 +93,28 @@ public sealed class CSharpSensorRuntime : ISensorRuntime
 
     public async ValueTask StopAsync(CancellationToken cancellationToken = default)
     {
-        foreach (var backend in _backends)
+        await _lifecycleGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
         {
-            try
+            _isRunning = false;
+            var backends = SnapshotBackends();
+            var closeToken = cancellationToken.IsCancellationRequested ? CancellationToken.None : cancellationToken;
+            for (int i = backends.Length - 1; i >= 0; i--)
             {
-                await backend.CloseAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch
-            {
-                // Kapatma sırasında tek backend hatası runtime'ı kilitlememeli.
+                try
+                {
+                    await backends[i].CloseAsync(closeToken).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Kapatma sırasında tek backend hatası diğer backend'lerin kapanmasını engellememeli.
+                }
             }
         }
-
-        _isRunning = false;
+        finally
+        {
+            _lifecycleGate.Release();
+        }
     }
 
     public ValueTask<IReadOnlyList<SensorSample>> ReadBatchAsync(CancellationToken cancellationToken = default)
@@ -95,52 +124,101 @@ public sealed class CSharpSensorRuntime : ISensorRuntime
 
     public SensorRuntimeHealth GetHealth()
     {
-        var health = _backends
+        var health = SnapshotBackends()
             .Select(x => x.GetHealthSnapshot())
             .ToArray();
 
         return _supervisor.Evaluate(Mode, health);
     }
 
+    private ISensorBackend[] SnapshotBackends()
+    {
+        lock (_backendsLock)
+            return _backends.ToArray();
+    }
+
     private async ValueTask StartInternalAsync(CancellationToken cancellationToken)
     {
-        if (_isRunning)
-            return;
+        cancellationToken.ThrowIfCancellationRequested();
+        await _lifecycleGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_isRunning)
+                return;
 
-        foreach (var backend in _backends)
-            await backend.OpenAsync(cancellationToken).ConfigureAwait(false);
-
-        _isRunning = true;
+            var backends = SnapshotBackends();
+            var opened = new List<ISensorBackend>(backends.Length);
+            try
+            {
+                foreach (var backend in backends)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    await backend.OpenAsync(cancellationToken).ConfigureAwait(false);
+                    opened.Add(backend);
+                }
+                _isRunning = true;
+            }
+            catch
+            {
+                _isRunning = false;
+                for (int i = opened.Count - 1; i >= 0; i--)
+                {
+                    try
+                    {
+                        await opened[i].CloseAsync(CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        // Rollback best-effort close so no earlier backend leaks open.
+                    }
+                }
+                throw;
+            }
+        }
+        finally
+        {
+            _lifecycleGate.Release();
+        }
     }
 
     private async ValueTask<IReadOnlyList<SensorSample>> ReadBatchInternalAsync(CancellationToken cancellationToken)
     {
-        var samples = new List<SensorSample>();
-
-        if (!_isRunning)
-            return samples;
-
-        foreach (var backend in _backends)
+        cancellationToken.ThrowIfCancellationRequested();
+        await _lifecycleGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            try
-            {
-                var sample = await backend.ReadAsync(cancellationToken).ConfigureAwait(false);
+            var samples = new List<SensorSample>();
 
-                if (sample.HasValue && sample.Value.IsValid &&
-                    !sample.Value.IsStale(_options.StaleSampleMs, DateTime.UtcNow))
-                    samples.Add(sample.Value.Sanitized());
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            if (!_isRunning)
+                return samples;
+
+            foreach (var backend in SnapshotBackends())
             {
-                throw;
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    var sample = await backend.ReadAsync(cancellationToken).ConfigureAwait(false);
+
+                    if (sample.HasValue && sample.Value.IsValid &&
+                        !sample.Value.IsStale(_options.StaleSampleMs, DateTime.UtcNow))
+                        samples.Add(sample.Value.Sanitized());
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch
+                {
+                    // İlk geçişte backend hatasını sample'a çevirmiyoruz.
+                    // Health snapshot zaten backend durumunu açıklayacak.
+                }
             }
-            catch
-            {
-                // İlk geçişte backend hatasını sample'a çevirmiyoruz.
-                // Health snapshot zaten backend durumunu açıklayacak.
-            }
+
+            return samples;
         }
-
-        return samples;
+        finally
+        {
+            _lifecycleGate.Release();
+        }
     }
 }

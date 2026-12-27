@@ -28,7 +28,7 @@ public sealed class SimDepthSensor : ISensorBackend
     private readonly SimDepthSensorOptions _options;
     private readonly SimSensorClock _clock;
     private readonly IPhysicsTruthProvider? _truthProvider;
-    private readonly Random _random = new();
+    private readonly Random _random;
 
     private bool _isOpen;
     private long _sequence;
@@ -45,9 +45,10 @@ public sealed class SimDepthSensor : ISensorBackend
         SimSensorClock? clock = null,
         IPhysicsTruthProvider? truthProvider = null)
     {
-        _options = (options ?? SimDepthSensorOptions.Default()).Sanitized();
+        _options = (options ?? SimDepthSensorOptions.Default()).CloneValidated();
         _clock = clock ?? new SimSensorClock();
         _truthProvider = truthProvider;
+        _random = _options.RandomSeed is { } seed ? new Random(seed) : new Random();
 
         Identity = SensorIdentity.Create(
             sensorId: "depth0",

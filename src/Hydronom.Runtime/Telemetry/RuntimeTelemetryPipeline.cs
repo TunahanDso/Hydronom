@@ -43,17 +43,17 @@ public sealed class RuntimeTelemetryPipeline : IAsyncDisposable
         _stateStore = stateStore ?? throw new ArgumentNullException(nameof(stateStore));
         _telemetryHost = telemetryHost ?? throw new ArgumentNullException(nameof(telemetryHost));
 
-        _vehicleId = string.IsNullOrWhiteSpace(vehicleId)
-            ? "hydronom-main"
-            : vehicleId.Trim();
+        if (string.IsNullOrWhiteSpace(vehicleId))
+            throw new ArgumentException("VehicleId is required.", nameof(vehicleId));
+        _vehicleId = vehicleId.Trim();
 
-        _frameId = string.IsNullOrWhiteSpace(frameId)
-            ? "map"
-            : frameId.Trim();
+        if (string.IsNullOrWhiteSpace(frameId))
+            throw new ArgumentException("FrameId is required.", nameof(frameId));
+        _frameId = frameId.Trim();
 
-        _maxSampleAgeMs = double.IsFinite(maxSampleAgeMs) && maxSampleAgeMs > 0.0
-            ? maxSampleAgeMs
-            : 2_000.0;
+        if (!double.IsFinite(maxSampleAgeMs) || maxSampleAgeMs <= 0.0)
+            throw new ArgumentOutOfRangeException(nameof(maxSampleAgeMs), "maxSampleAgeMs must be finite and positive.");
+        _maxSampleAgeMs = maxSampleAgeMs;
         if (!double.IsFinite(maxInterSampleSkewMs) || maxInterSampleSkewMs < 0)
             throw new ArgumentOutOfRangeException(nameof(maxInterSampleSkewMs));
         _maxInterSampleSkewMs = maxInterSampleSkewMs;
@@ -75,12 +75,9 @@ public sealed class RuntimeTelemetryPipeline : IAsyncDisposable
 
     public async ValueTask StartAsync(CancellationToken cancellationToken = default)
     {
-        if (_started)
-        {
-            return;
-        }
+        cancellationToken.ThrowIfCancellationRequested();
 
-        if (cancellationToken.IsCancellationRequested)
+        if (_started)
         {
             return;
         }
@@ -96,8 +93,14 @@ public sealed class RuntimeTelemetryPipeline : IAsyncDisposable
             return;
         }
 
-        await _sensorRuntime.StopAsync().ConfigureAwait(false);
-        _started = false;
+        try
+        {
+            await _sensorRuntime.StopAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _started = false;
+        }
     }
 
     public async Task<RuntimeTelemetryPipelineTickResult> TickAsync(CancellationToken cancellationToken = default)

@@ -2,6 +2,9 @@ using Hydronom.Core.Domain;
 using Hydronom.Core.Sensors.Common.Models;
 using Hydronom.Core.Sensors.Common.Abstractions;
 using Hydronom.Runtime.Simulation.Raycasting;
+using Hydronom.Core.Sensors.Common.Capabilities;
+using Hydronom.Core.Sensors.Common.Diagnostics;
+using Hydronom.Core.Sensors.Depth.Models;
 using Hydronom.Core.Sensors.Gps.Models;
 using Hydronom.Core.Sensors.Imu.Models;
 using Hydronom.Core.Sensors.Lidar.Models;
@@ -51,7 +54,9 @@ Console.WriteLine();
 Console.WriteLine("------------------------------------------------------------");
 Console.WriteLine();
 
-if (!defaultResult || !truthFedResult || !lidarResult || !await RunObservationAuthorityScenarioAsync())
+if (!defaultResult || !truthFedResult || !lidarResult ||
+    !await RunObservationAuthorityScenarioAsync() ||
+    !await RunLifecycleAndConfigurationValidationScenarioAsync())
 {
     Console.ForegroundColor = ConsoleColor.Red;
     Console.WriteLine("FAIL: Sensor smoke test başarısız.");
@@ -528,6 +533,202 @@ static async Task<bool> RunObservationAuthorityScenarioAsync()
     return true;
 }
 
+static async Task<bool> RunLifecycleAndConfigurationValidationScenarioAsync()
+{
+    Console.WriteLine();
+    Console.WriteLine("[4] Sensor lifecycle rollback, configuration validation & RandomSeed determinism");
+
+    // 4.1 SensorRuntimeOptions validation + post-construction mutation isolation
+    foreach (var bad in new[]
+    {
+        new SensorRuntimeOptions { StaleSampleMs = 0 },
+        new SensorRuntimeOptions { StaleSampleMs = -5 },
+        new SensorRuntimeOptions { StaleSampleMs = double.NaN },
+        new SensorRuntimeOptions { RuntimeRateHz = 0 },
+        new SensorRuntimeOptions { RuntimeRateHz = double.PositiveInfinity },
+        new SensorRuntimeOptions { ConsecutiveFailureWarningThreshold = 0 },
+        new SensorRuntimeOptions { ConsecutiveFailureWarningThreshold = 5, ConsecutiveFailureCriticalThreshold = 3 }
+    })
+    {
+        try
+        {
+            _ = new CSharpSensorRuntime(bad);
+            return Fail("CSharpSensorRuntime accepted invalid SensorRuntimeOptions.");
+        }
+        catch (ArgumentOutOfRangeException) { }
+    }
+
+    var mutableRuntimeOptions = new SensorRuntimeOptions { StaleSampleMs = 500.0, RuntimeRateHz = 20.0 };
+    var isolatedRuntime = new CSharpSensorRuntime(mutableRuntimeOptions);
+    mutableRuntimeOptions.StaleSampleMs = -10.0; // Mutating caller options must not corrupt the runtime snapshot.
+    isolatedRuntime.AddBackend(new SimImuSensor());
+    await isolatedRuntime.StartAsync();
+    var isolatedBatch = await isolatedRuntime.ReadBatchAsync();
+    await isolatedRuntime.StopAsync();
+    if (isolatedBatch.Count != 1)
+        return Fail("Post-construction SensorRuntimeOptions mutation affected CSharpSensorRuntime.");
+
+    // 4.2 Duplicate SensorId rejection & AddBackend-while-running rejection
+    var dupRuntime = new CSharpSensorRuntime();
+    dupRuntime.AddBackend(new SimImuSensor());
+    try
+    {
+        dupRuntime.AddBackend(new SimImuSensor());
+        return Fail("CSharpSensorRuntime accepted duplicate SensorId.");
+    }
+    catch (ArgumentException) { }
+
+    await dupRuntime.StartAsync();
+    try
+    {
+        dupRuntime.AddBackend(new SimGpsSensor());
+        return Fail("CSharpSensorRuntime allowed AddBackend while running.");
+    }
+    catch (InvalidOperationException) { }
+    finally
+    {
+        await dupRuntime.StopAsync();
+    }
+
+    // 4.3 StopAsync leaves IsRunning=false and ReadBatchAsync returns empty; restart works cleanly
+    var stoppedSamples = await dupRuntime.ReadBatchAsync();
+    if (dupRuntime.IsRunning || stoppedSamples.Count != 0)
+        return Fail("Stopped CSharpSensorRuntime must not report running or emit samples.");
+    await dupRuntime.StartAsync();
+    var restartedSamples = await dupRuntime.ReadBatchAsync();
+    await dupRuntime.StopAsync();
+    if (restartedSamples.Count != 1)
+        return Fail("Restarted CSharpSensorRuntime failed to emit samples.");
+
+    // 4.4 Atomic rollback when a subsequent backend fails OpenAsync
+    var firstBackend = new ProbeSensorBackend("probe_first");
+    var failingBackend = new ProbeSensorBackend("probe_fail", failOpen: true);
+    var rollbackRuntime = new CSharpSensorRuntime();
+    rollbackRuntime.AddBackend(firstBackend);
+    rollbackRuntime.AddBackend(failingBackend);
+    try
+    {
+        await rollbackRuntime.StartAsync();
+        return Fail("StartAsync should have thrown when second backend OpenAsync failed.");
+    }
+    catch (InvalidOperationException) { }
+
+    if (rollbackRuntime.IsRunning || firstBackend.IsOpen || firstBackend.CloseCount != 1)
+        return Fail($"Atomic rollback failed: isRunning={rollbackRuntime.IsRunning}, firstOpen={firstBackend.IsOpen}, closeCount={firstBackend.CloseCount}.");
+
+    // 4.5 StopAsync closes remaining backends even if one CloseAsync throws
+    var closeFailA = new ProbeSensorBackend("probe_close_a");
+    var closeFailB = new ProbeSensorBackend("probe_close_b", failClose: true);
+    var stopResilienceRuntime = new CSharpSensorRuntime();
+    stopResilienceRuntime.AddBackend(closeFailA);
+    stopResilienceRuntime.AddBackend(closeFailB);
+    await stopResilienceRuntime.StartAsync();
+    await stopResilienceRuntime.StopAsync();
+    if (stopResilienceRuntime.IsRunning || closeFailA.IsOpen || closeFailA.CloseCount != 1)
+        return Fail("StopAsync failed to close earlier backends after a later backend CloseAsync threw.");
+
+    // 4.6 Sim sensor options validation (IMU, GPS, Depth, LiDAR)
+    foreach (Action badCtor in new Action[]
+    {
+        () => _ = new SimImuSensor(new SimImuSensorOptions { RateHz = 0 }),
+        () => _ = new SimImuSensor(new SimImuSensorOptions { NoiseScale = -0.1 }),
+        () => _ = new SimImuSensor(new SimImuSensorOptions { SimYawRateDegPerSec = double.NaN }),
+        () => _ = new SimImuSensor(new SimImuSensorOptions { Source = " " }),
+        () => _ = new SimGpsSensor(new SimGpsSensorOptions { RateHz = -1 }),
+        () => _ = new SimGpsSensor(new SimGpsSensorOptions { OriginLat = 91.0 }),
+        () => _ = new SimGpsSensor(new SimGpsSensorOptions { OriginLon = -181.0 }),
+        () => _ = new SimGpsSensor(new SimGpsSensorOptions { SimHdop = 0 }),
+        () => _ = new SimGpsSensor(new SimGpsSensorOptions { PositionNoiseMeters = -0.01 }),
+        () => _ = new SimDepthSensor(new SimDepthSensorOptions { RateHz = double.NaN }),
+        () => _ = new SimDepthSensor(new SimDepthSensorOptions { DepthNoiseMeters = -1 }),
+        () => _ = new SimDepthSensor(new SimDepthSensorOptions { SurfacePressureKPa = 0 }),
+        () => _ = new SimDepthSensor(new SimDepthSensorOptions { PressureKPaPerMeter = -9.81 }),
+        () => _ = new SimDepthSensor(new SimDepthSensorOptions { ProceduralDepthMeters = -0.5 }),
+        () => _ = new SimLidarBackend(new SimLidarBackendOptions { RangeMinMeters = 0 }),
+        () => _ = new SimLidarBackend(new SimLidarBackendOptions { RangeMinMeters = 10, RangeMaxMeters = 5 }),
+        () => _ = new SimLidarBackend(new SimLidarBackendOptions { BeamCount = 1 }),
+        () => _ = new SimLidarBackend(new SimLidarBackendOptions { BeamCount = 4097 }),
+        () => _ = new SimLidarBackend(new SimLidarBackendOptions { FovDeg = 0 }),
+        () => _ = new SimLidarBackend(new SimLidarBackendOptions { FovDeg = 361 }),
+        () => _ = new SimLidarBackend(new SimLidarBackendOptions { NoiseMeters = -0.1 })
+    })
+    {
+        try
+        {
+            badCtor();
+            return Fail("A simulated sensor accepted invalid options.");
+        }
+        catch (ArgumentException) { }
+    }
+
+    // 4.7 Deterministic RandomSeed verification across all 4 simulated sensor backends
+    var detTruthProvider = new PhysicsTruthProvider("seed-determinism");
+    detTruthProvider.Publish(new PhysicsTruthState(
+        VehicleId: "SEED-VEHICLE",
+        TimestampUtc: DateTime.UtcNow.AddMilliseconds(-50),
+        Position: new Vec3(4.0, -3.0, -1.5),
+        Velocity: new Vec3(1.2, 0.3, -0.1),
+        Acceleration: new Vec3(0.2, -0.1, 0.05),
+        Orientation: new Orientation(2.5, -1.5, 33.0),
+        AngularVelocityDegSec: new Vec3(0.5, -0.2, 4.0),
+        AngularAccelerationDegSec: Vec3.Zero,
+        LastAppliedLoads: PhysicsLoads.Zero,
+        EnvironmentSummary: "SEED_TEST",
+        FrameId: "map",
+        TraceId: "seed-truth-1"));
+
+    var detWorld = new RuntimeWorldModel();
+    detWorld.Upsert(new HydronomWorldObject
+    {
+        Id = "seed_obs", Kind = "obstacle", X = 12.0, Y = 0.0, Z = 0.0, Radius = 0.6, IsActive = true, IsBlocking = true
+    });
+
+    const int seed = 20261227;
+    var gpsA = new SimGpsSensor(new SimGpsSensorOptions { PositionNoiseMeters = 0.25, RandomSeed = seed }, truthProvider: detTruthProvider);
+    var gpsB = new SimGpsSensor(new SimGpsSensorOptions { PositionNoiseMeters = 0.25, RandomSeed = seed }, truthProvider: detTruthProvider);
+    var imuA = new SimImuSensor(new SimImuSensorOptions { NoiseScale = 0.05, RandomSeed = seed }, truthProvider: detTruthProvider);
+    var imuB = new SimImuSensor(new SimImuSensorOptions { NoiseScale = 0.05, RandomSeed = seed }, truthProvider: detTruthProvider);
+    var depthA = new SimDepthSensor(new SimDepthSensorOptions { DepthNoiseMeters = 0.08, RandomSeed = seed }, truthProvider: detTruthProvider);
+    var depthB = new SimDepthSensor(new SimDepthSensorOptions { DepthNoiseMeters = 0.08, RandomSeed = seed }, truthProvider: detTruthProvider);
+    var lidarA = new SimLidarBackend(new SimLidarBackendOptions { BeamCount = 11, FovDeg = 60, NoiseMeters = 0.05, RandomSeed = seed }, truthProvider: detTruthProvider, worldModel: detWorld);
+    var lidarB = new SimLidarBackend(new SimLidarBackendOptions { BeamCount = 11, FovDeg = 60, NoiseMeters = 0.05, RandomSeed = seed }, truthProvider: detTruthProvider, worldModel: detWorld);
+
+    ISensorBackend[] detBackends = [gpsA, gpsB, imuA, imuB, depthA, depthB, lidarA, lidarB];
+    foreach (var b in detBackends) await b.OpenAsync();
+    try
+    {
+        for (int i = 0; i < 5; i++)
+        {
+            var gA = (GpsSampleData)(await gpsA.ReadAsync())!.Value.Data!;
+            var gB = (GpsSampleData)(await gpsB.ReadAsync())!.Value.Data!;
+            if (gA.X != gB.X || gA.Y != gB.Y)
+                return Fail("SimGpsSensor with identical RandomSeed diverged.");
+
+            var iA = (ImuSampleData)(await imuA.ReadAsync())!.Value.Data!;
+            var iB = (ImuSampleData)(await imuB.ReadAsync())!.Value.Data!;
+            if (iA.Ax != iB.Ax || iA.Ay != iB.Ay || iA.Az != iB.Az || iA.TemperatureC != iB.TemperatureC)
+                return Fail("SimImuSensor with identical RandomSeed diverged.");
+
+            var dA = (DepthSampleData)(await depthA.ReadAsync())!.Value.Data!;
+            var dB = (DepthSampleData)(await depthB.ReadAsync())!.Value.Data!;
+            if (dA.DepthMeters != dB.DepthMeters || dA.PressureKPa != dB.PressureKPa)
+                return Fail("SimDepthSensor with identical RandomSeed diverged.");
+
+            var lA = (LaserScan)(await lidarA.ReadAsync())!.Value.Data!;
+            var lB = (LaserScan)(await lidarB.ReadAsync())!.Value.Data!;
+            if (!lA.RangesMeters.SequenceEqual(lB.RangesMeters))
+                return Fail("SimLidarBackend with identical RandomSeed diverged.");
+        }
+    }
+    finally
+    {
+        foreach (var b in detBackends) await b.CloseAsync();
+    }
+
+    Console.WriteLine("PASS: sensor lifecycle rollback, duplicate/running guards, strict option validation and RandomSeed determinism.");
+    return true;
+}
+
 static bool ValidateHasImuAndGps(IReadOnlyList<Hydronom.Core.Sensors.Common.Models.SensorSample> samples)
 {
     if (samples.Count < 2)
@@ -581,4 +782,69 @@ static bool Fail(string message)
     Console.WriteLine($"FAIL: {message}");
     Console.ResetColor();
     return false;
+}
+
+sealed class ProbeSensorBackend : ISensorBackend
+{
+    private readonly bool _failOpen;
+    private readonly bool _failClose;
+
+    public ProbeSensorBackend(string sensorId, bool failOpen = false, bool failClose = false)
+    {
+        _failOpen = failOpen;
+        _failClose = failClose;
+        Identity = SensorIdentity.Create(sensorId, "probe", SensorDataKind.Custom, "base_link", "Probe");
+        Source = SensorSourceInfo.Sim("probe");
+        Capabilities = SensorCapabilitySet.Empty;
+    }
+
+    public SensorIdentity Identity { get; }
+    public SensorSourceInfo Source { get; }
+    public SensorCapabilitySet Capabilities { get; }
+    public bool IsOpen { get; private set; }
+    public int CloseCount { get; private set; }
+
+    public ValueTask OpenAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_failOpen)
+            throw new InvalidOperationException($"Simulated OpenAsync failure for {Identity.SensorId}.");
+        IsOpen = true;
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask CloseAsync(CancellationToken cancellationToken = default)
+    {
+        CloseCount++;
+        IsOpen = false;
+        if (_failClose)
+            throw new InvalidOperationException($"Simulated CloseAsync failure for {Identity.SensorId}.");
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask<SensorSample?> ReadAsync(CancellationToken cancellationToken = default)
+        => ValueTask.FromResult<SensorSample?>(null);
+
+    public SensorHealthSnapshot GetHealthSnapshot() => new(
+        SensorId: Identity.SensorId,
+        SourceId: Identity.SourceId,
+        DataKind: Identity.DataKind,
+        State: IsOpen ? SensorHealthState.Simulated : SensorHealthState.Offline,
+        TimestampUtc: DateTime.UtcNow,
+        LastSampleUtc: default,
+        LastGoodSampleUtc: default,
+        LastSampleAgeMs: double.PositiveInfinity,
+        EffectiveRateHz: 1,
+        TargetRateHz: 1,
+        ErrorCount: 0,
+        ConsecutiveFailureCount: 0,
+        LastError: "",
+        BackendKind: SensorBackendKind.Sim,
+        BackendName: "probe",
+        Simulated: true,
+        Replay: false,
+        Summary: "probe");
+
+    public ValueTask<SensorHealthSnapshot> CheckHealthAsync(CancellationToken cancellationToken = default)
+        => ValueTask.FromResult(GetHealthSnapshot());
 }

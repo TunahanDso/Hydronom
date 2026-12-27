@@ -20,4 +20,33 @@ public sealed class SensorRuntimeOptions
     public bool EnableCamera { get; set; } = false;
 
     public static SensorRuntimeOptions Default() => new();
+
+    public SensorRuntimeOptions CloneValidated()
+    {
+        if (!Enum.IsDefined(Mode))
+            throw new ArgumentOutOfRangeException(nameof(Mode), $"Unsupported sensor runtime mode '{Mode}'.");
+        if (!double.IsFinite(RuntimeRateHz) || RuntimeRateHz <= 0.0)
+            throw new ArgumentOutOfRangeException(nameof(RuntimeRateHz), "RuntimeRateHz must be finite and positive.");
+        if (!double.IsFinite(StaleSampleMs) || StaleSampleMs <= 0.0)
+            throw new ArgumentOutOfRangeException(nameof(StaleSampleMs), "StaleSampleMs must be finite and positive.");
+        if (ConsecutiveFailureWarningThreshold <= 0)
+            throw new ArgumentOutOfRangeException(nameof(ConsecutiveFailureWarningThreshold), "ConsecutiveFailureWarningThreshold must be positive.");
+        if (ConsecutiveFailureCriticalThreshold < ConsecutiveFailureWarningThreshold)
+            throw new ArgumentOutOfRangeException(nameof(ConsecutiveFailureCriticalThreshold), "ConsecutiveFailureCriticalThreshold must be >= ConsecutiveFailureWarningThreshold.");
+
+        return new SensorRuntimeOptions
+        {
+            Mode = Mode,
+            RuntimeRateHz = RuntimeRateHz,
+            StaleSampleMs = StaleSampleMs,
+            ConsecutiveFailureWarningThreshold = ConsecutiveFailureWarningThreshold,
+            ConsecutiveFailureCriticalThreshold = ConsecutiveFailureCriticalThreshold,
+            EnableDefaultSimSensors = EnableDefaultSimSensors,
+            EnableImu = EnableImu,
+            EnableGps = EnableGps,
+            EnableDepth = EnableDepth,
+            EnableLidar = EnableLidar,
+            EnableCamera = EnableCamera
+        };
+    }
 }

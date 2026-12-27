@@ -30,7 +30,7 @@ public sealed class SimGpsSensor : ISensorBackend
     private readonly SimGpsSensorOptions _options;
     private readonly SimSensorClock _clock;
     private readonly IPhysicsTruthProvider? _truthProvider;
-    private readonly Random _random = new();
+    private readonly Random _random;
 
     private bool _isOpen;
     private long _sequence;
@@ -47,9 +47,10 @@ public sealed class SimGpsSensor : ISensorBackend
         SimSensorClock? clock = null,
         IPhysicsTruthProvider? truthProvider = null)
     {
-        _options = options ?? SimGpsSensorOptions.Default();
+        _options = (options ?? SimGpsSensorOptions.Default()).CloneValidated();
         _clock = clock ?? new SimSensorClock();
         _truthProvider = truthProvider;
+        _random = _options.RandomSeed is { } seed ? new Random(seed) : new Random();
 
         Identity = SensorIdentity.Create(
             sensorId: "gps0",

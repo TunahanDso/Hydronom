@@ -45,8 +45,46 @@ public sealed class SimImuSensorOptions
     /// </summary>
     public double NoiseScale { get; set; } = 0.002;
 
+    public int? RandomSeed { get; set; }
+
     public static SimImuSensorOptions Default()
     {
         return new SimImuSensorOptions();
+    }
+
+    public SimImuSensorOptions CloneValidated()
+    {
+        if (string.IsNullOrWhiteSpace(Source))
+            throw new ArgumentException("Sim IMU Source is required.", nameof(Source));
+        if (string.IsNullOrWhiteSpace(FrameId))
+            throw new ArgumentException("Sim IMU FrameId is required.", nameof(FrameId));
+        if (string.IsNullOrWhiteSpace(CalibrationId))
+            throw new ArgumentException("Sim IMU CalibrationId is required.", nameof(CalibrationId));
+        if (!double.IsFinite(RateHz) || RateHz <= 0.0)
+            throw new ArgumentOutOfRangeException(nameof(RateHz), "Sim IMU RateHz must be finite and positive.");
+        if (!double.IsFinite(SimYawRateDegPerSec))
+            throw new ArgumentOutOfRangeException(nameof(SimYawRateDegPerSec), "SimYawRateDegPerSec must be finite.");
+        if (!double.IsFinite(SimRollAmplitudeDeg))
+            throw new ArgumentOutOfRangeException(nameof(SimRollAmplitudeDeg), "SimRollAmplitudeDeg must be finite.");
+        if (!double.IsFinite(SimPitchAmplitudeDeg))
+            throw new ArgumentOutOfRangeException(nameof(SimPitchAmplitudeDeg), "SimPitchAmplitudeDeg must be finite.");
+        if (!double.IsFinite(SimTemperatureC))
+            throw new ArgumentOutOfRangeException(nameof(SimTemperatureC), "SimTemperatureC must be finite.");
+        if (!double.IsFinite(NoiseScale) || NoiseScale < 0.0)
+            throw new ArgumentOutOfRangeException(nameof(NoiseScale), "NoiseScale must be finite and non-negative.");
+
+        return new SimImuSensorOptions
+        {
+            Source = Source.Trim(),
+            FrameId = FrameId.Trim(),
+            CalibrationId = CalibrationId.Trim(),
+            RateHz = RateHz,
+            SimYawRateDegPerSec = SimYawRateDegPerSec,
+            SimRollAmplitudeDeg = SimRollAmplitudeDeg,
+            SimPitchAmplitudeDeg = SimPitchAmplitudeDeg,
+            SimTemperatureC = SimTemperatureC,
+            NoiseScale = NoiseScale,
+            RandomSeed = RandomSeed
+        };
     }
 }

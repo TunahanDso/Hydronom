@@ -28,9 +28,51 @@ public sealed class SimLidarBackendOptions
 
     public bool UseWorldModel { get; set; } = true;
 
+    public int? RandomSeed { get; set; }
+
     public static SimLidarBackendOptions Default()
     {
         return new SimLidarBackendOptions();
+    }
+
+    public SimLidarBackendOptions CloneValidated()
+    {
+        if (string.IsNullOrWhiteSpace(SensorId))
+            throw new ArgumentException("Sim LiDAR SensorId is required.", nameof(SensorId));
+        if (string.IsNullOrWhiteSpace(Source))
+            throw new ArgumentException("Sim LiDAR Source is required.", nameof(Source));
+        if (string.IsNullOrWhiteSpace(FrameId))
+            throw new ArgumentException("Sim LiDAR FrameId is required.", nameof(FrameId));
+        if (string.IsNullOrWhiteSpace(CalibrationId))
+            throw new ArgumentException("Sim LiDAR CalibrationId is required.", nameof(CalibrationId));
+        if (!double.IsFinite(RateHz) || RateHz <= 0.0)
+            throw new ArgumentOutOfRangeException(nameof(RateHz), "Sim LiDAR RateHz must be finite and positive.");
+        if (!double.IsFinite(RangeMinMeters) || RangeMinMeters <= 0.0)
+            throw new ArgumentOutOfRangeException(nameof(RangeMinMeters), "RangeMinMeters must be finite and positive.");
+        if (!double.IsFinite(RangeMaxMeters) || RangeMaxMeters <= RangeMinMeters)
+            throw new ArgumentOutOfRangeException(nameof(RangeMaxMeters), "RangeMaxMeters must be finite and greater than RangeMinMeters.");
+        if (!double.IsFinite(FovDeg) || FovDeg <= 0.0 || FovDeg > 360.0)
+            throw new ArgumentOutOfRangeException(nameof(FovDeg), "FovDeg must be finite and within (0, 360].");
+        if (BeamCount < 2 || BeamCount > 4096)
+            throw new ArgumentOutOfRangeException(nameof(BeamCount), "Simulation LiDAR BeamCount must be within [2, 4096].");
+        if (!double.IsFinite(NoiseMeters) || NoiseMeters < 0.0)
+            throw new ArgumentOutOfRangeException(nameof(NoiseMeters), "NoiseMeters must be finite and non-negative.");
+
+        return new SimLidarBackendOptions
+        {
+            SensorId = SensorId.Trim(),
+            Source = Source.Trim(),
+            FrameId = FrameId.Trim(),
+            CalibrationId = CalibrationId.Trim(),
+            RateHz = RateHz,
+            RangeMinMeters = RangeMinMeters,
+            RangeMaxMeters = RangeMaxMeters,
+            FovDeg = FovDeg,
+            BeamCount = BeamCount,
+            NoiseMeters = NoiseMeters,
+            UseWorldModel = UseWorldModel,
+            RandomSeed = RandomSeed
+        };
     }
 
     public SimLidarBackendOptions Sanitized()
@@ -57,7 +99,8 @@ public sealed class SimLidarBackendOptions
             FovDeg = Clamp(SafePositive(FovDeg, 180.0), 1.0, 360.0),
             BeamCount = BeamCount < 2 ? 2 : BeamCount,
             NoiseMeters = SafeNonNegative(NoiseMeters),
-            UseWorldModel = UseWorldModel
+            UseWorldModel = UseWorldModel,
+            RandomSeed = RandomSeed
         };
     }
 
