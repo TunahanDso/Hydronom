@@ -12,6 +12,7 @@
 	<ItemGroup>
 		<ProjectReference Include="..\Hydronom.Core\Hydronom.Core.csproj" />
 		<ProjectReference Include="..\Hydronom.AI\Hydronom.AI.csproj" />
+		<ProjectReference Include="..\Hydronom.Simulation\Hydronom.Simulation.csproj" />
 	</ItemGroup>
 
 	<!-- appsettings.json okumak için konfig paketleri (9.x net8 destekli) -->

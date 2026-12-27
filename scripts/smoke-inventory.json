@@ -170,6 +170,11 @@
     "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
   },
   {
+    "project": "tests/Hydronom.Simulation.Tests/Hydronom.Simulation.Tests.csproj",
+    "mode": "xunit",
+    "reason": "Executed via dotnet test (xUnit 6-DoF rigid-body, hydrodynamics, environment, and simulation determinism suite) / dotnet test ile çalıştırılır (xUnit 6-DoF fizik ve simülasyon test paketi)"
+  },
+  {
     "project": "tests/Hydronom.Studio.ContractSmokeTest/Hydronom.Studio.ContractSmokeTest.csproj",
     "mode": "gateway",
     "reason": "Run with actual localhost Gateway in workflow / CI'da gerçek yerel Gateway"
