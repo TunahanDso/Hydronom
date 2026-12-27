@@ -133,8 +133,7 @@ namespace Hydronom.Runtime.Actuators
                 foreach (var t in thrusterDescs)
                     _thrusters.Add(new Thruster(t, MaxThrustN));
             }
-
-            if (_thrusters.Count == 0)
+            else
             {
                 EnqueueLog("[ActuatorManager] Thruster config/discovery bulunamadı. Deterministik SIM thruster seti üretiliyor...");
                 GenerateDeterministicSimThrusters();
@@ -177,36 +176,50 @@ namespace Hydronom.Runtime.Actuators
 
             if (_thrusters.Count == 0)
             {
-                EnqueueLog("[ActuatorManager] No thrusters configured");
+                ActuatorAllocationReport noThrusterReport;
+                lock (_stateLock)
+                {
+                    Interlocked.Exchange(ref _lastApplyTicks, Stopwatch.GetTimestamp());
+                    _watchdogNeutralized = 0;
 
-                LastAllocationReport = new ActuatorAllocationReport(
-                    Success: false,
-                    Reason: "NO_THRUSTERS",
-                    RequestedForceBody: new Vec3(cmd.Fx, cmd.Fy, cmd.Fz),
-                    RequestedTorqueBody: new Vec3(cmd.Tx, cmd.Ty, cmd.Tz),
-                    AchievedForceBody: Vec3.Zero,
-                    AchievedTorqueBody: Vec3.Zero,
-                    ForceErrorBody: new Vec3(cmd.Fx, cmd.Fy, cmd.Fz),
-                    TorqueErrorBody: new Vec3(cmd.Tx, cmd.Ty, cmd.Tz),
-                    NormalizedError: 1.0,
-                    SaturationRatio: 0.0,
-                    ActiveThrusterCount: 0,
-                    HealthyThrusterCount: 0,
-                    HadSaturation: false,
-                    HadUnhealthyThruster: false,
-                    AuthorityLimited: true,
-                    ReverseClampCount: 0
-                );
+                    VehicleState = VehicleState with
+                    {
+                        LinearForce = Vec3.Zero,
+                        AngularTorque = Vec3.Zero
+                    };
 
-                if (_motorController != null)
-                    _ = _motorController.ApplyAsync(cmd, CancellationToken.None);
+                    noThrusterReport = new ActuatorAllocationReport(
+                        Success: false,
+                        Reason: "NO_THRUSTERS",
+                        RequestedForceBody: new Vec3(cmd.Fx, cmd.Fy, cmd.Fz),
+                        RequestedTorqueBody: new Vec3(cmd.Tx, cmd.Ty, cmd.Tz),
+                        AchievedForceBody: Vec3.Zero,
+                        AchievedTorqueBody: Vec3.Zero,
+                        ForceErrorBody: new Vec3(cmd.Fx, cmd.Fy, cmd.Fz),
+                        TorqueErrorBody: new Vec3(cmd.Tx, cmd.Ty, cmd.Tz),
+                        NormalizedError: 1.0,
+                        SaturationRatio: 0.0,
+                        ActiveThrusterCount: 0,
+                        HealthyThrusterCount: 0,
+                        HadSaturation: false,
+                        HadUnhealthyThruster: false,
+                        AuthorityLimited: true,
+                        ReverseClampCount: 0
+                    );
 
+                    LastAllocationReport = noThrusterReport;
+                }
+
+                EnqueueLog("[ActuatorManager] No thrusters configured; output zeroed without motor dispatch.");
+                WrenchComputed?.Invoke(Vec3.Zero, Vec3.Zero);
+                PublishAllocationSummary(noThrusterReport);
                 return;
             }
 
             var solve = SolveAllocation(cmd);
 
             bool healthChanged;
+            int healthyThrusterCount;
             Vec3 totalFBody;
             Vec3 totalTBody;
             ActuatorAllocationReport allocationReport;
@@ -218,71 +231,116 @@ namespace Hydronom.Runtime.Actuators
                 DateTime now = _timeSource.UtcNow;
                 double dt = ComputeThrusterSlewDt(now);
 
-                bool hadSaturation = solve.HadSolverSaturation;
-                double saturationSum = 0.0;
-                int activeThrusterCount = 0;
-                int reverseClampCount = 0;
-
-                for (int j = 0; j < _thrusters.Count; j++)
-                {
-                    var thruster = _thrusters[j];
-
-                    double desired = j < solve.RawSolution.Length
-                        ? solve.RawSolution[j]
-                        : 0.0;
-
-                    if (!double.IsFinite(desired))
-                        desired = 0.0;
-
-                    double beforeClamp = desired;
-                    desired = Math.Clamp(desired, -1.0, 1.0);
-
-                    if (Math.Abs(beforeClamp - desired) > 1e-9)
-                        hadSaturation = true;
-
-                    if (!thruster.IsHealthy)
-                        desired = 0.0;
-
-                    desired = ApplyThrusterCapability(thruster, desired, ref reverseClampCount);
-
-                    double applied = ApplySlewLimit(thruster.Current, desired, dt);
-                    applied = Math.Clamp(applied, thruster.CanReverse ? -1.0 : 0.0, 1.0);
-
-                    thruster.Current = applied;
-                    thruster.LastCommandUtc = now;
-
-                    double abs = Math.Abs(applied);
-                    saturationSum += abs;
-
-                    if (abs > 1e-6)
-                        activeThrusterCount++;
-                }
-
                 healthChanged = EvaluateFeedbackHealth_NoLock(now);
+                healthyThrusterCount = _thrusters.Count(t => t.IsHealthy);
 
-                (totalFBody, totalTBody) = ComputeAchievedWrench_NoLock();
-
-                VehicleState = VehicleState with
+                if (healthyThrusterCount == 0)
                 {
-                    LinearForce = totalFBody,
-                    AngularTorque = totalTBody
-                };
+                    foreach (var t in _thrusters)
+                    {
+                        t.Current = 0.0;
+                        t.LastCommandUtc = now;
+                    }
 
-                double saturationRatio = _thrusters.Count == 0
-                    ? 0.0
-                    : saturationSum / _thrusters.Count;
+                    totalFBody = Vec3.Zero;
+                    totalTBody = Vec3.Zero;
+                    VehicleState = VehicleState with
+                    {
+                        LinearForce = Vec3.Zero,
+                        AngularTorque = Vec3.Zero
+                    };
 
-                allocationReport = BuildAllocationReport_NoLock(
-                    solve,
-                    totalFBody,
-                    totalTBody,
-                    hadSaturation,
-                    activeThrusterCount,
-                    saturationRatio,
-                    reverseClampCount
-                );
+                    allocationReport = new ActuatorAllocationReport(
+                        Success: false,
+                        Reason: "NO_HEALTHY_THRUSTERS",
+                        RequestedForceBody: new Vec3(cmd.Fx, cmd.Fy, cmd.Fz),
+                        RequestedTorqueBody: new Vec3(cmd.Tx, cmd.Ty, cmd.Tz),
+                        AchievedForceBody: Vec3.Zero,
+                        AchievedTorqueBody: Vec3.Zero,
+                        ForceErrorBody: new Vec3(cmd.Fx, cmd.Fy, cmd.Fz),
+                        TorqueErrorBody: new Vec3(cmd.Tx, cmd.Ty, cmd.Tz),
+                        NormalizedError: 1.0,
+                        SaturationRatio: 0.0,
+                        ActiveThrusterCount: 0,
+                        HealthyThrusterCount: 0,
+                        HadSaturation: false,
+                        HadUnhealthyThruster: true,
+                        AuthorityLimited: true,
+                        ReverseClampCount: 0
+                    );
 
-                LastAllocationReport = allocationReport;
+                    LastAllocationReport = allocationReport;
+                }
+                else
+                {
+                    bool hadSaturation = solve.HadSolverSaturation;
+                    double saturationSum = 0.0;
+                    int activeThrusterCount = 0;
+                    int reverseClampCount = 0;
+
+                    for (int j = 0; j < _thrusters.Count; j++)
+                    {
+                        var thruster = _thrusters[j];
+
+                        if (!thruster.IsHealthy)
+                        {
+                            thruster.Current = 0.0;
+                            thruster.LastCommandUtc = now;
+                            continue;
+                        }
+
+                        double desired = j < solve.RawSolution.Length
+                            ? solve.RawSolution[j]
+                            : 0.0;
+
+                        if (!double.IsFinite(desired))
+                            desired = 0.0;
+
+                        double beforeClamp = desired;
+                        desired = Math.Clamp(desired, -1.0, 1.0);
+
+                        if (Math.Abs(beforeClamp - desired) > 1e-9)
+                            hadSaturation = true;
+
+                        desired = ApplyThrusterCapability(thruster, desired, ref reverseClampCount);
+
+                        double applied = ApplySlewLimit(thruster.Current, desired, dt);
+                        applied = Math.Clamp(applied, thruster.CanReverse ? -1.0 : 0.0, 1.0);
+
+                        thruster.Current = applied;
+                        thruster.LastCommandUtc = now;
+
+                        double abs = Math.Abs(applied);
+                        saturationSum += abs;
+
+                        if (abs > 1e-6)
+                            activeThrusterCount++;
+                    }
+
+                    (totalFBody, totalTBody) = ComputeAchievedWrench_NoLock();
+
+                    VehicleState = VehicleState with
+                    {
+                        LinearForce = totalFBody,
+                        AngularTorque = totalTBody
+                    };
+
+                    double saturationRatio = _thrusters.Count == 0
+                        ? 0.0
+                        : saturationSum / _thrusters.Count;
+
+                    allocationReport = BuildAllocationReport_NoLock(
+                        solve,
+                        totalFBody,
+                        totalTBody,
+                        hadSaturation,
+                        activeThrusterCount,
+                        saturationRatio,
+                        reverseClampCount
+                    );
+
+                    LastAllocationReport = allocationReport;
+                }
             }
 
             if (healthChanged)
@@ -290,7 +348,7 @@ namespace Hydronom.Runtime.Actuators
                 RebuildSolverCache_NoLockRequired();
                 RecomputeAuthorityProfile_NoLockRequired();
 
-                EnqueueLog($"[ActuatorManager] Health update → authority profile: {AuthorityProfile}");
+                EnqueueLog($"[ActuatorManager] Health update -> authority profile: {AuthorityProfile}");
                 LogCapabilityProfile("health-update");
             }
 
@@ -299,8 +357,17 @@ namespace Hydronom.Runtime.Actuators
             PublishActuatorSummary(totalFBody, totalTBody);
             PublishAllocationSummary(allocationReport);
 
-            if (_motorController != null)
-                _ = _motorController.ApplyAsync(cmd, CancellationToken.None);
+            if (healthyThrusterCount > 0 && _motorController != null)
+            {
+                var achievedCommand = new DecisionCommand(
+                    fx: totalFBody.X,
+                    fy: totalFBody.Y,
+                    fz: totalFBody.Z,
+                    tx: totalTBody.X,
+                    ty: totalTBody.Y,
+                    tz: totalTBody.Z);
+                _ = _motorController.ApplyAsync(achievedCommand, CancellationToken.None);
+            }
         }
 
         /// <summary>

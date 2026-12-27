@@ -88,6 +88,42 @@ namespace Hydronom.Runtime.Actuators
                 return (VehicleState, LastAllocationReport);
         }
 
+        /// <summary>
+        /// Explicitly updates a thruster's health state and rebuilds solver/authority tables.
+        /// Marking a thruster unhealthy immediately zeroes its current output so stale force never persists.
+        /// </summary>
+        public bool SetThrusterHealth(int channel, bool isHealthy, ThrusterHealthFlags flags = ThrusterHealthFlags.None)
+        {
+            ThrowIfDisposed();
+
+            bool changed;
+            lock (_stateLock)
+            {
+                var thruster = _thrusters.FirstOrDefault(t => t.Channel == channel);
+                if (thruster is null)
+                    return false;
+
+                var resolvedFlags = isHealthy
+                    ? ThrusterHealthFlags.None
+                    : (flags == ThrusterHealthFlags.None ? ThrusterHealthFlags.ControllerWarning : flags);
+
+                changed = thruster.IsHealthy != isHealthy || thruster.HealthFlags != resolvedFlags;
+                thruster.IsHealthy = isHealthy;
+                thruster.HealthFlags = resolvedFlags;
+
+                if (!isHealthy)
+                    thruster.Current = 0.0;
+            }
+
+            if (changed)
+            {
+                RebuildSolverCache_NoLockRequired();
+                RecomputeAuthorityProfile_NoLockRequired();
+            }
+
+            return true;
+        }
+
         private void NeutralizeOutputs(string reason)
         {
             try
@@ -126,7 +162,11 @@ namespace Hydronom.Runtime.Actuators
                 WrenchComputed?.Invoke(Vec3.Zero, Vec3.Zero);
                 EnqueueLog($"[FAILSAFE] {reason} -> all thrusters neutralized");
 
-                if (_motorController != null)
+                bool hasThrusters;
+                lock (_stateLock)
+                    hasThrusters = _thrusters.Count > 0;
+
+                if (hasThrusters && _motorController != null)
                 {
                     var neutral = DecisionCommand.Zero;
                     _ = _motorController.ApplyAsync(neutral, CancellationToken.None);
