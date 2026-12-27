@@ -285,7 +285,7 @@ partial class Program
     }
 
     /// <summary>
-    /// Bootstrap aÅŸamasÄ±nda okunmuÅŸ temel runtime ayarlarÄ±nÄ± konsola basar.
+    /// Bootstrap aşamasında okunmuş temel runtime ayarlarını konsola basar.
     /// </summary>
     private static void PrintBootstrapSummary(
         RuntimeOptions runtime,
@@ -296,38 +296,38 @@ partial class Program
         Console.WriteLine($"[CFG] Logging -> Mode={runtime.LogMode}, LoopEvery={runtime.LoopLogEvery}, HeartbeatEvery={runtime.HeartbeatEvery}");
 
         Console.WriteLine(
-            $"[CFG] Modes â†’ Dev={runtime.DevMode} Sim={runtime.SimMode} " +
+            $"[CFG] Modes -> Dev={runtime.DevMode} Sim={runtime.SimMode} " +
             $"AllowExtInSim={runtime.AllowExternalPoseOverrideInSim} " +
             $"SyntheticState={runtime.UseSyntheticStateWhenNoExternal}"
         );
 
-        Console.WriteLine("[CFG] Obstacle Policy → RuntimeWorldModel + ScenarioGeometryAuthority authoritative; External TCP sensor frames are merged according to source authority.");
+        Console.WriteLine("[CFG] Obstacle Policy -> RuntimeWorldModel + ScenarioGeometryAuthority authoritative; External TCP sensor frames are merged according to source authority.");
 
         Console.WriteLine(
-            $"[CFG] Physics â†’ Mass={physics.MassKg:F2}kg " +
+            $"[CFG] Physics -> Mass={physics.MassKg:F2}kg " +
             $"Inertia=({physics.Inertia.X:F2},{physics.Inertia.Y:F2},{physics.Inertia.Z:F2}) " +
             $"LinDrag=({physics.LinearDragBody.X:F2},{physics.LinearDragBody.Y:F2},{physics.LinearDragBody.Z:F2}) " +
             $"QuadDrag=({physics.QuadraticDragBody.X:F2},{physics.QuadraticDragBody.Y:F2},{physics.QuadraticDragBody.Z:F2})"
         );
 
         Console.WriteLine(
-            $"[CFG] AngularDrag â†’ Lin=({physics.AngularLinearDragBody.X:F2},{physics.AngularLinearDragBody.Y:F2},{physics.AngularLinearDragBody.Z:F2}) " +
+            $"[CFG] AngularDrag -> Lin=({physics.AngularLinearDragBody.X:F2},{physics.AngularLinearDragBody.Y:F2},{physics.AngularLinearDragBody.Z:F2}) " +
             $"Quad=({physics.AngularQuadraticDragBody.X:F2},{physics.AngularQuadraticDragBody.Y:F2},{physics.AngularQuadraticDragBody.Z:F2}) " +
             $"MaxLinSpeed={physics.MaxSyntheticLinearSpeed:F2}m/s " +
             $"MaxAngSpeed={physics.MaxSyntheticAngularSpeedDeg:F1}deg/s"
         );
 
         Console.WriteLine(
-            $"[CFG] ExternalPose â†’ VelBlend={externalPose.VelocityBlend:F2} " +
+            $"[CFG] ExternalPose -> VelBlend={externalPose.VelocityBlend:F2} " +
             $"YawRateBlend={externalPose.YawRateBlend:F2} " +
             $"ResetOnTeleport={externalPose.ResetVelocityOnTeleport} " +
             $"TeleportDist={externalPose.TeleportDistanceM:F2}m " +
-            $"TeleportYaw={externalPose.TeleportYawDeg:F1}Â°"
+            $"TeleportYaw={externalPose.TeleportYawDeg:F1}deg"
         );
 
         if (runtime.SimMode && !runtime.AllowExternalPoseOverrideInSim && externalPose.PreferExternalConfig)
-            Console.WriteLine("[CFG] PreferExternal â†’ Sim/Hybrid mod: DISABLED (Simulation:AllowExternalPoseOverride=false).");
+            Console.WriteLine("[CFG] PreferExternal -> Sim/Hybrid mod: DISABLED (Simulation:AllowExternalPoseOverride=false).");
         else
-            Console.WriteLine($"[CFG] PreferExternal â†’ {externalPose.PreferExternalEffective} (cfg={externalPose.PreferExternalConfig}, simMode={runtime.SimMode}, allowInSim={runtime.AllowExternalPoseOverrideInSim})");
+            Console.WriteLine($"[CFG] PreferExternal -> {externalPose.PreferExternalEffective} (cfg={externalPose.PreferExternalConfig}, simMode={runtime.SimMode}, allowInSim={runtime.AllowExternalPoseOverrideInSim})");
     }
 }

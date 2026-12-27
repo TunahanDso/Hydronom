@@ -97,8 +97,8 @@ partial class Program
 
         Console.WriteLine(
             activeVehicleContext.HasProfile
-                ? $"[CFG] PlatformControl capability bind ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬ÂÃ‚Â¢ vehicle-profile {controlModule.CapabilityProfile.Summary}"
-                : $"[CFG] PlatformControl capability bind ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬ÂÃ‚Â¢ actuator-manager {controlModule.CapabilityProfile.Summary}");
+                ? $"[CFG] PlatformControl capability bind -> vehicle-profile {controlModule.CapabilityProfile.Summary}"
+                : $"[CFG] PlatformControl capability bind -> actuator-manager {controlModule.CapabilityProfile.Summary}");
 
         var limiter = CreateSafetyLimiter(config);
 
@@ -156,7 +156,7 @@ partial class Program
         if (tickMs < 10)
             tickMs = 10;
 
-        Console.WriteLine($"[CFG] Tick ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬ÂÃ‚Â¢ {tickMs} ms | DevMode={runtime.DevMode} SimMode={runtime.SimMode}");
+        Console.WriteLine($"[CFG] Tick -> {tickMs} ms | DevMode={runtime.DevMode} SimMode={runtime.SimMode}");
 
         var tuner = CreateInlineTuner(
             analysisImpl,
