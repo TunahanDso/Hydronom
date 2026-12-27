@@ -59,20 +59,41 @@ partial class Program
         if (ReadBool(config, "Runtime:NativeSensors:EnableTick", false))
             throw new InvalidOperationException("The native C sensor bridge has been retired.");
 
+        var tickMs = ReadStrictDouble(config, "Runtime:TickMs", 100.0);
+        if (tickMs < 10.0 || tickMs > 1_000.0)
+            throw new InvalidOperationException($"Invalid Runtime:TickMs '{tickMs}'. Expected range [10, 1000] ms.");
+
+        var sourceType = (config["SensorSource:Type"] ?? "TcpJson").Trim();
+        if (!sourceType.Equals("None", StringComparison.OrdinalIgnoreCase) &&
+            !sourceType.Equals("TcpJson", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"Unsupported SensorSource:Type '{sourceType}'. Expected 'TcpJson' or 'None'.");
+
+        if (sourceType.Equals("TcpJson", StringComparison.OrdinalIgnoreCase))
+        {
+            var sensorPort = ReadStrictInt(config, "SensorSource:TcpJson:Port", 5055);
+            if (sensorPort is < 1 or > 65535)
+                throw new InvalidOperationException($"Invalid SensorSource:TcpJson:Port '{sensorPort}'.");
+            var freshMs = ReadStrictInt(config, "SensorSource:TcpJson:FreshMs", 300);
+            if (freshMs <= 0)
+                throw new InvalidOperationException($"Invalid SensorSource:TcpJson:FreshMs '{freshMs}'.");
+        }
+
+        var cmdPort = ReadStrictInt(config, "Control:CommandServer:Port", 5060);
+        if (cmdPort is < 1 or > 65535)
+            throw new InvalidOperationException($"Invalid Control:CommandServer:Port '{cmdPort}'.");
+
+        ValidateVehicleIdentityConsistency(config);
+
         var logMode = ReadString(config, "Logging:Mode", "Compact");
         bool logVerbose = logMode.Equals("Verbose", StringComparison.OrdinalIgnoreCase);
 
-        int loopLogEvery = ClampInt(
-            ReadInt(config, "Logging:LoopEvery", logVerbose ? 1 : 5),
-            1,
-            10_000
-        );
+        int loopLogEvery = ReadStrictInt(config, "Logging:LoopEvery", logVerbose ? 1 : 5);
+        if (loopLogEvery < 1 || loopLogEvery > 10_000)
+            throw new InvalidOperationException($"Invalid Logging:LoopEvery '{loopLogEvery}'. Expected range [1, 10000].");
 
-        int heartbeatEvery = ClampInt(
-            ReadInt(config, "Logging:HeartbeatEvery", 10),
-            1,
-            10_000
-        );
+        int heartbeatEvery = ReadStrictInt(config, "Logging:HeartbeatEvery", 10);
+        if (heartbeatEvery < 1 || heartbeatEvery > 10_000)
+            throw new InvalidOperationException($"Invalid Logging:HeartbeatEvery '{heartbeatEvery}'. Expected range [1, 10000].");
 
         return new RuntimeOptions(
             DevMode: devMode,
@@ -86,45 +107,91 @@ partial class Program
         );
     }
 
+    private static void ValidateVehicleIdentityConsistency(IConfiguration config)
+    {
+        bool profileEnabled = ReadBool(config, "VehicleProfile:Enabled", false);
+        bool scenarioEnabled = ReadBool(config, "ScenarioRuntime:Enabled", false);
+        if (!profileEnabled || !scenarioEnabled)
+            return;
+
+        var profileVehicleId = config["VehicleProfile:VehicleId"]?.Trim();
+        var scenarioVehicleId = config["ScenarioRuntime:VehicleId"]?.Trim();
+        if (!string.IsNullOrWhiteSpace(profileVehicleId) &&
+            !string.IsNullOrWhiteSpace(scenarioVehicleId) &&
+            !string.Equals(profileVehicleId, scenarioVehicleId, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                $"Conflicting VehicleId configuration: VehicleProfile:VehicleId='{profileVehicleId}' vs ScenarioRuntime:VehicleId='{scenarioVehicleId}'.");
+        }
+
+        var profileId = config["VehicleProfile:ProfileId"]?.Trim();
+        var scenarioProfileId = config["ScenarioRuntime:VehicleProfileId"]?.Trim();
+        if (!string.IsNullOrWhiteSpace(profileId) &&
+            !string.IsNullOrWhiteSpace(scenarioProfileId) &&
+            !string.Equals(profileId, "auto", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(scenarioProfileId, "auto", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(profileId, scenarioProfileId, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                $"Conflicting ProfileId configuration: VehicleProfile:ProfileId='{profileId}' vs ScenarioRuntime:VehicleProfileId='{scenarioProfileId}'.");
+        }
+    }
+
     /// <summary>
-    /// 6-DoF synthetic physics parametrelerini config Ã¼zerinden okur.
+    /// 6-DoF synthetic physics parametrelerini config Ã¼zerinden okur ve başlangıçta doğrular.
     /// </summary>
     private static PhysicsOptions ReadPhysicsOptions(IConfiguration config)
     {
-        double massKg = ReadDouble(config, "Physics:MassKg", 25.0);
+        double RequirePositive(string key, double fallback)
+        {
+            var value = ReadStrictDouble(config, key, fallback);
+            if (!double.IsFinite(value) || value <= 0.0)
+                throw new InvalidOperationException($"Physics configuration '{key}' must be finite and positive (got {value}).");
+            return value;
+        }
+
+        double RequireNonNegative(string key, double fallback)
+        {
+            var value = ReadStrictDouble(config, key, fallback);
+            if (!double.IsFinite(value) || value < 0.0)
+                throw new InvalidOperationException($"Physics configuration '{key}' must be finite and non-negative (got {value}).");
+            return value;
+        }
+
+        double massKg = RequirePositive("Physics:MassKg", 25.0);
 
         var inertia = new Hydronom.Core.Domain.Vec3(
-            ReadDouble(config, "Physics:Inertia:Ix", 0.2),
-            ReadDouble(config, "Physics:Inertia:Iy", 0.2),
-            ReadDouble(config, "Physics:Inertia:Iz", 0.1)
+            RequirePositive("Physics:Inertia:Ix", 0.2),
+            RequirePositive("Physics:Inertia:Iy", 0.2),
+            RequirePositive("Physics:Inertia:Iz", 0.1)
         );
 
         var linearDragBody = new Hydronom.Core.Domain.Vec3(
-            ReadDouble(config, "Physics:Drag:Linear:X", 2.0),
-            ReadDouble(config, "Physics:Drag:Linear:Y", 6.0),
-            ReadDouble(config, "Physics:Drag:Linear:Z", 6.0)
+            RequireNonNegative("Physics:Drag:Linear:X", 2.0),
+            RequireNonNegative("Physics:Drag:Linear:Y", 6.0),
+            RequireNonNegative("Physics:Drag:Linear:Z", 6.0)
         );
 
         var quadraticDragBody = new Hydronom.Core.Domain.Vec3(
-            ReadDouble(config, "Physics:Drag:Quadratic:X", 0.25),
-            ReadDouble(config, "Physics:Drag:Quadratic:Y", 0.8),
-            ReadDouble(config, "Physics:Drag:Quadratic:Z", 0.8)
+            RequireNonNegative("Physics:Drag:Quadratic:X", 0.25),
+            RequireNonNegative("Physics:Drag:Quadratic:Y", 0.8),
+            RequireNonNegative("Physics:Drag:Quadratic:Z", 0.8)
         );
 
         var angularLinearDragBody = new Hydronom.Core.Domain.Vec3(
-            ReadDouble(config, "Physics:AngularDrag:Linear:X", 0.50),
-            ReadDouble(config, "Physics:AngularDrag:Linear:Y", 0.50),
-            ReadDouble(config, "Physics:AngularDrag:Linear:Z", 1.80)
+            RequireNonNegative("Physics:AngularDrag:Linear:X", 0.50),
+            RequireNonNegative("Physics:AngularDrag:Linear:Y", 0.50),
+            RequireNonNegative("Physics:AngularDrag:Linear:Z", 1.80)
         );
 
         var angularQuadraticDragBody = new Hydronom.Core.Domain.Vec3(
-            ReadDouble(config, "Physics:AngularDrag:Quadratic:X", 0.02),
-            ReadDouble(config, "Physics:AngularDrag:Quadratic:Y", 0.02),
-            ReadDouble(config, "Physics:AngularDrag:Quadratic:Z", 0.18)
+            RequireNonNegative("Physics:AngularDrag:Quadratic:X", 0.02),
+            RequireNonNegative("Physics:AngularDrag:Quadratic:Y", 0.02),
+            RequireNonNegative("Physics:AngularDrag:Quadratic:Z", 0.18)
         );
 
-        double maxSyntheticLinearSpeed = ReadDouble(config, "Physics:MaxLinearSpeedMps", 8.0);
-        double maxSyntheticAngularSpeedDeg = ReadDouble(config, "Physics:MaxAngularSpeedDegPerSec", 220.0);
+        double maxSyntheticLinearSpeed = RequirePositive("Physics:MaxLinearSpeedMps", 8.0);
+        double maxSyntheticAngularSpeedDeg = RequirePositive("Physics:MaxAngularSpeedDegPerSec", 220.0);
 
         return new PhysicsOptions(
             MassKg: massKg,
@@ -193,7 +260,8 @@ partial class Program
         PhysicsOptions physics,
         ExternalPoseOptions externalPose)
     {
-        Console.WriteLine($"[CFG] Logging â†’ Mode={runtime.LogMode}, LoopEvery={runtime.LoopLogEvery}, HeartbeatEvery={runtime.HeartbeatEvery}");
+        Console.WriteLine("[CFG] Precedence -> appsettings.json < Configs/*.json (ordinal) < Configs/zz-*.json overrides");
+        Console.WriteLine($"[CFG] Logging -> Mode={runtime.LogMode}, LoopEvery={runtime.LoopLogEvery}, HeartbeatEvery={runtime.HeartbeatEvery}");
 
         Console.WriteLine(
             $"[CFG] Modes â†’ Dev={runtime.DevMode} Sim={runtime.SimMode} " +

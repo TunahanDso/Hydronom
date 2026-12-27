@@ -186,4 +186,41 @@ partial class Program
     {
         return Math.Clamp(value, min, max);
     }
+
+    /// <summary>
+    /// Anahtar yoksa fallback döner; anahtar açıkça verilmiş ancak sonlu sayısal değilse reddeder.
+    /// </summary>
+    private static double ReadStrictDouble(IConfiguration config, string key, double fallback)
+    {
+        var value = config[key];
+        if (string.IsNullOrWhiteSpace(value))
+            return fallback;
+
+        if ((double.TryParse(value, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var parsed) ||
+             double.TryParse(value, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.CurrentCulture, out parsed)) &&
+            double.IsFinite(parsed))
+        {
+            return parsed;
+        }
+
+        throw new InvalidOperationException($"Invalid numeric configuration '{key}'='{value}'.");
+    }
+
+    /// <summary>
+    /// Anahtar yoksa fallback döner; anahtar açıkça verilmiş ancak geçerli tam sayı değilse reddeder.
+    /// </summary>
+    private static int ReadStrictInt(IConfiguration config, string key, int fallback)
+    {
+        var value = config[key];
+        if (string.IsNullOrWhiteSpace(value))
+            return fallback;
+
+        if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ||
+            int.TryParse(value, NumberStyles.Integer, CultureInfo.CurrentCulture, out parsed))
+        {
+            return parsed;
+        }
+
+        throw new InvalidOperationException($"Invalid integer configuration '{key}'='{value}'.");
+    }
 }
