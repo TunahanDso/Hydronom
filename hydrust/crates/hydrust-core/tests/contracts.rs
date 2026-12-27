@@ -2,6 +2,7 @@ use hydrust_core::wire::*;
 use hydrust_core::supervision::*;
 use hydrust_core::handshake::*;
 use hydrust_core::measurement::*;
+use hydrust_core::motion_target::*;
 
 #[test]
 fn crc_reference() { assert_eq!(crc16(b"123456789"), 0x29b1); }
@@ -282,4 +283,63 @@ fn hyd_l03_measurement_roundtrip_dedup_online_stale_and_chunked_scan() {
     assert_eq!(asm.ingest_chunk(10, 2, 3, 1, expected_crc, &full_scan[6..9], &mut out), ScanAssemblyStatus::Incomplete);
     assert_eq!(asm.ingest_chunk(10, 1, 3, 1, expected_crc, &full_scan[3..6], &mut out), ScanAssemblyStatus::Complete(9));
     assert_eq!(&out[..9], &full_scan);
+}
+
+#[test]
+fn hyd_l04_motion_target_idempotency_conflict_unauthorized_axis_and_expiry() {
+    let target = MotionTarget {
+        command_id: 10,
+        replaces_command_id: 0,
+        session_id: 1001,
+        session_epoch: 5,
+        semantic: MotionTargetSemantic::BodyVelocity,
+        reference_frame_mask: FRAME_BASE_LINK as u16,
+        axes_mask: AXIS_SURGE | AXIS_YAW,
+        lease_ms: 400,
+        values: [1.2, 0.0, 0.0, 0.0, 0.0, 0.25],
+    };
+
+    let mut payload = [0u8; MOTION_TARGET_PAYLOAD_LEN];
+    assert_eq!(target.encode_payload(&mut payload), Ok(MOTION_TARGET_PAYLOAD_LEN));
+    assert_eq!(MotionTarget::decode_payload(&payload), Ok(target));
+
+    let mut guard: MotionTargetLifecycleGuard<16> = MotionTargetLifecycleGuard::new(1001, 5, AXIS_SURGE | AXIS_YAW);
+
+    // 1. Applied
+    let ack1 = guard.process(&target, 1000, true, false);
+    assert_eq!(ack1.state, MotionTargetLifecycleState::Applied);
+    assert!(!ack1.is_idempotent_duplicate);
+    assert_eq!(ack1.expires_at_ms, 1400);
+
+    // 2. Same id + identical content -> idempotent duplicate (does not extend lease)
+    let ack_dup = guard.process(&target, 1200, true, false);
+    assert!(ack_dup.is_idempotent_duplicate);
+    assert_eq!(ack_dup.expires_at_ms, 1400);
+
+    // 3. Same id + DIFFERENT content -> Rejected ConflictingCommandId
+    let mut conflict = target;
+    conflict.values[0] = 2.5;
+    let ack_conflict = guard.process(&conflict, 1250, true, false);
+    assert_eq!(ack_conflict.state, MotionTargetLifecycleState::Rejected);
+    assert_eq!(ack_conflict.reject_reason, MotionTargetRejectReason::ConflictingCommandId);
+
+    // 4. Unauthorized axis (Heave) -> Rejected UnauthorizedAxis
+    let mut bad_axis = target;
+    bad_axis.command_id = 11;
+    bad_axis.axes_mask = AXIS_SURGE | AXIS_HEAVE;
+    bad_axis.values = [1.0, 0.0, -0.5, 0.0, 0.0, 0.0];
+    let ack_axis = guard.process(&bad_axis, 1260, true, false);
+    assert_eq!(ack_axis.state, MotionTargetLifecycleState::Rejected);
+    assert_eq!(ack_axis.reject_reason, MotionTargetRejectReason::UnauthorizedAxis);
+
+    // 5. Constrained target + expiry
+    let mut constrained = target;
+    constrained.command_id = 12;
+    constrained.replaces_command_id = 10;
+    constrained.lease_ms = 300;
+    let ack_c = guard.process(&constrained, 1300, true, true);
+    assert_eq!(ack_c.state, MotionTargetLifecycleState::Constrained);
+    let exp = guard.tick(1600).unwrap();
+    assert_eq!(exp.state, MotionTargetLifecycleState::Expired);
+    assert_eq!(exp.command_id, 12);
 }

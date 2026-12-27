@@ -5,3 +5,4 @@ pub mod wire;
 pub mod supervision;
 pub mod handshake;
 pub mod measurement;
+pub mod motion_target;
