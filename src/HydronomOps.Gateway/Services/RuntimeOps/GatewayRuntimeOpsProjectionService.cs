@@ -51,6 +51,10 @@ public sealed class GatewayRuntimeOpsProjectionService : IGatewayRuntimeOpsProje
 
             HasSensorState = sensorState is not null,
             SensorHealthy = sensorState?.IsHealthy ?? false,
+            SensorSimulated = sensorState?.IsSimulated,
+            SensorReplay = sensorState?.IsReplay,
+            SensorProvenance = sensorState?.Provenance,
+            SensorTemporalEvidence = sensorState?.TemporalEvidence,
             SensorName = sensorState?.SensorName,
             SensorType = sensorState?.SensorType,
 

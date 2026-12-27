@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Hydronom.Core.Domain;
 using Hydronom.Core.Fusion.Estimation;
 using Hydronom.Core.Fusion.Models;
@@ -225,6 +226,22 @@ Require(summary1.LastStateDecision == StateUpdateDecision.Accepted.ToString(), "
 Require(summary1.LastStateAccepted, "Summary #1 last accepted true olmalı.");
 Require(summary1.AcceptedStateUpdateCount == 1, "Summary #1 accepted count 1 olmalı.");
 Require(summary1.RejectedStateUpdateCount == 0, "Summary #1 rejected count 0 olmalı.");
+Require(summary1.SchemaVersion == TelemetryBridge.CurrentSummarySchemaVersion, "Summary #1 schemaVersion v2 olmalı.");
+Require(summary1.AnySensorSimulated == true && summary1.AllSensorsSimulated == true && summary1.AnySensorReplay == false,
+    "Summary #1 simülasyon/replay provenance bayraklarını doğru taşımalı.");
+Require(summary1.StateTimestampUtc == truth.TimestampUtc, "Summary #1 stateTimestampUtc truth zamanını korumalı.");
+Require(summary1.TemporalEvidence is { } te1 &&
+    te1.Domain == "SimulationTruth" &&
+    te1.CohortEndUtc == truth.TimestampUtc &&
+    te1.HorizontalPosition.Mode == "Measured" &&
+    te1.HorizontalPosition.Observation is { SensorId: "gps0", TruthTraceId: "telemetry-pipeline-smoke-truth" } &&
+    te1.Yaw.Mode == "Measured" &&
+    te1.Yaw.Observation is { SensorId: "imu0", TruthTraceId: "telemetry-pipeline-smoke-truth" } &&
+    te1.AngularVelocity.Mode == "Measured" &&
+    te1.VerticalVelocity.Mode == "Unavailable" &&
+    te1.VerticalVelocity.Observation is null &&
+    te1.VerticalVelocity.PreviousObservation is null,
+    "Summary #1 tüm 8 FusionTemporalEvidence bileşenini ve gözlem kimliklerini kayıpsız taşımalı.");
 
 var truth2 = truth with
 {
@@ -301,6 +318,84 @@ Require(Math.Abs(summary2.StateYawDeg - truth2.Orientation.YawDeg) < 0.001, "Sum
 Require(summary2.AcceptedStateUpdateCount == 2, "Summary #2 accepted count 2 olmalı.");
 Require(summary2.RejectedStateUpdateCount == 0, "Summary #2 rejected count 0 olmalı.");
 
+// Verify TcpRuntimeTelemetryPublisher payload parity with TelemetryBridge (HYD-F01-02)
+var publishedJson = JsonSerializer.Serialize(TcpRuntimeTelemetryPublisher.BuildPayload(summary2));
+using (var doc = JsonDocument.Parse(publishedJson))
+{
+    var root = doc.RootElement;
+    Require(root.GetProperty("schemaVersion").GetInt32() == TelemetryBridge.CurrentSummarySchemaVersion,
+        "TCP payload schemaVersion v2 olmalı.");
+    Require(root.GetProperty("anySensorSimulated").GetBoolean() &&
+            root.GetProperty("allSensorsSimulated").GetBoolean() &&
+            !root.GetProperty("anySensorReplay").GetBoolean(),
+        "TCP payload simülasyon/replay provenance bayraklarını korumalı.");
+    Require(root.GetProperty("capabilityCount").GetInt32() == summary2.CapabilityCount &&
+            root.GetProperty("hasGlobalPositionCapability").GetBoolean() == summary2.HasGlobalPositionCapability &&
+            root.GetProperty("hasAttitudeCapability").GetBoolean() == summary2.HasAttitudeCapability,
+        "TCP payload capability alanlarını düşürmeden taşımalı.");
+    var teJson = root.GetProperty("temporalEvidence");
+    Require(teJson.GetProperty("domain").GetString() == "SimulationTruth" &&
+            teJson.GetProperty("horizontalPosition").GetProperty("observation").GetProperty("truthTraceId").GetString() == truth2.TraceId &&
+            teJson.GetProperty("yaw").GetProperty("observation").GetProperty("sensorId").GetString() == "imu0" &&
+            teJson.GetProperty("verticalVelocity").GetProperty("mode").GetString() == "Derived" &&
+            teJson.GetProperty("verticalVelocity").GetProperty("observation").GetProperty("truthTraceId").GetString() == truth2.TraceId &&
+            teJson.GetProperty("verticalVelocity").GetProperty("previousObservation").GetProperty("truthTraceId").GetString() == truth.TraceId,
+        "TCP payload FusionTemporalEvidence ve bileşen gözlemlerini kayıpsız serileştirmeli.");
+}
+
+// Verify derived VerticalVelocity (Observation + PreviousObservation) survives TelemetryBridge + TCP payload losslessly
+{
+    var depthTruthProvider = new PhysicsTruthProvider("DepthDerivedEvidenceTruth");
+    var depthBase = DateTime.UtcNow.AddMilliseconds(-400);
+    depthTruthProvider.Publish(truth with { TimestampUtc = depthBase, Position = new Vec3(10, 2, -1.0), TraceId = "depth-derived-1" });
+
+    var depthRegistry = new SensorBackendRegistry()
+        .Register("sim_imu", _ => new Hydronom.Runtime.Sensors.Backends.Sim.SimImuSensor(truthProvider: depthTruthProvider))
+        .Register("sim_gps", _ => new Hydronom.Runtime.Sensors.Backends.Sim.SimGpsSensor(truthProvider: depthTruthProvider))
+        .Register("sim_depth", _ => new Hydronom.Runtime.Sensors.Backends.Sim.SimDepthSensor(truthProvider: depthTruthProvider));
+    var depthOpts = SensorRuntimeOptions.Default();
+    depthOpts.Mode = SensorRuntimeMode.CSharpPrimary;
+    depthOpts.EnableDefaultSimSensors = true;
+    depthOpts.EnableImu = true;
+    depthOpts.EnableGps = true;
+    depthOpts.EnableDepth = true;
+    var depthSensorRuntime = new SensorRuntimeBuilder(depthRegistry).Build(depthOpts);
+    var depthStore = new VehicleStateStore(vehicleId, StateAuthorityMode.CSharpPrimary);
+    var depthFusion = new FusionRuntimeHost(
+        new StateEstimatorRunner(new CapabilityDrivenStateEstimator()),
+        new StateUpdatePipeline(new StateAuthorityManager(policy), depthStore),
+        depthStore,
+        new StateTelemetryBridge());
+    var depthMemPub = new MemoryRuntimeTelemetryPublisher();
+    await using var depthPipeline = new RuntimeTelemetryPipeline(
+        depthSensorRuntime,
+        depthFusion,
+        depthStore,
+        new RuntimeTelemetryHost(new RuntimeOperationSnapshotBuilder("depth_derived_rt"), new TelemetryBridge(), depthMemPub),
+        vehicleId);
+
+    await depthPipeline.TickAsync();
+    depthTruthProvider.Publish(truth with { TimestampUtc = depthBase.AddMilliseconds(200), Position = new Vec3(10.2, 2.0, -1.4), TraceId = "depth-derived-2" });
+    await depthPipeline.TickAsync();
+
+    var depthSummary = depthMemPub.LastSummary.Sanitized();
+    Require(depthSummary.TemporalEvidence is { } dte &&
+        dte.VerticalVelocity.Mode == "Derived" &&
+        dte.VerticalVelocity.Observation is { SensorId: "depth0", TruthTraceId: "depth-derived-2" } dObs &&
+        dte.VerticalVelocity.PreviousObservation is { SensorId: "depth0", TruthTraceId: "depth-derived-1" } dPrev &&
+        dPrev.CaptureUtc < dObs.CaptureUtc &&
+        dte.OldestObservationUtc == dPrev.CaptureUtc,
+        "Derived VerticalVelocity Observation + PreviousObservation + OldestObservationUtc kayıpsız taşınmalı.");
+
+    var depthPayloadJson = JsonSerializer.Serialize(TcpRuntimeTelemetryPublisher.BuildPayload(depthSummary));
+    using var depthDoc = JsonDocument.Parse(depthPayloadJson);
+    var vzJson = depthDoc.RootElement.GetProperty("temporalEvidence").GetProperty("verticalVelocity");
+    Require(vzJson.GetProperty("mode").GetString() == "Derived" &&
+            vzJson.GetProperty("observation").GetProperty("truthTraceId").GetString() == "depth-derived-2" &&
+            vzJson.GetProperty("previousObservation").GetProperty("truthTraceId").GetString() == "depth-derived-1",
+        "TCP payload Derived bileşenin hem observation hem previousObservation kimliklerini kayıpsız taşımalı.");
+}
+
 await pipeline.StopAsync();
 
 Console.WriteLine("[7] Pipeline stopped");
@@ -308,6 +403,38 @@ Console.WriteLine($"Started : {pipeline.IsStarted}");
 Console.WriteLine();
 
 Require(!pipeline.IsStarted, "Pipeline StopAsync sonrası started false olmalı.");
+
+// [8] Pipeline constructor & cancellation boundary regressions (HYD-F01-01)
+foreach (Action invalidPipelineCtor in new Action[]
+{
+    () => _ = new RuntimeTelemetryPipeline(sensorRuntime, fusionHost, stateStore, telemetryHost, " ", "map", 2_000.0),
+    () => _ = new RuntimeTelemetryPipeline(sensorRuntime, fusionHost, stateStore, telemetryHost, vehicleId, " ", 2_000.0),
+    () => _ = new RuntimeTelemetryPipeline(sensorRuntime, fusionHost, stateStore, telemetryHost, vehicleId, "map", 0.0),
+    () => _ = new RuntimeTelemetryPipeline(sensorRuntime, fusionHost, stateStore, telemetryHost, vehicleId, "map", -100.0),
+    () => _ = new RuntimeTelemetryPipeline(sensorRuntime, fusionHost, stateStore, telemetryHost, vehicleId, "map", double.NaN),
+    () => _ = new RuntimeTelemetryPipeline(sensorRuntime, fusionHost, stateStore, telemetryHost, vehicleId, "map", 2_000.0, -1.0)
+})
+{
+    var rejected = false;
+    try { invalidPipelineCtor(); }
+    catch (ArgumentException) { rejected = true; }
+    Require(rejected, "RuntimeTelemetryPipeline geçersiz vehicleId/frameId/maxSampleAgeMs/maxInterSampleSkewMs argümanını reddetmeli.");
+}
+
+using (var canceledCts = new CancellationTokenSource())
+{
+    canceledCts.Cancel();
+    var threwCanceled = false;
+    try
+    {
+        await pipeline.StartAsync(canceledCts.Token);
+    }
+    catch (OperationCanceledException)
+    {
+        threwCanceled = true;
+    }
+    Require(threwCanceled && !pipeline.IsStarted, "İptal edilmiş token ile StartAsync OperationCanceledException fırlatmalı ve started false kalmalı.");
+}
 
 Console.ForegroundColor = ConsoleColor.Green;
 Console.WriteLine("PASS: RuntimeTelemetryPipeline gerçek CSharpSensorRuntime + CDSE + FusionRuntimeHost + RuntimeTelemetryHost + capability telemetry zincirini doğru çalıştırdı.");

@@ -1,17 +1,42 @@
+using Hydronom.Core.Fusion.Models;
 using Hydronom.Runtime.Diagnostics.Snapshots;
 
 namespace Hydronom.Runtime.Telemetry;
 
 /// <summary>
 /// Runtime içindeki sensor/fusion/state bilgisini Gateway ve Ops tüketimine hazır
-/// sade telemetry özetine dönüştürür.
+/// sade ve kayıpsız telemetry özetine dönüştürür.
 /// </summary>
 public sealed class TelemetryBridge
 {
+    public const int CurrentSummarySchemaVersion = 2;
+
     public RuntimeTelemetrySummary Project(RuntimeDiagnosticsSnapshot snapshot)
     {
         var safe = snapshot.Sanitized();
         var capabilities = safe.SensorCapabilities.Sanitized();
+        var sensors = safe.SensorHealth.Sensors;
+
+        bool? anySimulated = null;
+        bool? allSimulated = null;
+        bool? anyReplay = null;
+        if (sensors is { Count: > 0 })
+        {
+            anySimulated = sensors.Any(s => s.Simulated);
+            allSimulated = sensors.All(s => s.Simulated);
+            anyReplay = sensors.Any(s => s.Replay);
+        }
+
+        DateTime? stateTimestampUtc =
+            safe.StateTelemetry.StateTimestampUtc != default &&
+            safe.StateTelemetry.StateTimestampUtc.Kind == DateTimeKind.Utc
+                ? safe.StateTelemetry.StateTimestampUtc
+                : null;
+
+        RuntimeTelemetryTemporalEvidence? temporalEvidence =
+            safe.StateTelemetry.TemporalEvidence is { } evidence
+                ? RuntimeTelemetryTemporalEvidence.From(evidence)
+                : null;
 
         return new RuntimeTelemetrySummary(
             RuntimeId: safe.RuntimeId,
@@ -46,13 +71,96 @@ public sealed class TelemetryBridge
             AcceptedStateUpdateCount: safe.StateTelemetry.AcceptedUpdateCount,
             RejectedStateUpdateCount: safe.StateTelemetry.RejectedUpdateCount,
             Summary: safe.Summary
-        ).Sanitized();
+        )
+        {
+            SchemaVersion = CurrentSummarySchemaVersion,
+            AnySensorSimulated = anySimulated,
+            AllSensorsSimulated = allSimulated,
+            AnySensorReplay = anyReplay,
+            StateTimestampUtc = stateTimestampUtc,
+            TemporalEvidence = temporalEvidence
+        }.Sanitized();
     }
 }
 
 /// <summary>
+/// Tek bir ölçüm kaynağının kimlik ve orijinal yakalama zamanı (kayıpsız projeksiyon).
+/// </summary>
+public readonly record struct RuntimeTelemetryObservation(
+    string SampleId,
+    string SensorId,
+    string SourceId,
+    string DataKind,
+    DateTime CaptureUtc,
+    string? TruthTraceId
+)
+{
+    public static RuntimeTelemetryObservation From(FusionObservation observation) => new(
+        SampleId: observation.SampleId,
+        SensorId: observation.SensorId,
+        SourceId: observation.SourceId,
+        DataKind: observation.DataKind.ToString(),
+        CaptureUtc: observation.CaptureUtc,
+        TruthTraceId: string.IsNullOrWhiteSpace(observation.TruthTraceId) ? null : observation.TruthTraceId.Trim()
+    );
+}
+
+/// <summary>
+/// Füzyon bileşeninin modu ve dayandığı orijinal/önceki ölçüm kimlikleri.
+/// </summary>
+public readonly record struct RuntimeTelemetryComponentEvidence(
+    string Mode,
+    RuntimeTelemetryObservation? Observation,
+    RuntimeTelemetryObservation? PreviousObservation
+)
+{
+    public static RuntimeTelemetryComponentEvidence From(FusionComponentEvidence component) => new(
+        Mode: component.Mode.ToString(),
+        Observation: component.Observation is { } obs ? RuntimeTelemetryObservation.From(obs) : null,
+        PreviousObservation: component.PreviousObservation is { } prev ? RuntimeTelemetryObservation.From(prev) : null
+    );
+}
+
+/// <summary>
+/// FusionTemporalEvidence'in 8 bileşeniyle birlikte kayıpsız harici telemetri projeksiyonu.
+/// </summary>
+public readonly record struct RuntimeTelemetryTemporalEvidence(
+    string Domain,
+    DateTime EvaluatedUtc,
+    DateTime CohortStartUtc,
+    DateTime CohortEndUtc,
+    DateTime OldestObservationUtc,
+    RuntimeTelemetryComponentEvidence HorizontalPosition,
+    RuntimeTelemetryComponentEvidence VerticalPosition,
+    RuntimeTelemetryComponentEvidence Yaw,
+    RuntimeTelemetryComponentEvidence Roll,
+    RuntimeTelemetryComponentEvidence Pitch,
+    RuntimeTelemetryComponentEvidence HorizontalVelocity,
+    RuntimeTelemetryComponentEvidence VerticalVelocity,
+    RuntimeTelemetryComponentEvidence AngularVelocity
+)
+{
+    public static RuntimeTelemetryTemporalEvidence From(FusionTemporalEvidence evidence) => new(
+        Domain: evidence.Domain.ToString(),
+        EvaluatedUtc: evidence.EvaluatedUtc,
+        CohortStartUtc: evidence.CohortStartUtc,
+        CohortEndUtc: evidence.CohortEndUtc,
+        OldestObservationUtc: evidence.OldestObservationUtc,
+        HorizontalPosition: RuntimeTelemetryComponentEvidence.From(evidence.HorizontalPosition),
+        VerticalPosition: RuntimeTelemetryComponentEvidence.From(evidence.VerticalPosition),
+        Yaw: RuntimeTelemetryComponentEvidence.From(evidence.Yaw),
+        Roll: RuntimeTelemetryComponentEvidence.From(evidence.Roll),
+        Pitch: RuntimeTelemetryComponentEvidence.From(evidence.Pitch),
+        HorizontalVelocity: RuntimeTelemetryComponentEvidence.From(evidence.HorizontalVelocity),
+        VerticalVelocity: RuntimeTelemetryComponentEvidence.From(evidence.VerticalVelocity),
+        AngularVelocity: RuntimeTelemetryComponentEvidence.From(evidence.AngularVelocity)
+    );
+}
+
+/// <summary>
 /// Gateway/Ops tarafına taşınabilecek sade runtime telemetry özeti.
-/// Bu DTO bilinçli olarak düz ve JSON dostu tutulmuştur.
+/// Bu DTO bilinçli olarak düz ve JSON dostu tutulmuştur; SchemaVersion >= 2 ile
+/// sensör simülasyon/replay provenance ve tam FusionTemporalEvidence bilgisini taşır.
 /// </summary>
 public readonly record struct RuntimeTelemetrySummary(
     string RuntimeId,
@@ -89,6 +197,13 @@ public readonly record struct RuntimeTelemetrySummary(
     string Summary
 )
 {
+    public int SchemaVersion { get; init; }
+    public bool? AnySensorSimulated { get; init; }
+    public bool? AllSensorsSimulated { get; init; }
+    public bool? AnySensorReplay { get; init; }
+    public DateTime? StateTimestampUtc { get; init; }
+    public RuntimeTelemetryTemporalEvidence? TemporalEvidence { get; init; }
+
     public RuntimeTelemetrySummary Sanitized()
     {
         return new RuntimeTelemetrySummary(
@@ -126,7 +241,15 @@ public readonly record struct RuntimeTelemetrySummary(
             AcceptedStateUpdateCount: AcceptedStateUpdateCount < 0 ? 0 : AcceptedStateUpdateCount,
             RejectedStateUpdateCount: RejectedStateUpdateCount < 0 ? 0 : RejectedStateUpdateCount,
             Summary: string.IsNullOrWhiteSpace(Summary) ? "Runtime telemetry summary." : Summary.Trim()
-        );
+        )
+        {
+            SchemaVersion = SchemaVersion <= 0 ? 1 : SchemaVersion,
+            AnySensorSimulated = AnySensorSimulated,
+            AllSensorsSimulated = AllSensorsSimulated,
+            AnySensorReplay = AnySensorReplay,
+            StateTimestampUtc = StateTimestampUtc,
+            TemporalEvidence = TemporalEvidence
+        };
     }
 
     private static double Safe(double value)

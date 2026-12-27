@@ -28,16 +28,26 @@ public sealed class TcpRuntimeTelemetryPublisher : IRuntimeTelemetryPublisher
             return Task.CompletedTask;
         }
 
-        var safe = summary.Sanitized();
+        var payload = BuildPayload(summary);
 
         /*
-         * RuntimeTelemetrySummary record struct'ında Type alanı yok.
-         * Gateway RuntimeFrameParser mesajı type alanına göre route ettiği için
-         * yayın payload'ına bilinçli olarak type ekliyoruz.
+         * TcpJsonServer.BroadcastAsync(object) kendi içinde JSON serialize edip
+         * bağlı client'lara tek satır NDJSON olarak yazar.
          */
-        var payload = new
+        return _server.BroadcastAsync(payload);
+    }
+
+    /// <summary>
+    /// TelemetryBridge sözleşmesiyle birebir uyumlu, sürümlü ve kayıpsız NDJSON yükünü üretir.
+    /// </summary>
+    public static object BuildPayload(RuntimeTelemetrySummary summary)
+    {
+        var safe = summary.Sanitized();
+
+        return new
         {
             type = "RuntimeTelemetrySummary",
+            schemaVersion = safe.SchemaVersion,
 
             runtimeId = safe.RuntimeId,
             timestampUtc = safe.TimestampUtc,
@@ -47,6 +57,20 @@ public sealed class TcpRuntimeTelemetryPublisher : IRuntimeTelemetryPublisher
 
             sensorCount = safe.SensorCount,
             healthySensorCount = safe.HealthySensorCount,
+            anySensorSimulated = safe.AnySensorSimulated,
+            allSensorsSimulated = safe.AllSensorsSimulated,
+            anySensorReplay = safe.AnySensorReplay,
+
+            capabilityCount = safe.CapabilityCount,
+            availableCapabilityCount = safe.AvailableCapabilityCount,
+            degradedCapabilityCount = safe.DegradedCapabilityCount,
+            missingCapabilityCount = safe.MissingCapabilityCount,
+            hasGlobalPositionCapability = safe.HasGlobalPositionCapability,
+            hasLocalPositionCapability = safe.HasLocalPositionCapability,
+            hasAttitudeCapability = safe.HasAttitudeCapability,
+            hasDepthCapability = safe.HasDepthCapability,
+            hasObstacleDetectionCapability = safe.HasObstacleDetectionCapability,
+            capabilitySummary = safe.CapabilitySummary,
 
             fusionEngineName = safe.FusionEngineName,
             fusionProducedCandidate = safe.FusionProducedCandidate,
@@ -54,6 +78,7 @@ public sealed class TcpRuntimeTelemetryPublisher : IRuntimeTelemetryPublisher
 
             vehicleId = safe.VehicleId,
             hasState = safe.HasState,
+            stateTimestampUtc = safe.StateTimestampUtc,
             stateX = safe.StateX,
             stateY = safe.StateY,
             stateZ = safe.StateZ,
@@ -65,13 +90,43 @@ public sealed class TcpRuntimeTelemetryPublisher : IRuntimeTelemetryPublisher
             acceptedStateUpdateCount = safe.AcceptedStateUpdateCount,
             rejectedStateUpdateCount = safe.RejectedStateUpdateCount,
 
+            temporalEvidence = safe.TemporalEvidence is { } te ? ProjectTemporalEvidence(te) : null,
+
             summary = safe.Summary
         };
-
-        /*
-         * TcpJsonServer.BroadcastAsync(object) kendi içinde JSON serialize edip
-         * bağlı client'lara tek satır NDJSON olarak yazar.
-         */
-        return _server.BroadcastAsync(payload);
     }
+
+    private static object ProjectTemporalEvidence(RuntimeTelemetryTemporalEvidence te) => new
+    {
+        domain = te.Domain,
+        evaluatedUtc = te.EvaluatedUtc,
+        cohortStartUtc = te.CohortStartUtc,
+        cohortEndUtc = te.CohortEndUtc,
+        oldestObservationUtc = te.OldestObservationUtc,
+        horizontalPosition = ProjectComponent(te.HorizontalPosition),
+        verticalPosition = ProjectComponent(te.VerticalPosition),
+        yaw = ProjectComponent(te.Yaw),
+        roll = ProjectComponent(te.Roll),
+        pitch = ProjectComponent(te.Pitch),
+        horizontalVelocity = ProjectComponent(te.HorizontalVelocity),
+        verticalVelocity = ProjectComponent(te.VerticalVelocity),
+        angularVelocity = ProjectComponent(te.AngularVelocity)
+    };
+
+    private static object ProjectComponent(RuntimeTelemetryComponentEvidence component) => new
+    {
+        mode = component.Mode,
+        observation = component.Observation is { } obs ? ProjectObservation(obs) : null,
+        previousObservation = component.PreviousObservation is { } prev ? ProjectObservation(prev) : null
+    };
+
+    private static object ProjectObservation(RuntimeTelemetryObservation observation) => new
+    {
+        sampleId = observation.SampleId,
+        sensorId = observation.SensorId,
+        sourceId = observation.SourceId,
+        dataKind = observation.DataKind,
+        captureUtc = observation.CaptureUtc,
+        truthTraceId = observation.TruthTraceId
+    };
 }

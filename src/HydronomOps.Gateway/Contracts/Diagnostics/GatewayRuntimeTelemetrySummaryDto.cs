@@ -1,3 +1,5 @@
+using HydronomOps.Gateway.Contracts.Sensors;
+
 namespace HydronomOps.Gateway.Contracts.Diagnostics;
 
 /// <summary>
@@ -52,6 +54,14 @@ public sealed class GatewayRuntimeTelemetrySummaryDto
     public bool HasSensorState { get; set; }
 
     public bool SensorHealthy { get; set; }
+
+    public bool? SensorSimulated { get; set; }
+
+    public bool? SensorReplay { get; set; }
+
+    public string? SensorProvenance { get; set; }
+
+    public FusionTemporalEvidenceDto? SensorTemporalEvidence { get; set; }
 
     public string? SensorName { get; set; }
 

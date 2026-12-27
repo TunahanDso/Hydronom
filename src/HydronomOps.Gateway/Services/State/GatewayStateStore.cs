@@ -465,12 +465,15 @@ public sealed class GatewayStateStore : IGatewayStateStore
             Source = source.Source,
             Backend = source.Backend,
             IsSimulated = source.IsSimulated,
+            IsReplay = source.IsReplay,
+            Provenance = source.Provenance,
             IsEnabled = source.IsEnabled,
             IsHealthy = source.IsHealthy,
             ConfiguredRateHz = source.ConfiguredRateHz,
             EffectiveRateHz = source.EffectiveRateHz,
             LastSampleUtc = source.LastSampleUtc,
             LastError = source.LastError,
+            TemporalEvidence = source.TemporalEvidence is null ? null : CloneTemporalEvidence(source.TemporalEvidence),
             Metrics = source.Metrics is null
                 ? new Dictionary<string, double>()
                 : new Dictionary<string, double>(source.Metrics),
@@ -480,6 +483,40 @@ public sealed class GatewayStateStore : IGatewayStateStore
             Freshness = source.Freshness
         };
     }
+
+    private static FusionTemporalEvidenceDto CloneTemporalEvidence(FusionTemporalEvidenceDto source) => new()
+    {
+        Domain = source.Domain,
+        EvaluatedUtc = source.EvaluatedUtc,
+        CohortStartUtc = source.CohortStartUtc,
+        CohortEndUtc = source.CohortEndUtc,
+        OldestObservationUtc = source.OldestObservationUtc,
+        HorizontalPosition = CloneComponentEvidence(source.HorizontalPosition),
+        VerticalPosition = CloneComponentEvidence(source.VerticalPosition),
+        Yaw = CloneComponentEvidence(source.Yaw),
+        Roll = CloneComponentEvidence(source.Roll),
+        Pitch = CloneComponentEvidence(source.Pitch),
+        HorizontalVelocity = CloneComponentEvidence(source.HorizontalVelocity),
+        VerticalVelocity = CloneComponentEvidence(source.VerticalVelocity),
+        AngularVelocity = CloneComponentEvidence(source.AngularVelocity)
+    };
+
+    private static FusionComponentEvidenceDto CloneComponentEvidence(FusionComponentEvidenceDto source) => new()
+    {
+        Mode = source.Mode,
+        Observation = source.Observation is null ? null : CloneObservation(source.Observation),
+        PreviousObservation = source.PreviousObservation is null ? null : CloneObservation(source.PreviousObservation)
+    };
+
+    private static FusionObservationDto CloneObservation(FusionObservationDto source) => new()
+    {
+        SampleId = source.SampleId,
+        SensorId = source.SensorId,
+        SourceId = source.SourceId,
+        DataKind = source.DataKind,
+        CaptureUtc = source.CaptureUtc,
+        TruthTraceId = source.TruthTraceId
+    };
 
     private static ActuatorStateDto CloneActuatorState(ActuatorStateDto source)
     {
