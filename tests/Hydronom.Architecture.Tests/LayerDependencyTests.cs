@@ -19,6 +19,7 @@ public sealed class LayerDependencyTests
         {
             ["Hydronom.Core"] = Array.Empty<string>(),
             ["Hydronom.Contracts"] = Array.Empty<string>(),
+            ["Hydronom.Data"] = new[] { "Hydronom.Contracts", "Hydronom.Core" },
             ["Hydronom.Simulation"] = new[] { "Hydronom.Core" },
             ["Hydronom.AI"] = new[] { "Hydronom.Core" },
             ["Hydronom.Runtime"] = new[] { "Hydronom.AI", "Hydronom.Core", "Hydronom.Simulation" },
