@@ -20,6 +20,23 @@ var app = builder.Build();
 
 GatewayHostSetup.ConfigurePipeline(app);
 
+if (string.Equals(Environment.GetEnvironmentVariable("HYDRONOM_STOP_ON_STDIN_EOF"), "1", StringComparison.Ordinal))
+{
+    _ = Task.Run(async () =>
+    {
+        try
+        {
+            var buf = new char[16];
+            while (await Console.In.ReadAsync(buf, 0, buf.Length) > 0) { }
+        }
+        catch
+        {
+            // Pipe closed -> request graceful shutdown
+        }
+        app.Lifetime.StopApplication();
+    });
+}
+
 app.Run();
 
 /// <summary>

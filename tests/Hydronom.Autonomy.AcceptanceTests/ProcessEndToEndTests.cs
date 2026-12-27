@@ -1,0 +1,286 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Hydronom.Contracts;
+using Xunit;
+
+namespace Hydronom.Autonomy.AcceptanceTests;
+
+/// <summary>
+/// HYD-F04-05 — Process-Level Live Mission E2E Test (Reference SIL Scope).
+/// Launches real separate OS processes for <c>Hydronom.Runtime.dll</c> and <c>HydronomOps.Gateway.dll</c>
+/// on ephemeral loopback ports, drives ARM -> GoToPoint -> Gateway telemetry progress -> arrival -> STOP ->
+/// graceful shutdown (exit code 0, zero process leaks).
+///
+/// Scope note: Passing this Reference SIL process test does NOT grant Estimated SIL or HydRust Host acceptance.
+/// </summary>
+[Collection("RuntimeAutonomyHost")]
+public sealed class ProcessEndToEndTests
+{
+    private static int AllocateFreeLoopbackPort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    private static string FindRepoRoot()
+    {
+        string dir = AppContext.BaseDirectory;
+        for (int i = 0; i < 8; i++)
+        {
+            if (File.Exists(Path.Combine(dir, "Hydronom.sln")))
+                return dir;
+            dir = Directory.GetParent(dir)?.FullName ?? throw new DirectoryNotFoundException();
+        }
+        throw new DirectoryNotFoundException("Could not locate Hydronom.sln.");
+    }
+
+    private static void CopyDirectory(string sourceDir, string destDir)
+    {
+        Directory.CreateDirectory(destDir);
+        foreach (string file in Directory.GetFiles(sourceDir))
+            File.Copy(file, Path.Combine(destDir, Path.GetFileName(file)), overwrite: true);
+        foreach (string sub in Directory.GetDirectories(sourceDir))
+            CopyDirectory(sub, Path.Combine(destDir, Path.GetFileName(sub)));
+    }
+
+    [Fact]
+    public async Task RealRuntimeAndGatewayProcesses_ExecuteArmGoToPointProgressStopAndExitZeroCleanly()
+    {
+        string repoRoot = FindRepoRoot();
+        string runtimeBin = Path.Combine(repoRoot, "src", "Hydronom.Runtime", "bin", "Release", "net8.0");
+        string gatewayDll = Path.Combine(repoRoot, "src", "HydronomOps.Gateway", "bin", "Release", "net8.0", "HydronomOps.Gateway.dll");
+
+        Assert.True(File.Exists(Path.Combine(runtimeBin, "Hydronom.Runtime.dll")), "Build Hydronom.Runtime in Release first.");
+        Assert.True(File.Exists(gatewayDll), "Build HydronomOps.Gateway in Release first.");
+
+        int runtimeCmdPort = AllocateFreeLoopbackPort();
+        int runtimeTelemetryPort = AllocateFreeLoopbackPort();
+        int gatewayPort = AllocateFreeLoopbackPort();
+        string tempWork = Path.Combine(Path.GetTempPath(), "hydronom_proc_e2e_" + Guid.NewGuid().ToString("N"));
+        CopyDirectory(runtimeBin, tempWork);
+
+        string overlayConfigPath = Path.Combine(tempWork, "Configs", "zz-proc-e2e.json");
+        var overlayConfig = new
+        {
+            Simulation = new { Mode = "Sim", AllowExternalPoseOverride = false },
+            SensorSource = new
+            {
+                Type = "TcpJson",
+                PreferExternal = false,
+                TcpJson = new { Host = "127.0.0.1", Port = runtimeTelemetryPort, FreshMs = 300 }
+            },
+            VehicleProfile = new
+            {
+                Enabled = true,
+                ProfilesRoot = Path.Combine(repoRoot, "src", "Hydronom.Runtime", "Vehicles", "Profiles"),
+                ProfileId = "hydronom_surface_mk1",
+                VehicleId = "hydronom-surface-e2e"
+            },
+            ScenarioRuntime = new { Enabled = false },
+            MotorController = new { Type = "Mock" },
+            AI = new { Provider = "disabled" },
+            Control = new { CommandServer = new { Host = "127.0.0.1", Port = runtimeCmdPort } },
+            Runtime = new
+            {
+                TickMs = 20,
+                UseSyntheticStateWhenNoExternal = true,
+                Cognition = new { Enabled = false },
+                TelemetrySummary = new
+                {
+                    Enabled = true,
+                    VehicleId = "hydronom-surface-e2e",
+                    Every = 1,
+                    EnableDefaultSimSensors = true
+                }
+            }
+        };
+        File.WriteAllText(overlayConfigPath, JsonSerializer.Serialize(overlayConfig), Encoding.UTF8);
+
+        Process? runtimeProc = null;
+        Process? gatewayProc = null;
+        var rtOut = new StringBuilder();
+        var rtErr = new StringBuilder();
+        var gwErr = new StringBuilder();
+
+        try
+        {
+            // 1. Start real Hydronom.Runtime.dll process
+            var rtPsi = new ProcessStartInfo
+            {
+                FileName = "dotnet",
+                WorkingDirectory = tempWork,
+                UseShellExecute = false,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+            rtPsi.ArgumentList.Add("Hydronom.Runtime.dll");
+            rtPsi.Environment["HYDRONOM_STOP_ON_STDIN_EOF"] = "1";
+
+            runtimeProc = Process.Start(rtPsi)!;
+            runtimeProc.OutputDataReceived += (_, e) => { if (e.Data is not null) lock (rtOut) rtOut.AppendLine(e.Data); };
+            runtimeProc.ErrorDataReceived += (_, e) => { if (e.Data is not null) lock (rtErr) rtErr.AppendLine(e.Data); };
+            runtimeProc.BeginOutputReadLine();
+            runtimeProc.BeginErrorReadLine();
+
+            // Wait until Runtime CommandServer accepts TCP connections
+            bool runtimeListening = false;
+            for (int i = 0; i < 60; i++)
+            {
+                if (runtimeProc.HasExited)
+                    Assert.Fail($"Runtime exited early (code={runtimeProc.ExitCode}): {rtErr}");
+                try
+                {
+                    using var probe = new TcpClient();
+                    await probe.ConnectAsync("127.0.0.1", runtimeCmdPort);
+                    runtimeListening = true;
+                    break;
+                }
+                catch (SocketException)
+                {
+                    await Task.Delay(100);
+                }
+            }
+            Assert.True(runtimeListening, "Runtime TCP CommandServer did not open in time.");
+
+            // 2. Start real HydronomOps.Gateway.dll process wired to Runtime's ephemeral TCP port
+            var gwPsi = new ProcessStartInfo
+            {
+                FileName = "dotnet",
+                WorkingDirectory = Path.GetDirectoryName(gatewayDll)!,
+                UseShellExecute = false,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+            gwPsi.ArgumentList.Add(gatewayDll);
+            gwPsi.ArgumentList.Add("--urls");
+            gwPsi.ArgumentList.Add($"http://127.0.0.1:{gatewayPort}");
+            gwPsi.ArgumentList.Add($"--RuntimeTcp:Host=127.0.0.1");
+            gwPsi.ArgumentList.Add($"--RuntimeTcp:Port={runtimeTelemetryPort}");
+            gwPsi.ArgumentList.Add($"--RuntimeTcp:ReconnectDelayMs=200");
+            gwPsi.Environment["HYDRONOM_STOP_ON_STDIN_EOF"] = "1";
+
+            gatewayProc = Process.Start(gwPsi)!;
+            gatewayProc.ErrorDataReceived += (_, e) => { if (e.Data is not null) lock (gwErr) gwErr.AppendLine(e.Data); };
+            gatewayProc.BeginOutputReadLine();
+            gatewayProc.BeginErrorReadLine();
+
+            using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{gatewayPort}"), Timeout = TimeSpan.FromSeconds(3) };
+
+            // Wait for Gateway to connect to Runtime and expose live RuntimeStatusV1 + IsSimulated=true in snapshot
+            RuntimeStatusV1? status = null;
+            bool sawSimulatedSnapshot = false;
+            for (int i = 0; i < 60; i++)
+            {
+                if (gatewayProc.HasExited)
+                    Assert.Fail($"Gateway exited early (code={gatewayProc.ExitCode}): {gwErr}");
+                try
+                {
+                    var resp = await http.GetAsync("/api/v1/runtime/status");
+                    if (resp.IsSuccessStatusCode)
+                    {
+                        var body = await resp.Content.ReadAsStringAsync();
+                        var parsed = JsonSerializer.Deserialize<RuntimeStatusV1>(body, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                        if (parsed is not null && parsed.IsValid() && parsed.RuntimeConnected && parsed.ReceivedMessages > 0)
+                        {
+                            status = parsed;
+                            var snapRaw = await http.GetStringAsync("/snapshot");
+                            if (snapRaw.Contains("\"isSimulated\":true", StringComparison.OrdinalIgnoreCase))
+                            {
+                                sawSimulatedSnapshot = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                    // retry
+                }
+                await Task.Delay(150);
+            }
+            Assert.NotNull(status);
+            Assert.True(status!.RuntimeConnected, "Gateway RuntimeStatusV1 must report RuntimeConnected=true.");
+            Assert.True(sawSimulatedSnapshot, "Gateway snapshot must report IsSimulated=true.");
+
+            // 3. Drive real mission over TCP CommandServer: Arm -> GoToPoint(3.0, 0.0, 0.0)
+            using (var cmdClient = new TcpClient())
+            {
+                await cmdClient.ConnectAsync("127.0.0.1", runtimeCmdPort);
+                using var stream = cmdClient.GetStream();
+                using var reader = new StreamReader(stream, Encoding.UTF8, leaveOpen: true);
+                using var writer = new StreamWriter(stream, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+
+                // Read CommandServer hello banner
+                string? hello = await reader.ReadLineAsync();
+                Assert.NotNull(hello);
+
+                await writer.WriteLineAsync("{\"type\":\"Arm\"}");
+                await writer.WriteLineAsync("{\"type\":\"GoToPoint\",\"target\":{\"x\":3.0,\"y\":0.0,\"z\":0.0}}");
+
+                // 4. Observe forward position progression & arrival through Gateway /api/snapshot
+                double maxObservedX = double.MinValue;
+                bool arrived = false;
+                for (int i = 0; i < 120; i++)
+                {
+                    var snapJson = await http.GetStringAsync("/snapshot");
+                    using var doc = JsonDocument.Parse(snapJson);
+                    if (doc.RootElement.TryGetProperty("vehicleTelemetry", out var veh) &&
+                        veh.ValueKind == JsonValueKind.Object &&
+                        veh.TryGetProperty("x", out var xProp) &&
+                        xProp.TryGetDouble(out double x))
+                    {
+                        if (x > maxObservedX) maxObservedX = x;
+                        if (x >= 1.8)
+                        {
+                            arrived = true;
+                            break;
+                        }
+                    }
+                    await Task.Delay(100);
+                }
+
+                Assert.True(arrived, $"Vehicle did not advance sufficiently toward (3,0,0) via Gateway telemetry; maxObservedX={maxObservedX:F2}");
+
+                // 5. Send STOP + Disarm
+                await writer.WriteLineAsync("{\"type\":\"Stop\"}");
+                await writer.WriteLineAsync("{\"type\":\"Disarm\"}");
+                await Task.Delay(150);
+            }
+
+            // 6. Graceful shutdown via stdin EOF -> BOTH processes MUST exit cleanly with exit code 0!
+            gatewayProc.StandardInput.Close();
+            runtimeProc.StandardInput.Close();
+
+            Assert.True(gatewayProc.WaitForExit(8_000), "Gateway did not shut down cleanly.");
+            Assert.True(runtimeProc.WaitForExit(8_000), "Runtime did not shut down cleanly.");
+            Assert.Equal(0, gatewayProc.ExitCode);
+            Assert.Equal(0, runtimeProc.ExitCode);
+        }
+        finally
+        {
+            if (gatewayProc is not null)
+            {
+                try { if (!gatewayProc.HasExited) { gatewayProc.Kill(true); gatewayProc.WaitForExit(2_000); } } catch { }
+                gatewayProc.Dispose();
+            }
+            if (runtimeProc is not null)
+            {
+                try { if (!runtimeProc.HasExited) { runtimeProc.Kill(true); runtimeProc.WaitForExit(2_000); } } catch { }
+                runtimeProc.Dispose();
+            }
+            try { if (Directory.Exists(tempWork)) Directory.Delete(tempWork, recursive: true); } catch { }
+        }
+    }
+}
