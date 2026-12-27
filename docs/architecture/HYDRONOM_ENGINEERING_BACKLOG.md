@@ -152,7 +152,7 @@
 - **Bağımlılıklar:** `HYD-F02-02`
 - **Tamamlanma Tanımı:** Çerçeve ağacı testleri yeşil, birim ve eksen kuralları belgelenmiş.
 
-### `HYD-F03-03` — `Hydronom.Contracts` Sürümlü Telemetri ve Komut Sözleşmeleri (v2)
+### `HYD-F03-03` — `Hydronom.Contracts` Sürümlü Telemetri ve Komut Sözleşmeleri (v1) *(✅ Tamamlandı)*
 - **Başlık:** Studio Ops, Web Ops ve Gateway için paylaşılan sürümlü veri sözleşmelerinin tanımlanması
 - **Amaç:** Şu an yalnızca `RuntimeStatusV1` barındıran `Hydronom.Contracts` projesini araç hareketi, sensör/füzyon bileşen kanıtı, aktüatör tahsisi, görev/dünya özeti, alarm/olay ve komut/ACK yaşam döngüsü için sürümlü (`SchemaVersion`, `Domain`, `VehicleId`, `ObservedUtc`, `IsValid()`) sözleşmelerle genişletmek (`M02.01`, `M02.03`, Phase 4 gereği).
 - **Etkilenen Modüller:** `src/Hydronom.Contracts/` (`RuntimeStatusV1.cs` korunur; yeni `TelemetryEnvelopeV1.cs`, `VehicleMotionV1.cs`, `SensorFusionSummaryV1.cs`, `ActuatorStatusV1.cs`, `MissionWorldSummaryV1.cs`, `OperatorCommandV1.cs`, `CommandAckV1.cs`, `DomainProvenanceV1.cs`), `tests/Hydronom.Core.Tests/`.
