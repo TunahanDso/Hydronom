@@ -1,3 +1,4 @@
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Text;
 using Microsoft.Extensions.Options;
@@ -14,7 +15,7 @@ public sealed class RuntimeTcpClientService : IAsyncDisposable
     private readonly ILogger<RuntimeTcpClientService> _logger;
 
     private TcpClient? _client;
-    private NetworkStream? _stream;
+    private Stream? _stream;
 
     // Gelen byte'larÄ± burada biriktiriyoruz.
     private readonly byte[] _readBuffer = new byte[8192];
@@ -46,6 +47,7 @@ public sealed class RuntimeTcpClientService : IAsyncDisposable
             return;
         }
 
+        _options.ValidateTransportSecurity();
         await DisconnectAsync(cancellationToken);
 
         var client = new TcpClient
@@ -69,12 +71,24 @@ public sealed class RuntimeTcpClientService : IAsyncDisposable
 
             await client.ConnectAsync(_options.Host, _options.Port, timeoutCts.Token);
 
-            var stream = client.GetStream();
-            stream.ReadTimeout = Timeout.Infinite;
-            stream.WriteTimeout = Timeout.Infinite;
+            Stream activeStream = client.GetStream();
+            activeStream.ReadTimeout = Timeout.Infinite;
+            activeStream.WriteTimeout = Timeout.Infinite;
+
+            if (_options.UseTls)
+            {
+                var ssl = new SslStream(activeStream, leaveInnerStreamOpen: false);
+                await ssl.AuthenticateAsClientAsync(
+                    new SslClientAuthenticationOptions
+                    {
+                        TargetHost = string.IsNullOrWhiteSpace(_options.TlsTargetHost) ? _options.Host : _options.TlsTargetHost
+                    },
+                    timeoutCts.Token);
+                activeStream = ssl;
+            }
 
             _client = client;
-            _stream = stream;
+            _stream = activeStream;
             _lineBuffer.Clear();
 
             _logger.LogInformation(
