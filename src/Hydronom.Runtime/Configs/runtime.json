@@ -28,7 +28,7 @@
       "EnableCamera": false,
       "StateAuthority": {
         "MaxStateAgeMs": 2000,
-        "MinConfidence": 0.5,
+        "MinConfidence": 0.45,
         "MaxTeleportDistanceMeters": 50,
         "MaxPlausibleSpeedMps": 50,
         "MaxPlausibleYawRateDegSec": 360,

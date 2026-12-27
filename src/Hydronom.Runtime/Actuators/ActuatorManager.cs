@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Hydronom.Core.Domain;
 using Hydronom.Core.Interfaces;
+using Hydronom.Core.Time;
 
 namespace Hydronom.Runtime.Actuators
 {
@@ -31,6 +32,7 @@ namespace Hydronom.Runtime.Actuators
     {
         private readonly List<Thruster> _thrusters = new();
         private readonly IMotorController? _motorController;
+        private readonly ITimeSource _timeSource;
 
         private readonly object _stateLock = new();
         private volatile bool _disposed;
@@ -50,7 +52,7 @@ namespace Hydronom.Runtime.Actuators
         private long _lastApplyTicks;
         private int _watchdogNeutralized;
 
-        private const double SolverLambda = 0.02;
+        private const double SolverLambda = 1e-5;
         private const int WatchdogTimeoutMs = 250;
         private const int WatchdogTickMs = 10;
 
@@ -120,14 +122,16 @@ namespace Hydronom.Runtime.Actuators
 
         public ActuatorManager(
             IEnumerable<ThrusterDesc>? thrusterDescs = null,
-            IMotorController? motorController = null)
+            IMotorController? motorController = null,
+            ITimeSource? timeSource = null)
         {
             _motorController = motorController;
+            _timeSource = timeSource ?? SystemTimeSource.Shared;
 
             if (thrusterDescs != null)
             {
                 foreach (var t in thrusterDescs)
-                    _thrusters.Add(new Thruster(t));
+                    _thrusters.Add(new Thruster(t, MaxThrustN));
             }
 
             if (_thrusters.Count == 0)
@@ -211,10 +215,10 @@ namespace Hydronom.Runtime.Actuators
             {
                 Interlocked.Exchange(ref _lastApplyTicks, Stopwatch.GetTimestamp());
                 _watchdogNeutralized = 0;
-                DateTime now = DateTime.UtcNow;
+                DateTime now = _timeSource.UtcNow;
                 double dt = ComputeThrusterSlewDt(now);
 
-                bool hadSaturation = false;
+                bool hadSaturation = solve.HadSolverSaturation;
                 double saturationSum = 0.0;
                 int activeThrusterCount = 0;
                 int reverseClampCount = 0;
@@ -393,7 +397,7 @@ namespace Hydronom.Runtime.Actuators
             EnqueueLog("[ActuatorManager] SIM thruster layout:");
 
             foreach (var t in _thrusters.OrderBy(t => t.Channel))
-                EnqueueLog($"  {t.Id}@ch{t.Channel}: Pos={Fmt(t.Position)} Dir={Fmt(t.ForceDir)} CanReverse={t.CanReverse}");
+                EnqueueLog($"  {t.Id}@ch{t.Channel}: Pos={Fmt(t.Position)} Dir={Fmt(t.ForceDir)} CanReverse={t.CanReverse} MaxFwd={t.MaxForwardThrustN:F2}N MaxRev={t.MaxReverseThrustN:F2}N");
 
             EnqueueLog($"[ActuatorManager] SIM modda {_thrusters.Count} thruster oluşturuldu.");
         }

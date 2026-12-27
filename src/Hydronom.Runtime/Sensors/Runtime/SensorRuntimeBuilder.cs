@@ -1,5 +1,6 @@
 using Hydronom.Core.Sensors.Common.Abstractions;
 using Hydronom.Core.Sensors.Common.Models;
+using Hydronom.Core.Time;
 using Hydronom.Runtime.Sensors.Backends.Common;
 
 namespace Hydronom.Runtime.Sensors.Runtime;
@@ -32,13 +33,13 @@ public sealed class SensorRuntimeBuilder
     /// <summary>
     /// Options'a göre ana runtime'ı kurar.
     /// </summary>
-    public ISensorRuntime Build(SensorRuntimeOptions? options = null)
+    public ISensorRuntime Build(SensorRuntimeOptions? options = null, ITimeSource? timeSource = null)
     {
         var safeOptions = options ?? SensorRuntimeOptions.Default();
 
         return safeOptions.Mode switch
         {
-            SensorRuntimeMode.CSharpPrimary => BuildCSharpPrimary(safeOptions),
+            SensorRuntimeMode.CSharpPrimary => BuildCSharpPrimary(safeOptions, timeSource),
             SensorRuntimeMode.Disabled => BuildDisabled(),
             _ => throw new NotSupportedException($"Sensor runtime mode {safeOptions.Mode} is not implemented.")
         };
@@ -51,11 +52,11 @@ public sealed class SensorRuntimeBuilder
     /// Şimdilik anahtarları options üzerindeki EnableDefaultSimSensors / EnableImu / EnableGps / EnableLidar
     /// bayraklarından çözüyoruz.
     /// </summary>
-    public CSharpSensorRuntime BuildCSharpPrimary(SensorRuntimeOptions options)
+    public CSharpSensorRuntime BuildCSharpPrimary(SensorRuntimeOptions options, ITimeSource? timeSource = null)
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        var runtime = new CSharpSensorRuntime(options);
+        var runtime = new CSharpSensorRuntime(options, timeSource);
 
         foreach (var backendKey in ResolveBackendKeys(options))
         {

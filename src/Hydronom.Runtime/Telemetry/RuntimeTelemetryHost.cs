@@ -19,15 +19,18 @@ public sealed class RuntimeTelemetryHost
     private readonly RuntimeOperationSnapshotBuilder _snapshotBuilder;
     private readonly TelemetryBridge _telemetryBridge;
     private readonly IRuntimeTelemetryPublisher _publisher;
+    private readonly string? _activeProfileId;
 
     public RuntimeTelemetryHost(
         RuntimeOperationSnapshotBuilder snapshotBuilder,
         TelemetryBridge telemetryBridge,
-        IRuntimeTelemetryPublisher publisher)
+        IRuntimeTelemetryPublisher publisher,
+        string? activeProfileId = null)
     {
         _snapshotBuilder = snapshotBuilder ?? throw new ArgumentNullException(nameof(snapshotBuilder));
         _telemetryBridge = telemetryBridge ?? throw new ArgumentNullException(nameof(telemetryBridge));
         _publisher = publisher ?? throw new ArgumentNullException(nameof(publisher));
+        _activeProfileId = string.IsNullOrWhiteSpace(activeProfileId) ? null : activeProfileId.Trim();
     }
 
     public RuntimeTelemetrySummary LastSummary { get; private set; }
@@ -60,9 +63,10 @@ public sealed class RuntimeTelemetryHost
                 sensorCapabilities: sensorCapabilities ?? RuntimeSensorCapabilitySnapshot.Empty)
             .Sanitized();
 
-        var summary = _telemetryBridge
-            .Project(snapshot)
-            .Sanitized();
+        var summary = (_telemetryBridge.Project(snapshot) with
+        {
+            ActiveProfileId = _activeProfileId
+        }).Sanitized();
 
         await _publisher.PublishAsync(summary, cancellationToken).ConfigureAwait(false);
 

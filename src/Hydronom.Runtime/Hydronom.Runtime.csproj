@@ -29,9 +29,12 @@
 		</Content>
 	</ItemGroup>
 
-	<!-- ÖNEMLİ: Configs altındaki TÜM .json dosyalarını çıktı klasörüne kopyala -->
+	<!-- ÖNEMLİ: Configs ve Vehicles/Profiles altındaki TÜM .json dosyalarını çıktı klasörüne kopyala -->
 	<ItemGroup>
 		<None Include="Configs\**\*.json">
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+		<None Include="Vehicles\Profiles\**\*.json">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>
 	</ItemGroup>

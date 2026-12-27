@@ -16,7 +16,9 @@ namespace Hydronom.Runtime.Actuators
         Vec3 Position,
         Vec3 ForceDir,
         bool Reversed = false,
-        bool CanReverse = false
+        bool CanReverse = false,
+        double? MaxForwardThrustN = null,
+        double? MaxReverseThrustN = null
     );
 
     /// <summary>
@@ -47,6 +49,51 @@ namespace Hydronom.Runtime.Actuators
         public bool CanReverse { get; }
 
         /// <summary>
+        /// İtici ileri (+1.0 normalize komut) maksimum itki sınırı [N].
+        /// </summary>
+        public double MaxForwardThrustN { get; }
+
+        /// <summary>
+        /// İtici geri (-1.0 normalize komut) maksimum itki sınırı [N].
+        /// CanReverse=false iken kesin 0.0'dır.
+        /// </summary>
+        public double MaxReverseThrustN { get; }
+
+        /// <summary>
+        /// Verilen normalize komutun üreteceği gerçek fiziksel itki kuvvetini [N] hesaplar.
+        /// </summary>
+        public double ComputeThrustN(double normalizedCommand)
+        {
+            if (!double.IsFinite(normalizedCommand))
+                return 0.0;
+
+            double clamped = CanReverse
+                ? Math.Clamp(normalizedCommand, -1.0, 1.0)
+                : Math.Clamp(normalizedCommand, 0.0, 1.0);
+
+            return clamped >= 0.0
+                ? clamped * MaxForwardThrustN
+                : clamped * MaxReverseThrustN;
+        }
+
+        /// <summary>
+        /// Fiziksel itki [N] değerini normalize komuta dönüştürür (sınır öncesi).
+        /// </summary>
+        public double ThrustToNormalized(double thrustN)
+        {
+            if (!double.IsFinite(thrustN))
+                return 0.0;
+
+            if (thrustN >= 0.0)
+                return thrustN / MaxForwardThrustN;
+
+            if (!CanReverse || MaxReverseThrustN <= 1e-12)
+                return 0.0;
+
+            return thrustN / MaxReverseThrustN;
+        }
+
+        /// <summary>
         /// Normalize Ã§Ä±kÄ±ÅŸ komutu.
         /// CanReverse=true iÃ§in beklenen aralÄ±k: [-1, +1]
         /// CanReverse=false iÃ§in fiziksel Ã§Ä±kÄ±ÅŸta beklenen aralÄ±k: [0, +1]
@@ -72,11 +119,36 @@ namespace Hydronom.Runtime.Actuators
 
         public DateTime LastFeedbackUtc { get; set; }
 
-        public Thruster(ThrusterDesc d)
+        public Thruster(ThrusterDesc d, double fallbackMaxThrustN = 22.0)
         {
             Id = string.IsNullOrWhiteSpace(d.Id)
                 ? $"THRUSTER_CH{d.Channel}"
                 : d.Id;
+
+            if (!double.IsFinite(d.Position.X) || !double.IsFinite(d.Position.Y) || !double.IsFinite(d.Position.Z))
+                throw new ArgumentException($"Thruster '{Id}' position must be finite.", nameof(d));
+
+            if (!double.IsFinite(d.ForceDir.X) || !double.IsFinite(d.ForceDir.Y) || !double.IsFinite(d.ForceDir.Z) ||
+                d.ForceDir.Length <= 1e-6)
+                throw new ArgumentException($"Thruster '{Id}' force direction must be finite and non-zero.", nameof(d));
+
+            double forwardN = d.MaxForwardThrustN ?? fallbackMaxThrustN;
+            if (!double.IsFinite(forwardN) || forwardN <= 0.0)
+                throw new ArgumentOutOfRangeException(nameof(d), $"Thruster '{Id}' MaxForwardThrustN must be finite and strictly positive (got {forwardN}).");
+
+            double reverseN;
+            if (d.CanReverse)
+            {
+                reverseN = d.MaxReverseThrustN ?? forwardN;
+                if (!double.IsFinite(reverseN) || reverseN <= 0.0)
+                    throw new ArgumentOutOfRangeException(nameof(d), $"Thruster '{Id}' has CanReverse=true so MaxReverseThrustN must be finite and strictly positive (got {reverseN}).");
+            }
+            else
+            {
+                if (d.MaxReverseThrustN is { } explicitRev && (!double.IsFinite(explicitRev) || explicitRev != 0.0))
+                    throw new ArgumentOutOfRangeException(nameof(d), $"Thruster '{Id}' has CanReverse=false so MaxReverseThrustN must be 0 (got {explicitRev}).");
+                reverseN = 0.0;
+            }
 
             Channel = d.Channel;
             Position = d.Position;
@@ -89,6 +161,8 @@ namespace Hydronom.Runtime.Actuators
             ForceDir = dir.Normalize();
             Reversed = d.Reversed;
             CanReverse = d.CanReverse;
+            MaxForwardThrustN = forwardN;
+            MaxReverseThrustN = reverseN;
         }
     }
 

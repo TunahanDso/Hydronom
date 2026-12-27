@@ -198,6 +198,7 @@ public readonly record struct RuntimeTelemetrySummary(
 )
 {
     public int SchemaVersion { get; init; }
+    public string? ActiveProfileId { get; init; }
     public bool? AnySensorSimulated { get; init; }
     public bool? AllSensorsSimulated { get; init; }
     public bool? AnySensorReplay { get; init; }
@@ -244,6 +245,7 @@ public readonly record struct RuntimeTelemetrySummary(
         )
         {
             SchemaVersion = SchemaVersion <= 0 ? 1 : SchemaVersion,
+            ActiveProfileId = string.IsNullOrWhiteSpace(ActiveProfileId) ? null : ActiveProfileId.Trim(),
             AnySensorSimulated = AnySensorSimulated,
             AllSensorsSimulated = AllSensorsSimulated,
             AnySensorReplay = AnySensorReplay,

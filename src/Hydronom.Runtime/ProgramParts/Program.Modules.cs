@@ -128,6 +128,14 @@ partial class Program
 
         var thrusterDescs = LoadThrusterDescriptions(config, activeVehicleContext);
         var actuatorManager = new ActuatorManager(thrusterDescs, motors);
+        if (thrusterDescs.Any(t => t.MaxForwardThrustN.HasValue))
+        {
+            var profileMaxThrust = thrusterDescs
+                .Where(t => t.MaxForwardThrustN.HasValue)
+                .Max(t => t.MaxForwardThrustN!.Value);
+            if (double.IsFinite(profileMaxThrust) && profileMaxThrust > 0.0)
+                actuatorManager.MaxThrustN = profileMaxThrust;
+        }
         var actuatorBus = new ActuatorBus(new IActuator[] { actuatorManager });
 
         Console.WriteLine("[CFG] Actuator allocation is host-side; no physical output transport.");

@@ -91,7 +91,8 @@ partial class Program
         IConfiguration config,
         TcpJsonServer tcpJsonServer,
         string vehicleId,
-        RuntimeWorldModel? runtimeWorldModel = null)
+        RuntimeWorldModel? runtimeWorldModel = null,
+        ActiveVehicleContext? activeVehicleContext = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(tcpJsonServer);
@@ -118,65 +119,79 @@ partial class Program
 
         var truthProvider = new PhysicsTruthProvider("RuntimeTelemetryTruthProvider");
 
-        var sensorOptions = SensorRuntimeOptions.Default();
-        sensorOptions.Mode = SensorRuntimeMode.CSharpPrimary;
-        sensorOptions.StaleSampleMs = maxSampleAgeMs;
-        sensorOptions.EnableDefaultSimSensors = ReadBool(config, "Runtime:TelemetrySummary:EnableDefaultSimSensors", true);
-        sensorOptions.EnableImu = ReadBool(config, "Runtime:TelemetrySummary:EnableImu", true);
-        sensorOptions.EnableGps = ReadBool(config, "Runtime:TelemetrySummary:EnableGps", true);
+        SensorRuntimeOptions sensorOptions;
+        ISensorRuntime sensorRuntime;
+        var sensorSourceMode = config["VehicleProfile:SensorSource"];
+        var useProfileSensors =
+            activeVehicleContext?.Profile is not null &&
+            !string.Equals(sensorSourceMode, "Config", StringComparison.OrdinalIgnoreCase);
 
-        /*
-        * Depth sensÃƒÂ¶rÃƒÂ¼ yÃƒÂ¼zey aracÃ„Â± iÃƒÂ§in varsayÃ„Â±lan zorunlu deÃ„Å¸ildir.
-        * SualtÃ„Â± / degraded GPS kaybÃ„Â± testlerinde Runtime:TelemetrySummary:EnableDepth=true ile aÃƒÂ§Ã„Â±lÃ„Â±r.
-        */
-        sensorOptions.EnableDepth = ReadBool(config, "Runtime:TelemetrySummary:EnableDepth", false);
+        if (useProfileSensors)
+        {
+            var profile = activeVehicleContext!.Profile!;
+            var forceLidar = ReadBool(config, "Runtime:TelemetrySummary:Lidar:ForceWithProfile", false);
+            var sensorBinding = VehicleProfileSensorMapper.Resolve(
+                profile: profile,
+                staleSampleMs: maxSampleAgeMs,
+                forceEnableLidar: forceLidar);
+            sensorOptions = sensorBinding.Options;
+            sensorRuntime = VehicleProfileSensorMapper.BuildSensorRuntime(
+                binding: sensorBinding,
+                truthProvider: truthProvider,
+                worldModel: runtimeWorldModel);
+        }
+        else
+        {
+            sensorOptions = SensorRuntimeOptions.Default();
+            sensorOptions.Mode = SensorRuntimeMode.CSharpPrimary;
+            sensorOptions.StaleSampleMs = maxSampleAgeMs;
+            sensorOptions.EnableDefaultSimSensors = ReadBool(config, "Runtime:TelemetrySummary:EnableDefaultSimSensors", true);
+            sensorOptions.EnableImu = ReadBool(config, "Runtime:TelemetrySummary:EnableImu", true);
+            sensorOptions.EnableGps = ReadBool(config, "Runtime:TelemetrySummary:EnableGps", true);
+            sensorOptions.EnableDepth = ReadBool(config, "Runtime:TelemetrySummary:EnableDepth", false);
+            sensorOptions.EnableLidar = ReadBool(config, "Runtime:TelemetrySummary:EnableLidar", true);
+            sensorOptions.EnableCamera = ReadBool(config, "Runtime:TelemetrySummary:EnableCamera", false);
 
-        /*
-         * Parkur-2 engel algÃ„Â±lama iÃƒÂ§in LiDAR varsayÃ„Â±lan olarak aÃƒÂ§Ã„Â±k olmalÃ„Â±.
-         * KonfigÃƒÂ¼rasyonda Runtime:TelemetrySummary:EnableLidar=false verilirse kapatÃ„Â±labilir.
-         */
-        sensorOptions.EnableLidar = ReadBool(config, "Runtime:TelemetrySummary:EnableLidar", true);
-        sensorOptions.EnableCamera = ReadBool(config, "Runtime:TelemetrySummary:EnableCamera", false);
+            var lidarOptions = SimLidarBackendOptions.Default();
+            lidarOptions.SensorId = ReadString(config, "Runtime:TelemetrySummary:Lidar:SensorId", "lidar0");
+            lidarOptions.Source = ReadString(config, "Runtime:TelemetrySummary:Lidar:Source", "sim_lidar");
+            lidarOptions.FrameId = ReadString(config, "Runtime:TelemetrySummary:Lidar:FrameId", "lidar_link");
+            lidarOptions.RateHz = ReadDouble(config, "Runtime:TelemetrySummary:Lidar:RateHz", 10.0);
+            lidarOptions.BeamCount = ReadInt(config, "Runtime:TelemetrySummary:Lidar:BeamCount", 181);
+            lidarOptions.FovDeg = ReadDouble(config, "Runtime:TelemetrySummary:Lidar:FovDeg", 120.0);
+            lidarOptions.RangeMinMeters = ReadDouble(config, "Runtime:TelemetrySummary:Lidar:RangeMinMeters", 0.05);
+            lidarOptions.RangeMaxMeters = ReadDouble(config, "Runtime:TelemetrySummary:Lidar:RangeMaxMeters", 30.0);
+            lidarOptions.NoiseMeters = ReadDouble(config, "Runtime:TelemetrySummary:Lidar:NoiseMeters", 0.01);
+            lidarOptions.CalibrationId = ReadString(config, "Runtime:TelemetrySummary:Lidar:CalibrationId", "sim-lidar-default");
 
-        var lidarOptions = SimLidarBackendOptions.Default();
-        lidarOptions.SensorId = ReadString(config, "Runtime:TelemetrySummary:Lidar:SensorId", "lidar0");
-        lidarOptions.Source = ReadString(config, "Runtime:TelemetrySummary:Lidar:Source", "sim_lidar");
-        lidarOptions.FrameId = ReadString(config, "Runtime:TelemetrySummary:Lidar:FrameId", "lidar_link");
-        lidarOptions.RateHz = ReadDouble(config, "Runtime:TelemetrySummary:Lidar:RateHz", 10.0);
-        lidarOptions.BeamCount = ReadInt(config, "Runtime:TelemetrySummary:Lidar:BeamCount", 181);
-        lidarOptions.FovDeg = ReadDouble(config, "Runtime:TelemetrySummary:Lidar:FovDeg", 120.0);
-        lidarOptions.RangeMinMeters = ReadDouble(config, "Runtime:TelemetrySummary:Lidar:RangeMinMeters", 0.05);
-        lidarOptions.RangeMaxMeters = ReadDouble(config, "Runtime:TelemetrySummary:Lidar:RangeMaxMeters", 30.0);
-        lidarOptions.NoiseMeters = ReadDouble(config, "Runtime:TelemetrySummary:Lidar:NoiseMeters", 0.01);
-        lidarOptions.CalibrationId = ReadString(config, "Runtime:TelemetrySummary:Lidar:CalibrationId", "sim-lidar-default");
+            lidarOptions = lidarOptions.CloneValidated();
 
-        lidarOptions = lidarOptions.CloneValidated();
+            var registry = new SensorBackendRegistry()
+                .Register(
+                    key: "sim_imu",
+                    factory: _ => new Hydronom.Runtime.Sensors.Backends.Sim.SimImuSensor(
+                        truthProvider: truthProvider)
+                )
+                .Register(
+                    key: "sim_gps",
+                    factory: _ => new Hydronom.Runtime.Sensors.Backends.Sim.SimGpsSensor(
+                        truthProvider: truthProvider)
+                )
+                .Register(
+                    key: "sim_depth",
+                    factory: _ => new Hydronom.Runtime.Sensors.Backends.Sim.SimDepthSensor(
+                        truthProvider: truthProvider)
+                )
+                .Register(
+                    key: "sim_lidar",
+                    factory: _ => new SimLidarBackend(
+                        options: lidarOptions,
+                        truthProvider: truthProvider,
+                        worldModel: runtimeWorldModel)
+                );
 
-        var registry = new SensorBackendRegistry()
-            .Register(
-                key: "sim_imu",
-                factory: _ => new Hydronom.Runtime.Sensors.Backends.Sim.SimImuSensor(
-                    truthProvider: truthProvider)
-            )
-            .Register(
-                key: "sim_gps",
-                factory: _ => new Hydronom.Runtime.Sensors.Backends.Sim.SimGpsSensor(
-                    truthProvider: truthProvider)
-            )
-            .Register(
-                key: "sim_depth",
-                factory: _ => new Hydronom.Runtime.Sensors.Backends.Sim.SimDepthSensor(
-                    truthProvider: truthProvider)
-            )
-            .Register(
-                key: "sim_lidar",
-                factory: _ => new SimLidarBackend(
-                    options: lidarOptions,
-                    truthProvider: truthProvider,
-                    worldModel: runtimeWorldModel)
-            );
-
-        var sensorRuntime = new SensorRuntimeBuilder(registry).Build(sensorOptions);
+            sensorRuntime = new SensorRuntimeBuilder(registry).Build(sensorOptions);
+        }
 
         // This diagnostic estimator reads simulated sensors, not physical observations.
         var maxStateAgeMs = ReadDouble(config, "Runtime:TelemetrySummary:StateAuthority:MaxStateAgeMs", 2_000.0);
@@ -234,10 +249,15 @@ partial class Program
             stateTelemetryBridge: stateTelemetryBridge
         );
 
+        var activeProfileId = activeVehicleContext?.HasProfile == true
+            ? activeVehicleContext.ProfileId
+            : null;
+
         var telemetryHost = new RuntimeTelemetryHost(
             snapshotBuilder: new RuntimeOperationSnapshotBuilder(runtimeId),
             telemetryBridge: new TelemetryBridge(),
-            publisher: new TcpRuntimeTelemetryPublisher(tcpJsonServer)
+            publisher: new TcpRuntimeTelemetryPublisher(tcpJsonServer),
+            activeProfileId: activeProfileId
         );
 
         var pipeline = new RuntimeTelemetryPipeline(
@@ -260,8 +280,9 @@ partial class Program
         );
 
         Console.WriteLine(
-            "[RT-TEL] Enabled Ã¢â€ â€™ " +
-            $"runtimeId={runtimeId} vehicleId={vehicleId} vehicleSource=control-state every={everyTicks} ticks " +
+            "[RT-TEL] Enabled -> " +
+            $"runtimeId={runtimeId} vehicleId={vehicleId} profileId={activeProfileId ?? "none"} " +
+            $"sensorSource={(useProfileSensors ? "vehicle-profile" : "config")} every={everyTicks} ticks " +
             $"estimator={estimator.Name} " +
             $"sensors=imu:{sensorOptions.EnableImu},gps:{sensorOptions.EnableGps},depth:{sensorOptions.EnableDepth},lidar:{sensorOptions.EnableLidar},camera:{sensorOptions.EnableCamera} " +
             $"worldModel={(runtimeWorldModel is null ? "none" : "shared")}"

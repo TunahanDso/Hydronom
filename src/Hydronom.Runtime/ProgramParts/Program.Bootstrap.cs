@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.IO;
+using Hydronom.Runtime.Vehicles;
 using Microsoft.Extensions.Configuration;
 
 partial class Program
@@ -138,7 +139,12 @@ partial class Program
     }
 
     /// <summary>
-    /// 6-DoF synthetic physics parametrelerini config Ã¼zerinden okur ve başlangıçta doğrular.
+    /// 6-DoF synthetic physics parametrelerini aktif VehicleProfile veya config üzerinden okur ve başlangıçta doğrular.
+    ///
+    /// Öncelik:
+    /// - Açıkça verilmiş herhangi bir Physics:* config değeri her zaman doğrulanır (geçersiz değer başlangıçta reddedilir).
+    /// - Aktif VehicleProfile varsa ve VehicleProfile:PhysicsSource != "Config" ise gerçek fizik parametreleri
+    ///   VehicleProfilePhysicsResolver üzerinden seçili profilden türetilir.
     /// </summary>
     private static PhysicsOptions ReadPhysicsOptions(IConfiguration config)
     {
@@ -158,6 +164,7 @@ partial class Program
             return value;
         }
 
+        // Validate any explicit Physics:* config values upfront regardless of active profile.
         double massKg = RequirePositive("Physics:MassKg", 25.0);
 
         var inertia = new Hydronom.Core.Domain.Vec3(
@@ -203,6 +210,31 @@ partial class Program
             MaxSyntheticLinearSpeed: maxSyntheticLinearSpeed,
             MaxSyntheticAngularSpeedDeg: maxSyntheticAngularSpeedDeg
         );
+    }
+
+    private static PhysicsOptions ResolveEffectivePhysicsOptions(
+        IConfiguration config,
+        PhysicsOptions configPhysics,
+        ActiveVehicleContext? activeVehicleContext)
+    {
+        var physicsSource = config["VehicleProfile:PhysicsSource"];
+        if (activeVehicleContext?.Profile is { } profile &&
+            !string.Equals(physicsSource, "Config", StringComparison.OrdinalIgnoreCase))
+        {
+            var resolved = VehicleProfilePhysicsResolver.Resolve(profile);
+            return new PhysicsOptions(
+                MassKg: resolved.MassKg,
+                Inertia: resolved.Inertia,
+                LinearDragBody: resolved.LinearDragBody,
+                QuadraticDragBody: resolved.QuadraticDragBody,
+                AngularLinearDragBody: resolved.AngularLinearDragBody,
+                AngularQuadraticDragBody: resolved.AngularQuadraticDragBody,
+                MaxSyntheticLinearSpeed: resolved.MaxLinearSpeedMps,
+                MaxSyntheticAngularSpeedDeg: resolved.MaxAngularSpeedDegPerSec
+            );
+        }
+
+        return configPhysics;
     }
 
     /// <summary>

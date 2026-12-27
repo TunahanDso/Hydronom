@@ -188,7 +188,7 @@
 
 ## Faz 04 — `Hydronom.Runtime` Uçtan Uca Otonomi Bütünleşmesi ve 8 Kabul Testi
 
-### `HYD-F04-01` — `VehicleProfile` Fizik, İtici Limitleri ve Sensör Setinin Gerçek Runtime'a Bağlanması
+### `HYD-F04-01` — `VehicleProfile` Fizik, İtici Limitleri ve Sensör Setinin Gerçek Runtime'a Bağlanması *(TAMAMLANDI — `development/f01-f02-core`)*
 - **Başlık:** İtici başına `MaxForwardThrustN`/`MaxReverseThrustN`, profil fiziği ve profil sensörlerinin bağlanması
 - **Amaç:** Doğrulanan iki kritik kopukluğu gidermek: (1) `ActuatorManager`'ın tüm iticiler için tek sabit `MaxThrustN=22.0 N` kullanması yerine profildeki itici başına ileri/geri itki sınırlarını kullanması; (2) `ReadPhysicsOptions` ve `Program.RuntimeTelemetry.cs`'nin aktif `VehicleProfile` fizik ve sensör (ör. UUV derinlik sensörü) bilgilerini tüketmesi.
 - **Etkilenen Modüller:** `src/Hydronom.Runtime/Actuators/ActuatorModels.cs`, `ActuatorManager.cs`, `ActuatorManager.Allocation.cs`, `src/Hydronom.Runtime/ProgramParts/Program.Thrusters.cs`, `Program.Bootstrap.cs`, `Program.RuntimeTelemetry.cs`, `Program.cs`.

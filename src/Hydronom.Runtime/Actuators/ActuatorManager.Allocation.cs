@@ -77,19 +77,25 @@ namespace Hydronom.Runtime.Actuators
             SolverCache solver;
             bool[] canReverse;
             bool[] healthy;
+            double[] maxForwardN;
+            double[] maxReverseN;
 
             lock (_stateLock)
             {
                 solver = _solverCache;
                 canReverse = _thrusters.Select(t => t.CanReverse).ToArray();
                 healthy = _thrusters.Select(t => t.IsHealthy).ToArray();
+                maxForwardN = _thrusters.Select(t => t.MaxForwardThrustN).ToArray();
+                maxReverseN = _thrusters.Select(t => t.MaxReverseThrustN).ToArray();
             }
 
-            double[] raw = SolveWithCapabilityBounds(
+            var (raw, hadSolverSaturation) = SolveWithCapabilityBounds(
                 solver,
                 requestedWrench,
                 canReverse,
-                healthy
+                healthy,
+                maxForwardN,
+                maxReverseN
             );
 
             if (raw.Length == 0 && _thrusters.Count > 0)
@@ -99,7 +105,8 @@ namespace Hydronom.Runtime.Actuators
                 RawSolution: raw,
                 RequestedForceBody: requestedForceBody,
                 RequestedTorqueBody: requestedTorqueBody,
-                SolverWasEmpty: solver.IsEmpty
+                SolverWasEmpty: solver.IsEmpty,
+                HadSolverSaturation: hadSolverSaturation
             );
         }
 
@@ -116,7 +123,8 @@ namespace Hydronom.Runtime.Actuators
                 if (!t.IsHealthy)
                     continue;
 
-                Vec3 force = t.ForceDir * (t.Current * MaxThrustN);
+                double thrustN = t.ComputeThrustN(t.Current);
+                Vec3 force = t.ForceDir * thrustN;
                 Vec3 torque = Vec3.Cross(t.Position, force);
 
                 totalFBody += force;
@@ -190,11 +198,11 @@ namespace Hydronom.Runtime.Actuators
         }
 
         /// <summary>
-        /// Geometriye bağlı sabit 6xM B matrisi üretir.
+        /// Geometriye bağlı sabit 6xM birim-Newton B matrisi üretir.
         ///
-        /// Her kolon bir thruster'ın normalize +1 komutunda üreteceği body-frame wrench'tir.
-        /// CanReverse=false olan thruster için kolon yine +1 yönünü temsil eder.
-        /// Ancak negatif komut artık yalnızca Apply aşamasında değil, solver aşamasında da engellenir.
+        /// Her kolon bir thruster'ın +1.0 N itki ürettiğindeki body-frame wrench etkisidir.
+        /// İtici başına asimetrik MaxForwardThrustN / MaxReverseThrustN sınırları hem otorite
+        /// hesabında hem active-set solver içinde fiziksel Newton cinsinden uygulanır.
         /// </summary>
         private double[,] BuildThrusterMatrixFromGeometry()
         {
@@ -209,13 +217,13 @@ namespace Hydronom.Runtime.Actuators
                 Vec3 r = t.Position;
                 Vec3 torquePerUnit = Vec3.Cross(r, dir);
 
-                b[0, j] = dir.X * MaxThrustN;
-                b[1, j] = dir.Y * MaxThrustN;
-                b[2, j] = dir.Z * MaxThrustN;
+                b[0, j] = dir.X;
+                b[1, j] = dir.Y;
+                b[2, j] = dir.Z;
 
-                b[3, j] = torquePerUnit.X * MaxThrustN;
-                b[4, j] = torquePerUnit.Y * MaxThrustN;
-                b[5, j] = torquePerUnit.Z * MaxThrustN;
+                b[3, j] = torquePerUnit.X;
+                b[4, j] = torquePerUnit.Y;
+                b[5, j] = torquePerUnit.Z;
             }
 
             return b;
@@ -305,24 +313,26 @@ namespace Hydronom.Runtime.Actuators
                         if (!thruster.IsHealthy)
                             continue;
 
-                        double v = _baseB[i, j];
+                        double unitEffect = _baseB[i, j];
 
-                        if (Math.Abs(v) <= 1e-12)
+                        if (Math.Abs(unitEffect) <= 1e-12)
                             continue;
 
-                        if (v > 0.0)
-                        {
-                            pos += v;
-
-                            if (thruster.CanReverse)
-                                neg += v;
-                        }
+                        // Forward push (+MaxForwardThrustN)
+                        double fwdContribution = unitEffect * thruster.MaxForwardThrustN;
+                        if (fwdContribution > 0.0)
+                            pos += fwdContribution;
                         else
-                        {
-                            neg += -v;
+                            neg += -fwdContribution;
 
-                            if (thruster.CanReverse)
-                                pos += -v;
+                        // Reverse push (-MaxReverseThrustN) only when bidirectional
+                        if (thruster.CanReverse && thruster.MaxReverseThrustN > 0.0)
+                        {
+                            double revContribution = -unitEffect * thruster.MaxReverseThrustN;
+                            if (revContribution > 0.0)
+                                pos += revContribution;
+                            else
+                                neg += -revContribution;
                         }
                     }
 
@@ -341,100 +351,173 @@ namespace Hydronom.Runtime.Actuators
         }
 
         /// <summary>
-        /// CanReverse-aware allocation solver.
+        /// Asimetrik itki limitleri (MaxForwardThrustN / MaxReverseThrustN) ve CanReverse
+        /// sınırlarına duyarlı active-set allocation çözücüsü.
         ///
-        /// Akış:
-        /// 1. Sağlıklı thruster maskesiyle ridge LS çözümü alınır.
-        /// 2. CanReverse=false thruster'lardan negatif çıkanlar 0'a sabitlenir.
-        /// 3. Kalan aktif thruster'larla hedef tekrar çözülür.
-        /// 4. Bu işlem negatif tek yönlü ihlal kalmayana kadar veya iterasyon limiti dolana kadar sürer.
-        /// 5. Son çözüm fiziksel sınırlarla sanitize edilir.
-        ///
-        /// Bu tam QP/NNLS değildir; ancak eski "çöz sonra clamp et" davranışından çok daha doğrudur.
-        /// Amaç reverse clamp'i normal operasyonda neredeyse sıfıra indirmektir.
+        /// Çözüm fiziksel itki [N] uzayında yapılır; doyum veya tek yön ihlali yapan iticiler
+        /// sınırlarına sabitlenip kalan iticilerle artık wrench yeniden çözülür, ardından itici
+        /// başına asimetrik limitlerle normalize [-1, +1] / [0, +1] komuta çevrilir.
         /// </summary>
-        private static double[] SolveWithCapabilityBounds(
+        private static (double[] NormalizedCommands, bool HadSaturation) SolveWithCapabilityBounds(
             SolverCache cache,
             double[] targetWrench,
             bool[] canReverse,
-            bool[] healthy)
+            bool[] healthy,
+            double[] maxForwardN,
+            double[] maxReverseN)
         {
             if (cache.IsEmpty)
-                return Array.Empty<double>();
+                return (Array.Empty<double>(), false);
 
+            int rows = cache.B.GetLength(0);
             int cols = cache.B.GetLength(1);
 
             if (cols <= 0)
-                return Array.Empty<double>();
+                return (Array.Empty<double>(), false);
 
-            bool[] active = new bool[cols];
+            bool[] free = new bool[cols];
+            double[] fixedThrust = new double[cols];
+            double[] thrustSolution = new double[cols];
+            bool hadSaturation = false;
 
             for (int j = 0; j < cols; j++)
             {
                 bool cacheActive = j < cache.ActiveMask.Length && cache.ActiveMask[j];
                 bool isHealthy = j < healthy.Length && healthy[j];
-
-                active[j] = cacheActive && isHealthy;
+                free[j] = cacheActive && isHealthy;
             }
 
-            double[] solution = SolveWithMask(cache.B, targetWrench, active);
-
-            int maxIterations = Math.Max(1, cols + 1);
+            int maxIterations = Math.Max(1, cols * 2 + 2);
 
             for (int iter = 0; iter < maxIterations; iter++)
             {
-                bool changed = false;
+                // Residual target = targetWrench - B * fixedThrust
+                double[] residual = new double[rows];
+                for (int i = 0; i < rows; i++)
+                {
+                    double used = 0.0;
+                    for (int j = 0; j < cols; j++)
+                    {
+                        if (!free[j] && Math.Abs(fixedThrust[j]) > 1e-12)
+                            used += cache.B[i, j] * fixedThrust[j];
+                    }
+
+                    residual[i] = targetWrench[i] - used;
+                }
+
+                double[] freeSolve = SolveWithMask(cache.B, residual, free);
 
                 for (int j = 0; j < cols; j++)
                 {
+                    thrustSolution[j] = free[j] && j < freeSolve.Length && double.IsFinite(freeSolve[j])
+                        ? freeSolve[j]
+                        : fixedThrust[j];
+                }
+
+                // 1. Check one-way violations first (CanReverse=false requesting negative thrust).
+                bool changed = false;
+                for (int j = 0; j < cols; j++)
+                {
+                    if (!free[j])
+                        continue;
+
                     bool supportsReverse = j < canReverse.Length && canReverse[j];
-
-                    if (!active[j])
-                        continue;
-
-                    if (supportsReverse)
-                        continue;
-
-                    if (j < solution.Length && solution[j] < -1e-7)
+                    if (!supportsReverse && thrustSolution[j] < -1e-7)
                     {
-                        /*
-                         * Tek yönlü thruster negatif çözüm istiyor.
-                         * Bu thruster'ı bu allocation için 0'a sabitleyip
-                         * kalan thruster'larla hedefi tekrar çözüyoruz.
-                         */
-                        active[j] = false;
+                        free[j] = false;
+                        fixedThrust[j] = 0.0;
                         changed = true;
                     }
                 }
 
-                if (!changed)
-                    break;
+                if (changed)
+                    continue;
 
-                solution = SolveWithMask(cache.B, targetWrench, active);
-            }
+                // 2. Check asymmetric physical thrust bounds [-MaxReverseN, +MaxForwardN].
+                int worstIndex = -1;
+                double worstRatio = 1.0 + 1e-7;
+                double worstBound = 0.0;
 
-            if (solution.Length != cols)
-                Array.Resize(ref solution, cols);
-
-            for (int j = 0; j < cols; j++)
-            {
-                bool supportsReverse = j < canReverse.Length && canReverse[j];
-
-                if (!active[j])
+                for (int j = 0; j < cols; j++)
                 {
-                    solution[j] = 0.0;
+                    if (!free[j])
+                        continue;
+
+                    double fwdMax = j < maxForwardN.Length && maxForwardN[j] > 0.0 ? maxForwardN[j] : 22.0;
+                    bool supportsReverse = j < canReverse.Length && canReverse[j];
+                    double revMax = supportsReverse && j < maxReverseN.Length && maxReverseN[j] > 0.0
+                        ? maxReverseN[j]
+                        : 0.0;
+
+                    double val = thrustSolution[j];
+                    if (val > fwdMax)
+                    {
+                        double ratio = val / fwdMax;
+                        if (ratio > worstRatio)
+                        {
+                            worstRatio = ratio;
+                            worstIndex = j;
+                            worstBound = fwdMax;
+                        }
+                    }
+                    else if (val < -revMax)
+                    {
+                        double ratio = revMax > 1e-12 ? (-val / revMax) : double.PositiveInfinity;
+                        if (ratio > worstRatio)
+                        {
+                            worstRatio = ratio;
+                            worstIndex = j;
+                            worstBound = -revMax;
+                        }
+                    }
+                }
+
+                if (worstIndex >= 0)
+                {
+                    hadSaturation = true;
+                    free[worstIndex] = false;
+                    fixedThrust[worstIndex] = worstBound;
                     continue;
                 }
 
-                if (!double.IsFinite(solution[j]))
-                    solution[j] = 0.0;
-
-                solution[j] = supportsReverse
-                    ? Math.Clamp(solution[j], -1.0, 1.0)
-                    : Math.Clamp(solution[j], 0.0, 1.0);
+                break;
             }
 
-            return solution;
+            double[] normalized = new double[cols];
+            for (int j = 0; j < cols; j++)
+            {
+                bool isHealthy = j < healthy.Length && healthy[j];
+                if (!isHealthy)
+                {
+                    normalized[j] = 0.0;
+                    continue;
+                }
+
+                double fwdMax = j < maxForwardN.Length && maxForwardN[j] > 0.0 ? maxForwardN[j] : 22.0;
+                bool supportsReverse = j < canReverse.Length && canReverse[j];
+                double revMax = supportsReverse && j < maxReverseN.Length && maxReverseN[j] > 0.0
+                    ? maxReverseN[j]
+                    : 0.0;
+
+                double t = double.IsFinite(thrustSolution[j]) ? thrustSolution[j] : 0.0;
+                if (t > fwdMax + 1e-7) hadSaturation = true;
+                if (t < -revMax - 1e-7 && supportsReverse) hadSaturation = true;
+
+                if (t >= 0.0)
+                {
+                    normalized[j] = Math.Clamp(t / fwdMax, 0.0, 1.0);
+                }
+                else if (supportsReverse && revMax > 1e-12)
+                {
+                    normalized[j] = Math.Clamp(t / revMax, -1.0, 0.0);
+                }
+                else
+                {
+                    normalized[j] = 0.0;
+                }
+            }
+
+            return (normalized, hadSaturation);
         }
 
         /// <summary>
@@ -787,7 +870,8 @@ namespace Hydronom.Runtime.Actuators
             double[] RawSolution,
             Vec3 RequestedForceBody,
             Vec3 RequestedTorqueBody,
-            bool SolverWasEmpty
+            bool SolverWasEmpty,
+            bool HadSolverSaturation
         );
     }
 }

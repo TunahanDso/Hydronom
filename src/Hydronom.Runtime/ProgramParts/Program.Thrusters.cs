@@ -27,10 +27,13 @@ partial class Program
         ThrusterDesc[]? thrusterDescs = null;
 
 
-        var profileThrusters = TryLoadThrustersFromVehicleProfile(config, activeVehicleContext);
-        if (profileThrusters.Length > 0)
+        var useProfileActuation =
+            activeVehicleContext?.Profile is not null &&
+            !string.Equals(config["VehicleProfile:ActuationSource"], "Config", StringComparison.OrdinalIgnoreCase);
+
+        if (useProfileActuation)
         {
-            return SanitizeThrusterDescriptions(profileThrusters);
+            return TryLoadThrustersFromVehicleProfile(config, activeVehicleContext);
         }
         try
         {
@@ -94,38 +97,12 @@ partial class Program
             return Array.Empty<ThrusterDesc>();
         }
 
-        var profile = activeVehicleContext?.Profile?.Sanitized();
+        var profile = activeVehicleContext?.Profile;
 
         if (profile is null)
             return Array.Empty<ThrusterDesc>();
 
-        var activeThrusters = profile.Actuation.ActiveThrusters;
-
-        if (activeThrusters.Count <= 0)
-        {
-            Console.WriteLine(
-                $"[CFG] VehicleProfile actuation empty for profile={profile.ProfileId}; falling back to config geometry.");
-
-            return Array.Empty<ThrusterDesc>();
-        }
-
-        var result = activeThrusters
-            .Select((thruster, index) =>
-            {
-                var channel = ParseThrusterChannel(thruster.Channel, index);
-
-                return new ThrusterDesc(
-                    Id: string.IsNullOrWhiteSpace(thruster.Id)
-                        ? $"VP_CH{channel}"
-                        : thruster.Id.Trim(),
-                    Channel: channel,
-                    Position: thruster.PositionM,
-                    ForceDir: thruster.Direction,
-                    Reversed: false,
-                    CanReverse: thruster.CanReverse && thruster.MaxReverseThrustN > 0.0
-                );
-            })
-            .ToArray();
+        var result = VehicleProfileActuationMapper.ToThrusterDescriptions(profile);
 
         Console.WriteLine(
             $"[CFG] Thrusters loaded from VehicleProfile.Actuation profile={profile.ProfileId} vehicle={profile.VehicleId} ({result.Length} ch).");
@@ -133,23 +110,6 @@ partial class Program
         return result;
     }
 
-    private static int ParseThrusterChannel(string? rawChannel, int fallback)
-    {
-        if (string.IsNullOrWhiteSpace(rawChannel))
-            return fallback;
-
-        var raw = rawChannel.Trim();
-
-        if (int.TryParse(raw, out var direct) && direct >= 0)
-            return direct;
-
-        var digits = new string(raw.Where(char.IsDigit).ToArray());
-
-        if (int.TryParse(digits, out var parsed) && parsed >= 0)
-            return parsed;
-
-        return fallback;
-    }
     private static ThrusterDesc[] TryLoadThrustersFromChannelProfiles(IConfiguration config)
     {
         var baseDir = AppContext.BaseDirectory;
@@ -300,7 +260,9 @@ partial class Program
                     Position: pos,
                     ForceDir: dir,
                     Reversed: t.Reversed,
-                    CanReverse: t.CanReverse
+                    CanReverse: t.CanReverse,
+                    MaxForwardThrustN: t.MaxForwardThrustN,
+                    MaxReverseThrustN: t.MaxReverseThrustN
                 );
             })
             .ToArray();

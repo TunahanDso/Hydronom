@@ -33,7 +33,15 @@ partial class Program
         ConfigureRuntimeCulture();
 
         var runtime = ReadRuntimeOptions(config);
-        var physics = ReadPhysicsOptions(config);
+        var configPhysics = ReadPhysicsOptions(config);
+
+        var vehicleProfileBinding = VehicleProfileRuntimeBootstrapper.Bootstrap(
+            config,
+            AppContext.BaseDirectory);
+
+        var activeVehicleContext = vehicleProfileBinding.ActiveContext;
+
+        var physics = ResolveEffectivePhysicsOptions(config, configPhysics, activeVehicleContext);
         var world = await ReadScenarioAwareWorldOptionsAsync(
             config,
             ReadWorldOptions(config));
@@ -41,12 +49,6 @@ partial class Program
 
         PrintBootstrapSummary(runtime, physics, externalPoseOptions);
         PrintWorldBootstrapSummary(world);
-
-        var vehicleProfileBinding = VehicleProfileRuntimeBootstrapper.Bootstrap(
-            config,
-            AppContext.BaseDirectory);
-
-        var activeVehicleContext = vehicleProfileBinding.ActiveContext;
 
         Console.WriteLine(vehicleProfileBinding.BuildSummary());
         var runtimeWorldModel = new RuntimeWorldModel();
@@ -129,7 +131,8 @@ partial class Program
                     config,
                     tcpFrameSource.Server,
                     controlState.Current.VehicleId,
-                    runtimeWorldModel
+                    runtimeWorldModel,
+                    activeVehicleContext
                 );
                 lifetime.RegisterCleanup("runtime telemetry", runtimeTelemetryRuntime.DisposeAsync);
             }

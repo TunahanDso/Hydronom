@@ -160,6 +160,11 @@
     "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
   },
   {
+    "project": "tests/Hydronom.Runtime.Tests/Hydronom.Runtime.Tests.csproj",
+    "mode": "xunit",
+    "reason": "Executed via dotnet test (xUnit Runtime multi-profile physics, actuation, sensor, and telemetry integration tests) / dotnet test ile çalıştırılır (xUnit Runtime çoklu profil entegrasyon test paketi)"
+  },
+  {
     "project": "tests/Hydronom.Runtime.VehicleProfileBindingSmokeTest/Hydronom.Runtime.VehicleProfileBindingSmokeTest.csproj",
     "mode": "standalone",
     "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"

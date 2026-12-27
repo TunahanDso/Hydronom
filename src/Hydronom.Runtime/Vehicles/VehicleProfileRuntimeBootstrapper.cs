@@ -103,7 +103,15 @@ namespace Hydronom.Runtime.Vehicles
                 if (!string.IsNullOrWhiteSpace(repoRoot))
                     return Path.GetFullPath(Path.Combine(repoRoot, expanded));
 
-                return Path.GetFullPath(Path.Combine(baseDirectory, expanded));
+                var relativeToBase = Path.GetFullPath(Path.Combine(baseDirectory, expanded));
+                if (Directory.Exists(relativeToBase))
+                    return relativeToBase;
+
+                var shippedInOutput = Path.Combine(baseDirectory, "Vehicles", "Profiles");
+                if (Directory.Exists(shippedInOutput))
+                    return shippedInOutput;
+
+                return relativeToBase;
             }
 
             var root = FindRepoRoot(baseDirectory);

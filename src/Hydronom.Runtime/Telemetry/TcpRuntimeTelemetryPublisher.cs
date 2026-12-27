@@ -77,6 +77,7 @@ public sealed class TcpRuntimeTelemetryPublisher : IRuntimeTelemetryPublisher
             fusionConfidence = safe.FusionConfidence,
 
             vehicleId = safe.VehicleId,
+            activeProfileId = safe.ActiveProfileId,
             hasState = safe.HasState,
             stateTimestampUtc = safe.StateTimestampUtc,
             stateX = safe.StateX,

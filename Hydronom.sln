@@ -99,6 +99,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Hydronom.Architecture.Tests
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Hydronom.Core.Tests", "tests\Hydronom.Core.Tests\Hydronom.Core.Tests.csproj", "{E77E9DCF-3A06-4791-866A-7C07204291C5}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Hydronom.Runtime.Tests", "tests\Hydronom.Runtime.Tests\Hydronom.Runtime.Tests.csproj", "{3DAE447A-D077-4BC8-8FE4-B16AC28239AE}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -661,6 +663,18 @@ Global
 		{E77E9DCF-3A06-4791-866A-7C07204291C5}.Release|x64.Build.0 = Release|Any CPU
 		{E77E9DCF-3A06-4791-866A-7C07204291C5}.Release|x86.ActiveCfg = Release|Any CPU
 		{E77E9DCF-3A06-4791-866A-7C07204291C5}.Release|x86.Build.0 = Release|Any CPU
+		{3DAE447A-D077-4BC8-8FE4-B16AC28239AE}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{3DAE447A-D077-4BC8-8FE4-B16AC28239AE}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{3DAE447A-D077-4BC8-8FE4-B16AC28239AE}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{3DAE447A-D077-4BC8-8FE4-B16AC28239AE}.Debug|x64.Build.0 = Debug|Any CPU
+		{3DAE447A-D077-4BC8-8FE4-B16AC28239AE}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{3DAE447A-D077-4BC8-8FE4-B16AC28239AE}.Debug|x86.Build.0 = Debug|Any CPU
+		{3DAE447A-D077-4BC8-8FE4-B16AC28239AE}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{3DAE447A-D077-4BC8-8FE4-B16AC28239AE}.Release|Any CPU.Build.0 = Release|Any CPU
+		{3DAE447A-D077-4BC8-8FE4-B16AC28239AE}.Release|x64.ActiveCfg = Release|Any CPU
+		{3DAE447A-D077-4BC8-8FE4-B16AC28239AE}.Release|x64.Build.0 = Release|Any CPU
+		{3DAE447A-D077-4BC8-8FE4-B16AC28239AE}.Release|x86.ActiveCfg = Release|Any CPU
+		{3DAE447A-D077-4BC8-8FE4-B16AC28239AE}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -712,5 +726,6 @@ Global
 		{16D580FE-B9BB-4A25-BC0A-20A6FFE1ED06} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{C38F71DB-3F27-470D-B4C2-C84A22230020} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{E77E9DCF-3A06-4791-866A-7C07204291C5} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{3DAE447A-D077-4BC8-8FE4-B16AC28239AE} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 	EndGlobalSection
 EndGlobal
