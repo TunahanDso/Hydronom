@@ -15,3 +15,4 @@ pub mod link_supervision;
 pub mod virtual_device;
 pub mod local_tracker;
 pub mod allocator;
+pub mod output_guard;
