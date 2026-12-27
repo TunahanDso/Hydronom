@@ -80,3 +80,54 @@ fn deadline_cannot_be_renewed_late() {
     assert_eq!(m.heartbeat(2, 10), Err(ObserveError::Latched));
     assert!(LinkMonitor::new(0).is_none());
 }
+
+#[test]
+fn hyd_l01_version_negotiation_fails_closed_to_diagnostic_only() {
+    let incompatible = negotiate_version(&[1, 2], &[99], true);
+    assert_eq!(incompatible.state, NegotiationState::DiagnosticOnly);
+    assert_eq!(incompatible.negotiated_version, None);
+    assert!(!incompatible.allows_motion_targets);
+    assert!(!incompatible.allows_actuation);
+
+    let hr1_motion = negotiate_version(&[1, 2], &[1], true);
+    assert_eq!(hr1_motion.state, NegotiationState::DiagnosticOnly);
+    assert_eq!(hr1_motion.negotiated_version, Some(1));
+    assert!(!hr1_motion.allows_motion_targets);
+
+    let hr1_diag = negotiate_version(&[1, 2], &[1], false);
+    assert_eq!(hr1_diag.state, NegotiationState::Negotiated);
+    assert_eq!(hr1_diag.negotiated_version, Some(1));
+    assert!(!hr1_diag.allows_motion_targets);
+
+    let hr2 = negotiate_version(&[1, 2], &[1, 2], true);
+    assert_eq!(hr2.state, NegotiationState::Negotiated);
+    assert_eq!(hr2.negotiated_version, Some(2));
+    assert!(hr2.allows_motion_targets);
+    assert!(!hr2.allows_actuation);
+}
+
+#[test]
+fn hyd_l01_fragmentation_and_legacy_kind_overloading_are_explicitly_classified() {
+    let expected = [0x48, 0x52, 0x01, 0x01, 0x78, 0x56, 0x34, 0x12, 0x00, 0x00, 0xe8, 0xb7];
+    assert_eq!(classify_hr1_frame(&expected), FrameStatus::Complete);
+
+    for len in 0..expected.len() {
+        assert_eq!(classify_hr1_frame(&expected[..len]), FrameStatus::TruncatedOrFragmented);
+    }
+
+    let mut trailing = [0u8; 13];
+    trailing[..12].copy_from_slice(&expected);
+    assert_eq!(classify_hr1_frame(&trailing), FrameStatus::TrailingBytes);
+
+    let mut overloaded_kind = expected;
+    overloaded_kind[3] = 4; // Forbidden new kind under HR/1
+    assert_eq!(classify_hr1_frame(&overloaded_kind), FrameStatus::UnknownKind);
+
+    let mut v2_frame = expected;
+    v2_frame[2] = 2;
+    assert_eq!(classify_hr1_frame(&v2_frame), FrameStatus::UnsupportedVersion);
+
+    let mut bad_crc = expected;
+    bad_crc[11] ^= 1;
+    assert_eq!(classify_hr1_frame(&bad_crc), FrameStatus::BadCrc);
+}

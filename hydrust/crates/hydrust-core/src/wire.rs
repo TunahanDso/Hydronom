@@ -69,3 +69,118 @@ pub fn decode(input: &[u8]) -> Result<Frame<'_>, Error> {
     validate_payload(kind, payload)?;
     Ok(Frame { kind, sequence: u32::from_le_bytes([input[4], input[5], input[6], input[7]]), payload })
 }
+
+/// HYD-L01: Explicit framing & fragmentation status so partial buffers are never undefined.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameStatus {
+    Complete,
+    TruncatedOrFragmented,
+    TrailingBytes,
+    InvalidMagic,
+    UnsupportedVersion,
+    UnknownKind,
+    InvalidPayload,
+    BadCrc,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NegotiationState {
+    Negotiated,
+    DiagnosticOnly,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NegotiationResult {
+    pub state: NegotiationState,
+    pub negotiated_version: Option<u8>,
+    pub allows_motion_targets: bool,
+    pub allows_actuation: bool,
+}
+
+/// HYD-L01: Negotiates highest mutually supported protocol version (HR/1=1, HR/2=2).
+/// Failed negotiation or HR/1-only peer when motion targets are required enters DiagnosticOnly.
+pub fn negotiate_version(
+    local_supported: &[u8],
+    peer_supported: &[u8],
+    requires_motion_targets: bool,
+) -> NegotiationResult {
+    let mut best: Option<u8> = None;
+    for &lv in local_supported {
+        if lv != 1 && lv != 2 {
+            continue;
+        }
+        if peer_supported.contains(&lv) {
+            best = Some(match best {
+                Some(prev) if prev >= lv => prev,
+                _ => lv,
+            });
+        }
+    }
+
+    match best {
+        None => NegotiationResult {
+            state: NegotiationState::DiagnosticOnly,
+            negotiated_version: None,
+            allows_motion_targets: false,
+            allows_actuation: false,
+        },
+        Some(1) => NegotiationResult {
+            state: if requires_motion_targets {
+                NegotiationState::DiagnosticOnly
+            } else {
+                NegotiationState::Negotiated
+            },
+            negotiated_version: Some(1),
+            allows_motion_targets: false,
+            allows_actuation: false,
+        },
+        Some(2) => NegotiationResult {
+            state: NegotiationState::Negotiated,
+            negotiated_version: Some(2),
+            allows_motion_targets: true,
+            allows_actuation: false,
+        },
+        _ => NegotiationResult {
+            state: NegotiationState::DiagnosticOnly,
+            negotiated_version: None,
+            allows_motion_targets: false,
+            allows_actuation: false,
+        },
+    }
+}
+
+/// HYD-L01: Deterministically classifies any incoming HR/1 buffer including truncated/fragmented inputs.
+pub fn classify_hr1_frame(input: &[u8]) -> FrameStatus {
+    if input.is_empty() {
+        return FrameStatus::TruncatedOrFragmented;
+    }
+    if input[0] != b'H' || (input.len() >= 2 && input[1] != b'R') {
+        return FrameStatus::InvalidMagic;
+    }
+    if input.len() < HEADER_LEN {
+        return FrameStatus::TruncatedOrFragmented;
+    }
+    if input[2] != 1 {
+        return FrameStatus::UnsupportedVersion;
+    }
+    let kind = match Kind::parse(input[3]) {
+        Ok(k) => k,
+        Err(_) => return FrameStatus::UnknownKind,
+    };
+    let declared_len = u16::from_le_bytes([input[8], input[9]]) as usize;
+    if declared_len > MAX_PAYLOAD || (kind == Kind::Heartbeat && declared_len != 0) {
+        return FrameStatus::InvalidPayload;
+    }
+    let expected_total = HEADER_LEN + declared_len + 2;
+    if input.len() < expected_total {
+        return FrameStatus::TruncatedOrFragmented;
+    }
+    if input.len() > expected_total {
+        return FrameStatus::TrailingBytes;
+    }
+    let n = HEADER_LEN + declared_len;
+    if crc16(&input[..n]) != u16::from_le_bytes([input[n], input[n + 1]]) {
+        return FrameStatus::BadCrc;
+    }
+    FrameStatus::Complete
+}
