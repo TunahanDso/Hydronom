@@ -9,3 +9,4 @@ pub mod motion_target;
 pub mod clock_sync;
 pub mod transport;
 pub mod auth_session;
+pub mod portable;
