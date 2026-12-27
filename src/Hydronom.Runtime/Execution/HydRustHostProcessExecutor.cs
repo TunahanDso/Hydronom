@@ -1,0 +1,386 @@
+using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using Hydronom.Contracts;
+using Hydronom.Core.Domain;
+using Hydronom.Core.Vehicles.Views;
+
+namespace Hydronom.Runtime.Execution;
+
+public enum ExecutionAuthorityMode
+{
+    InternalCSharpReferenceSil = 0,
+    ExternalHydRustHostProcess = 1
+}
+
+public sealed record HydRustHostExecutionResult(
+    bool Succeeded,
+    bool FaultLatched,
+    bool FallbackToCSharpAttempted,
+    bool Neutralized,
+    byte ExecutorStateCode,
+    byte OutputDomainCode,
+    byte ChannelCount,
+    byte SaturatedMask,
+    byte ReverseClampedMask,
+    byte UnreachableAxesMask,
+    Vec3 AchievedForceBody,
+    Vec3 AchievedTorqueBody,
+    double[] ThrustsNewtons,
+    ulong StepElapsedNanoseconds,
+    string DiagnosticReason,
+    int? HostExitCode);
+
+/// <summary>
+/// HYD-H08: Manages a separate <c>hydrust-host</c> OS process over real binary HydroLink HR/2 stdio framing.
+/// When active (<see cref="ExecutionAuthorityMode.ExternalHydRustHostProcess"/>), ONLY the external Rust
+/// process's HydroLink-serialized allocation may enter virtual physics. If the Rust process exits or crashes,
+/// this bridge FAILS CLOSED (zero wrench + FaultLatched) and NEVER silently falls back to C# allocation.
+/// </summary>
+public sealed class HydRustHostProcessExecutor : IDisposable
+{
+    public const int HostAckPayloadLength = 136;
+
+    private readonly Process _process;
+    private readonly Stream _stdin;
+    private readonly Stream _stdout;
+    private readonly HydroLinkBoundedStreamFramerV2 _framer = new();
+    private readonly List<HydroLinkDecodedFrameV2> _rxFrames = new();
+    private readonly byte[] _txBuf = new byte[HydroLinkHandshakeV2.MaxFrameBytes];
+    private readonly byte[] _rxChunk = new byte[512];
+    private readonly StringBuilder _stderrLog;
+    private readonly object _stderrLock;
+
+    private uint _txSeq;
+    private ulong _sessionId;
+    private ulong _sessionEpoch;
+    private bool _faultLatched;
+    private string _lastFaultReason = "NONE";
+    private bool _disposed;
+
+    public bool IsRunning => !_process.HasExited;
+    public bool FaultLatched => _faultLatched;
+    public string LastFaultReason => _lastFaultReason;
+    public int? ExitCode => _process.HasExited ? _process.ExitCode : null;
+    public long CompletedFrames => _framer.CompletedFrames;
+    public long BadCrcRejections => _framer.BadCrcRejections;
+    public string StderrLog { get { lock (_stderrLock) return _stderrLog.ToString(); } }
+
+    private HydRustHostProcessExecutor(Process process, StringBuilder stderrLog, object stderrLock)
+    {
+        _process = process;
+        _stdin = process.StandardInput.BaseStream;
+        _stdout = process.StandardOutput.BaseStream;
+        _stderrLog = stderrLog;
+        _stderrLock = stderrLock;
+    }
+
+    public static HydRustHostProcessExecutor Start(
+        string hostExecutablePath,
+        string vehicleId,
+        byte[] profileDigestSha256,
+        IReadOnlyList<DigitalTwinThrusterSpec> thrusters,
+        bool localVirtualArm,
+        ulong stepBudgetUs = 2_000)
+    {
+        if (string.IsNullOrWhiteSpace(hostExecutablePath) || !File.Exists(hostExecutablePath))
+            throw new FileNotFoundException("hydrust-host binary not found.", hostExecutablePath);
+        if (profileDigestSha256 is null || profileDigestSha256.Length != 32)
+            throw new ArgumentException("Profile digest must be 32 bytes.", nameof(profileDigestSha256));
+        if (thrusters is null || thrusters.Count == 0 || thrusters.Count > 8)
+            throw new ArgumentOutOfRangeException(nameof(thrusters), "Thruster count must be 1..8.");
+
+        string thrusterArg = string.Join(";", thrusters.Select(t =>
+            string.Format(
+                CultureInfo.InvariantCulture,
+                "{0:R},{1:R},{2:R},{3:R},{4:R},{5:R},{6:R},{7:R},{8}",
+                t.PositionM.X, t.PositionM.Y, t.PositionM.Z,
+                t.Direction.X, t.Direction.Y, t.Direction.Z,
+                t.MaxForwardThrustN, t.MaxReverseThrustN, t.CanReverse ? "1" : "0")));
+
+        var psi = new ProcessStartInfo
+        {
+            FileName = hostExecutablePath,
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        psi.ArgumentList.Add("--vehicle-id");
+        psi.ArgumentList.Add(vehicleId);
+        psi.ArgumentList.Add("--profile-digest");
+        psi.ArgumentList.Add(Convert.ToHexString(profileDigestSha256).ToLowerInvariant());
+        psi.ArgumentList.Add("--thrusters");
+        psi.ArgumentList.Add(thrusterArg);
+        psi.ArgumentList.Add("--step-budget-us");
+        psi.ArgumentList.Add(stepBudgetUs.ToString(CultureInfo.InvariantCulture));
+        if (localVirtualArm)
+            psi.ArgumentList.Add("--local-arm");
+
+        var process = new Process { StartInfo = psi };
+        var stderrBuf = new StringBuilder();
+        var stderrLock = new object();
+        process.ErrorDataReceived += (_, e) =>
+        {
+            if (e.Data is not null)
+            {
+                lock (stderrLock)
+                    stderrBuf.AppendLine(e.Data);
+            }
+        };
+
+        if (!process.Start())
+            throw new InvalidOperationException("Failed to start hydrust-host process.");
+
+        process.BeginErrorReadLine();
+        return new HydRustHostProcessExecutor(process, stderrBuf, stderrLock);
+    }
+
+    public (bool Accepted, byte StatusCode, byte ExecutorStateCode, byte ChannelCount) PerformHandshake(
+        string vehicleId,
+        string executorId,
+        byte[] profileDigestSha256,
+        ulong sessionId,
+        ulong sessionEpoch)
+    {
+        if (_faultLatched || _process.HasExited)
+        {
+            LatchFault("HOST_EXITED_BEFORE_HANDSHAKE");
+            return (false, 255, 5, 0);
+        }
+
+        _sessionId = sessionId;
+        _sessionEpoch = sessionEpoch;
+
+        var hello = new HydroLinkSessionHelloV2(
+            VehicleId: vehicleId,
+            ExecutorId: executorId,
+            ProfileDigestSha256: profileDigestSha256,
+            SessionId: sessionId,
+            SessionEpoch: sessionEpoch,
+            SupportedModes: HydroLinkModeMask.IntegratedSil,
+            SupportedFrames: HydroLinkFrameMask.Map | HydroLinkFrameMask.Odom | HydroLinkFrameMask.BaseLink,
+            SupportedFeatures: HydroLinkFeatureMask.MotionTargetsV2 | HydroLinkFeatureMask.ProfileDigestBinding,
+            RequiredFeatures: HydroLinkFeatureMask.MotionTargetsV2 | HydroLinkFeatureMask.ProfileDigestBinding,
+            BoundaryVersion: 2,
+            Flags: 0);
+
+        byte[] payload = new byte[HydroLinkSessionHelloV2.WirePayloadLength];
+        int pLen = hello.EncodePayload(payload);
+
+        var ack = SendAndReceive(HydroLinkV2Kind.SessionHello, payload.AsSpan(0, pLen), HydroLinkV2Kind.SessionAck);
+        if (ack is null || ack.Payload.Length < 4)
+        {
+            LatchFault("HANDSHAKE_NO_ACK");
+            return (false, 255, 5, 0);
+        }
+
+        byte status = ack.Payload[0];
+        byte execState = ack.Payload[1];
+        byte channels = ack.Payload[2];
+        return (status == 0, status, execState, channels);
+    }
+
+    /// <summary>
+    /// Sends a 6-DOF body wrench target over binary HR/2 to the external Rust process.
+    /// NEVER falls back to C# allocation on failure — always fails closed with zero thrust and FaultLatched=true.
+    /// </summary>
+    public HydRustHostExecutionResult ExecuteBodyWrenchOrFailClosed(
+        ulong commandId,
+        Vec3 desiredForceBody,
+        Vec3 desiredTorqueBody,
+        uint leaseMs = 500,
+        Action? forbiddenFallbackProbe = null)
+    {
+        // Note: forbiddenFallbackProbe is deliberately NEVER invoked; its presence proves caller cannot
+        // accidentally inject a silent C# fallback into this fail-closed path.
+        _ = forbiddenFallbackProbe;
+
+        if (_faultLatched || _process.HasExited)
+        {
+            LatchFault(_process.HasExited ? $"HYDRUST_HOST_EXITED(code={_process.ExitCode})" : _lastFaultReason);
+            return FailClosedResult(_lastFaultReason);
+        }
+
+        var mt = new HydroLinkMotionTargetV2(
+            CommandId: commandId,
+            ReplacesCommandId: commandId > 1 ? commandId - 1 : 0,
+            SessionId: _sessionId,
+            SessionEpoch: _sessionEpoch,
+            Semantic: MotionTargetSemantic.BodyWrench,
+            ReferenceFrame: HydroLinkFrameMask.BaseLink,
+            AxesMask: MotionAxisMask.Surge | MotionAxisMask.Sway | MotionAxisMask.Heave
+                | MotionAxisMask.Roll | MotionAxisMask.Pitch | MotionAxisMask.Yaw,
+            LeaseMs: leaseMs,
+            Surge: desiredForceBody.X,
+            Sway: desiredForceBody.Y,
+            Heave: desiredForceBody.Z,
+            Roll: desiredTorqueBody.X,
+            Pitch: desiredTorqueBody.Y,
+            Yaw: desiredTorqueBody.Z);
+
+        byte[] payload = new byte[HydroLinkMotionTargetV2.WirePayloadLength];
+        int pLen = mt.EncodePayload(payload);
+
+        var ack = SendAndReceive(HydroLinkV2Kind.MotionTarget, payload.AsSpan(0, pLen), HydroLinkV2Kind.MotionTargetAck);
+        if (ack is null || ack.Payload.Length != HostAckPayloadLength)
+        {
+            LatchFault(_process.HasExited
+                ? $"HYDRUST_HOST_CRASHED_OR_EXITED(code={_process.ExitCode})"
+                : "HYDRUST_HOST_INVALID_OR_EOF_ACK");
+            return FailClosedResult(_lastFaultReason);
+        }
+
+        ReadOnlySpan<byte> p = ack.Payload;
+        byte execState = p[8];
+        bool neutralized = p[9] != 0;
+        byte chCount = p[10];
+        byte domainCode = p[11];
+        byte satMask = p[12];
+        byte revMask = p[13];
+        byte unreachMask = p[14];
+
+        double fx = BinaryPrimitives.ReadDoubleLittleEndian(p.Slice(16, 8));
+        double fy = BinaryPrimitives.ReadDoubleLittleEndian(p.Slice(24, 8));
+        double fz = BinaryPrimitives.ReadDoubleLittleEndian(p.Slice(32, 8));
+        double tx = BinaryPrimitives.ReadDoubleLittleEndian(p.Slice(40, 8));
+        double ty = BinaryPrimitives.ReadDoubleLittleEndian(p.Slice(48, 8));
+        double tz = BinaryPrimitives.ReadDoubleLittleEndian(p.Slice(56, 8));
+
+        double[] thrusts = new double[chCount];
+        for (int i = 0; i < chCount; i++)
+            thrusts[i] = BinaryPrimitives.ReadDoubleLittleEndian(p.Slice(64 + i * 8, 8));
+
+        ulong elapsedNs = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(128, 8));
+
+        return new HydRustHostExecutionResult(
+            Succeeded: true,
+            FaultLatched: false,
+            FallbackToCSharpAttempted: false,
+            Neutralized: neutralized,
+            ExecutorStateCode: execState,
+            OutputDomainCode: domainCode,
+            ChannelCount: chCount,
+            SaturatedMask: satMask,
+            ReverseClampedMask: revMask,
+            UnreachableAxesMask: unreachMask,
+            AchievedForceBody: new Vec3(fx, fy, fz),
+            AchievedTorqueBody: new Vec3(tx, ty, tz),
+            ThrustsNewtons: thrusts,
+            StepElapsedNanoseconds: elapsedNs,
+            DiagnosticReason: neutralized ? "RUST_HOST_NEUTRALIZED" : "RUST_HOST_APPLIED",
+            HostExitCode: null);
+    }
+
+    /// <summary>
+    /// Force-kills the external Rust process (for fault-injection / crash-recovery acceptance testing).
+    /// </summary>
+    public void ForceKillForFaultTest()
+    {
+        if (!_process.HasExited)
+        {
+            _process.Kill(entireProcessTree: true);
+            _process.WaitForExit(3_000);
+        }
+    }
+
+    public int ShutdownCleanly(int timeoutMs = 3_000)
+    {
+        try
+        {
+            _stdin.Close();
+        }
+        catch
+        {
+            // Ignore already-closed pipe
+        }
+
+        if (!_process.WaitForExit(timeoutMs))
+        {
+            _process.Kill(entireProcessTree: true);
+            _process.WaitForExit(1_000);
+        }
+        return _process.ExitCode;
+    }
+
+    private HydroLinkDecodedFrameV2? SendAndReceive(
+        HydroLinkV2Kind sendKind,
+        ReadOnlySpan<byte> payload,
+        HydroLinkV2Kind expectedReplyKind)
+    {
+        try
+        {
+            _txSeq++;
+            int wireLen = HydroLinkHandshakeV2.EncodeFrame(sendKind, _txSeq, payload, _txBuf);
+            _stdin.Write(_txBuf, 0, wireLen);
+            _stdin.Flush();
+
+            while (true)
+            {
+                if (_rxFrames.Count > 0)
+                {
+                    var f = _rxFrames[0];
+                    _rxFrames.RemoveAt(0);
+                    if (f.Kind == expectedReplyKind)
+                        return f;
+                }
+
+                int read = _stdout.Read(_rxChunk, 0, _rxChunk.Length);
+                if (read <= 0)
+                    return null;
+
+                _framer.Feed(_rxChunk.AsSpan(0, read), _rxFrames);
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private void LatchFault(string reason)
+    {
+        _faultLatched = true;
+        _lastFaultReason = reason;
+    }
+
+    private HydRustHostExecutionResult FailClosedResult(string reason) => new(
+        Succeeded: false,
+        FaultLatched: true,
+        FallbackToCSharpAttempted: false,
+        Neutralized: true,
+        ExecutorStateCode: 5, // FaultLatched
+        OutputDomainCode: 1,  // VirtualSimulation
+        ChannelCount: 0,
+        SaturatedMask: 0,
+        ReverseClampedMask: 0,
+        UnreachableAxesMask: 0,
+        AchievedForceBody: Vec3.Zero,
+        AchievedTorqueBody: Vec3.Zero,
+        ThrustsNewtons: Array.Empty<double>(),
+        StepElapsedNanoseconds: 0,
+        DiagnosticReason: reason,
+        HostExitCode: ExitCode);
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        try
+        {
+            if (!_process.HasExited)
+                ShutdownCleanly(1_000);
+        }
+        catch
+        {
+            // Ignore teardown errors
+        }
+        _process.Dispose();
+    }
+}

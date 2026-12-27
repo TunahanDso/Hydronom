@@ -11,6 +11,7 @@
 	<!-- Çekirdek projeye referans -->
 	<ItemGroup>
 		<ProjectReference Include="..\Hydronom.Core\Hydronom.Core.csproj" />
+		<ProjectReference Include="..\Hydronom.Contracts\Hydronom.Contracts.csproj" />
 		<ProjectReference Include="..\Hydronom.AI\Hydronom.AI.csproj" />
 		<ProjectReference Include="..\Hydronom.Simulation\Hydronom.Simulation.csproj" />
 	</ItemGroup>

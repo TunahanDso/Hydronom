@@ -1,0 +1,13 @@
+[package]
+name = "hydrust-host"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+description = "HydRust standalone host SIL process speaking binary HydroLink HR/2 over stdio"
+
+[[bin]]
+name = "hydrust-host"
+path = "src/main.rs"
+
+[dependencies]
+hydrust-core = { path = "../hydrust-core" }

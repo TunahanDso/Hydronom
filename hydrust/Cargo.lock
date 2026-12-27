@@ -5,3 +5,10 @@ version = 3
 [[package]]
 name = "hydrust-core"
 version = "0.1.0"
+
+[[package]]
+name = "hydrust-host"
+version = "0.1.0"
+dependencies = [
+ "hydrust-core",
+]

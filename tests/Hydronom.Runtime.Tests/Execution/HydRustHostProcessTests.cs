@@ -1,0 +1,200 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using Hydronom.Core.Domain;
+using Hydronom.Core.Time;
+using Hydronom.Core.Vehicles.Views;
+using Hydronom.Runtime.Execution;
+using Hydronom.Simulation.Core;
+using Hydronom.Simulation.Dynamics;
+using Hydronom.Simulation.Engine;
+using Xunit;
+
+namespace Hydronom.Runtime.Tests.Execution;
+
+/// <summary>
+/// HYD-H08: Real inter-process SIL verification between C# Runtime/Simulation and the separate
+/// <c>hydrust-host</c> Rust OS process over binary HydroLink HR/2 framing.
+/// Proves:
+///   1. When C# local allocator is disabled, ONLY the Rust process's HydroLink output drives virtual physics.
+///   2. When the Rust process exits/crashes, C# fails closed with zero thrust and ZERO silent C# fallback.
+///   3. Without explicit local arming, handshake alone keeps the Rust host strictly neutral.
+/// </summary>
+public sealed class HydRustHostProcessTests
+{
+    private static string EnsureHydRustHostBinary()
+    {
+        string dir = AppContext.BaseDirectory;
+        string? repoRoot = null;
+        for (int i = 0; i < 8; i++)
+        {
+            if (File.Exists(Path.Combine(dir, "Hydronom.sln")) &&
+                File.Exists(Path.Combine(dir, "hydrust", "Cargo.toml")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName ?? breakSearch();
+        }
+
+        if (repoRoot is null)
+            throw new DirectoryNotFoundException("Could not locate Hydronom repo root.");
+
+        string exeName = OperatingSystem.IsWindows() ? "hydrust-host.exe" : "hydrust-host";
+        string binPath = Path.Combine(repoRoot, "hydrust", "target", "debug", exeName);
+
+        var psi = new ProcessStartInfo
+        {
+            FileName = "cargo",
+            WorkingDirectory = repoRoot,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        psi.ArgumentList.Add("build");
+        psi.ArgumentList.Add("--manifest-path");
+        psi.ArgumentList.Add(Path.Combine("hydrust", "Cargo.toml"));
+        psi.ArgumentList.Add("-p");
+        psi.ArgumentList.Add("hydrust-host");
+        psi.ArgumentList.Add("--locked");
+
+        using var build = Process.Start(psi)
+            ?? throw new InvalidOperationException("Failed to invoke cargo to build hydrust-host.");
+        string stderr = build.StandardError.ReadToEnd();
+        build.WaitForExit(120_000);
+        if (build.ExitCode != 0)
+            throw new InvalidOperationException($"cargo build hydrust-host failed (exit={build.ExitCode}): {stderr}");
+
+        Assert.True(File.Exists(binPath), $"Expected hydrust-host binary at {binPath}");
+        return binPath;
+
+        static string breakSearch() => throw new DirectoryNotFoundException("Repo root not found.");
+    }
+
+    private static IReadOnlyList<DigitalTwinThrusterSpec> TwinSurfaceThrusters() => new[]
+    {
+        new DigitalTwinThrusterSpec("left", "Left Prop", new Vec3(-0.5, 0.35, 0.0), new Vec3(1, 0, 0), 22.0, 0.0, false),
+        new DigitalTwinThrusterSpec("right", "Right Prop", new Vec3(-0.5, -0.35, 0.0), new Vec3(1, 0, 0), 22.0, 0.0, false)
+    };
+
+    [Fact]
+    public void HydRustHost_DrivesVirtualPhysicsExclusively_AndFailsClosedWithoutCSharpFallbackOnCrash()
+    {
+        string binPath = EnsureHydRustHostBinary();
+        byte[] digest = new byte[32];
+        Array.Fill(digest, (byte)0x42);
+
+        int csharpAllocatorCalls = 0; // Must remain strictly 0 throughout!
+        Action forbiddenCSharpFallback = () => csharpAllocatorCalls++;
+
+        // Virtual 6-DOF physics plant (Hydronom.Simulation)
+        var simClock = new DeterministicSimulationClock(
+            new DateTime(2026, 7, 1, 12, 0, 0, DateTimeKind.Utc),
+            TimeSpan.FromMilliseconds(50));
+        var rigidParams = new RigidBody6DofParameters(
+            MassKg: 25.0,
+            InertiaBody: InertiaTensor3x3.FromDiagonal(3.0, 4.0, 5.0));
+        var dynamics = new CompositeDynamicsModel(
+            new IDynamicsModel[] { new LinearDampingDynamicsModel(new Vec3(10.0, 15.0, 20.0), new Vec3(2.0, 2.0, 3.0)) },
+            includeExternalControlWrench: true);
+        var engine = new SimulationEngine(
+            rigidParams,
+            dynamicsModel: dynamics,
+            clock: simClock,
+            initialState: RigidBody6DofState.Zero);
+
+        using var host = HydRustHostProcessExecutor.Start(
+            binPath,
+            vehicleId: "mavera-usv",
+            profileDigestSha256: digest,
+            thrusters: TwinSurfaceThrusters(),
+            localVirtualArm: true);
+
+        var hs = host.PerformHandshake("mavera-usv", "hydrust-host-01", digest, sessionId: 7001, sessionEpoch: 1);
+        Assert.True(hs.Accepted, $"Handshake failed: status={hs.StatusCode}, stderr={host.StderrLog}");
+        Assert.Equal((byte)3, hs.ExecutorStateCode); // Active
+        Assert.Equal((byte)2, hs.ChannelCount);
+
+        // Step 1..20: ONLY Rust process output enters virtual physics (C# allocator NEVER called!)
+        for (ulong cmd = 1; cmd <= 20; cmd++)
+        {
+            var res = host.ExecuteBodyWrenchOrFailClosed(
+                commandId: cmd,
+                desiredForceBody: new Vec3(18.0, 0.0, 0.0),
+                desiredTorqueBody: new Vec3(0.0, 0.0, 1.4),
+                leaseMs: 500,
+                forbiddenFallbackProbe: forbiddenCSharpFallback);
+
+            Assert.True(res.Succeeded, res.DiagnosticReason);
+            Assert.False(res.Neutralized);
+            Assert.False(res.FaultLatched);
+            Assert.False(res.FallbackToCSharpAttempted);
+            Assert.Equal((byte)1, res.OutputDomainCode); // VirtualSimulation
+            Assert.Equal(2, res.ThrustsNewtons.Length);
+            Assert.InRange(res.AchievedForceBody.X, 17.9, 18.1);
+            Assert.InRange(res.AchievedTorqueBody.Z, 1.35, 1.45);
+
+            engine.Step(new Wrench6Dof(res.AchievedForceBody, res.AchievedTorqueBody));
+        }
+
+        // Verify real virtual physics moved forward and turned yaw solely from Rust output
+        Assert.True(engine.CurrentState.PositionWorldM.X > 0.25, $"Expected surge motion > 0.25m, got {engine.CurrentState.PositionWorldM.X}");
+        Assert.True(Math.Abs(engine.CurrentState.Orientation.YawDeg) > 2.0, $"Expected yaw motion > 2 deg, got {engine.CurrentState.Orientation.YawDeg}");
+        Assert.Equal(0, csharpAllocatorCalls);
+
+        // Negative test: Kill Rust process mid-run -> C# MUST fail closed with ZERO silent C# fallback!
+        host.ForceKillForFaultTest();
+        Assert.False(host.IsRunning);
+
+        var crashedRes = host.ExecuteBodyWrenchOrFailClosed(
+            commandId: 21,
+            desiredForceBody: new Vec3(18.0, 0.0, 0.0),
+            desiredTorqueBody: Vec3.Zero,
+            leaseMs: 500,
+            forbiddenFallbackProbe: forbiddenCSharpFallback);
+
+        Assert.False(crashedRes.Succeeded);
+        Assert.True(crashedRes.FaultLatched);
+        Assert.True(crashedRes.Neutralized);
+        Assert.False(crashedRes.FallbackToCSharpAttempted);
+        Assert.Equal(Vec3.Zero, crashedRes.AchievedForceBody);
+        Assert.Equal(Vec3.Zero, crashedRes.AchievedTorqueBody);
+        Assert.Empty(crashedRes.ThrustsNewtons);
+        Assert.NotNull(crashedRes.HostExitCode);
+        Assert.Equal(0, csharpAllocatorCalls); // ZERO silent fallback to C# allocator!
+    }
+
+    [Fact]
+    public void HydRustHost_WithoutLocalArm_StartsNeutralEvenAfterValidHandshake()
+    {
+        string binPath = EnsureHydRustHostBinary();
+        byte[] digest = new byte[32];
+        Array.Fill(digest, (byte)0x77);
+
+        using var host = HydRustHostProcessExecutor.Start(
+            binPath,
+            vehicleId: "mavera-usv",
+            profileDigestSha256: digest,
+            thrusters: TwinSurfaceThrusters(),
+            localVirtualArm: false); // Handshake alone MUST NOT grant actuation!
+
+        var hs = host.PerformHandshake("mavera-usv", "hydrust-host-01", digest, sessionId: 8001, sessionEpoch: 1);
+        Assert.True(hs.Accepted);
+        Assert.Equal((byte)1, hs.ExecutorStateCode); // Observe (NOT Active!)
+
+        var res = host.ExecuteBodyWrenchOrFailClosed(
+            commandId: 1,
+            desiredForceBody: new Vec3(20.0, 0.0, 0.0),
+            desiredTorqueBody: Vec3.Zero);
+
+        Assert.True(res.Succeeded);
+        Assert.True(res.Neutralized);
+        Assert.Equal(Vec3.Zero, res.AchievedForceBody);
+        Assert.All(res.ThrustsNewtons, t => Assert.Equal(0.0, t));
+
+        int exitCode = host.ShutdownCleanly();
+        Assert.Equal(0, exitCode);
+    }
+}

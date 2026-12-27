@@ -1,3 +1,4 @@
 [workspace]
-members = ["crates/hydrust-core"]
+members = ["crates/hydrust-core", "crates/hydrust-host"]
+default-members = ["crates/hydrust-core"]
 resolver = "2"
