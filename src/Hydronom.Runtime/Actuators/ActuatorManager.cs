@@ -276,7 +276,7 @@ namespace Hydronom.Runtime.Actuators
                     bool hadSaturation = solve.HadSolverSaturation;
                     double saturationSum = 0.0;
                     int activeThrusterCount = 0;
-                    int reverseClampCount = 0;
+                    int reverseClampCount = solve.SolverReverseClampCount;
 
                     for (int j = 0; j < _thrusters.Count; j++)
                     {

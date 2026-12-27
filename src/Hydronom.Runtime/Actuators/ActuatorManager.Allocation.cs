@@ -89,7 +89,7 @@ namespace Hydronom.Runtime.Actuators
                 maxReverseN = _thrusters.Select(t => t.MaxReverseThrustN).ToArray();
             }
 
-            var (raw, hadSolverSaturation) = SolveWithCapabilityBounds(
+            var (raw, hadSolverSaturation, solverReverseClampCount) = SolveWithCapabilityBounds(
                 solver,
                 requestedWrench,
                 canReverse,
@@ -106,7 +106,8 @@ namespace Hydronom.Runtime.Actuators
                 RequestedForceBody: requestedForceBody,
                 RequestedTorqueBody: requestedTorqueBody,
                 SolverWasEmpty: solver.IsEmpty,
-                HadSolverSaturation: hadSolverSaturation
+                HadSolverSaturation: hadSolverSaturation,
+                SolverReverseClampCount: solverReverseClampCount
             );
         }
 
@@ -358,7 +359,7 @@ namespace Hydronom.Runtime.Actuators
         /// sınırlarına sabitlenip kalan iticilerle artık wrench yeniden çözülür, ardından itici
         /// başına asimetrik limitlerle normalize [-1, +1] / [0, +1] komuta çevrilir.
         /// </summary>
-        private static (double[] NormalizedCommands, bool HadSaturation) SolveWithCapabilityBounds(
+        private static (double[] NormalizedCommands, bool HadSaturation, int ReverseClampCount) SolveWithCapabilityBounds(
             SolverCache cache,
             double[] targetWrench,
             bool[] canReverse,
@@ -367,18 +368,19 @@ namespace Hydronom.Runtime.Actuators
             double[] maxReverseN)
         {
             if (cache.IsEmpty)
-                return (Array.Empty<double>(), false);
+                return (Array.Empty<double>(), false, 0);
 
             int rows = cache.B.GetLength(0);
             int cols = cache.B.GetLength(1);
 
             if (cols <= 0)
-                return (Array.Empty<double>(), false);
+                return (Array.Empty<double>(), false, 0);
 
             bool[] free = new bool[cols];
             double[] fixedThrust = new double[cols];
             double[] thrustSolution = new double[cols];
             bool hadSaturation = false;
+            int reverseClampCount = 0;
 
             for (int j = 0; j < cols; j++)
             {
@@ -426,6 +428,7 @@ namespace Hydronom.Runtime.Actuators
                     {
                         free[j] = false;
                         fixedThrust[j] = 0.0;
+                        reverseClampCount++;
                         changed = true;
                     }
                 }
@@ -517,7 +520,7 @@ namespace Hydronom.Runtime.Actuators
                 }
             }
 
-            return (normalized, hadSaturation);
+            return (normalized, hadSaturation, reverseClampCount);
         }
 
         /// <summary>
@@ -871,7 +874,8 @@ namespace Hydronom.Runtime.Actuators
             Vec3 RequestedForceBody,
             Vec3 RequestedTorqueBody,
             bool SolverWasEmpty,
-            bool HadSolverSaturation
+            bool HadSolverSaturation,
+            int SolverReverseClampCount = 0
         );
     }
 }
