@@ -1,6 +1,7 @@
 use hydrust_core::wire::*;
 use hydrust_core::supervision::*;
 use hydrust_core::handshake::*;
+use hydrust_core::measurement::*;
 
 #[test]
 fn crc_reference() { assert_eq!(crc16(b"123456789"), 0x29b1); }
@@ -234,4 +235,51 @@ fn hyd_l02_hr2_session_hello_wire_roundtrip_and_crc_check() {
     // Single-bit corruption -> BadCrc
     frame_buf[50] ^= 1;
     assert_eq!(decode_hr2_frame(&frame_buf[..n]), Err(FrameStatus::BadCrc));
+}
+
+#[test]
+fn hyd_l03_measurement_roundtrip_dedup_online_stale_and_chunked_scan() {
+    let sample = MeasurementSample {
+        sensor_id: fixed_id_from_bytes(b"imu_main").unwrap(),
+        measurement_id: 101,
+        kind: MeasurementKind::Imu,
+        unit: MeasurementUnit::RadiansPerSecond,
+        source_domain: 1,
+        mount_revision: 3,
+        local_capture_counter_us: 1_500_000,
+        converted_utc_ticks: 0,
+        values: [0.01, -0.02, 0.15],
+        uncertainty_std: [0.001, 0.001, 0.002],
+        quality_0_100: 98,
+    };
+
+    let mut payload = [0u8; MEASUREMENT_PAYLOAD_LEN];
+    assert_eq!(sample.encode_payload(&mut payload), Ok(MEASUREMENT_PAYLOAD_LEN));
+    let decoded = MeasurementSample::decode_payload(&payload).unwrap();
+    assert_eq!(decoded, sample);
+
+    // Deduplicator: same measurement cannot enter twice; regressing capture counter rejected
+    let mut dedup = SensorDeduplicator::new();
+    assert_eq!(dedup.try_admit(&sample), IngestionStatus::Accepted);
+    assert_eq!(dedup.try_admit(&sample), IngestionStatus::RejectedDuplicateOrStaleId);
+    let mut regressed = sample;
+    regressed.measurement_id = 102;
+    regressed.local_capture_counter_us = 1_400_000;
+    assert_eq!(dedup.try_admit(&regressed), IngestionStatus::RejectedCaptureCounterRegressed);
+
+    // Online-but-stale distinction
+    let stale = evaluate_sensor_health(true, 1_500_000, Some(1_000_000), 200_000, 0);
+    assert!(stale.is_online && !stale.is_measurement_fresh && stale.operational_health == SensorOperationalHealth::OnlineStale);
+
+    // Partial scan is never valid; only complete CRC-verified scan returns Complete
+    let full_scan = [10u8, 20, 30, 40, 50, 60, 70, 80, 90];
+    let expected_crc = crc16(&full_scan);
+    let mut asm: BoundedScanAssembler<8, 16> = BoundedScanAssembler::new();
+    let mut out = [0u8; 32];
+
+    assert_eq!(asm.ingest_chunk(10, 0, 3, 1, expected_crc, &full_scan[0..3], &mut out), ScanAssemblyStatus::Incomplete);
+    assert_eq!(asm.ingest_chunk(10, 0, 3, 1, expected_crc, &full_scan[0..3], &mut out), ScanAssemblyStatus::RejectedDuplicateChunk);
+    assert_eq!(asm.ingest_chunk(10, 2, 3, 1, expected_crc, &full_scan[6..9], &mut out), ScanAssemblyStatus::Incomplete);
+    assert_eq!(asm.ingest_chunk(10, 1, 3, 1, expected_crc, &full_scan[3..6], &mut out), ScanAssemblyStatus::Complete(9));
+    assert_eq!(&out[..9], &full_scan);
 }
