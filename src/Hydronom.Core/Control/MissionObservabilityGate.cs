@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Hydronom.Core.Fusion.Models;
+using Hydronom.Core.State.Authority;
 using Hydronom.Core.State.Models;
 using Hydronom.Core.Vehicles;
 using Hydronom.Core.Vehicles.Actuation;
@@ -103,6 +104,46 @@ namespace Hydronom.Core.Control
             FusedState state,
             DateTime evaluationUtc)
         {
+            return EvaluateCore(
+                requirement: requirement,
+                profile: profile,
+                stateValid: state.IsValid,
+                confidenceInput: state.Quality.Confidence,
+                stateTimestampUtc: state.TimestampUtc,
+                temporalEvidence: state.TemporalEvidence,
+                evaluationUtc: evaluationUtc);
+        }
+
+        public static MissionObservabilityDecision Evaluate(
+            MissionObservabilityRequirement requirement,
+            VehicleProfile profile,
+            VehicleOperationalState state,
+            DateTime evaluationUtc)
+        {
+            var isValid = state.IsFinite &&
+                          state.TimestampUtc != default &&
+                          state.TimestampUtc.Kind == DateTimeKind.Utc &&
+                          state.SourceKind != VehicleStateSourceKind.Unknown;
+
+            return EvaluateCore(
+                requirement: requirement,
+                profile: profile,
+                stateValid: isValid,
+                confidenceInput: state.Confidence,
+                stateTimestampUtc: state.TimestampUtc,
+                temporalEvidence: state.TemporalEvidence,
+                evaluationUtc: evaluationUtc);
+        }
+
+        private static MissionObservabilityDecision EvaluateCore(
+            MissionObservabilityRequirement requirement,
+            VehicleProfile profile,
+            bool stateValid,
+            double confidenceInput,
+            DateTime stateTimestampUtc,
+            FusionTemporalEvidence? temporalEvidence,
+            DateTime evaluationUtc)
+        {
             ArgumentNullException.ThrowIfNull(requirement);
             ArgumentNullException.ThrowIfNull(profile);
 
@@ -116,14 +157,14 @@ namespace Hydronom.Core.Control
             var failures = new List<string>();
             var checks = new List<AxisObservabilityCheck>();
 
-            var confidence = double.IsFinite(state.Quality.Confidence) ? state.Quality.Confidence : 0.0;
-            var aggregateConfidenceMet = state.IsValid && confidence >= requirement.MinAggregateConfidence;
-            if (!state.IsValid)
+            var confidence = double.IsFinite(confidenceInput) ? confidenceInput : 0.0;
+            var aggregateConfidenceMet = stateValid && confidence >= requirement.MinAggregateConfidence;
+            if (!stateValid)
                 failures.Add("FUSED_STATE_INVALID");
             if (!aggregateConfidenceMet)
                 failures.Add($"CONFIDENCE_BELOW_THRESHOLD:{confidence:F3}<{requirement.MinAggregateConfidence:F3}");
 
-            if (state.TemporalEvidence is not { } evidence || !evidence.IsValidFor(state.TimestampUtc))
+            if (temporalEvidence is not { } evidence || !evidence.IsValidFor(stateTimestampUtc))
             {
                 failures.Add("TEMPORAL_EVIDENCE_MISSING_OR_INVALID");
                 return new MissionObservabilityDecision(

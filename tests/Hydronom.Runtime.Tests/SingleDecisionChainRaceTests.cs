@@ -183,23 +183,31 @@ public sealed class SingleDecisionChainRaceTests
         using var manager = VehicleProfileActuationMapper.CreateActuatorManager(uuv, spyMotor, clock);
         var coordinator = new SingleDecisionChainCoordinator(taskAuthority, worldModel, manager, clock);
 
+        const int raceRounds = 30;
+        const int cleanRounds = 10;
         var appliedMismatches = 0;
         var rejectedCount = 0;
+        var cleanAppliedCount = 0;
 
-        using var cts = new CancellationTokenSource();
+        // Deterministic two-phase barriers guarantee the concurrent mutator thread executes
+        // strictly inside the [CaptureCurrentVector -> TryActuate] window on every OS/CPU count.
+        using var readyToMutate = new Barrier(2);
+        using var mutationComplete = new Barrier(2);
+        var barrierTimeout = TimeSpan.FromSeconds(10);
+
         var mutator = Task.Run(() =>
         {
-            var i = 0;
-            while (!cts.IsCancellationRequested)
+            for (var round = 1; round <= raceRounds; round++)
             {
-                i++;
+                Assert.True(readyToMutate.SignalAndWait(barrierTimeout), $"Mutator timed out waiting for planner at round {round}.");
+
                 worldModel.Upsert(new HydronomWorldObject
                 {
-                    Id = $"dyn-{i % 5}",
+                    Id = $"dyn-{round}",
                     Kind = "obstacle",
-                    Name = $"Dynamic-{i}",
-                    X = 2.0 + (i % 7) * 0.5,
-                    Y = (i % 3) * 0.2,
+                    Name = $"Dynamic-{round}",
+                    X = 2.0 + round * 0.25,
+                    Y = (round % 3) * 0.2,
                     Z = -1.0,
                     Radius = 0.25,
                     Width = 0.5,
@@ -207,44 +215,71 @@ public sealed class SingleDecisionChainRaceTests
                     IsBlocking = true,
                     IsActive = true
                 });
-                if (i % 3 == 0)
-                    taskAuthority.SetTask(new TaskDefinition($"wp_{i}", new Vec3(10.0, i % 4, -1.0)));
-                Thread.Yield();
+
+                if (round % 2 == 0)
+                    taskAuthority.SetTask(new TaskDefinition($"wp_{round}", new Vec3(10.0, round * 0.5, -1.0)));
+                else if (round % 5 == 0)
+                    taskAuthority.ClearTask();
+
+                Assert.True(mutationComplete.SignalAndWait(barrierTimeout), $"Mutator timed out signaling completion at round {round}.");
             }
         });
 
-        try
+        for (var round = 1; round <= raceRounds; round++)
         {
-            for (var step = 0; step < 60; step++)
+            // Ensure an active task exists before planning on rounds following a cancellation.
+            if (!taskAuthority.Snapshot().HasActiveTask)
+                taskAuthority.SetTask(new TaskDefinition($"wp_restore_{round}", new Vec3(8.0, 0.0, -1.0)));
+
+            var captured = coordinator.CaptureCurrentVector(1, round, round, digest);
+            var target = coordinator.CreateTarget(
+                $"race-{round}",
+                captured,
+                new DecisionCommand(fx: 8.0, fy: 0, fz: 0, tx: 0, ty: 0, tz: 0),
+                TimeSpan.FromMilliseconds(200));
+
+            // Deterministically hand off to the mutator thread mid-flight between planning and actuation.
+            Assert.True(readyToMutate.SignalAndWait(barrierTimeout), $"Planner timed out handing off at round {round}.");
+            Assert.True(mutationComplete.SignalAndWait(barrierTimeout), $"Planner timed out awaiting mutation at round {round}.");
+
+            var outcome = coordinator.TryActuate(target, 1, round, round, digest);
+            if (outcome.Applied)
             {
-                var captured = coordinator.CaptureCurrentVector(1, step, step, digest);
-                var target = coordinator.CreateTarget($"race-{step}", captured, new DecisionCommand(fx: 8.0, fy: 0, fz: 0, tx: 0, ty: 0, tz: 0), TimeSpan.FromMilliseconds(200));
-
-                // Deliberately yield to widen the race window between planning and actuation.
-                Thread.Yield();
-
-                var outcome = coordinator.TryActuate(target, 1, step, step, digest);
-                if (outcome.Applied)
-                {
-                    if (outcome.Validation.ExpectedRevisions != outcome.Validation.ObservedRevisions)
-                        appliedMismatches++;
-                }
-                else
-                {
-                    rejectedCount++;
-                    Assert.Equal(Vec3.Zero, outcome.AchievedForceBody);
-                    Assert.NotEmpty(outcome.Validation.MismatchedRevisions);
-                }
+                if (outcome.Validation.ExpectedRevisions != outcome.Validation.ObservedRevisions)
+                    appliedMismatches++;
+            }
+            else
+            {
+                rejectedCount++;
+                Assert.Equal(Vec3.Zero, outcome.AchievedForceBody);
+                Assert.NotEmpty(outcome.Validation.MismatchedRevisions);
+                Assert.Contains("WorldRevision", outcome.Validation.MismatchedRevisions);
             }
         }
-        finally
+
+        await mutator;
+
+        // Verify that after concurrent mutations stop, fresh aligned targets commit cleanly.
+        if (!taskAuthority.Snapshot().HasActiveTask)
+            taskAuthority.SetTask(new TaskDefinition("wp_clean", new Vec3(12.0, 0.0, -1.0)));
+
+        for (var step = 1; step <= cleanRounds; step++)
         {
-            cts.Cancel();
-            await mutator;
+            var captured = coordinator.CaptureCurrentVector(1, raceRounds + step, raceRounds + step, digest);
+            var target = coordinator.CreateTarget(
+                $"clean-{step}",
+                captured,
+                new DecisionCommand(fx: 8.0, fy: 0, fz: 0, tx: 0, ty: 0, tz: 0),
+                TimeSpan.FromMilliseconds(200));
+
+            var outcome = coordinator.TryActuate(target, 1, raceRounds + step, raceRounds + step, digest);
+            Assert.True(outcome.Applied, outcome.Validation.ReasonCode);
+            cleanAppliedCount++;
         }
 
         Assert.Equal(0, appliedMismatches);
-        Assert.True(rejectedCount > 0, "Expected concurrent mutator to trigger at least one caught revision race.");
+        Assert.Equal(raceRounds, rejectedCount);
+        Assert.Equal(cleanRounds, cleanAppliedCount);
     }
 
     private static (Hydronom.Core.Vehicles.VehicleProfile Profile, string Digest) LoadProfileWithDigest(string profileId)

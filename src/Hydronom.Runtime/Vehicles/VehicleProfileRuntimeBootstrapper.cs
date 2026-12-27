@@ -1,4 +1,5 @@
 using Hydronom.Core.Vehicles;
+using Hydronom.Core.Vehicles.Views;
 using Hydronom.Runtime.Vehicles.Loading;
 using Hydronom.Runtime.Vehicles.Registry;
 using Microsoft.Extensions.Configuration;
@@ -74,7 +75,8 @@ namespace Hydronom.Runtime.Vehicles
             if (selected is null)
                 registry.TryGetByProfileId(DefaultSurfaceProfileId, out selected);
 
-            activeContext.SetProfile(selected);
+            var configOverrides = CollectConfigOverrides(config);
+            activeContext.SetProfile(selected, configOverrides);
 
             return new VehicleProfileRuntimeBinding(
                 Enabled: true,
@@ -182,6 +184,29 @@ namespace Hydronom.Runtime.Vehicles
             }
 
             return null;
+        }
+
+        private static IReadOnlyList<ConfigOverrideRecord> CollectConfigOverrides(IConfiguration config)
+        {
+            var overrides = new List<ConfigOverrideRecord>();
+            foreach (var key in new[]
+            {
+                "VehicleProfile:PhysicsSource",
+                "VehicleProfile:ActuationSource",
+                "VehicleProfile:SensorSource"
+            })
+            {
+                var value = config[key]?.Trim();
+                if (!string.IsNullOrWhiteSpace(value))
+                {
+                    overrides.Add(new ConfigOverrideRecord(
+                        Key: key,
+                        Source: "RuntimeConfiguration",
+                        ProfileValue: "Profile",
+                        EffectiveValue: value));
+                }
+            }
+            return overrides;
         }
 
         private static bool ReadBool(

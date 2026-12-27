@@ -1,5 +1,6 @@
 using Hydronom.Core.Domain;
 using Hydronom.Core.Vehicles;
+using Hydronom.Core.Vehicles.Views;
 
 namespace Hydronom.Runtime.Vehicles
 {
@@ -64,25 +65,30 @@ namespace Hydronom.Runtime.Vehicles
         public static VehicleProfilePhysicsParameters Resolve(VehicleProfile profile)
         {
             ArgumentNullException.ThrowIfNull(profile);
-            VehicleProfileValidator.ValidateAndThrow(profile);
+            var twin = VehicleProfileViewProjector.ProjectDigitalTwinView(profile);
+            return Resolve(twin);
+        }
 
-            var mass = profile.Physical.Mass;
-            var massKg = mass.MassKg;
+        public static VehicleProfilePhysicsParameters Resolve(VehicleDigitalTwinView twin)
+        {
+            ArgumentNullException.ThrowIfNull(twin);
+
+            var massKg = twin.MassKg;
             if (!double.IsFinite(massKg) || massKg <= 0.0)
                 throw new InvalidOperationException(
-                    $"VehicleProfile '{profile.ProfileId}' has invalid Physical.Mass.MassKg ({massKg}).");
+                    $"VehicleProfile '{twin.ProfileId}' has invalid Physical.Mass.MassKg ({massKg}).");
 
-            var inertia = mass.InertiaKgM2;
+            var inertia = twin.InertiaKgM2;
             if (!double.IsFinite(inertia.X) || inertia.X <= 0.0 ||
                 !double.IsFinite(inertia.Y) || inertia.Y <= 0.0 ||
                 !double.IsFinite(inertia.Z) || inertia.Z <= 0.0)
             {
                 throw new InvalidOperationException(
-                    $"VehicleProfile '{profile.ProfileId}' has invalid Physical.Mass.InertiaKgM2 ({inertia}). All inertia components must be finite and positive.");
+                    $"VehicleProfile '{twin.ProfileId}' has invalid Physical.Mass.InertiaKgM2 ({inertia}). All inertia components must be finite and positive.");
             }
 
-            var hydro = profile.Physical.Hydrodynamics;
-            var sim = profile.Simulation;
+            var hydro = twin.Hydrodynamics;
+            var sim = twin.Simulation;
 
             var useHydroDrag = hydro.Enabled && sim.EnableHydrodynamicDrag;
             var linearDrag = useHydroDrag ? hydro.LinearDrag : Vec3.Zero;
@@ -90,28 +96,28 @@ namespace Hydronom.Runtime.Vehicles
             var angularLinearDrag = useHydroDrag ? hydro.AngularLinearDrag : Vec3.Zero;
             var angularQuadraticDrag = useHydroDrag ? hydro.AngularQuadraticDrag : Vec3.Zero;
 
-            ValidateNonNegativeVector(profile.ProfileId, "Physical.Hydrodynamics.LinearDrag", linearDrag);
-            ValidateNonNegativeVector(profile.ProfileId, "Physical.Hydrodynamics.QuadraticDrag", quadraticDrag);
-            ValidateNonNegativeVector(profile.ProfileId, "Physical.Hydrodynamics.AngularLinearDrag", angularLinearDrag);
-            ValidateNonNegativeVector(profile.ProfileId, "Physical.Hydrodynamics.AngularQuadraticDrag", angularQuadraticDrag);
+            ValidateNonNegativeVector(twin.ProfileId, "Physical.Hydrodynamics.LinearDrag", linearDrag);
+            ValidateNonNegativeVector(twin.ProfileId, "Physical.Hydrodynamics.QuadraticDrag", quadraticDrag);
+            ValidateNonNegativeVector(twin.ProfileId, "Physical.Hydrodynamics.AngularLinearDrag", angularLinearDrag);
+            ValidateNonNegativeVector(twin.ProfileId, "Physical.Hydrodynamics.AngularQuadraticDrag", angularQuadraticDrag);
 
             var maxLinearSpeed = sim.MaxSimulationSpeedMps;
             if (!double.IsFinite(maxLinearSpeed) || maxLinearSpeed <= 0.0)
             {
                 throw new InvalidOperationException(
-                    $"VehicleProfile '{profile.ProfileId}' has invalid Simulation.MaxSimulationSpeedMps ({maxLinearSpeed}).");
+                    $"VehicleProfile '{twin.ProfileId}' has invalid Simulation.MaxSimulationSpeedMps ({maxLinearSpeed}).");
             }
 
             var maxAngularSpeedDeg = sim.MaxSimulationAngularSpeedDegps;
             if (!double.IsFinite(maxAngularSpeedDeg) || maxAngularSpeedDeg <= 0.0)
             {
                 throw new InvalidOperationException(
-                    $"VehicleProfile '{profile.ProfileId}' has invalid Simulation.MaxSimulationAngularSpeedDegps ({maxAngularSpeedDeg}).");
+                    $"VehicleProfile '{twin.ProfileId}' has invalid Simulation.MaxSimulationAngularSpeedDegps ({maxAngularSpeedDeg}).");
             }
 
             return new VehicleProfilePhysicsParameters(
-                ProfileId: profile.ProfileId.Trim(),
-                VehicleId: profile.VehicleId.Trim(),
+                ProfileId: twin.ProfileId.Trim(),
+                VehicleId: twin.VehicleId.Trim(),
                 MassKg: massKg,
                 Inertia: inertia,
                 LinearDragBody: linearDrag,

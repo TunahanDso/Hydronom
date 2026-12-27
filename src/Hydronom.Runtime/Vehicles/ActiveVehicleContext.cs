@@ -1,16 +1,18 @@
 using Hydronom.Core.Control;
 using Hydronom.Core.Vehicles;
 using Hydronom.Core.Vehicles.Actuation;
+using Hydronom.Core.Vehicles.Views;
 
 namespace Hydronom.Runtime.Vehicles
 {
     /// <summary>
-    /// Runtime içinde aktif seçilmiş aracı ve ondan türetilmiş kabiliyet profilini taşır.
+    /// Runtime içinde aktif seçilmiş aracı ve ondan türetilmiş kabiliyet/ikiz görünümlerini taşır.
     ///
     /// Bu context:
     /// - Runtime startup
     /// - ScenarioRuntime
     /// - PlatformControlModule
+    /// - SingleDecisionChain / MissionObservabilityGate
     /// - GroundStation/Fleet
     /// tarafları arasında köprü görevi görür.
     /// </summary>
@@ -20,6 +22,13 @@ namespace Hydronom.Runtime.Vehicles
 
         public VehicleCapabilityProfile CapabilityProfile { get; private set; } =
             VehicleCapabilityProfile.Unknown;
+
+        public VehicleCapabilityView? CapabilityView { get; private set; }
+
+        public VehicleDigitalTwinView? DigitalTwinView { get; private set; }
+
+        public string ProfileDigest =>
+            CapabilityView?.ProfileDigest ?? "no-active-profile";
 
         public string VehicleId =>
             Profile?.VehicleId ?? "unknown-vehicle";
@@ -38,18 +47,29 @@ namespace Hydronom.Runtime.Vehicles
         public bool IsMiniRov =>
             Profile?.IsMiniRov == true;
 
-        public void SetProfile(VehicleProfile? profile)
+        public void SetProfile(
+            VehicleProfile? profile,
+            IReadOnlyList<ConfigOverrideRecord>? configOverrides = null)
         {
-            Profile = profile?.Sanitized();
+            if (profile is null)
+            {
+                Clear();
+                return;
+            }
 
-            CapabilityProfile = VehicleCapabilityProfileFactory
-                .FromVehicleProfile(Profile)
-                .Sanitized();
+            var sanitized = profile.Sanitized();
+            Profile = sanitized;
+
+            CapabilityView = VehicleProfileViewProjector.ProjectCapabilityView(sanitized, configOverrides);
+            DigitalTwinView = VehicleProfileViewProjector.ProjectDigitalTwinView(sanitized, configOverrides);
+            CapabilityProfile = CapabilityView.CapabilityProfile;
         }
 
         public void Clear()
         {
             Profile = null;
+            CapabilityView = null;
+            DigitalTwinView = null;
             CapabilityProfile = VehicleCapabilityProfile.Unknown;
         }
 
@@ -58,9 +78,11 @@ namespace Hydronom.Runtime.Vehicles
             if (Profile is null)
                 return "ACTIVE_VEHICLE none";
 
+            var shortDigest = ProfileDigest.Length > 12 ? ProfileDigest[..12] : ProfileDigest;
             return
                 $"ACTIVE_VEHICLE vehicleId={Profile.VehicleId} " +
                 $"profileId={Profile.ProfileId} " +
+                $"digest={shortDigest} " +
                 $"platform={Profile.PlatformKind} " +
                 $"underwater={Profile.IsUnderwater} " +
                 $"miniRov={Profile.IsMiniRov} " +

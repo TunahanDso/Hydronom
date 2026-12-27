@@ -219,6 +219,10 @@ partial class Program
         PerceptionEvidence? autoIntentEvidence = null;
         RuntimePlanningSnapshot? autoIntentPlan = null;
         PerceptionEvidence? automaticEvidence = null;
+        DecisionStepTarget? automaticStepTarget = null;
+        long autoStepSequence = 0;
+        long planSequence = 0;
+        bool enforceMissionObservability = ReadBool(config, "Runtime:EnforceMissionObservability", false);
 
         double currentDtSeconds = tickMs / 1000.0;
 
@@ -250,7 +254,26 @@ partial class Program
                 if (invertRudder) manual = manual with { Tz = -manual.Tz };
                 long nowTick = Stopwatch.GetTimestamp();
                 DateTime nowUtc = DateTime.UtcNow;
-                bool autoUsable = hasTask && autoIntentTick > 0 && latestPerception.Evidence is { } latest &&
+                bool chainValid = false;
+                if (automaticStepTarget is { } stepTarget && latestPerception.Evidence is { } currentEvidence)
+                {
+                    var liveVector = new StepRevisionVector(
+                        AuthorityEpoch: authority.Epoch,
+                        TaskRevision: taskRevision,
+                        PlanRevision: Volatile.Read(ref planSequence),
+                        WorldRevision: worldRevision,
+                        EstimateRevision: currentEvidence.StateRevision,
+                        ProfileDigest: activeVehicleContext.ProfileDigest);
+
+                    var chainValidation = DecisionChainGuard.ValidateForActuation(
+                        target: stepTarget,
+                        current: liveVector,
+                        evaluationUtc: nowUtc,
+                        activeTaskCancelledOrMissing: !hasTask);
+                    chainValid = chainValidation.IsAuthorized;
+                }
+
+                bool autoUsable = chainValid && hasTask && autoIntentTick > 0 && latestPerception.Evidence is { } latest &&
                     latest.TaskRevision == taskRevision && latest.WorldRevision == worldRevision &&
                     automaticCandidate is { } output && output.IntentTick == autoIntentTick &&
                     autoIntentPlan is { } plan && plan.CanSupport(latest, nowUtc, nowTick) &&
@@ -328,6 +351,7 @@ partial class Program
                     };
 
                     planningCache.Update(snapshot);
+                    Interlocked.Increment(ref planSequence);
 
                     if (!snapshot.HasPlan)
                         return RuntimeModuleTickResult.Warn(snapshot.Summary);
@@ -472,6 +496,27 @@ partial class Program
 
                 if (decision is AdvancedDecision advancedDecision)
                 {
+                    if (enforceMissionObservability &&
+                        activeVehicleContext.Profile is { } activeProfile &&
+                        runtimeTelemetryRuntime is not null &&
+                        runtimeTelemetryRuntime.Pipeline.StateStore.AcceptedUpdateCount > 0)
+                    {
+                        var objectiveKind = taskSnapshot.Task?.Name?.Contains("depth", StringComparison.OrdinalIgnoreCase) == true
+                            ? MissionObjectiveKind.DepthHold
+                            : MissionObjectiveKind.GlobalWaypoint;
+                        var obsDecision = MissionObservabilityGate.Evaluate(
+                            MissionObservabilityRequirement.ForObjective(objectiveKind),
+                            activeProfile,
+                            runtimeTelemetryRuntime.Pipeline.StateStore.Current,
+                            DateTime.UtcNow);
+                        if (!obsDecision.IsAuthorized)
+                        {
+                            lastDecisionReport = AdvancedDecisionReport.Empty with { Reason = obsDecision.Summary };
+                            intentCache.Update(ControlIntent.Idle, lastDecisionReport, DateTime.UtcNow);
+                            return RuntimeModuleTickResult.Warn(obsDecision.Summary);
+                        }
+                    }
+
                     var taskForDecision = taskSnapshot.Task;
                     // Geometry and decision consume the exact same plan and world revision.
                     var planningSnapshot = planningCache.SnapshotFor(currentEvidence, DateTime.UtcNow, nowTick);
@@ -737,6 +782,7 @@ partial class Program
             {
                 automaticCandidate = null;
                 automaticEvidence = null;
+                automaticStepTarget = null;
                 var authority = cmdSrv.GetControlAuthority();
                 if (authority.ManualMode || authority.EmergencyStop || !authority.Armed)
                     return RuntimeModuleTickResult.Ok("CONTROL_NOT_AUTHORIZED");
@@ -744,10 +790,11 @@ partial class Program
                 var taskSnapshot = tasks.Snapshot();
                 var intentSnapshot = intentCache.Snapshot();
                 long nowTick = Stopwatch.GetTimestamp();
+                var nowUtc = DateTime.UtcNow;
                 if (!taskSnapshot.HasActiveTask || !intentSnapshot.HasValue || !PerceptionValidation.ValidIntent(intentSnapshot.Intent) ||
                     autoIntentEvidence is not { } evidence || evidence.TaskRevision != taskSnapshot.Revision || latestPerception.Evidence is not { } latest ||
-                    !evidence.CanSupport(latest, DateTime.UtcNow, nowTick) ||
-                    autoIntentPlan is not { } plan || !plan.CanSupport(latest, DateTime.UtcNow, nowTick) ||
+                    !evidence.CanSupport(latest, nowUtc, nowTick) ||
+                    autoIntentPlan is not { } plan || !plan.CanSupport(latest, nowUtc, nowTick) ||
                     autoIntentEpoch != authority.Epoch ||
                     !SimulationActuationGate.Fresh(autoIntentTick, nowTick, SimulationActuationGate.MaxControlAgeMs) ||
                     !double.IsFinite(context.DtSeconds) || context.DtSeconds <= 0 || context.DtSeconds > 0.25)
@@ -758,6 +805,20 @@ partial class Program
                 automaticCandidate = new AutomaticControlCandidate(
                     controlOutput.Command, authority.Epoch, autoIntentTick, nowTick, evidence.TaskRevision, evidence.WorldRevision);
                 automaticEvidence = evidence;
+                var stepSeq = Interlocked.Increment(ref autoStepSequence);
+                automaticStepTarget = new DecisionStepTarget(
+                    TargetId: $"rt-step-{stepSeq}",
+                    ProducedUnder: new StepRevisionVector(
+                        AuthorityEpoch: authority.Epoch,
+                        TaskRevision: evidence.TaskRevision,
+                        PlanRevision: Volatile.Read(ref planSequence),
+                        WorldRevision: evidence.WorldRevision,
+                        EstimateRevision: latest.StateRevision,
+                        ProfileDigest: activeVehicleContext.ProfileDigest),
+                    ProducedUtc: nowUtc,
+                    ExpiresUtc: nowUtc.AddMilliseconds(SimulationActuationGate.MaxControlAgeMs),
+                    Command: controlOutput.Command,
+                    IsCancelled: false);
 
                 return RuntimeModuleTickResult.Ok("CONTROL_OUTPUT_UPDATED", producedOutput: true);
             });
