@@ -10,3 +10,4 @@ pub mod clock_sync;
 pub mod transport;
 pub mod auth_session;
 pub mod portable;
+pub mod session_veto;
