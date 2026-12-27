@@ -4,6 +4,7 @@ use hydrust_core::handshake::*;
 use hydrust_core::measurement::*;
 use hydrust_core::motion_target::*;
 use hydrust_core::clock_sync::*;
+use hydrust_core::transport::*;
 
 #[test]
 fn crc_reference() { assert_eq!(crc16(b"123456789"), 0x29b1); }
@@ -379,4 +380,47 @@ fn hyd_l05_clock_mapping_epoch_invariance_uncertainty_rejection_and_regression_l
     assert_eq!(seq.observe(1, u32::MAX, false), SequenceOrderingStatus::RejectedReorderedOrStale);
     assert_eq!(seq.observe(1, 1, true), SequenceOrderingStatus::RejectedEpochAdvanceRequired);
     assert_eq!(seq.observe(2, 0, true), SequenceOrderingStatus::AcceptedNewEpoch);
+}
+
+#[test]
+fn hyd_l06_bounded_stream_single_byte_coalesced_oversize_and_priority_isolation() {
+    let mut f1 = [0u8; 64];
+    let n1 = encode_hr2_frame(Hr2Frame { kind: Hr2Kind::SensorHealth, sequence: 1, payload: b"ok" }, &mut f1).unwrap();
+    let mut f2 = [0u8; 64];
+    let n2 = encode_hr2_frame(Hr2Frame { kind: Hr2Kind::MotionTargetAck, sequence: 2, payload: b"ack" }, &mut f2).unwrap();
+
+    // 1. Single-byte fragmented feeding + coalesced back-to-back feeding
+    let mut framer: BoundedStreamFramer<128> = BoundedStreamFramer::new(64).unwrap();
+    let mut seen_seq = [0u32; 4];
+    let mut seen_count = 0usize;
+
+    // Garbage prefix + 1-byte chunks of f1 + truncated f2 -> only f1 emitted, incomplete f2 NEVER emitted!
+    framer.feed(&[0xaa, 0xbb], |_, s, _| { seen_seq[seen_count] = s; seen_count += 1; });
+    for b in &f1[..n1] {
+        framer.feed(&[*b], |_, s, _| { seen_seq[seen_count] = s; seen_count += 1; });
+    }
+    framer.feed(&f2[..n2 - 1], |_, s, _| { seen_seq[seen_count] = s; seen_count += 1; });
+    assert_eq!(seen_count, 1);
+    assert_eq!(seen_seq[0], 1);
+
+    // Final byte completes f2
+    framer.feed(&f2[n2 - 1..n2], |_, s, _| { seen_seq[seen_count] = s; seen_count += 1; });
+    assert_eq!(seen_count, 2);
+    assert_eq!(seen_seq[1], 2);
+
+    // Oversize header declared_len=999 (> max_payload 64) rejected without buffer overflow
+    let oversize = [b'H', b'R', HR2_VERSION, Hr2Kind::Measurement as u8, 3, 0, 0, 0, 0xe7, 0x03];
+    framer.feed(&oversize, |_, _, _| {});
+    assert_eq!(framer.oversize_rejections, 1);
+
+    // 2. Dual-priority isolation: bulk telemetry flood drops bulk, never starves control/safety
+    let mut q: BoundedDualPriorityQueue<4, 2> = BoundedDualPriorityQueue::new();
+    assert!(q.try_enqueue(QueuedMeta { kind: Hr2Kind::Measurement, sequence: 10 }));
+    assert!(q.try_enqueue(QueuedMeta { kind: Hr2Kind::Measurement, sequence: 11 }));
+    assert!(!q.try_enqueue(QueuedMeta { kind: Hr2Kind::Measurement, sequence: 12 })); // overflow drops bulk
+    assert_eq!(q.bulk_dropped, 1);
+    assert!(q.try_enqueue(QueuedMeta { kind: Hr2Kind::SensorHealth, sequence: 99 }));
+    assert_eq!(q.control_dropped, 0);
+    // Control/Safety always dequeues BEFORE bulk
+    assert_eq!(q.try_dequeue(), Some(QueuedMeta { kind: Hr2Kind::SensorHealth, sequence: 99 }));
 }
