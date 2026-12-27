@@ -8,9 +8,9 @@
 
 ---
 
-## Faz 01 — Kod Tabanının Sabitlenmesi, Sensör Yaşam Döngüsü ve Harici Provenance Kapatma
+## Faz 01 — Kod Tabanının Sabitlenmesi, Sensör Yaşam Döngüsü ve Harici Provenance Kapatma *(Durum: ✅ Tamamlandı — `development` · Kayıt [0044](../../archive/development/0044-2026-12-27-f01-sensor-provenance-config-acceptance.md))*
 
-### `HYD-F01-01` — Korunan Sensör Yaşam Döngüsü ve Konfigürasyon Doğrulama Değişikliklerinin Test ve Regresyon Kabulü
+### `HYD-F01-01` — Korunan Sensör Yaşam Döngüsü ve Konfigürasyon Doğrulama Değişikliklerinin Test ve Regresyon Kabulü *(✅ Tamamlandı — `1e2f4ede`)*
 - **Başlık:** Sensör yaşam döngüsü kilidi, atomik başlangıç rollback'i ve seçenek doğrulamasının doğrulanması
 - **Amaç:** Önceki oturumda değiştirilen 12 sensör/runtime dosyasını Release (`-warnaserror`) derlemesiyle doğrulamak; atomik rollback, çalışırken `AddBackend` reddi, yinelenen `SensorId` reddi, geçersiz seçenek reddi ve `RandomSeed` determinizmi için otomatik regresyon testleri eklemek.
 - **Etkilenen Modüller:** `src/Hydronom.Runtime/Sensors/Runtime/CSharpSensorRuntime.cs`, `SensorRuntimeOptions.cs`, `SimImu/Gps/Depth/Lidar*Options.cs`, `SimImu/Gps/Depth/Lidar*.cs`, `RuntimeTelemetryPipeline.cs`, `Program.RuntimeTelemetry.cs`, `tests/Hydronom.Runtime.SensorSmokeTest/Program.cs`, `tests/Hydronom.Runtime.TelemetryPipelineSmokeTest/Program.cs`.
@@ -25,7 +25,7 @@
 - **Bağımlılıklar:** Yok (İlk uygulanacak görev)
 - **Tamamlanma Tanımı:** Tüm hedeflenen testler ExitCode=0 ile geçer, çıktı logları kayıt altına alınır.
 
-### `HYD-F01-02` — Harici Bileşen Kanıtı ve Simülasyon Provenance Projeksiyonunun Düzeltilmesi (`Runtime → TCP → Gateway`)
+### `HYD-F01-02` — Harici Bileşen Kanıtı ve Simülasyon Provenance Projeksiyonunun Düzeltilmesi (`Runtime → TCP → Gateway`) *(✅ Tamamlandı — `c27b8130`)*
 - **Başlık:** `IsSimulated=false` sabit kodlama kusurunun kapatılması ve 8 bileşenli füzyon kanıtının Gateway'e taşınması
 - **Amaç:** Simüle sensörlerin Gateway tarafından fiziksel (`IsSimulated=false`) gösterilmesi kusurunu gidermek; `FusionTemporalEvidence` (domain, 8 bileşen modu, en eski bileşen zamanı) ve sensör yeteneklerini `RuntimeTelemetrySummary` → `TcpRuntimeTelemetryPublisher` → `RuntimeToGatewayMapper` hattında kayıpsız ve doğrulamalı taşımak.
 - **Etkilenen Modüller:** `src/Hydronom.Runtime/Telemetry/TelemetryBridge.cs`, `src/Hydronom.Runtime/Telemetry/TcpRuntimeTelemetryPublisher.cs`, `src/HydronomOps.Gateway/Services/Mapping/RuntimeToGatewayMapper.RuntimeSummary.cs`, `src/HydronomOps.Gateway/Infrastructure/TcpIngress/RuntimeFrameParserParts/RuntimeFrameParser.RuntimeSummary.cs`, `tests/Hydronom.Runtime.TelemetryPipelineSmokeTest/Program.cs`, `tests/HydronomOps.Gateway.RuntimeSummaryIngressSmokeTest/Program.cs`.
@@ -42,7 +42,7 @@
 - **Bağımlılıklar:** `HYD-F01-01`
 - **Tamamlanma Tanımı:** İlgili 5 smoke testi yeşil, `git diff` temiz ve `check-repository.ps1` geçer.
 
-### `HYD-F01-03` — Yapılandırma Çakışmalarının Giderilmesi ve Tekil Config Öncelik Sırası
+### `HYD-F01-03` — Yapılandırma Çakışmalarının Giderilmesi ve Tekil Config Öncelik Sırası *(✅ Tamamlandı — `6c1eee6f`)*
 - **Başlık:** `appsettings.json` ile `Configs/*.json` çelişkilerinin çözülmesi
 - **Amaç:** `appsettings.json` (`SensorSource:Type=None`, `VehicleId=hydronom-mini-rov`), `Configs/sensors.json` (`Type=TcpJson`) ve `Configs/runtime.json` (`EnableLidar=false`, `VehicleId=hydronom-main`) arasındaki gizli geçersiz kılma çakışmalarını temizlemek ve deterministik konfigürasyon yükleme + başlangıç doğrulaması kurmak.
 - **Etkilenen Modüller:** `src/Hydronom.Runtime/appsettings.json`, `src/Hydronom.Runtime/Configs/*.json`, `src/Hydronom.Runtime/ProgramParts/Program.Bootstrap.cs`, `scripts/check-runtime-mode.ps1`.
@@ -58,7 +58,7 @@
 - **Bağımlılıklar:** `HYD-F01-01`
 - **Tamamlanma Tanımı:** Çakışmasız varsayılan config, süreç ret testleri yeşil.
 
-### `HYD-F01-04` — Değişikliklerin Arşiv Raporu ile Güvenli Dalda Sabitlenmesi
+### `HYD-F01-04` — Değişikliklerin Arşiv Raporu ile Güvenli Dalda Sabitlenmesi *(✅ Tamamlandı — `0044`)*
 - **Başlık:** F01 kabul kanıtı, iki dilli geliştirme kaydı (`0044`) ve temiz commit
 - **Amaç:** Depodaki `archive/development/` geleneğine uygun olarak F01 değişikliklerini tam derleme + test kanıtıyla yeni bir geliştirme dalında sabitlemek.
 - **Etkilenen Modüller:** `archive/development/0044-*.md`, `archive/development/INDEX.md`, `README.md`.

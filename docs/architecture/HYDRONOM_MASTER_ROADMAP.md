@@ -74,7 +74,7 @@ flowchart TD
 
 | Faz | Başlık | Mevcut Eşleme | Öncelik | Giriş Koşulu | Çıkış / Kabul Kapısı | İlgili Görevler |
 |---|---|---|---|---|---|---|
-| **F01** | Mevcut Kod Tabanının Sabitlenmesi, Sensör Yaşam Döngüsü ve Harici Provenance Kusurunun Kapatılması | `M01.04`, `M01.07` | **P0** | Senkronize repo (`24835a10`) + korunan 12 dosya | 12 dosyadaki değişikliklerin Release `-warnaserror` derlemesi ve testleri yeşil; `IsSimulated=false` sabit kodlama kusuru kapatılmış; 8 bileşenli kanıt + yetenekler `Runtime → TCP → Gateway` hattında uçtan uca doğrulanmış; çalışma kopyası temiz commit/dal üzerinde sabitlenmiş. | `HYD-F01-01` .. `HYD-F01-04` |
+| **F01** | Mevcut Kod Tabanının Sabitlenmesi, Sensör Yaşam Döngüsü ve Harici Provenance Kusurunun Kapatılması | `M01.04`, `M01.07` | **P0 — ✅ Tamamlandı (Yerel Windows · `0044`)** | Senkronize repo (`24835a10`) + korunan 12 dosya | 12 dosyadaki değişikliklerin Release `-warnaserror` derlemesi ve testleri yeşil; `IsSimulated=false` sabit kodlama kusuru kapatılmış; 8 bileşenli kanıt + yetenekler `Runtime → TCP → Gateway` hattında uçtan uca doğrulanmış; tek-sahip config bütünlüğü ve başlangıç doğrulaması eklenmiş; `development` dalında sabitlenmiş. | `HYD-F01-01` .. `HYD-F01-04` |
 | **F02** | Derleme ve Çok Platformlu Test Altyapısının Güvenilir Hâle Getirilmesi | `M01.08`, `M01.09` | **P0** | F01 | Tüm 32/32 standalone + canlı Gateway smoke testleri hem PS 5.1 hem PS 7 hem Linux'ta tek komutla yeşil; xUnit test projesi kurulu ve `Hydronom.sln` + politika bekçileriyle uyumlu; mimari bağımlılık testi aktif. | `HYD-F02-01` .. `HYD-F02-03` |
 | **F03** | `Hydronom.Core` Sözleşmeleri, Deterministik Saat, Çerçeveler ve Profil Şeması | `M02.01–M02.04`, `M02.07` | **P0** | F02 | `ISimulationClock` / `ITimeSource`, `IFrameTransformProvider` (`map/odom/base_link/sensor_link`), sürümlü telemetri/komut zarfları (`Hydronom.Contracts v2`), ve `VehicleProfile` şema doğrulayıcı xUnit + altın vektör testleriyle doğrulanmış. | `HYD-F03-01` .. `HYD-F03-04` |
 | **F04** | `Hydronom.Runtime` Uçtan Uca Otonomi Bütünleşmesi ve 8 Kabul Testi | `M01.04`, `M06.03`, `M06.07` | **P0** | F02, F03 | `Program.cs` test edilebilir `RuntimeAutonomyHost`'a ayrılmış; `VehicleProfile` fizik/itici/sensör parametreleri gerçek `ActuatorManager`, `PhysicsOptions` ve `CSharpSensorRuntime`'a bağlanmış; Windows saat çözünürlüğü riski giderilmiş; **Phase 3'ün 8 zorunlu uçtan uca kabul testi** gerçek Runtime hattında yeşil. | `HYD-F04-01` .. `HYD-F04-05` |
@@ -105,8 +105,7 @@ flowchart TD
 
 ---
 
-## 4. Hemen Uygulanacak İlk Mühendislik Görevi
+## 4. Hemen Uygulanacak Sonraki Mühendislik Görevi
 
-Bu yol haritasında **ilk uygulanacak görev `HYD-F01-01` (ve hemen ardından `HYD-F01-02`)** olmalıdır:
-- **`HYD-F01-01`:** Önceki oturumda değiştirilen 12 sensör/runtime dosyasını Release (`-warnaserror`) derlemesi ve hedef smoke testleriyle (`SensorSmokeTest`, `TelemetryPipelineSmokeTest`, `TelemetryHostSmokeTest`, `CdseDegradedSmokeTest`, `DiagnosticsSmokeTest`) doğrulamak ve yaşam döngüsü/konfigürasyon reddi için regresyon testlerini eklemek.
-- **`HYD-F01-02`:** `TelemetryBridge`, `TcpRuntimeTelemetryPublisher` ve `RuntimeToGatewayMapper.RuntimeSummary.cs` üzerindeki kritik `IsSimulated = false` sabit kodlama, sessiz zaman damgası uydurma ve kayıp 8 bileşenli füzyon kanıtı kusurlarını kapatıp `RuntimeSummaryIngressSmokeTest` ve `TelemetryPipelineSmokeTest` ile doğrulamak.
+F01 fazı (`HYD-F01-01`..`HYD-F01-04`) `development` dalında tamamlandı ([0044](../../archive/development/0044-2026-12-27-f01-sensor-provenance-config-acceptance.md)). Sıradaki aktif görev:
+- **`HYD-F02-01`:** `scripts/run-smoke-suite.ps1` ve depo politika/doğrulama betiklerinin Windows PowerShell 5.1, PowerShell 7 ve Linux CI üzerinde tutarlı çalışır hâle getirilmesi ve 32/32 standalone smoke envanterinin doğrulanması.

@@ -1,6 +1,6 @@
 # HYDRONOM — Yazılım Ekosistemi Mimarisi
 
-**Durum:** Mimari tasarım ve mevcut kod tabanı hizalama belgesi (2026-12-27)  
+**Durum:** Mimari tasarım ve mevcut kod tabanı hizalama belgesi (2026-12-27 · F01 kabul kaydı [0044](../../archive/development/0044-2026-12-27-f01-sensor-provenance-config-acceptance.md) ile güncel)  
 **Taban Commit:** `24835a108ca2f7b8c9a3bfa65079bed29a0b972d` (`origin/main`)  
 **Kapsam:** Yalnızca Hydronom yazılım ekosistemi (C#/.NET otonomi & Studio, Rust + wgpu 3D görselleştirme, Web Ops, Gateway, İletişim, Güvenlik, Veri/Dijital İkiz, Filo, Test ve Geliştirici Platformu).  
 **Kapsam Dışı:** Hydrocard elektronik kart tasarımı, PCB/komponent seçimi, HydRust gömülü firmware geliştirme, HydroOS donanım katmanı, fiziksel araç üretimi ve mekanik imalat.
