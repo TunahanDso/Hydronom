@@ -14,7 +14,8 @@ public enum HydroLinkV2Kind : byte
     Measurement = 0x20,
     SensorHealth = 0x21,
     MotionTarget = 0x30,
-    MotionTargetAck = 0x31
+    MotionTargetAck = 0x31,
+    AuthenticatedEnvelope = 0x40
 }
 
 [Flags]

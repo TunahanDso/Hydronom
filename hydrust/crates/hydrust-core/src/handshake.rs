@@ -42,6 +42,7 @@ pub enum Hr2Kind {
     SensorHealth = 0x21,
     MotionTarget = 0x30,
     MotionTargetAck = 0x31,
+    AuthenticatedEnvelope = 0x40,
 }
 
 impl Hr2Kind {
@@ -53,6 +54,7 @@ impl Hr2Kind {
             0x21 => Some(Self::SensorHealth),
             0x30 => Some(Self::MotionTarget),
             0x31 => Some(Self::MotionTargetAck),
+            0x40 => Some(Self::AuthenticatedEnvelope),
             _ => None,
         }
     }

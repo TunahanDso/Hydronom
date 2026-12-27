@@ -424,3 +424,137 @@ fn hyd_l06_bounded_stream_single_byte_coalesced_oversize_and_priority_isolation(
     // Control/Safety always dequeues BEFORE bulk
     assert_eq!(q.try_dequeue(), Some(QueuedMeta { kind: Hr2Kind::SensorHealth, sequence: 99 }));
 }
+
+#[test]
+fn hyd_l07_rfc4231_hmac_and_trusted_peer_session_security() {
+    use hydrust_core::auth_session::{
+        hmac_sha256_parts, seal_envelope, AuthRejectReason, TrustedPeerSession,
+        SCOPE_OBSERVE_TELEMETRY, SCOPE_SEND_MOTION_TARGETS,
+    };
+
+    // 1. Official RFC 4231 Test Case 2: key = "Jefe", data = "what do ya want for nothing?"
+    let rfc_mac = hmac_sha256_parts(b"Jefe", &[b"what do ya want for nothing?"]);
+    assert_eq!(
+        rfc_mac,
+        [
+            0x5b, 0xdc, 0xc1, 0x46, 0xbf, 0x60, 0x75, 0x4e,
+            0x6a, 0x04, 0x24, 0x26, 0x08, 0x95, 0x75, 0xc7,
+            0x5a, 0x00, 0x3f, 0x08, 0x9d, 0x27, 0x39, 0x83,
+            0x9d, 0xec, 0x58, 0xb9, 0x64, 0xec, 0x38, 0x43,
+        ]
+    );
+
+    // 2. Trusted peer session lifecycle
+    let key1 = *b"SUPER_SECRET_KEY_MATERIAL_K1_001";
+    let key2 = *b"SUPER_SECRET_KEY_MATERIAL_K2_002";
+    let mut session = TrustedPeerSession::new(
+        9001,
+        "hydronom-rt-01",
+        SCOPE_OBSERVE_TELEMETRY | SCOPE_SEND_MOTION_TARGETS,
+        50_000,
+        1,
+        key1,
+    ).unwrap();
+
+    // Debug output MUST NEVER contain raw key bytes
+    let dbg_text = format!("{:?}", session);
+    assert!(!dbg_text.contains("SUPER_SECRET_KEY_MATERIAL"));
+    assert!(dbg_text.contains("[REDACTED]"));
+
+    // Plaintext downgrade is rejected unconditionally
+    let plain = Hr2Frame { kind: Hr2Kind::MotionTarget, sequence: 1, payload: b"raw" };
+    assert_eq!(session.verify_frame(plain, 1_000), Err(AuthRejectReason::PlaintextDowngrade));
+
+    // Valid sealed envelope accepted
+    let mut env_buf = [0u8; 256];
+    let n1 = seal_envelope(
+        9001, 1, &key1, "hydronom-rt-01", 1, 20_000,
+        Hr2Kind::MotionTarget, SCOPE_SEND_MOTION_TARGETS, b"target-1", &mut env_buf,
+    ).unwrap();
+    let ok1 = session.verify_frame(
+        Hr2Frame { kind: Hr2Kind::AuthenticatedEnvelope, sequence: 1, payload: &env_buf[..n1] },
+        1_000,
+    ).unwrap();
+    assert_eq!(ok1.inner_kind, Hr2Kind::MotionTarget);
+    assert_eq!(ok1.inner_payload, b"target-1");
+
+    // Replay / old sequence rejected
+    assert_eq!(
+        session.verify_frame(
+            Hr2Frame { kind: Hr2Kind::AuthenticatedEnvelope, sequence: 2, payload: &env_buf[..n1] },
+            1_100,
+        ),
+        Err(AuthRejectReason::ReplayOrOldSequence)
+    );
+
+    // Tampered payload fails MAC without advancing sequence
+    let mut tampered = env_buf;
+    tampered[48] ^= 0x01;
+    assert_eq!(
+        session.verify_frame(
+            Hr2Frame { kind: Hr2Kind::AuthenticatedEnvelope, sequence: 3, payload: &tampered[..n1] },
+            1_200,
+        ),
+        Err(AuthRejectReason::BadMac)
+    );
+
+    // Wrong peer rejected
+    let n_wrong = seal_envelope(
+        9001, 1, &key1, "rogue-peer-99", 2, 20_000,
+        Hr2Kind::MotionTarget, SCOPE_SEND_MOTION_TARGETS, b"target-2", &mut env_buf,
+    ).unwrap();
+    assert_eq!(
+        session.verify_frame(
+            Hr2Frame { kind: Hr2Kind::AuthenticatedEnvelope, sequence: 4, payload: &env_buf[..n_wrong] },
+            1_300,
+        ),
+        Err(AuthRejectReason::WrongPeer)
+    );
+
+    // Key rotation + revocation of old key
+    assert!(session.install_rotated_key(2, key2));
+    let n2 = seal_envelope(
+        9001, 2, &key2, "hydronom-rt-01", 2, 20_000,
+        Hr2Kind::MotionTarget, SCOPE_SEND_MOTION_TARGETS, b"target-k2", &mut env_buf,
+    ).unwrap();
+    assert!(session.verify_frame(
+        Hr2Frame { kind: Hr2Kind::AuthenticatedEnvelope, sequence: 5, payload: &env_buf[..n2] },
+        1_400,
+    ).is_ok());
+
+    session.revoke_key(1);
+    let n_revoked_k = seal_envelope(
+        9001, 1, &key1, "hydronom-rt-01", 3, 20_000,
+        Hr2Kind::MotionTarget, SCOPE_SEND_MOTION_TARGETS, b"old-key", &mut env_buf,
+    ).unwrap();
+    assert_eq!(
+        session.verify_frame(
+            Hr2Frame { kind: Hr2Kind::AuthenticatedEnvelope, sequence: 6, payload: &env_buf[..n_revoked_k] },
+            1_500,
+        ),
+        Err(AuthRejectReason::KeyRevoked)
+    );
+
+    // Expired session rejected
+    let n_exp = seal_envelope(
+        9001, 2, &key2, "hydronom-rt-01", 4, 60_000,
+        Hr2Kind::MotionTarget, SCOPE_SEND_MOTION_TARGETS, b"late", &mut env_buf,
+    ).unwrap();
+    assert_eq!(
+        session.verify_frame(
+            Hr2Frame { kind: Hr2Kind::AuthenticatedEnvelope, sequence: 7, payload: &env_buf[..n_exp] },
+            50_001,
+        ),
+        Err(AuthRejectReason::SessionExpired)
+    );
+
+    // Revoked session rejected even before expiry
+    session.revoke_session();
+    assert_eq!(
+        session.verify_frame(
+            Hr2Frame { kind: Hr2Kind::AuthenticatedEnvelope, sequence: 8, payload: &env_buf[..n_exp] },
+            2_000,
+        ),
+        Err(AuthRejectReason::SessionRevoked)
+    );
+}

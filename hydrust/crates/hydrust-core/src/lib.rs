@@ -8,3 +8,4 @@ pub mod measurement;
 pub mod motion_target;
 pub mod clock_sync;
 pub mod transport;
+pub mod auth_session;
