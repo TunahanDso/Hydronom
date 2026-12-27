@@ -36,7 +36,8 @@ public sealed class RuntimeModuleSlot
         Func<
             RuntimeModuleTickContext,
             CancellationToken,
-            ValueTask<RuntimeModuleTickResult>> tick)
+            ValueTask<RuntimeModuleTickResult>> tick,
+        long? initialDueTicks = null)
     {
         Kind = kind;
 
@@ -50,7 +51,7 @@ public sealed class RuntimeModuleSlot
         _tick = tick
             ?? throw new ArgumentNullException(nameof(tick));
 
-        var now = Stopwatch.GetTimestamp();
+        var now = initialDueTicks ?? Stopwatch.GetTimestamp();
 
         _nextDueTicks = now;
         _lastStartTicks = 0;
@@ -102,12 +103,15 @@ public sealed class RuntimeModuleSlot
     /// </summary>
     public async ValueTask<bool> TickIfDueAsync(
         long nowTicks,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool useDeterministicLogicalTime = false,
+        DateTime? nowUtcOverride = null)
     {
         if (!IsDue(nowTicks))
             return false;
 
-        var startTicks = Stopwatch.GetTimestamp();
+        var wallWorkStart = Stopwatch.GetTimestamp();
+        var startTicks = useDeterministicLogicalTime ? nowTicks : wallWorkStart;
 
         var lastStart = Interlocked.Read(ref _lastStartTicks);
 
@@ -136,7 +140,7 @@ public sealed class RuntimeModuleSlot
             Kind,
             Name,
             currentTick,
-            DateTime.UtcNow,
+            nowUtcOverride ?? DateTime.UtcNow,
             dtSeconds,
             Frequency.TargetHz,
             Frequency.PeriodMs,
@@ -161,7 +165,8 @@ public sealed class RuntimeModuleSlot
                 $"{ex.GetType().Name}: {ex.Message}");
         }
 
-        var endTicks = Stopwatch.GetTimestamp();
+        var wallWorkEnd = Stopwatch.GetTimestamp();
+        var endTicks = useDeterministicLogicalTime ? nowTicks : wallWorkEnd;
 
         Interlocked.Exchange(ref _lastStartTicks, startTicks);
         Interlocked.Exchange(ref _lastEndTicks, endTicks);
@@ -169,7 +174,7 @@ public sealed class RuntimeModuleSlot
         Metrics.Record(
             context,
             result,
-            endTicks - startTicks);
+            Math.Max(0L, wallWorkEnd - wallWorkStart));
 
         AdvanceNextDue(endTicks);
 

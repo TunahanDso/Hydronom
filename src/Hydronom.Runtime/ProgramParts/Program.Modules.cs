@@ -123,7 +123,8 @@ partial class Program
         IMotorController motors,
         ActiveVehicleContext? activeVehicleContext,
         VehicleActuationWriterRegistry writerRegistry,
-        string vehicleId)
+        string vehicleId,
+        Hydronom.Core.Time.ITimeSource? timeSource = null)
     {
         if (ReadBool(config, "Actuator:Serial:Enabled", false) ||
             ReadBool(config, "Actuator:Serial:ForceEnabled", false) ||
@@ -137,7 +138,7 @@ partial class Program
             accessesPhysicalIo: false);
 
         var thrusterDescs = LoadThrusterDescriptions(config, activeVehicleContext);
-        var actuatorManager = new ActuatorManager(thrusterDescs, motors);
+        var actuatorManager = new ActuatorManager(thrusterDescs, motors, timeSource);
         if (thrusterDescs.Any(t => t.MaxForwardThrustN.HasValue))
         {
             var profileMaxThrust = thrusterDescs

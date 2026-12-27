@@ -20,8 +20,16 @@ public sealed class RuntimeModuleScheduler
 {
     private readonly List<RuntimeModuleSlot> _slots = new();
     private readonly object _lock = new();
+    private readonly long? _initialTicks;
+    private readonly bool _useDeterministicLogicalTime;
 
     private long _schedulerTickCount;
+
+    public RuntimeModuleScheduler(long? initialTicks = null, bool useDeterministicLogicalTime = false)
+    {
+        _initialTicks = initialTicks;
+        _useDeterministicLogicalTime = useDeterministicLogicalTime;
+    }
 
     public IReadOnlyList<RuntimeModuleSlot> Slots
     {
@@ -45,7 +53,8 @@ public sealed class RuntimeModuleScheduler
             kind,
             name,
             frequency,
-            tick);
+            tick,
+            _initialTicks);
 
         lock (_lock)
         {
@@ -82,7 +91,14 @@ public sealed class RuntimeModuleScheduler
     /// <summary>
     /// Şu anda zamanı gelmiş tüm modülleri çalıştırır.
     /// </summary>
-    public async ValueTask<int> TickDueAsync(CancellationToken ct)
+    public ValueTask<int> TickDueAsync(CancellationToken ct) =>
+        TickDueAsync(Stopwatch.GetTimestamp(), ct);
+
+    /// <summary>
+    /// Belirtilen monotonik tick zamanına göre zamanı gelmiş tüm modülleri çalıştırır
+    /// (deterministik simülasyon / test yürütmesi için).
+    /// </summary>
+    public async ValueTask<int> TickDueAsync(long nowTicks, CancellationToken ct, DateTime? nowUtcOverride = null)
     {
         Interlocked.Increment(ref _schedulerTickCount);
 
@@ -91,14 +107,13 @@ public sealed class RuntimeModuleScheduler
         lock (_lock)
             snapshot = _slots.ToArray();
 
-        var nowTicks = Stopwatch.GetTimestamp();
         var executed = 0;
 
         foreach (var slot in snapshot)
         {
             ct.ThrowIfCancellationRequested();
 
-            if (await slot.TickIfDueAsync(nowTicks, ct))
+            if (await slot.TickIfDueAsync(nowTicks, ct, _useDeterministicLogicalTime, nowUtcOverride))
                 executed++;
         }
 

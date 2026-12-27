@@ -25,7 +25,9 @@ partial class Program
         RuntimeWorldSnapshot worldSnapshot,
         bool devMode,
         bool logVerbose,
-        bool externalApplied)
+        bool externalApplied,
+        DateTime? nowUtcOverride = null,
+        long? nowTickOverride = null)
     {
         var taskForFrame = taskSnapshot.Task;
         bool hasFreshFrame = frameSource.TryGetLatestFrame(out var latestFrame) && latestFrame is not null;
@@ -34,7 +36,7 @@ partial class Program
         double externalMaxAgeMs = tcp?.FreshnessWindow.TotalMilliseconds ?? SimulationActuationGate.MaxControlAgeMs;
 
         if (!PerceptionValidation.TryEvidence(committed, hasFreshFrame ? latestFrame : null, externalRequired,
-                externalMaxAgeMs, DateTime.UtcNow, Stopwatch.GetTimestamp(), out var evidence, taskSnapshot.Revision, worldSnapshot.Revision))
+                externalMaxAgeMs, nowUtcOverride ?? DateTime.UtcNow, nowTickOverride ?? Stopwatch.GetTimestamp(), out var evidence, taskSnapshot.Revision, worldSnapshot.Revision))
             return RuntimePerceptionSnapshot.Unavailable("PERCEPTION_SOURCE_UNAVAILABLE");
 
         var state = committed.State;

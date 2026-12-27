@@ -1,0 +1,103 @@
+using Hydronom.Core.Control;
+using Hydronom.Core.Domain;
+using Hydronom.Core.Modules;
+using Hydronom.Core.Time;
+using Hydronom.Runtime.Actuators;
+using Hydronom.Runtime.Control;
+using Hydronom.Runtime.Lifecycle;
+using Hydronom.Runtime.Scenarios.Runtime;
+using Hydronom.Runtime.StateRuntime;
+using Hydronom.Runtime.Tasks;
+using Hydronom.Runtime.Telemetry;
+using Hydronom.Runtime.Vehicles;
+using Hydronom.Runtime.World.Runtime;
+using Microsoft.Extensions.Configuration;
+
+namespace Hydronom.Runtime.Hosting;
+
+/// <summary>
+/// Immutable per-tick execution snapshot emitted by <see cref="RuntimeAutonomyHost.StepOnceAsync"/>.
+/// Exposes actual Runtime authority, decision chain, observability gate, actuation, physics, and telemetry outputs.
+/// </summary>
+public sealed record RuntimeAutonomyStepResult(
+    long TickIndex,
+    DateTime TimestampUtc,
+    double DtSeconds,
+    string ControlMode,
+    string ActiveProfileId,
+    string ProfileDigest,
+    string VehicleId,
+    VehicleState State,
+    Vec3 ForceBody,
+    Vec3 TorqueBody,
+    SafetyLimitReport LimitReport,
+    ActuatorAllocationReport AllocationReport,
+    DecisionChainValidationResult? LastDecisionChainValidation,
+    MissionObservabilityDecision? LastObservabilityDecision,
+    RuntimeTelemetryPipelineTickResult? TelemetryTickResult,
+    bool SyntheticIntegrated,
+    bool ExternalApplied);
+
+/// <summary>
+/// Production-grade, steppable Hydronom autonomy execution host (HYD-F04-02).
+///
+/// Both <c>Program.Main</c> (live executable process) and automated acceptance/SIL tests drive the
+/// exact same <see cref="InitializeAsync"/>, <see cref="StepOnceAsync"/>, <see cref="RunLoopAsync"/>,
+/// and <see cref="DisposeAsync"/> execution path with zero duplicated autonomy logic.
+///
+/// Supports injectable <see cref="ITimeSource"/> (production <see cref="SystemTimeSource"/> or
+/// deterministic <see cref="DeterministicSimulationClock"/>) while preserving all V2/R1 boundaries
+/// (<c>VehicleActuationWriterRegistry</c>, <c>VehicleProfileViewProjector</c>,
+/// <c>MissionObservabilityGate</c>, and <c>DecisionChainGuard</c>).
+/// </summary>
+public sealed class RuntimeAutonomyHost : IAsyncDisposable
+{
+    private readonly Program.RuntimeHostEngine _engine;
+
+    public RuntimeAutonomyHost(
+        IConfiguration config,
+        ITimeSource? timeSource = null,
+        string? baseDirectory = null,
+        bool startNetworkServers = true,
+        RuntimeLifetime? externalLifetime = null,
+        IRuntimeTelemetryPublisher? telemetryPublisherOverride = null)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        _engine = new Program.RuntimeHostEngine(
+            config: config,
+            timeSource: timeSource ?? SystemTimeSource.Shared,
+            baseDirectory: baseDirectory ?? AppContext.BaseDirectory,
+            startNetworkServers: startNetworkServers,
+            externalLifetime: externalLifetime,
+            telemetryPublisherOverride: telemetryPublisherOverride);
+    }
+
+    public bool IsInitialized => _engine.IsInitialized;
+    public bool IsDisposed => _engine.IsDisposed;
+    public long TickIndex => _engine.TickIndex;
+    public ITimeSource TimeSource => _engine.TimeSource;
+    public ActiveVehicleContext ActiveVehicleContext => _engine.ActiveVehicleContext;
+    public RuntimeTaskAuthority Tasks => _engine.Tasks;
+    public RuntimeWorldModel WorldModel => _engine.WorldModel;
+    public ActuatorManager ActuatorManager => _engine.ActuatorManager;
+    public SimulationControlState ControlState => _engine.ControlState;
+    public RuntimeTelemetryPipeline? TelemetryPipeline => _engine.TelemetryPipeline;
+    public CommandServer CommandServer => _engine.CommandServer;
+    public RuntimeScenarioController ScenarioController => _engine.ScenarioController;
+    public VehicleActuationWriterRegistry WriterRegistry => _engine.WriterRegistry;
+    public DecisionChainValidationResult? LastDecisionChainValidation => _engine.LastDecisionChainValidation;
+    public MissionObservabilityDecision? LastObservabilityDecision => _engine.LastObservabilityDecision;
+    public RuntimeAutonomyStepResult? LastStepResult => _engine.LastStepResult;
+
+    public ValueTask InitializeAsync(CancellationToken ct = default) =>
+        _engine.InitializeAsync(ct);
+
+    public ValueTask<RuntimeAutonomyStepResult> StepOnceAsync(CancellationToken ct = default) =>
+        _engine.StepOnceAsync(ct);
+
+    public Task RunLoopAsync(CancellationToken ct = default) =>
+        _engine.RunLoopAsync(ct);
+
+    public ValueTask DisposeAsync() =>
+        _engine.DisposeAsync();
+}

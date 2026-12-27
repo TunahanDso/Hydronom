@@ -4,6 +4,7 @@ using Hydronom.Core.Sensors.Common.Abstractions;
 using Hydronom.Core.Sensors.Common.Models;
 using Hydronom.Core.Simulation.Truth;
 using Hydronom.Core.State.Authority;
+using Hydronom.Core.Time;
 using Hydronom.Runtime.FusionRuntime;
 using Hydronom.Runtime.Operations.Snapshots;
 using Hydronom.Runtime.Sensors.Backends.Common;
@@ -89,13 +90,18 @@ partial class Program
     /// </summary>
     private static RuntimeTelemetryRuntime CreateRuntimeTelemetryRuntime(
         IConfiguration config,
-        TcpJsonServer tcpJsonServer,
+        TcpJsonServer? tcpJsonServer,
         string vehicleId,
         RuntimeWorldModel? runtimeWorldModel = null,
-        ActiveVehicleContext? activeVehicleContext = null)
+        ActiveVehicleContext? activeVehicleContext = null,
+        ITimeSource? timeSource = null,
+        IRuntimeTelemetryPublisher? publisherOverride = null)
     {
         ArgumentNullException.ThrowIfNull(config);
-        ArgumentNullException.ThrowIfNull(tcpJsonServer);
+        if (tcpJsonServer is null && publisherOverride is null)
+            throw new ArgumentNullException(nameof(tcpJsonServer), "Either tcpJsonServer or publisherOverride must be provided.");
+
+        var resolvedTimeSource = timeSource ?? SystemTimeSource.Shared;
 
         var runtimeId = ReadString(config, "Runtime:TelemetrySummary:RuntimeId", "hydronom_runtime");
         var frameId = ReadString(config, "Runtime:TelemetrySummary:FrameId", SimulationControlSnapshot.FrameId);
@@ -138,7 +144,8 @@ partial class Program
             sensorRuntime = VehicleProfileSensorMapper.BuildSensorRuntime(
                 binding: sensorBinding,
                 truthProvider: truthProvider,
-                worldModel: runtimeWorldModel);
+                worldModel: runtimeWorldModel,
+                timeSource: resolvedTimeSource);
         }
         else
         {
@@ -170,27 +177,31 @@ partial class Program
                 .Register(
                     key: "sim_imu",
                     factory: _ => new Hydronom.Runtime.Sensors.Backends.Sim.SimImuSensor(
+                        clock: new Hydronom.Runtime.Sensors.Sim.SimSensorClock(resolvedTimeSource),
                         truthProvider: truthProvider)
                 )
                 .Register(
                     key: "sim_gps",
                     factory: _ => new Hydronom.Runtime.Sensors.Backends.Sim.SimGpsSensor(
+                        clock: new Hydronom.Runtime.Sensors.Sim.SimSensorClock(resolvedTimeSource),
                         truthProvider: truthProvider)
                 )
                 .Register(
                     key: "sim_depth",
                     factory: _ => new Hydronom.Runtime.Sensors.Backends.Sim.SimDepthSensor(
+                        clock: new Hydronom.Runtime.Sensors.Sim.SimSensorClock(resolvedTimeSource),
                         truthProvider: truthProvider)
                 )
                 .Register(
                     key: "sim_lidar",
                     factory: _ => new SimLidarBackend(
                         options: lidarOptions,
+                        clock: new Hydronom.Runtime.Sensors.Sim.SimSensorClock(resolvedTimeSource),
                         truthProvider: truthProvider,
                         worldModel: runtimeWorldModel)
                 );
 
-            sensorRuntime = new SensorRuntimeBuilder(registry).Build(sensorOptions);
+            sensorRuntime = new SensorRuntimeBuilder(registry).Build(sensorOptions, resolvedTimeSource);
         }
 
         // This diagnostic estimator reads simulated sensors, not physical observations.
@@ -228,16 +239,12 @@ partial class Program
         };
 
         var authority = new StateAuthorityManager(policy);
-        var stateStore = new VehicleStateStore(vehicleId, StateAuthorityMode.Simulation);
+        var stateStore = new VehicleStateStore(vehicleId, StateAuthorityMode.Simulation, timeSource: resolvedTimeSource);
         var statePipeline = new StateUpdatePipeline(authority, stateStore);
         var stateTelemetryBridge = new StateTelemetryBridge();
 
         /*
-         * CDSE artÃ„Â±k runtime telemetry hattÃ„Â±nÃ„Â±n primary estimator'Ã„Â±dÃ„Â±r.
-         *
-         * GpsImuStateEstimator yalnÃ„Â±zca GPS+IMU ÃƒÂ¶zel senaryosunda ÃƒÂ§alÃ„Â±Ã…Å¸Ã„Â±rken,
-         * CapabilityDrivenStateEstimator GPS, IMU, Depth ve ileride eklenecek diÃ„Å¸er capability'lere gÃƒÂ¶re
-         * eksik sensÃƒÂ¶r durumlarÃ„Â±nda da en iyi state tahminini ÃƒÂ¼retmeye ÃƒÂ§alÃ„Â±Ã…Å¸Ã„Â±r.
+         * CDSE artık runtime telemetry hattının primary estimator'ıdır.
          */
         var estimator = new CapabilityDrivenStateEstimator();
         var runner = new StateEstimatorRunner(estimator);
@@ -246,17 +253,19 @@ partial class Program
             estimatorRunner: runner,
             statePipeline: statePipeline,
             stateStore: stateStore,
-            stateTelemetryBridge: stateTelemetryBridge
+            stateTelemetryBridge: stateTelemetryBridge,
+            timeSource: resolvedTimeSource
         );
 
         var activeProfileId = activeVehicleContext?.HasProfile == true
             ? activeVehicleContext.ProfileId
             : null;
 
+        var publisher = publisherOverride ?? new TcpRuntimeTelemetryPublisher(tcpJsonServer!);
         var telemetryHost = new RuntimeTelemetryHost(
             snapshotBuilder: new RuntimeOperationSnapshotBuilder(runtimeId),
             telemetryBridge: new TelemetryBridge(),
-            publisher: new TcpRuntimeTelemetryPublisher(tcpJsonServer),
+            publisher: publisher,
             activeProfileId: activeProfileId
         );
 
@@ -268,7 +277,8 @@ partial class Program
             vehicleId: vehicleId,
             frameId: frameId,
             maxSampleAgeMs: maxSampleAgeMs,
-            maxInterSampleSkewMs: maxInterSampleSkewMs
+            maxInterSampleSkewMs: maxInterSampleSkewMs,
+            timeSource: resolvedTimeSource
         );
 
         var runtime = new RuntimeTelemetryRuntime(
@@ -317,7 +327,7 @@ partial class Program
     /// Telemetry yayÃ„Â±n hatasÃ„Â± ana runtime kontrol dÃƒÂ¶ngÃƒÂ¼sÃƒÂ¼nÃƒÂ¼ dÃƒÂ¼Ã…Å¸ÃƒÂ¼rmemelidir;
     /// bu yÃƒÂ¼zden exception yakalanÃ„Â±r ve yalnÃ„Â±zca loglanÃ„Â±r.
     /// </summary>
-    private static async Task TryTickRuntimeTelemetryPipelineAsync(
+    private static async Task<RuntimeTelemetryPipelineTickResult?> TryTickRuntimeTelemetryPipelineAsync(
         RuntimeTelemetryRuntime? telemetryRuntime,
         RuntimeOptions runtime,
         SimulationControlSnapshot? committed,
@@ -326,19 +336,19 @@ partial class Program
     {
         if (!ShouldTickRuntimeTelemetry(telemetryRuntime, tickIndex))
         {
-            return;
+            return null;
         }
 
         if (telemetryRuntime is null)
         {
-            return;
+            return null;
         }
 
         try
         {
             // A paused loop or external pose must not manufacture fresh simulated sensor data.
             if (committed is not { } snapshot || !telemetryRuntime.TryPublishSimulationTruth(snapshot))
-                return;
+                return null;
 
             var result = await telemetryRuntime.Pipeline
                 .TickAsync(cancellationToken)
@@ -354,14 +364,18 @@ partial class Program
                     $"published={result.Published} health={result.OverallHealth} reason={result.Reason}"
                 );
             }
+
+            return result;
         }
         catch (OperationCanceledException)
         {
-            // Normal kapanÃ„Â±Ã…Å¸.
+            // Normal kapanış.
+            return null;
         }
         catch (Exception ex)
         {
             Console.WriteLine($"[RT-TEL] publish error: {ex.Message}");
+            return null;
         }
     }
 }

@@ -123,6 +123,27 @@ public class CommandServer
         }
     }
 
+    public bool TryArmDirect() => TryArm();
+
+    public void DisarmDirect() => ChangeControlAuthority(() =>
+    {
+        _armed = false;
+        ResetManual();
+    });
+
+    public void TriggerEmergencyStopDirect() => ChangeControlAuthority(() =>
+    {
+        _emergencyStop = true;
+        _armed = false;
+        ResetManual();
+    });
+
+    public void ClearEmergencyStopDirect() => ChangeControlAuthority(() =>
+    {
+        _emergencyStop = false;
+        ResetManual();
+    });
+
     private string? TrySetManualDrive(ManualDriveState drive)
     {
         lock (_controlLock)
