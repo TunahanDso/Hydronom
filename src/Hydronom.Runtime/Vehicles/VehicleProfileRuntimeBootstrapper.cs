@@ -63,6 +63,14 @@ namespace Hydronom.Runtime.Vehicles
             if (selected is null && !string.IsNullOrWhiteSpace(requestedVehicleId))
                 registry.TryGetByVehicleId(requestedVehicleId, out selected);
 
+            if (selected is null &&
+                (!string.IsNullOrWhiteSpace(requestedProfileId) || !string.IsNullOrWhiteSpace(requestedVehicleId)))
+            {
+                throw new InvalidOperationException(
+                    $"Requested vehicle profile (ProfileId='{requestedProfileId ?? "<none>"}', VehicleId='{requestedVehicleId ?? "<none>"}') " +
+                    $"was not found among valid profiles in '{profilesRoot}'.");
+            }
+
             if (selected is null)
                 registry.TryGetByProfileId(DefaultSurfaceProfileId, out selected);
 

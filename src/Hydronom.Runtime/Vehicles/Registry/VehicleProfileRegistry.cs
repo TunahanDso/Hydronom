@@ -33,12 +33,12 @@ namespace Hydronom.Runtime.Vehicles.Registry
             if (profile is null)
                 return false;
 
-            profile = profile.Sanitized();
-
             var validation = profile.Validate();
 
             if (!validation.IsValid)
                 return false;
+
+            profile = profile.Sanitized();
 
             lock (_sync)
             {

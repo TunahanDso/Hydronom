@@ -1,0 +1,26 @@
+{
+  "schema": "hydronom.vehicle-control.v1",
+  "vehicleId": "hydronom-mini-rov",
+  "controlModel": "mini_rov_canted_4thruster_v1",
+  "navigation": {
+    "allowReverse": true,
+    "preferForwardArcTurns": false,
+    "minimumForwardFlowInBypass": false,
+    "maxDesiredSpeedMps": 0.35,
+    "defaultDesiredSpeedMps": 0.20,
+    "arrivalToleranceM": 0.35
+  },
+  "heading": {
+    "kp": 0.032,
+    "kd": 0.012,
+    "maxYawCommandNorm": 0.85
+  },
+  "depth": {
+    "minDepthM": 0.2,
+    "maxDepthM": 20.0,
+    "maxVerticalSpeedMps": 0.18
+  },
+  "notes": [
+    "Mini ROV 45 derece açılı 4 iticili boru inceleme kontrol profili."
+  ]
+}

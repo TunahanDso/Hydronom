@@ -168,7 +168,7 @@
 - **Bağımlılıklar:** `HYD-F01-02`, `HYD-F02-02`
 - **Tamamlanma Tanımı:** Sözleşmeler tanımlı, belgeli ve altın vektör testli.
 
-### `HYD-F03-04` — `VehicleProfile` Katı Şema Doğrulayıcısı ve Eksik Profil Temizliği
+### `HYD-F03-04` — `VehicleProfile` Katı Şema Doğrulayıcısı ve Eksik Profil Temizliği *(✅ Tamamlandı — Faz 03 Kapatıldı)*
 - **Başlık:** Araç profili paketlerinin katı şema doğrulaması ve `hydronom_mini_rov_2026/control.json` düzeltmesi
 - **Amaç:** `hydronom_mini_rov_2026/control.json` dosyasının 0 byte (boş) olması gibi profil kusurlarını gidermek; kütle, atalet, itici limitleri, sensör tanımları ve emniyet limitleri için katı doğrulama eklemek (`M02.04`).
 - **Etkilenen Modüller:** `src/Hydronom.Core/Vehicles/Validation/`, `src/Hydronom.Runtime/Vehicles/Loading/VehicleProfilePackageLoader.cs`, `src/Hydronom.Runtime/Vehicles/Profiles/hydronom_mini_rov_2026/control.json`, `tests/Hydronom.VehicleProfile.SmokeTest/`.

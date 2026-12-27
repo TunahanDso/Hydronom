@@ -29,6 +29,7 @@ RunMainUuvBindingTest(profilesRoot);
 RunMiniRovBindingTest(profilesRoot);
 RunSurfaceFallbackTest(profilesRoot);
 RunDisabledProfileTest(profilesRoot);
+RunInvalidStartupRejectionTest(profilesRoot);
 
 Console.WriteLine();
 Console.ForegroundColor = ConsoleColor.Green;
@@ -125,6 +126,63 @@ static void RunDisabledProfileTest(string profilesRoot)
     Assert(!binding.Enabled, "Disabled profile binding enabled geldi.");
     Assert(!binding.HasActiveProfile, "Disabled profile active profile üretmemeliydi.");
     Assert(binding.LoadedProfiles.Count == 0, "Disabled profile loaded profiles boş olmalıydı.");
+}
+
+static void RunInvalidStartupRejectionTest(string profilesRoot)
+{
+    var unknownConfig = BuildConfig(new Dictionary<string, string?>
+    {
+        ["VehicleProfile:Enabled"] = "true",
+        ["VehicleProfile:ProfilesRoot"] = profilesRoot,
+        ["VehicleProfile:ProfileId"] = "nonexistent_vehicle_profile"
+    });
+
+    var rejectedUnknown = false;
+    try
+    {
+        VehicleProfileRuntimeBootstrapper.Bootstrap(unknownConfig, AppContext.BaseDirectory);
+    }
+    catch (InvalidOperationException)
+    {
+        rejectedUnknown = true;
+    }
+    Assert(rejectedUnknown, "Başlangıçta bilinmeyen ProfileId sessizce varsayılana düşmeden reddedilmeli.");
+
+    var tempRoot = Path.Combine(Path.GetTempPath(), "hydronom-bootstrap-invalid-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(tempRoot);
+    try
+    {
+        var badDir = Path.Combine(tempRoot, "bad_uuv");
+        Directory.CreateDirectory(badDir);
+        foreach (var file in Directory.GetFiles(Path.Combine(profilesRoot, "hydronom_uuv_main_2026"), "*.json"))
+        {
+            File.Copy(file, Path.Combine(badDir, Path.GetFileName(file)), overwrite: true);
+        }
+        File.WriteAllText(Path.Combine(badDir, "physical.json"), "{}");
+
+        var badConfig = BuildConfig(new Dictionary<string, string?>
+        {
+            ["VehicleProfile:Enabled"] = "true",
+            ["VehicleProfile:ProfilesRoot"] = tempRoot,
+            ["VehicleProfile:ProfileId"] = "hydronom_uuv_main_2026"
+        });
+
+        var rejectedBad = false;
+        try
+        {
+            VehicleProfileRuntimeBootstrapper.Bootstrap(badConfig, AppContext.BaseDirectory);
+        }
+        catch (InvalidDataException)
+        {
+            rejectedBad = true;
+        }
+        Assert(rejectedBad, "Başlangıçta boş/bozuk JSON profil paketi sessizce atlanmadan reddedilmeli.");
+    }
+    finally
+    {
+        if (Directory.Exists(tempRoot))
+            Directory.Delete(tempRoot, recursive: true);
+    }
 }
 
 static IConfigurationRoot BuildConfig(Dictionary<string, string?> values)

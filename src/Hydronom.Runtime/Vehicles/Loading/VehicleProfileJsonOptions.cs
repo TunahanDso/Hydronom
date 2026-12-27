@@ -20,6 +20,7 @@ namespace Hydronom.Runtime.Vehicles.Loading
                 PropertyNameCaseInsensitive = true,
                 ReadCommentHandling = JsonCommentHandling.Skip,
                 AllowTrailingCommas = true,
+                NumberHandling = JsonNumberHandling.Strict,
                 WriteIndented = true
             };
 

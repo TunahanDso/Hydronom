@@ -87,60 +87,7 @@ namespace Hydronom.Core.Vehicles
 
         public VehicleProfileValidationResult Validate()
         {
-            var errors = new List<string>();
-            var warnings = new List<string>();
-
-            if (Manifest is null || !Manifest.IsValid)
-                errors.Add("Vehicle profile manifest is invalid.");
-
-            if (Identity is null || !Identity.IsValid)
-                errors.Add("Vehicle identity profile is invalid.");
-
-            if (Physical is null)
-                errors.Add("Vehicle physical profile is missing.");
-            else if (!Physical.IsValid)
-                errors.Add("Vehicle physical profile is invalid.");
-
-            if (Actuation is null)
-                errors.Add("Vehicle actuation profile is missing.");
-            else if (Actuation.Enabled && !Actuation.HasAnyActiveThruster)
-                warnings.Add("Vehicle actuation is enabled but no active thruster was found.");
-
-            if (Sensors is null)
-                warnings.Add("Vehicle sensor profile is missing.");
-            else if (Sensors.Enabled && !Sensors.HasAnySensor)
-                warnings.Add("Vehicle sensor profile is enabled but no active sensor was found.");
-
-            if (Simulation is null)
-                errors.Add("Vehicle simulation profile is missing.");
-
-            if (Safety is null)
-                warnings.Add("Vehicle safety profile is missing.");
-
-            if (Identity is not null &&
-                Manifest is not null &&
-                !string.Equals(Identity.ProfileId, Manifest.ProfileId, StringComparison.OrdinalIgnoreCase))
-            {
-                errors.Add($"ProfileId mismatch. Manifest='{Manifest.ProfileId}', Identity='{Identity.ProfileId}'.");
-            }
-
-            if (IsUnderwater && Sensors is not null && !Sensors.HasDepthSensor)
-                warnings.Add("Underwater vehicle profile has no depth/pressure sensor.");
-
-            if (IsUnderwater && Physical is not null && Physical.Buoyancy is not null && !Physical.Buoyancy.Enabled)
-                warnings.Add("Underwater vehicle profile has buoyancy disabled.");
-
-            if (IsMiniRov && ParentChildLink is null)
-                warnings.Add("Mini ROV profile has no parent-child link profile.");
-
-            if (ParentChildLink is not null &&
-                ParentChildLink.IsLinked &&
-                !string.Equals(ParentChildLink.ChildVehicleId, VehicleId, StringComparison.OrdinalIgnoreCase))
-            {
-                warnings.Add($"Parent-child link ChildVehicleId='{ParentChildLink.ChildVehicleId}' does not match profile VehicleId='{VehicleId}'.");
-            }
-
-            return VehicleProfileValidationResult.From(errors, warnings);
+            return VehicleProfileValidator.Validate(this);
         }
     }
 }
