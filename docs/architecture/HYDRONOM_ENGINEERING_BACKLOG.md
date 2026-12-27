@@ -90,7 +90,7 @@
 - **Bağımlılıklar:** `HYD-F01-04`
 - **Tamamlanma Tanımı:** Tüm betikler Windows PS 5.1'de sıfır yalancı başarısızlıkla geçer.
 
-### `HYD-F02-02` — xUnit Test Çatısının ve Mimari Bağımlılık Regresyon Testlerinin Kurulması
+### `HYD-F02-02` — xUnit Test Çatısının ve Mimari Bağımlılık Regresyon Testlerinin Kurulması *(✅ Tamamlandı — Yerel Windows doğrulandı, Linux CI beklemede)*
 - **Başlık:** `tests/Hydronom.Architecture.Tests` ve `tests/Hydronom.Core.Tests` (xUnit) kurulumu
 - **Amaç:** Standart `dotnet test` ile çalışabilen xUnit test projesi altyapısını kurmak ve katman bağımlılık kurallarını (`Core` yaprak bağımlılığı, `Contracts` UI/Gateway bağımsızlığı, AI'ın doğrudan aktüatör bağımlılığı olmaması) otomatik zorlamak (`M01.09`).
 - **Etkilenen Modüller:** `Hydronom.sln`, `tests/Hydronom.Architecture.Tests/` (yeni), `scripts/smoke-inventory.json` (veya xUnit ayrım politikası), `.github/workflows/foundation.yml`.

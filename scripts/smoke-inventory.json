@@ -5,6 +5,11 @@
     "reason": "Explicit deterministic fixture, not local LLM validation / Deterministik test verisi, yerel LLM doğrulaması değil"
   },
   {
+    "project": "tests/Hydronom.Architecture.Tests/Hydronom.Architecture.Tests.csproj",
+    "mode": "xunit",
+    "reason": "Executed via dotnet test (xUnit layer dependency and solution/inventory regression suite) / dotnet test ile çalıştırılır (xUnit mimari regresyon paketi)"
+  },
+  {
     "project": "tests/Hydronom.Communication.SerialRfSmokeTest/Hydronom.Communication.SerialRfSmokeTest.csproj",
     "mode": "hardware",
     "reason": "Requires explicitly selected physical serial RF hardware / Fiziksel seri RF donanımı gerekir"
@@ -68,6 +73,11 @@
     "project": "tests/Hydronom.Core.TelemetryEnvelopeSmokeTest/Hydronom.Core.TelemetryEnvelopeSmokeTest.csproj",
     "mode": "standalone",
     "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.Core.Tests/Hydronom.Core.Tests.csproj",
+    "mode": "xunit",
+    "reason": "Executed via dotnet test (xUnit Core contracts, coordinates, timing, and safety unit tests) / dotnet test ile çalıştırılır (xUnit Core birim test paketi)"
   },
   {
     "project": "tests/Hydronom.Core.TransportSmokeTest/Hydronom.Core.TransportSmokeTest.csproj",

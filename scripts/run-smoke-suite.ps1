@@ -59,7 +59,7 @@ try {
     if ($actual.Count -ne $declared.Count -or @(Compare-Object $actual $declared).Count -ne 0) {
         throw 'Smoke inventory differs from tracked test project layout.'
     }
-    if (@($inventory | Where-Object { $_.mode -notin @('standalone', 'gateway', 'hardware', 'replay') -or
+    if (@($inventory | Where-Object { $_.mode -notin @('standalone', 'gateway', 'hardware', 'replay', 'xunit') -or
         [string]::IsNullOrWhiteSpace($_.reason) }).Count -ne 0) {
         throw 'Invalid smoke inventory entry.'
     }

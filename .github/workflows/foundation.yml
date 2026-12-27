@@ -1,7 +1,7 @@
 name: Foundation and Studio
 on:
   push:
-    branches: [main, 'development/hydrust-*']
+    branches: [main, 'development/*']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -24,6 +24,8 @@ jobs:
         run: ./scripts/check-repository.ps1
       - name: Build complete solution
         run: dotnet build Hydronom.sln -c Release -warnaserror
+      - name: Run xUnit architecture and core tests
+        run: dotnet test Hydronom.sln -c Release --no-build --verbosity normal
       - name: Runtime execution mode rejection (real process)
         shell: pwsh
         run: ./scripts/check-runtime-mode.ps1
