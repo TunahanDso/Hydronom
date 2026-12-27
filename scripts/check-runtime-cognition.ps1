@@ -26,10 +26,12 @@ try {
     $config | ConvertTo-Json -Depth 10 | Set-Content (Join-Path $work 'Configs/zz-cognition-ci.json') -Encoding utf8
     $stdout = Join-Path $work 'stdout.log'
     $stderr = Join-Path $work 'stderr.log'
-    $process = Start-Process -FilePath $dotnet -ArgumentList 'Hydronom.Runtime.dll' -WorkingDirectory $work -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+    $process = Start-Process -FilePath $dotnet -ArgumentList 'Hydronom.Runtime.dll' -WorkingDirectory $work -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -NoNewWindow
+    # Touch Handle so Windows PowerShell 5.1 populates ExitCode reliably if the process exits early.
+    $null = $process.Handle
     $matched = $false
     for ($i = 0; $i -lt 40; $i++) {
-        if ($process.HasExited) { throw "Runtime exited before cognition evaluation: $(Get-Content -Raw $stderr)" }
+        if ($process.HasExited) { throw "Runtime exited before cognition evaluation (exit=$($process.ExitCode)): $(Get-Content -Raw $stderr)" }
         $lines = @(Get-Content $stdout -ErrorAction SilentlyContinue)
         $line = $lines | Where-Object { $_ -match '^\[COGNITION\] session=.*paired=[1-9][0-9]* .*failed=False' } | Select-Object -Last 1
         if ($line) { Write-Host $line; $matched = $true; break }

@@ -75,7 +75,7 @@
 
 ## Faz 02 — Derleme ve Test Altyapısının Güvenilir Hâle Getirilmesi
 
-### `HYD-F02-01` — Windows PowerShell 5.1 / PowerShell 7 / Linux Uyumlu Test ve Politika Betikleri
+### `HYD-F02-01` — Windows PowerShell 5.1 / PowerShell 7 / Linux Uyumlu Test ve Politika Betikleri *(✅ Tamamlandı)*
 - **Başlık:** `scripts/run-smoke-suite.ps1` ve `scripts/check-repository.ps1` çapraz PowerShell uyumluluğu
 - **Amaç:** Depo içindeki `run-smoke-suite.ps1` ve diğer betiklerin hem `pwsh` 7 (Linux/Windows CI) hem Windows PowerShell 5.1 (yerel geliştirme) üzerinde ExitCode, göreceli yol ve alt süreç sonlandırma hatası olmadan çalışmasını sağlamak.
 - **Etkilenen Modüller:** `scripts/run-smoke-suite.ps1`, `scripts/check-repository.ps1`, `scripts/check-runtime-mode.ps1`, `scripts/check-runtime-cognition.ps1`.
