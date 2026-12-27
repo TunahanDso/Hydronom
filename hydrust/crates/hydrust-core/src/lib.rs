@@ -16,3 +16,4 @@ pub mod virtual_device;
 pub mod local_tracker;
 pub mod allocator;
 pub mod output_guard;
+pub mod budget;
