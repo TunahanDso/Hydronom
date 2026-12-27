@@ -139,7 +139,7 @@
 - **Bağımlılıklar:** `HYD-F02-02`
 - **Tamamlanma Tanımı:** Birim testleri yeşil, `SystemTimeSource` + `DeterministicSimulationClock` üretimde kullanıma hazır.
 
-### `HYD-F03-02` — Koordinat Çerçeveleri ve SI Dönüşüm Ağacı (`IFrameTransformProvider`)
+### `HYD-F03-02` — Koordinat Çerçeveleri ve SI Dönüşüm Ağacı (`IFrameTransformProvider`) *(✅ Tamamlandı)*
 - **Başlık:** `map`, `odom`, `base_link` ve sensör/aktüatör çerçeve dönüşümleri
 - **Amaç:** `VehicleProfile` sensör ve itici montaj poz/rotasyonları ile `map ↔ base_link ↔ sensor_link` dönüşümlerini SI birimlerinde tanımlı ve testli bir çekirdek servisine taşımak (`M02.02`).
 - **Etkilenen Modüller:** `src/Hydronom.Core/Coordinates/` (yeni: `FrameId.cs`, `RigidTransform3D.cs`, `IFrameTransformProvider.cs`, `StaticFrameTree.cs`), `tests/Hydronom.Core.Tests/`.
