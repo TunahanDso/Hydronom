@@ -11,3 +11,4 @@ pub mod transport;
 pub mod auth_session;
 pub mod portable;
 pub mod session_veto;
+pub mod link_supervision;
