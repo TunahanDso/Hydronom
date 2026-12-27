@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Hydronom.Contracts\Hydronom.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Hydronom.Runtime\Hydronom.Runtime.csproj" />
     <ProjectReference Include="..\..\src\HydronomOps.Gateway\HydronomOps.Gateway.csproj" />
     <ProjectReference Include="..\..\src\Hydronom.Studio.Client\Hydronom.Studio.Client.csproj" />
   </ItemGroup>

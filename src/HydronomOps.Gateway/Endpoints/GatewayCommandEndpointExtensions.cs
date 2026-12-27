@@ -5,11 +5,13 @@ using System.Security.Claims;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Hydronom.Contracts;
+using HydronomOps.Gateway.Infrastructure.CommandBridge;
 using HydronomOps.Gateway.Infrastructure.Time;
 using HydronomOps.Gateway.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace HydronomOps.Gateway.Endpoints;
@@ -110,7 +112,25 @@ public static class GatewayCommandEndpointExtensions
                 return Results.Conflict(BuildRejectedAck(command, nowUtc, CommandAckStatusV1.Rejected, "DUPLICATE_COMMAND_ID"));
             }
 
-            // 7. Authorized admission (ActuationAuthorityGranted remains false — local Runtime/HydRust safety veto still governs!)
+            // 7. Forward via signed Runtime command bridge if registered; otherwise record Gateway admission only.
+            // In BOTH cases ActuationAuthorityGranted remains false — Gateway ACK is NEVER physical motion proof!
+            var runtimeBridge = ctx.RequestServices.GetService<IRuntimeCommandBridge>();
+            if (runtimeBridge is not null)
+            {
+                var rtAck = await runtimeBridge.ForwardCommandAsync(command, evalNow, ctx.RequestAborted);
+                var statusCode = rtAck.Accepted ? StatusCodes.Status202Accepted : StatusCodes.Status502BadGateway;
+                RecordAudit(
+                    auditLog,
+                    nowUtc,
+                    ctx,
+                    command,
+                    rtAck.Accepted ? "FORWARDED_ACCEPTED" : "FORWARDED_REJECTED",
+                    statusCode,
+                    rtAck.ReasonCode,
+                    remoteIp);
+                return Results.Json(rtAck with { ActuationAuthorityGranted = false }, ContractJson, statusCode: statusCode);
+            }
+
             RecordAudit(auditLog, nowUtc, ctx, command, "ALLOWED", StatusCodes.Status202Accepted, "AUTHORIZED_PENDING_RUNTIME_SAFETY", remoteIp);
 
             var ack = new CommandAckV1
