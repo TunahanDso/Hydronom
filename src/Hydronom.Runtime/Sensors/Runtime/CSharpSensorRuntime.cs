@@ -2,6 +2,7 @@ using Hydronom.Core.Sensors.Common.Abstractions;
 using Hydronom.Core.Sensors.Common.Capabilities;
 using Hydronom.Core.Sensors.Common.Diagnostics;
 using Hydronom.Core.Sensors.Common.Models;
+using Hydronom.Core.Time;
 using Hydronom.Runtime.Sensors.Supervision;
 
 namespace Hydronom.Runtime.Sensors.Runtime;
@@ -17,6 +18,7 @@ public sealed class CSharpSensorRuntime : ISensorRuntime
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
     private readonly SensorRuntimeOptions _options;
     private readonly SensorSupervisor _supervisor = new();
+    private readonly ITimeSource _timeSource;
 
     private volatile bool _isRunning;
 
@@ -44,10 +46,15 @@ public sealed class CSharpSensorRuntime : ISensorRuntime
     /// </summary>
     public bool HasBackends => BackendCount > 0;
 
-    public CSharpSensorRuntime(SensorRuntimeOptions? options = null)
+    public CSharpSensorRuntime(
+        SensorRuntimeOptions? options = null,
+        ITimeSource? timeSource = null)
     {
         _options = (options ?? SensorRuntimeOptions.Default()).CloneValidated();
+        _timeSource = timeSource ?? SystemTimeSource.Shared;
     }
+
+    public ITimeSource TimeSource => _timeSource;
 
     public SensorRuntimeMode Mode => SensorRuntimeMode.CSharpPrimary;
 
@@ -128,7 +135,7 @@ public sealed class CSharpSensorRuntime : ISensorRuntime
             .Select(x => x.GetHealthSnapshot())
             .ToArray();
 
-        return _supervisor.Evaluate(Mode, health);
+        return _supervisor.Evaluate(Mode, health, _timeSource.UtcNow);
     }
 
     private ISensorBackend[] SnapshotBackends()
@@ -200,7 +207,7 @@ public sealed class CSharpSensorRuntime : ISensorRuntime
                     var sample = await backend.ReadAsync(cancellationToken).ConfigureAwait(false);
 
                     if (sample.HasValue && sample.Value.IsValid &&
-                        !sample.Value.IsStale(_options.StaleSampleMs, DateTime.UtcNow))
+                        !sample.Value.IsStale(_options.StaleSampleMs, _timeSource.UtcNow))
                         samples.Add(sample.Value.Sanitized());
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

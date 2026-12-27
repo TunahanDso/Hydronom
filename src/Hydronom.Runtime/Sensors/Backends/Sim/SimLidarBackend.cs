@@ -115,17 +115,18 @@ public sealed class SimLidarBackend : ISensorBackend
 
         try
         {
-            var truth = SimTruthObservation.Require(_truthProvider);
+            var readNowUtc = _clock.CurrentTimestampUtc;
+            var truth = SimTruthObservation.Require(_truthProvider, readNowUtc);
             if (!_options.UseWorldModel || _worldModel is null)
                 throw new InvalidOperationException("LIDAR_WORLD_UNAVAILABLE");
 
             var world = _worldModel.Capture();
-            var worldCapturedUtc = DateTime.UtcNow;
+            var worldCapturedUtc = _clock.CurrentTimestampUtc;
             var raycaster = new SimWorldRaycaster2D(world);
             var captureUtc = truth.TimestampUtc;
             var scan = CreateScan(truth.Position.X, truth.Position.Y, truth.Orientation.YawDeg,
                 captureUtc, truth.FrameId, raycaster, cancellationToken).Sanitized();
-            var receiveUtc = DateTime.UtcNow;
+            var receiveUtc = _clock.CurrentTimestampUtc;
             if ((receiveUtc - captureUtc).TotalMilliseconds > SimTruthObservation.MaxTruthAgeMs ||
                 !scan.IsValidObservation)
                 throw new InvalidOperationException("LIDAR_OBSERVATION_INVALID_OR_EXPIRED");
@@ -133,7 +134,7 @@ public sealed class SimLidarBackend : ISensorBackend
             var timing = SensorTiming.FromCapture(
                 captureUtc: captureUtc,
                 receiveUtc: receiveUtc,
-                publishUtc: DateTime.UtcNow,
+                publishUtc: _clock.CurrentTimestampUtc,
                 targetRateHz: _options.RateHz,
                 effectiveRateHz: _options.RateHz
             );
@@ -190,10 +191,10 @@ public sealed class SimLidarBackend : ISensorBackend
             _sequence++;
             _errorCount++;
             _consecutiveFailureCount++;
-            _lastSampleUtc = DateTime.UtcNow;
+            _lastSampleUtc = _clock.CurrentTimestampUtc;
             _lastError = ex.Message;
 
-            var timing = SensorTiming.FromCapture(default, targetRateHz: _options.RateHz);
+            var timing = SensorTiming.FromCapture(default, _clock.TimeSource, targetRateHz: _options.RateHz);
             var quality = SensorQuality.Good(SensorBackendKind.Sim, "sim_lidar", simulated: true)
                 .WithError($"Sim LiDAR read error: {ex.Message}");
 
@@ -215,7 +216,7 @@ public sealed class SimLidarBackend : ISensorBackend
 
     public SensorHealthSnapshot GetHealthSnapshot()
     {
-        var now = DateTime.UtcNow;
+        var now = _clock.CurrentTimestampUtc;
 
         var ageMs = _lastSampleUtc == default
             ? double.PositiveInfinity

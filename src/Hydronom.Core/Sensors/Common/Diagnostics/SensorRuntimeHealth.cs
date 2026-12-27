@@ -23,7 +23,8 @@ namespace Hydronom.Core.Sensors.Common.Diagnostics
     {
         public static SensorRuntimeHealth FromSensors(
             SensorRuntimeMode mode,
-            IReadOnlyList<SensorHealthSnapshot>? sensors
+            IReadOnlyList<SensorHealthSnapshot>? sensors,
+            DateTime? timestampUtc = null
         )
         {
             sensors ??= Array.Empty<SensorHealthSnapshot>();
@@ -34,9 +35,12 @@ namespace Hydronom.Core.Sensors.Common.Diagnostics
             var degraded = safeSensors.Count(s => s.State == SensorHealthState.Degraded);
             var stale = safeSensors.Count(s => s.State == SensorHealthState.Stale);
             var offline = safeSensors.Count(s => s.State == SensorHealthState.Offline || s.State == SensorHealthState.Failing);
+            var now = timestampUtc is { } explicitUtc && explicitUtc != default && explicitUtc.Kind == DateTimeKind.Utc
+                ? explicitUtc
+                : DateTime.UtcNow;
 
             return new SensorRuntimeHealth(
-                TimestampUtc: DateTime.UtcNow,
+                TimestampUtc: now,
                 RuntimeMode: mode,
                 Sensors: safeSensors,
                 SensorCount: safeSensors.Length,

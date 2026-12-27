@@ -1,5 +1,6 @@
 using Hydronom.Core.Fusion.Models;
 using Hydronom.Core.Sensors.Common.Abstractions;
+using Hydronom.Core.Time;
 using Hydronom.Runtime.FusionRuntime;
 using Hydronom.Runtime.Sensors.Diagnostics;
 using Hydronom.Runtime.StateRuntime;
@@ -20,6 +21,7 @@ public sealed class RuntimeTelemetryPipeline : IAsyncDisposable
     private readonly VehicleStateStore _stateStore;
     private readonly RuntimeTelemetryHost _telemetryHost;
     private readonly RuntimeSensorCapabilityProjector _capabilityProjector = new();
+    private readonly ITimeSource _timeSource;
     private readonly string _vehicleId;
     private readonly string _frameId;
     private readonly double _maxSampleAgeMs;
@@ -36,12 +38,14 @@ public sealed class RuntimeTelemetryPipeline : IAsyncDisposable
         string vehicleId,
         string frameId = "map",
         double maxSampleAgeMs = 2_000.0,
-        double maxInterSampleSkewMs = 250.0)
+        double maxInterSampleSkewMs = 250.0,
+        ITimeSource? timeSource = null)
     {
         _sensorRuntime = sensorRuntime ?? throw new ArgumentNullException(nameof(sensorRuntime));
         _fusionHost = fusionHost ?? throw new ArgumentNullException(nameof(fusionHost));
         _stateStore = stateStore ?? throw new ArgumentNullException(nameof(stateStore));
         _telemetryHost = telemetryHost ?? throw new ArgumentNullException(nameof(telemetryHost));
+        _timeSource = timeSource ?? fusionHost.TimeSource;
 
         if (string.IsNullOrWhiteSpace(vehicleId))
             throw new ArgumentException("VehicleId is required.", nameof(vehicleId));
@@ -72,6 +76,8 @@ public sealed class RuntimeTelemetryPipeline : IAsyncDisposable
     public FusionRuntimeHost FusionHost => _fusionHost;
 
     public ISensorRuntime SensorRuntime => _sensorRuntime;
+
+    public ITimeSource TimeSource => _timeSource;
 
     public async ValueTask StartAsync(CancellationToken cancellationToken = default)
     {
@@ -124,6 +130,7 @@ public sealed class RuntimeTelemetryPipeline : IAsyncDisposable
 
         var context = FusionContext.Create(
             vehicleId: _vehicleId,
+            timeSource: _timeSource,
             frameId: _frameId,
             maxSampleAgeMs: _maxSampleAgeMs,
             traceId: $"runtime-telemetry-pipeline-{_tickIndex}",
@@ -131,7 +138,7 @@ public sealed class RuntimeTelemetryPipeline : IAsyncDisposable
         );
 
         var fusionTick = _fusionHost
-            .Tick(samples, context, utcNow: DateTime.UtcNow)
+            .Tick(samples, context, utcNow: _timeSource.UtcNow)
             .Sanitized();
 
         var publishResult = await _telemetryHost

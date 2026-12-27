@@ -1,3 +1,5 @@
+using Hydronom.Core.Time;
+
 namespace Hydronom.Core.Fusion.Models;
 
 /// <summary>
@@ -25,9 +27,28 @@ public readonly record struct FusionContext(
         string traceId = "",
         double maxInterSampleSkewMs = 250.0)
     {
+        return Create(
+            vehicleId: vehicleId,
+            timeSource: SystemTimeSource.Shared,
+            frameId: frameId,
+            maxSampleAgeMs: maxSampleAgeMs,
+            traceId: traceId,
+            maxInterSampleSkewMs: maxInterSampleSkewMs);
+    }
+
+    public static FusionContext Create(
+        string vehicleId,
+        ITimeSource timeSource,
+        string frameId = "map",
+        double maxSampleAgeMs = 1000.0,
+        string traceId = "",
+        double maxInterSampleSkewMs = 250.0)
+    {
+        ArgumentNullException.ThrowIfNull(timeSource);
+
         return new FusionContext(
             VehicleId: vehicleId?.Trim() ?? "",
-            TimestampUtc: DateTime.UtcNow,
+            TimestampUtc: timeSource.UtcNow,
             FrameId: frameId?.Trim() ?? "",
             MaxSampleAgeMs: maxSampleAgeMs,
             TraceId: string.IsNullOrWhiteSpace(traceId) ? Guid.NewGuid().ToString("N") : traceId.Trim()

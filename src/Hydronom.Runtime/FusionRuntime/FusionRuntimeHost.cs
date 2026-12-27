@@ -3,6 +3,7 @@ using Hydronom.Core.Fusion.Models;
 using Hydronom.Core.Sensors.Common.Models;
 using Hydronom.Core.State.Authority;
 using Hydronom.Core.State.Telemetry;
+using Hydronom.Core.Time;
 using Hydronom.Runtime.StateRuntime;
 
 namespace Hydronom.Runtime.FusionRuntime;
@@ -17,6 +18,7 @@ public sealed class FusionRuntimeHost
     private readonly StateUpdatePipeline _statePipeline;
     private readonly VehicleStateStore _stateStore;
     private readonly StateTelemetryBridge _stateTelemetryBridge;
+    private readonly ITimeSource _timeSource;
 
     private StateUpdateResult? _lastStateUpdateResult;
     private StateUpdateCandidate? _lastCandidate;
@@ -26,15 +28,19 @@ public sealed class FusionRuntimeHost
         StateEstimatorRunner estimatorRunner,
         StateUpdatePipeline statePipeline,
         VehicleStateStore stateStore,
-        StateTelemetryBridge? stateTelemetryBridge = null)
+        StateTelemetryBridge? stateTelemetryBridge = null,
+        ITimeSource? timeSource = null)
     {
         _estimatorRunner = estimatorRunner ?? throw new ArgumentNullException(nameof(estimatorRunner));
         _statePipeline = statePipeline ?? throw new ArgumentNullException(nameof(statePipeline));
         _stateStore = stateStore ?? throw new ArgumentNullException(nameof(stateStore));
-        _stateTelemetryBridge = stateTelemetryBridge ?? new StateTelemetryBridge();
+        _timeSource = timeSource ?? SystemTimeSource.Shared;
+        _stateTelemetryBridge = stateTelemetryBridge ?? new StateTelemetryBridge(_timeSource);
 
         _lastTelemetry = _stateTelemetryBridge.Project(_stateStore);
     }
+
+    public ITimeSource TimeSource => _timeSource;
 
     public string EstimatorName => _estimatorRunner.EstimatorName;
 
@@ -65,12 +71,14 @@ public sealed class FusionRuntimeHost
         var candidate = _estimatorRunner.Run(safeSamples, safeContext);
         _lastCandidate = candidate;
 
+        var tickUtc = utcNow ?? _timeSource.UtcNow;
+
         if (candidate is null)
         {
             _lastTelemetry = _stateTelemetryBridge.Project(_stateStore);
 
             return new FusionRuntimeHostTickResult(
-                TimestampUtc: DateTime.UtcNow,
+                TimestampUtc: tickUtc,
                 InputSampleCount: safeSamples.Count,
                 CandidateProduced: false,
                 StateUpdateSubmitted: false,
@@ -87,7 +95,7 @@ public sealed class FusionRuntimeHost
         _lastTelemetry = _stateTelemetryBridge.Project(_stateStore);
 
         return new FusionRuntimeHostTickResult(
-            TimestampUtc: DateTime.UtcNow,
+            TimestampUtc: tickUtc,
             InputSampleCount: safeSamples.Count,
             CandidateProduced: true,
             StateUpdateSubmitted: true,

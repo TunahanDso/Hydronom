@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Hydronom.Core.Simulation.Truth;
+using Hydronom.Core.Time;
 
 namespace Hydronom.Runtime.Simulation.Physics
 {
@@ -15,19 +16,25 @@ namespace Hydronom.Runtime.Simulation.Physics
     public sealed class PhysicsTruthProvider : IPhysicsTruthProvider
     {
         private readonly object _lock = new();
+        private readonly ITimeSource _timeSource;
 
         private PhysicsTruthState _latestTruth;
         private bool _hasTruth;
 
-        public PhysicsTruthProvider(string providerName = "PhysicsTruthProvider")
+        public PhysicsTruthProvider(
+            string providerName = "PhysicsTruthProvider",
+            ITimeSource? timeSource = null)
         {
             ProviderName = string.IsNullOrWhiteSpace(providerName)
                 ? "PhysicsTruthProvider"
                 : providerName.Trim();
 
+            _timeSource = timeSource ?? SystemTimeSource.Shared;
             _latestTruth = default;
             _hasTruth = false;
         }
+
+        public ITimeSource TimeSource => _timeSource;
 
         public string ProviderName { get; }
 
@@ -76,7 +83,7 @@ namespace Hydronom.Runtime.Simulation.Physics
         {
             lock (_lock)
             {
-                if (!truth.IsValidObservationAt(DateTime.UtcNow))
+                if (!truth.IsValidObservationAt(_timeSource.UtcNow))
                     throw new ArgumentException("Invalid physics truth observation.", nameof(truth));
                 if (_hasTruth && truth.TimestampUtc <= _latestTruth.TimestampUtc)
                     throw new ArgumentException("Physics truth time must strictly increase.", nameof(truth));
@@ -99,7 +106,7 @@ namespace Hydronom.Runtime.Simulation.Physics
 
         public PhysicsTruthSnapshot GetSnapshot(DateTime? utcNow = null)
         {
-            var now = utcNow ?? DateTime.UtcNow;
+            var now = utcNow ?? _timeSource.UtcNow;
 
             lock (_lock)
             {

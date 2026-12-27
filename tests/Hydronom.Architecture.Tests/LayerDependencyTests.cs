@@ -256,6 +256,28 @@ public sealed class LayerDependencyTests
     }
 
     [Fact]
+    public void UiAndGatewayLayers_MustNotOwnOrReferenceAutonomyTimeSource()
+    {
+        var repoRoot = ArchitectureTestHelper.FindRepositoryRoot();
+        var restrictedDirs = new[]
+        {
+            Path.Combine(repoRoot, "src", "Hydronom.Studio"),
+            Path.Combine(repoRoot, "src", "Hydronom.Studio.Client"),
+            Path.Combine(repoRoot, "src", "HydronomOps.Gateway")
+        };
+
+        foreach (var dir in restrictedDirs)
+        {
+            foreach (var file in Directory.EnumerateFiles(dir, "*.cs", SearchOption.AllDirectories))
+            {
+                var text = File.ReadAllText(file);
+                Assert.DoesNotContain("Hydronom.Core.Time", text, StringComparison.Ordinal);
+                Assert.DoesNotContain("DeterministicSimulationClock", text, StringComparison.Ordinal);
+            }
+        }
+    }
+
+    [Fact]
     public void SmokeInventory_MustClassifyEveryTestProjectWithValidMode()
     {
         var repoRoot = ArchitectureTestHelper.FindRepositoryRoot();

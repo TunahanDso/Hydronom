@@ -11,8 +11,9 @@ public sealed class SensorSupervisor
 {
     public SensorRuntimeHealth Evaluate(
         SensorRuntimeMode mode,
-        IReadOnlyList<SensorHealthSnapshot> sensors)
+        IReadOnlyList<SensorHealthSnapshot> sensors,
+        DateTime? timestampUtc = null)
     {
-        return SensorRuntimeHealth.FromSensors(mode, sensors);
+        return SensorRuntimeHealth.FromSensors(mode, sensors, timestampUtc);
     }
 }

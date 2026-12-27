@@ -6,10 +6,13 @@ using Hydronom.Core.Sensors.Common.Abstractions;
 using Hydronom.Core.Sensors.Common.Models;
 using Hydronom.Core.Simulation.Truth;
 using Hydronom.Core.State.Authority;
+using Hydronom.Core.Time;
 using Hydronom.Runtime.FusionRuntime;
 using Hydronom.Runtime.Operations.Snapshots;
 using Hydronom.Runtime.Sensors.Backends.Common;
+using Hydronom.Runtime.Sensors.Backends.Sim;
 using Hydronom.Runtime.Sensors.Runtime;
+using Hydronom.Runtime.Sensors.Sim;
 using Hydronom.Runtime.Simulation.Physics;
 using Hydronom.Runtime.StateRuntime;
 using Hydronom.Runtime.Telemetry;
@@ -434,6 +437,83 @@ using (var canceledCts = new CancellationTokenSource())
         threwCanceled = true;
     }
     Require(threwCanceled && !pipeline.IsStarted, "İptal edilmiş token ile StartAsync OperationCanceledException fırlatmalı ve started false kalmalı.");
+}
+
+// [10] DeterministicSimulationClock uçtan uca RuntimeTelemetryPipeline doğrulaması (duvar saatinden tamamen bağımsız)
+{
+    var detEpoch = new DateTime(2025, 3, 1, 9, 0, 0, DateTimeKind.Utc);
+    var detClock = new DeterministicSimulationClock(detEpoch, TimeSpan.FromMilliseconds(100));
+    var detSensorClock = new SimSensorClock(detClock);
+    Require(detSensorClock.Domain == TimeDomainKind.Simulation && !detSensorClock.IsRealWallClock && detClock.RealWallClockUtc is null,
+        "SimSensorClock deterministik simülasyon saatinde gerçek duvar saati olarak raporlanmamalı.");
+
+    var detControlState = new SimulationControlState(vehicleId, allowExternalPose: false, timeSource: detClock);
+    var detTruthProvider = new PhysicsTruthProvider("DetTelemetryPipelineTruthProvider", detClock);
+    var detSensorRuntime = new CSharpSensorRuntime(
+        new SensorRuntimeOptions
+        {
+            Mode = SensorRuntimeMode.CSharpPrimary,
+            EnableDefaultSimSensors = false
+        },
+        timeSource: detClock);
+
+    var detImuOptions = SimImuSensorOptions.Default();
+    detImuOptions.RandomSeed = 11;
+    var detGpsOptions = SimGpsSensorOptions.Default();
+    detGpsOptions.RandomSeed = 22;
+
+    detSensorRuntime.AddBackend(new SimImuSensor(
+        detImuOptions,
+        clock: detSensorClock,
+        truthProvider: detTruthProvider));
+    detSensorRuntime.AddBackend(new SimGpsSensor(
+        detGpsOptions,
+        clock: detSensorClock,
+        truthProvider: detTruthProvider));
+
+    var detEstimatorRunner = new StateEstimatorRunner(new CapabilityDrivenStateEstimator());
+    var detStateStore = new VehicleStateStore(vehicleId, StateAuthorityMode.CSharpPrimary, timeSource: detClock);
+    var detStatePipeline = new StateUpdatePipeline(
+        new StateAuthorityManager(StateAuthorityPolicy.CSharpPrimary),
+        detStateStore);
+    var detFusionHost = new FusionRuntimeHost(detEstimatorRunner, detStatePipeline, detStateStore, timeSource: detClock);
+    var detPublisher = new MemoryRuntimeTelemetryPublisher();
+    var detTelemetryHost = new RuntimeTelemetryHost(
+        new RuntimeOperationSnapshotBuilder("det_pipeline_runtime", detClock),
+        new TelemetryBridge(),
+        detPublisher);
+
+    await using var detPipeline = new RuntimeTelemetryPipeline(
+        sensorRuntime: detSensorRuntime,
+        fusionHost: detFusionHost,
+        stateStore: detStateStore,
+        telemetryHost: detTelemetryHost,
+        vehicleId: vehicleId,
+        frameId: "map",
+        maxSampleAgeMs: 1_000.0,
+        timeSource: detClock);
+
+    detClock.Step(); // +100ms
+    detControlState.CommitSynthetic(VehicleState.Zero with
+    {
+        Position = new Vec3(5.0, -2.0, -0.5),
+        LinearVelocity = new Vec3(0.5, 0.0, 0.0),
+        Orientation = new Orientation(0.0, 0.0, 45.0)
+    });
+    Require(detControlState.Current.SampleUtc == detEpoch.AddMilliseconds(100),
+        "SimulationControlState CommitSynthetic deterministik saat zamanını kullanmalı.");
+    Require(detControlState.Current.TryCreatePhysicsTruth(out var detTruth1),
+        "Deterministik kontrol durumu geçerli PhysicsTruth üretmeli.");
+    detTruthProvider.Publish(detTruth1);
+
+    var detTick1 = await detPipeline.TickAsync();
+    Require(detTick1.Executed && detTick1.StateAccepted && detTick1.Published,
+        $"Deterministik saat ile RuntimeTelemetryPipeline tick #1 duvar saatinden bağımsız kabul edilmeli " +
+        $"(exec={detTick1.Executed}, cand={detTick1.CandidateProduced}, sub={detTick1.StateSubmitted}, acc={detTick1.StateAccepted}, pub={detTick1.Published}, " +
+        $"fusion={detFusionHost.LastFusionDiagnostics.Summary}, auth={detFusionHost.LastStateUpdateResult?.Decision}:{detFusionHost.LastStateUpdateResult?.Reason}).");
+    Require(detPublisher.LastSummary.TimestampUtc == detEpoch.AddMilliseconds(100) &&
+            detPublisher.LastSummary.StateTimestampUtc == detEpoch.AddMilliseconds(100),
+        "Deterministik pipeline özeti gerçek duvar saati yerine simülasyon zaman çizelgesini taşımalı.");
 }
 
 Console.ForegroundColor = ConsoleColor.Green;

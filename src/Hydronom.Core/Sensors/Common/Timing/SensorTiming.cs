@@ -1,4 +1,5 @@
 using System;
+using Hydronom.Core.Time;
 
 namespace Hydronom.Core.Sensors.Common.Timing
 {
@@ -27,7 +28,16 @@ namespace Hydronom.Core.Sensors.Common.Timing
 
         public static SensorTiming Now(double targetRateHz = 0.0, double effectiveRateHz = 0.0)
         {
-            var now = DateTime.UtcNow;
+            return Now(SystemTimeSource.Shared, targetRateHz, effectiveRateHz);
+        }
+
+        public static SensorTiming Now(
+            ITimeSource timeSource,
+            double targetRateHz = 0.0,
+            double effectiveRateHz = 0.0)
+        {
+            ArgumentNullException.ThrowIfNull(timeSource);
+            var now = timeSource.UtcNow;
 
             return new SensorTiming(
                 CaptureUtc: now,
@@ -38,6 +48,22 @@ namespace Hydronom.Core.Sensors.Common.Timing
                 TargetRateHz: targetRateHz,
                 EffectiveRateHz: effectiveRateHz
             );
+        }
+
+        public static SensorTiming FromCapture(
+            DateTime captureUtc,
+            ITimeSource timeSource,
+            double targetRateHz = 0.0,
+            double effectiveRateHz = 0.0)
+        {
+            ArgumentNullException.ThrowIfNull(timeSource);
+            var now = timeSource.UtcNow;
+            return FromCapture(
+                captureUtc: captureUtc,
+                receiveUtc: now,
+                publishUtc: now,
+                targetRateHz: targetRateHz,
+                effectiveRateHz: effectiveRateHz);
         }
 
         public static SensorTiming FromCapture(

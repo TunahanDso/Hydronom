@@ -1,6 +1,7 @@
 using Hydronom.Core.State.Authority;
 using Hydronom.Core.State.Store;
 using Hydronom.Core.State.Telemetry;
+using Hydronom.Core.Time;
 
 namespace Hydronom.Runtime.StateRuntime;
 
@@ -9,6 +10,13 @@ namespace Hydronom.Runtime.StateRuntime;
 /// </summary>
 public sealed class StateTelemetryBridge
 {
+    private readonly ITimeSource _timeSource;
+
+    public StateTelemetryBridge(ITimeSource? timeSource = null)
+    {
+        _timeSource = timeSource ?? SystemTimeSource.Shared;
+    }
+
     public StateAuthorityTelemetry Project(VehicleStateStore store)
     {
         ArgumentNullException.ThrowIfNull(store);
@@ -24,7 +32,7 @@ public sealed class StateTelemetryBridge
 
         return new StateAuthorityTelemetry(
             VehicleId: safe.VehicleId,
-            TimestampUtc: DateTime.UtcNow,
+            TimestampUtc: _timeSource.UtcNow,
             HasState: safe.HasState,
             Pose: state.Pose,
             Twist: state.Twist,

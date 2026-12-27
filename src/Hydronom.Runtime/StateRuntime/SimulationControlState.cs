@@ -1,6 +1,7 @@
 using Hydronom.Core.Domain;
 using Hydronom.Core.Simulation.Truth;
 using Hydronom.Core.State.Authority;
+using Hydronom.Core.Time;
 
 namespace Hydronom.Runtime.StateRuntime;
 
@@ -38,18 +39,22 @@ public readonly record struct SimulationControlSnapshot(
 public sealed class SimulationControlState
 {
     private readonly bool _allowExternalPose;
+    private readonly ITimeSource _timeSource;
     private DateTime? _lastExternalUtc;
 
-    public SimulationControlState(string vehicleId, bool allowExternalPose)
+    public SimulationControlState(string vehicleId, bool allowExternalPose, ITimeSource? timeSource = null)
     {
         if (string.IsNullOrWhiteSpace(vehicleId) ||
             string.Equals(vehicleId.Trim(), "UNKNOWN", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("A runtime vehicle id is required.", nameof(vehicleId));
 
         _allowExternalPose = allowExternalPose;
+        _timeSource = timeSource ?? SystemTimeSource.Shared;
         Current = new SimulationControlSnapshot(vehicleId.Trim(), VehicleState.Zero,
             VehicleStateSourceKind.Unknown, null, 0);
     }
+
+    public ITimeSource TimeSource => _timeSource;
 
     public SimulationControlSnapshot Current { get; private set; }
 
@@ -68,6 +73,12 @@ public sealed class SimulationControlState
         _lastExternalUtc = sampleUtc;
         return true;
     }
+
+    public bool TryCommitExternal(VehicleState candidate, DateTime sampleUtc, TimeSpan freshness) =>
+        TryCommitExternal(candidate, sampleUtc, _timeSource.UtcNow, freshness);
+
+    public void CommitSynthetic(VehicleState candidate) =>
+        CommitSynthetic(candidate, _timeSource.UtcNow);
 
     public void CommitSynthetic(VehicleState candidate, DateTime nowUtc)
     {

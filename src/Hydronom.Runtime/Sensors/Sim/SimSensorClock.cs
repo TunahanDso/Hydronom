@@ -1,52 +1,114 @@
 using System.Diagnostics;
+using Hydronom.Core.Time;
 
 namespace Hydronom.Runtime.Sensors.Sim;
 
 /// <summary>
-/// SimÃ¼lasyon sensÃ¶rleri iÃ§in ortak zaman kaynaÄŸÄ±.
-/// 
-/// Bu sÄ±nÄ±fÄ±n amacÄ±:
-/// - Sim IMU, Sim GPS, Sim LiDAR gibi sensÃ¶rlerin aynÄ± zaman ekseninde Ã§alÄ±ÅŸmasÄ±nÄ± saÄŸlamak.
-/// - Her sensÃ¶rÃ¼n kendi kafasÄ±na gÃ¶re zaman Ã¼retmesini engellemek.
-/// - Ä°leride replay/sim/physics entegrasyonunda ortak simÃ¼lasyon zamanÄ± kullanabilmek.
-/// 
-/// Åimdilik gerÃ§ek zamanlÄ± stopwatch tabanlÄ± Ã§alÄ±ÅŸÄ±r.
-/// Ä°leride physics engine zamanÄ±, replay zamanÄ± veya test zamanÄ± ile deÄŸiÅŸtirilebilir.
+/// Simülasyon ve replay sensörleri için ortak zaman adaptörü.
+///
+/// Ortak <see cref="ITimeSource"/> sözleşmesi üzerine kuruludur; ikinci bir bağımsız saat
+/// sistemi oluşturmaz:
+/// - Parametresiz kurulumda geriye dönük uyumluluk için gerçek zamanlı <see cref="SystemTimeSource"/>
+///   ve yerel stopwatch kullanır.
+/// - Dışarıdan <see cref="DeterministicSimulationClock"/> (Simulation veya Replay) verildiğinde
+///   duvar saatine (DateTime.UtcNow / Stopwatch) hiç dokunmadan paylaşılan deterministik zaman
+///   eksenini tüm sensörlere taşır.
 /// </summary>
 public sealed class SimSensorClock
 {
-    private readonly Stopwatch _watch = new();
+    private readonly ITimeSource _timeSource;
+    private readonly bool _ownsLocalStopwatch;
+    private readonly Stopwatch? _watch;
+    private DateTimeOffset _startedUtc;
 
-    private DateTimeOffset _startedUtc = DateTimeOffset.UtcNow;
+    public SimSensorClock()
+        : this(new SystemTimeSource(), ownsLocalStopwatch: true)
+    {
+    }
 
-    public bool IsRunning => _watch.IsRunning;
+    public SimSensorClock(ITimeSource timeSource)
+        : this(timeSource ?? throw new ArgumentNullException(nameof(timeSource)), ownsLocalStopwatch: false)
+    {
+    }
 
-    public DateTimeOffset StartedUtc => _startedUtc;
+    private SimSensorClock(ITimeSource timeSource, bool ownsLocalStopwatch)
+    {
+        _timeSource = timeSource;
+        _ownsLocalStopwatch = ownsLocalStopwatch;
+        if (_ownsLocalStopwatch)
+        {
+            _watch = new Stopwatch();
+            _startedUtc = new DateTimeOffset(_timeSource.UtcNow, TimeSpan.Zero);
+        }
+        else
+        {
+            _startedUtc = new DateTimeOffset(_timeSource.EpochUtc, TimeSpan.Zero);
+        }
+    }
+
+    public ITimeSource TimeSource => _timeSource;
+
+    public TimeDomainKind Domain => _timeSource.Domain;
+
+    public bool IsRealWallClock => _timeSource.IsRealWallClock;
+
+    public bool IsRunning => _ownsLocalStopwatch
+        ? _watch!.IsRunning
+        : !_timeSource.IsPaused;
+
+    public DateTimeOffset StartedUtc => _ownsLocalStopwatch
+        ? _startedUtc
+        : new DateTimeOffset(_timeSource.EpochUtc, TimeSpan.Zero);
 
     /// <summary>
-    /// SimÃ¼lasyon baÅŸlangÄ±cÄ±ndan itibaren geÃ§en sÃ¼re.
+    /// Zaman kaynağının başlangıcından itibaren geçen monotonik süre.
     /// </summary>
-    public TimeSpan Elapsed => _watch.Elapsed;
+    public TimeSpan Elapsed => _ownsLocalStopwatch
+        ? _watch!.Elapsed
+        : _timeSource.Elapsed;
 
     /// <summary>
-    /// SimÃ¼lasyonun ÅŸu anki UTC zamanÄ±.
+    /// Aktif zaman alanındaki UTC zaman damgası.
+    /// Simülasyon/replay alanlarında gerçek duvar saati değil, mantıksal zaman çizelgesidir.
     /// </summary>
-    public DateTimeOffset NowUtc => _startedUtc + _watch.Elapsed;
+    public DateTime CurrentTimestampUtc => _ownsLocalStopwatch
+        ? (_watch!.IsRunning ? (_startedUtc + _watch.Elapsed).UtcDateTime : _timeSource.UtcNow)
+        : _timeSource.UtcNow;
+
+    /// <summary>
+    /// Geriye dönük uyumlu DateTimeOffset görünümü.
+    /// </summary>
+    public DateTimeOffset NowUtc => new(CurrentTimestampUtc, TimeSpan.Zero);
 
     public void Start()
     {
-        _startedUtc = DateTimeOffset.UtcNow;
-        _watch.Restart();
+        if (!_ownsLocalStopwatch)
+        {
+            return;
+        }
+
+        _startedUtc = new DateTimeOffset(_timeSource.UtcNow, TimeSpan.Zero);
+        _watch!.Restart();
     }
 
     public void Stop()
     {
-        _watch.Stop();
+        if (!_ownsLocalStopwatch)
+        {
+            return;
+        }
+
+        _watch!.Stop();
     }
 
     public void Reset()
     {
-        _startedUtc = DateTimeOffset.UtcNow;
-        _watch.Restart();
+        if (!_ownsLocalStopwatch)
+        {
+            return;
+        }
+
+        _startedUtc = new DateTimeOffset(_timeSource.UtcNow, TimeSpan.Zero);
+        _watch!.Restart();
     }
 }

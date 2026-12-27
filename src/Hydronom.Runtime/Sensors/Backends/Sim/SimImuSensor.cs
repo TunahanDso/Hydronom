@@ -125,8 +125,9 @@ public sealed class SimImuSensor : ISensorBackend
 
         try
         {
-            PhysicsTruthState? truth = _truthProvider is null ? null : SimTruthObservation.Require(_truthProvider);
-            var captureUtc = truth?.TimestampUtc ?? DateTime.UtcNow;
+            var readNowUtc = _clock.CurrentTimestampUtc;
+            PhysicsTruthState? truth = _truthProvider is null ? null : SimTruthObservation.Require(_truthProvider, readNowUtc);
+            var captureUtc = truth?.TimestampUtc ?? readNowUtc;
             var measurement = truth is { } current
                 ? ReadTruthMeasurement(current)
                 : CreateProceduralMeasurement();
@@ -147,13 +148,13 @@ public sealed class SimImuSensor : ISensorBackend
                 TemperatureC: _options.SimTemperatureC + Noise() * 2.0
             ).Sanitized();
 
-            var receiveUtc = DateTime.UtcNow;
+            var receiveUtc = _clock.CurrentTimestampUtc;
             if (truth is not null && (receiveUtc - captureUtc).TotalMilliseconds > SimTruthObservation.MaxTruthAgeMs)
                 throw new InvalidOperationException("PHYSICS_TRUTH_EXPIRED_DURING_READ");
             var timing = SensorTiming.FromCapture(
                 captureUtc: captureUtc,
                 receiveUtc: receiveUtc,
-                publishUtc: DateTime.UtcNow,
+                publishUtc: _clock.CurrentTimestampUtc,
                 targetRateHz: _options.RateHz,
                 effectiveRateHz: _options.RateHz
             );
@@ -197,10 +198,10 @@ public sealed class SimImuSensor : ISensorBackend
             _sequence++;
             _errorCount++;
             _consecutiveFailureCount++;
-            _lastSampleUtc = DateTime.UtcNow;
+            _lastSampleUtc = _clock.CurrentTimestampUtc;
             _lastError = ex.Message;
 
-            var timing = SensorTiming.FromCapture(default, targetRateHz: _options.RateHz);
+            var timing = SensorTiming.FromCapture(default, _clock.TimeSource, targetRateHz: _options.RateHz);
             var quality = SensorQuality.Good(SensorBackendKind.Sim, "sim_imu", simulated: true)
                 .WithError($"Sim IMU read error: {ex.Message}");
 
@@ -222,7 +223,7 @@ public sealed class SimImuSensor : ISensorBackend
 
     public SensorHealthSnapshot GetHealthSnapshot()
     {
-        var now = DateTime.UtcNow;
+        var now = _clock.CurrentTimestampUtc;
 
         var ageMs = _lastSampleUtc == default
             ? double.PositiveInfinity

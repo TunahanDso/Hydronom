@@ -1,4 +1,5 @@
 using Hydronom.Core.Sensors.Common.Diagnostics;
+using Hydronom.Core.Time;
 using Hydronom.Runtime.Diagnostics.Snapshots;
 using Hydronom.Runtime.FusionRuntime;
 using Hydronom.Runtime.Sensors.Diagnostics;
@@ -13,12 +14,16 @@ namespace Hydronom.Runtime.Operations.Snapshots;
 public sealed class RuntimeOperationSnapshotBuilder
 {
     private readonly string _runtimeId;
+    private readonly ITimeSource _timeSource;
 
-    public RuntimeOperationSnapshotBuilder(string runtimeId = "hydronom_runtime")
+    public RuntimeOperationSnapshotBuilder(
+        string runtimeId = "hydronom_runtime",
+        ITimeSource? timeSource = null)
     {
         _runtimeId = string.IsNullOrWhiteSpace(runtimeId)
             ? "hydronom_runtime"
             : runtimeId.Trim();
+        _timeSource = timeSource ?? SystemTimeSource.Shared;
     }
 
     public RuntimeDiagnosticsSnapshot Build(
@@ -37,7 +42,7 @@ public sealed class RuntimeOperationSnapshotBuilder
 
         return new RuntimeDiagnosticsSnapshot(
             RuntimeId: _runtimeId,
-            TimestampUtc: DateTime.UtcNow,
+            TimestampUtc: _timeSource.UtcNow,
             SensorHealth: sensorHealth,
             SensorCapabilities: capabilitySnapshot,
             FusionDiagnostics: fusionDiagnostics,

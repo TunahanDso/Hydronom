@@ -1,6 +1,7 @@
 using Hydronom.Core.State.Authority;
 using Hydronom.Core.State.Models;
 using Hydronom.Core.State.Store;
+using Hydronom.Core.Time;
 
 namespace Hydronom.Runtime.StateRuntime;
 
@@ -13,6 +14,7 @@ public sealed class VehicleStateStore
 {
     private readonly object _gate = new();
     private readonly int _maxHistoryCount;
+    private readonly ITimeSource _timeSource;
 
     private VehicleOperationalState _currentState;
     private bool _hasState;
@@ -24,9 +26,14 @@ public sealed class VehicleStateStore
     public VehicleStateStore(
         string vehicleId,
         StateAuthorityMode authorityMode = StateAuthorityMode.CSharpPrimary,
-        int maxHistoryCount = 32)
+        int maxHistoryCount = 32,
+        ITimeSource? timeSource = null)
     {
-        _currentState = VehicleOperationalState.CreateInitial(vehicleId, authorityMode).Sanitized();
+        _timeSource = timeSource ?? SystemTimeSource.Shared;
+        _currentState = (VehicleOperationalState.CreateInitial(vehicleId, authorityMode) with
+        {
+            TimestampUtc = _timeSource.UtcNow
+        }).Sanitized();
         _hasState = true;
         _maxHistoryCount = maxHistoryCount <= 0 ? 32 : maxHistoryCount;
     }
@@ -124,7 +131,7 @@ public sealed class VehicleStateStore
 
             return new VehicleStateStoreSnapshot(
                 VehicleId: _currentState.VehicleId,
-                TimestampUtc: DateTime.UtcNow,
+                TimestampUtc: _timeSource.UtcNow,
                 CurrentState: _currentState,
                 HasState: _hasState,
                 AcceptedUpdateCount: _acceptedUpdateCount,

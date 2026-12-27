@@ -123,7 +123,7 @@
 
 ## Faz 03 — `Hydronom.Core` Sözleşmeleri, Saat, Çerçeve ve Profil Şeması
 
-### `HYD-F03-01` — Deterministik Saat ve Zaman Kaynağı Soyutlaması (`ITimeSource` / `ISimulationClock`)
+### `HYD-F03-01` — Deterministik Saat ve Zaman Kaynağı Soyutlaması (`ITimeSource` / `ISimulationClock`) *(✅ Tamamlandı)*
 - **Başlık:** Wall-clock bağımlılığını kaldıran zaman ve deterministik simülasyon saati sözleşmesi
 - **Amaç:** `DateTime.UtcNow` ve `Stopwatch.GetTimestamp()` doğrudan çağrılarını soyutlayarak deterministik replay, sabit adımlı simülasyon ve Windows saat çözünürlüğü çakışmalarının (`CommitSynthetic` aynı timestamp riski) önünü kapatmak (`M02.01`, `M06.01`).
 - **Etkilenen Modüller:** `src/Hydronom.Core/Time/` (yeni: `ITimeSource.cs`, `SystemTimeSource.cs`, `DeterministicSimulationClock.cs`), `src/Hydronom.Runtime/StateRuntime/SimulationControlState.cs`, `tests/Hydronom.Core.Tests/`.
