@@ -26,7 +26,8 @@ partial class Program
         RuntimeOptions runtime,
         bool externalApplied,
         ref LoopRuntimeState loopState,
-        out bool syntheticIntegrated)
+        out bool syntheticIntegrated,
+        bool isSurfaceWaterMedium = false)
     {
         syntheticIntegrated =
             runtime.SimMode &&
@@ -38,7 +39,7 @@ partial class Program
 
         if (!loopState.LoggedSyntheticStateNotice)
         {
-            Console.WriteLine("[STATE] Synthetic state integration aktif (karar/rota testi iÃƒÆ’Ã‚Â§in iÃƒÆ’Ã‚Â§ fizik yÃƒÆ’Ã‚Â¼rÃƒÆ’Ã‚Â¼tÃƒÆ’Ã‚Â¼lÃƒÆ’Ã‚Â¼yor).");
+            Console.WriteLine("[STATE] Synthetic state integration aktif (karar/rota testi için iç fizik yürütülüyor).");
             Console.WriteLine("[ENV-PHYS] VP9A WorldModel sampling aktif (environment resolver + config-backed surface/floor clamp).");
             loopState.LoggedSyntheticStateNotice = true;
         }
@@ -48,11 +49,20 @@ partial class Program
         if (!state.IsFinite || !loadedState.IsFinite || !double.IsFinite(dtMeasured) || dtMeasured <= 0)
             throw new InvalidOperationException("Invalid synthetic physics input.");
 
+        // For buoyant surface-water vessels without hydrostatic roll/pitch restoring in IntegrateMarine,
+        // project heave/roll/pitch thruster offset torques onto the waterplane so surface hulls stay afloat.
+        var effectiveForceBody = isSurfaceWaterMedium
+            ? new Vec3(forceBody.X, forceBody.Y, 0.0)
+            : forceBody;
+        var effectiveTorqueBody = isSurfaceWaterMedium
+            ? new Vec3(0.0, 0.0, torqueBody.Z)
+            : torqueBody;
+
         var withForces = state.ClearForces();
         withForces = withForces with
         {
-            LinearForce = state.Orientation.BodyToWorld(forceBody),
-            AngularTorque = torqueBody
+            LinearForce = state.Orientation.BodyToWorld(effectiveForceBody),
+            AngularTorque = effectiveTorqueBody
         };
 
         var integrated = withForces.IntegrateMarine(
@@ -72,6 +82,7 @@ partial class Program
             physics,
             world,
             runtime.LogVerbose,
-            loopState.TickIndex);
+            loopState.TickIndex,
+            isSurfaceWaterMedium);
     }
 }

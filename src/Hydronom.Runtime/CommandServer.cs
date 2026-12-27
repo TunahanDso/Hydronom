@@ -135,7 +135,10 @@ public class CommandServer
     {
         _emergencyStop = true;
         _armed = false;
+        _manualMode = false;
         ResetManual();
+        try { _scenarioController?.StopScenario("Emergency stop (direct)"); }
+        finally { _taskManager.ClearTask(); }
     });
 
     public void ClearEmergencyStopDirect() => ChangeControlAuthority(() =>

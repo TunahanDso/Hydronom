@@ -978,12 +978,13 @@ partial class Program
             }
 
             bool syntheticIntegrated = false;
+            bool isSurfaceWaterMedium = _activeVehicleContext.DigitalTwinView?.Simulation.IsSurfaceWater == true;
             ApplyControlGate(false, _actualLoopDt, gated =>
             {
                 var candidate = IntegrateSyntheticStateIfNeeded(
                     _state, gated.WrenchState.LinearForce, gated.WrenchState.AngularTorque,
                     _currentDtSeconds, _physics, _world, _runtime, externalApplied,
-                    ref _loopState, out syntheticIntegrated);
+                    ref _loopState, out syntheticIntegrated, isSurfaceWaterMedium);
                 if (syntheticIntegrated)
                     _controlState.CommitSynthetic(candidate, NowUtc());
             });

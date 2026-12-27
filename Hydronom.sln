@@ -111,6 +111,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Hydronom.Data.Tests", "test
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Hydronom.Security.Tests", "tests\Hydronom.Security.Tests\Hydronom.Security.Tests.csproj", "{25E5A307-D207-42D6-8CD3-FD65E9A5A0C3}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Hydronom.Autonomy.AcceptanceTests", "tests\Hydronom.Autonomy.AcceptanceTests\Hydronom.Autonomy.AcceptanceTests.csproj", "{61B33DB8-00E1-4171-BD34-6AFF456B677D}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -745,6 +747,18 @@ Global
 		{25E5A307-D207-42D6-8CD3-FD65E9A5A0C3}.Release|x64.Build.0 = Release|Any CPU
 		{25E5A307-D207-42D6-8CD3-FD65E9A5A0C3}.Release|x86.ActiveCfg = Release|Any CPU
 		{25E5A307-D207-42D6-8CD3-FD65E9A5A0C3}.Release|x86.Build.0 = Release|Any CPU
+		{61B33DB8-00E1-4171-BD34-6AFF456B677D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{61B33DB8-00E1-4171-BD34-6AFF456B677D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{61B33DB8-00E1-4171-BD34-6AFF456B677D}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{61B33DB8-00E1-4171-BD34-6AFF456B677D}.Debug|x64.Build.0 = Debug|Any CPU
+		{61B33DB8-00E1-4171-BD34-6AFF456B677D}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{61B33DB8-00E1-4171-BD34-6AFF456B677D}.Debug|x86.Build.0 = Debug|Any CPU
+		{61B33DB8-00E1-4171-BD34-6AFF456B677D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{61B33DB8-00E1-4171-BD34-6AFF456B677D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{61B33DB8-00E1-4171-BD34-6AFF456B677D}.Release|x64.ActiveCfg = Release|Any CPU
+		{61B33DB8-00E1-4171-BD34-6AFF456B677D}.Release|x64.Build.0 = Release|Any CPU
+		{61B33DB8-00E1-4171-BD34-6AFF456B677D}.Release|x86.ActiveCfg = Release|Any CPU
+		{61B33DB8-00E1-4171-BD34-6AFF456B677D}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -802,5 +816,6 @@ Global
 		{909F7314-43F9-43B3-BA3F-86C7BE817635} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{E7661719-5878-446E-BB7C-1801140CBAE4} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{25E5A307-D207-42D6-8CD3-FD65E9A5A0C3} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{61B33DB8-00E1-4171-BD34-6AFF456B677D} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 	EndGlobalSection
 EndGlobal

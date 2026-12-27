@@ -119,7 +119,8 @@ partial class Program
         PhysicsOptions physics,
         WorldOptions worldOptions,
         bool logVerbose,
-        long tickIndex)
+        long tickIndex,
+        bool isSurfaceWaterMedium = false)
     {
         var environment = ResolveSyntheticEnvironmentSample(
             state,
@@ -129,6 +130,17 @@ partial class Program
         var clamped = ApplyEnvironmentBoundaryClamp(
             state,
             environment);
+
+        if (isSurfaceWaterMedium && (environment.IsWater || environment.Medium == EnvironmentMedium.Air))
+        {
+            clamped = clamped with
+            {
+                Position = new Vec3(clamped.Position.X, clamped.Position.Y, environment.SurfaceZ),
+                LinearVelocity = new Vec3(clamped.LinearVelocity.X, clamped.LinearVelocity.Y, 0.0),
+                Orientation = new Orientation(0.0, 0.0, clamped.Orientation.YawDeg),
+                AngularVelocity = new Vec3(0.0, 0.0, clamped.AngularVelocity.Z)
+            };
+        }
 
         if (logVerbose && tickIndex % 25 == 0)
         {

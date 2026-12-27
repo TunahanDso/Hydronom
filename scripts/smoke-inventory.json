@@ -10,6 +10,11 @@
     "reason": "Executed via dotnet test (xUnit layer dependency and solution/inventory regression suite) / dotnet test ile çalıştırılır (xUnit mimari regresyon paketi)"
   },
   {
+    "project": "tests/Hydronom.Autonomy.AcceptanceTests/Hydronom.Autonomy.AcceptanceTests.csproj",
+    "mode": "xunit",
+    "reason": "Executed via dotnet test (xUnit mandatory E2E autonomy acceptance test suite ACC-E2E-01..08) / dotnet test ile çalıştırılır (xUnit zorunlu uçtan uca otonomi kabul test paketi)"
+  },
+  {
     "project": "tests/Hydronom.Communication.SerialRfSmokeTest/Hydronom.Communication.SerialRfSmokeTest.csproj",
     "mode": "hardware",
     "reason": "Requires explicitly selected physical serial RF hardware / Fiziksel seri RF donanımı gerekir"
