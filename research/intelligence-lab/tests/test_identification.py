@@ -1,4 +1,8 @@
+import importlib.util
 import unittest
+if importlib.util.find_spec('numpy') is None:
+    raise unittest.SkipTest('Install the learning extra for Package 04')
+
 import numpy as np
 from hydronom_intelligence.reference import reference
 from hydronom_intelligence.observations import prepare,split_check

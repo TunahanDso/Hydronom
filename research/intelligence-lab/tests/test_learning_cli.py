@@ -1,7 +1,11 @@
+import importlib.util
+import unittest
+if importlib.util.find_spec('numpy') is None:
+    raise unittest.SkipTest('Install the learning extra for Package 04')
+
 import json
 import subprocess
 import sys
-import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 

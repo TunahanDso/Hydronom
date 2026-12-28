@@ -90,3 +90,11 @@ See docs/GEMINI_TELEMETRY_v1.0.md for the proposed data contract.
 
 
 [Package 03 · offline model lifecycle, CLI examples and pilot](docs/LIFECYCLE.md)
+
+## Package 04
+
+Install the optional learning extra with Python 3.11+ in a separate environment
+(`python -m pip install ".[learning]"`). Run the full suite with NumPy available.
+[Commands and results](docs/learning/BENCHMARK.md) |
+[Gemini handoff](docs/learning/GEMINI.md) |
+[Turkish learning guide](docs/learning/REHBER.md)
