@@ -1,0 +1,7 @@
+[workspace]
+members = [
+    "crates/hydronom-viz-core",
+    "crates/hydronom-viz-ffi",
+    "crates/hydronom-viz-worker",
+]
+resolver = "2"

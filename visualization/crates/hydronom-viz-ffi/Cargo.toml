@@ -1,0 +1,11 @@
+[package]
+name = "hydronom-viz-ffi"
+version = "0.1.0"
+edition = "2021"
+description = "Safe versioned C-ABI FFI bridge for embedding Hydronom Rust visualization inside Avalonia Studio."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+hydronom-viz-core = { path = "../hydronom-viz-core" }

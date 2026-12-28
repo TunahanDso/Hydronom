@@ -1,0 +1,7 @@
+[package]
+name = "hydronom-viz-core"
+version = "0.1.0"
+edition = "2021"
+description = "Hydronom Rust scene graph, VizSceneDeltaV1 contract, WGSL PBR/water/underwater shaders, and headless offscreen renderer."
+
+[dependencies]

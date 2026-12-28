@@ -1,0 +1,8 @@
+[package]
+name = "hydronom-viz-worker"
+version = "0.1.0"
+edition = "2021"
+description = "Isolated headless cinematic export worker for deterministic replay frame sequences."
+
+[dependencies]
+hydronom-viz-core = { path = "../hydronom-viz-core" }
