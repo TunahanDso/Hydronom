@@ -1,0 +1,35 @@
+{
+    "schema_version":  "1.0",
+    "experiment_id":  "hyd_pkg03_stage_c_1350",
+    "status":  "PREPARED_NOT_EXECUTED_PER_HYD_INT_11",
+    "families":  [
+                     "Mavera_USV",
+                     "Derun_UUV",
+                     "Arazi_UGV",
+                     "Demirag_VTOL",
+                     "Yelkin_Sailboat"
+                 ],
+    "learning_arms":  [
+                          "Fixed",
+                          "Passive",
+                          "Active"
+                      ],
+    "adt_modes":  [
+                      "Disabled",
+                      "Shadow",
+                      "PredictiveAdvisory"
+                  ],
+    "seed_count":  30,
+    "seed_formula":  "9101 + i * 137 for i in 0..29",
+    "total_runs":  1350,
+    "provenance":  "HydRust_Integrated_SIL",
+    "measured_stage_b_basis":  {
+                                   "runs":  135,
+                                   "wall_seconds":  268.8,
+                                   "disk_mb":  25.68
+                               },
+    "estimated_runtime_minutes":  44.8,
+    "estimated_storage_mb":  256.8,
+    "command_powershell":  "$env:HYDRONOM_CAMPAIGN_SEEDS=\"30\"; $env:HYDRONOM_CAMPAIGN_OUTPUT=\"$PWD\\docs\\architecture\\roadmap-v2\\evidence\\autonomy_pkg03_stage_c_1350\"; dotnet test tests\\Hydronom.Autonomy.AcceptanceTests\\Hydronom.Autonomy.AcceptanceTests.csproj -c Release --no-build --filter \"FullyQualifiedName~StagedFiveFamilyCampaign_FullMissions\"",
+    "command_bash":  "HYDRONOM_CAMPAIGN_SEEDS=30 HYDRONOM_CAMPAIGN_OUTPUT=\"$PWD/docs/architecture/roadmap-v2/evidence/autonomy_pkg03_stage_c_1350\" dotnet test tests/Hydronom.Autonomy.AcceptanceTests/Hydronom.Autonomy.AcceptanceTests.csproj -c Release --no-build --filter \"FullyQualifiedName~StagedFiveFamilyCampaign_FullMissions\""
+}

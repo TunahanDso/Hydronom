@@ -1,0 +1,36 @@
+{
+    "ModelId":  "Yelkin_Sailboat_Active_s9238",
+    "ModelVersion":  "Active_v22",
+    "VehicleId":  "hydronom-sailboat-yelkin-01",
+    "VehicleFamily":  "Yelkin_Sailboat",
+    "ModelHashSha256":  "95a41beb58d904e0f6306ed1bf473f2317620e699d1178f2d655257f5fea4d4b",
+    "ProfileHashSha256":  "0dc6b04a0f2882d229e2835802be53ebbd036a69590a8804794023016ce56d49",
+    "Parameters":  {
+                       "mass_kg":  42,
+                       "inertia_zz_kgm2":  18,
+                       "linear_drag_x_ns_m":  9.041558128352854,
+                       "linear_drag_z_ns_m":  45,
+                       "angular_linear_drag_z_nms_rad":  10,
+                       "sail_drive_efficiency_scale":  0.5137476638731502,
+                       "rudder_yaw_effectiveness_scale":  0.25
+                   },
+    "ParameterUnits":  {
+                           "mass_kg":  "kg",
+                           "inertia_zz_kgm2":  "kg*m^2",
+                           "linear_drag_x_ns_m":  "N*s/m",
+                           "linear_drag_z_ns_m":  "N*s/m",
+                           "angular_linear_drag_z_nms_rad":  "N*m*s/rad",
+                           "sail_drive_efficiency_scale":  "ratio",
+                           "rudder_yaw_effectiveness_scale":  "ratio"
+                       },
+    "ParameterUncertainty":  {
+                                 "mass_kg":  0.31428772564304464,
+                                 "inertia_zz_kgm2":  0.31428772564304464
+                             },
+    "TrainingSessionId":  "train_Yelkin_Sailboat_Active_s9238",
+    "DatasetId":  "hyd_pkg03_stage_b_135_Yelkin_Sailboat_s9238",
+    "ParentModelHashSha256":  "baebb5df4b5118298929692f843b53984c6b7b1c626e485802d5ccfdf6218bfc",
+    "TrainingDurationSec":  3,
+    "LearningCostWh":  0.02434375000000003,
+    "SourceCommitSha":  "d5f3475d82faa2d82ab04c9e605ca24f3eb8e1b5"
+}
