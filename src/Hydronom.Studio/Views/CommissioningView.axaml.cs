@@ -4,6 +4,7 @@ using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Hydronom.Studio.Client.Commissioning;
+using Hydronom.Studio.Client.Localization;
 using Hydronom.Studio.Client.ViewModels;
 
 namespace Hydronom.Studio.Views;
@@ -42,17 +43,15 @@ public sealed partial class CommissioningView : UserControl
 
     private async void Promote(object? sender, RoutedEventArgs e)
     {
-        string candidate = Model.ShadowModelHash ?? string.Empty;
-        if (HasGatewayCredentials) { await Post("promote", new { expectedRevision = Model.SessionRevision, candidateModelHash = candidate }); return; }
-        Model.TryPromoteShadowModel(Model.SessionRevision, candidate, DateTimeOffset.UtcNow, out string reason);
-        ActionStatus.Text = reason;
+        // Model decisions belong to the Gateway. Studio never records one on its own.
+        if (!HasGatewayCredentials) { ActionStatus.Text = Localizer.Instance["com.tokenNeeded"]; return; }
+        await Post("promote", new { expectedRevision = Model.SessionRevision, candidateModelHash = Model.ShadowModelHash ?? string.Empty });
     }
 
     private async void Rollback(object? sender, RoutedEventArgs e)
     {
-        if (HasGatewayCredentials) { await Post("rollback", new { expectedRevision = Model.SessionRevision, reason = "STUDIO_OPERATOR_ROLLBACK" }); return; }
-        Model.TryRollbackModel(Model.SessionRevision, DateTimeOffset.UtcNow, out string reason);
-        ActionStatus.Text = reason;
+        if (!HasGatewayCredentials) { ActionStatus.Text = Localizer.Instance["com.tokenNeeded"]; return; }
+        await Post("rollback", new { expectedRevision = Model.SessionRevision, reason = "STUDIO_OPERATOR_ROLLBACK" });
     }
 
     private async void CancelExperiment(object? sender, RoutedEventArgs e) => await Post("cancel", new { reason = "STUDIO_OPERATOR_CANCEL" });

@@ -91,6 +91,7 @@
           <TabItem Header="{c:Tr tab.vehicle}"><v:VehiclePackageView/></TabItem>
           <TabItem Header="{c:Tr tab.commissioning}"><v:CommissioningView DataContext="{Binding Gateway}"/></TabItem>
           <TabItem Header="{c:Tr tab.operations}"><v:OperationsView Name="Operations"/></TabItem>
+          <TabItem Header="{c:Tr tab.experiments}"><v:ExperimentsView DataContext="{Binding Experiments}"/></TabItem>
         </TabControl>
         <GridSplitter Name="BottomSplitter" Grid.Row="1" ResizeDirection="Rows"/>
         <Border Name="BottomPanel" Grid.Row="2" Classes="panel"><v:DataPanelView Name="Data"/></Border>

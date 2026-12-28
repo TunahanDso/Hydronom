@@ -303,6 +303,37 @@ public sealed class StudioApplicationTests : IDisposable
         Assert.Equal(Localizer.Instance["problem.waypointOutside"], app.LastLog);
     }
 
+    [Fact]
+    public void Campaign_SeparatesThresholdPassesFromCompletedMissionsAndMotion()
+    {
+        string file = Client.Experiments.ExperimentCampaign.FindInCheckout(AppContext.BaseDirectory)!;
+        var view = new ExperimentsViewModel();
+        view.Open(file);
+        Assert.Equal(("446 / 450", "0 / 450", "33 / 450"), (view.PassedText, view.CompletedText, view.StationaryText));
+        Assert.Equal(45, view.Groups.Count);
+        Assert.NotEmpty(view.Finding);
+        view.Family = "Yelkin_Sailboat";
+        Assert.Equal("86 / 90", view.PassedText);
+        view.Mode = "Shadow";
+        Assert.Equal(3, view.Groups.Count);
+        Directory.CreateDirectory(_home);
+        string damaged = Path.Combine(_home, "c.csv");
+        File.WriteAllLines(damaged, File.ReadLines(file).Take(3).Select((l, i) => i == 2 ? l.Replace("True", "maybe") : l));
+        Assert.Throws<InvalidDataException>(() => Client.Experiments.ExperimentCampaign.Load(damaged));
+    }
+
+    [Fact]
+    public async Task Commissioning_ReportsNoLinkUntilAGatewayAnswers()
+    {
+        await using var app = CreateApp(10);
+        var commissioning = app.Gateway.Commissioning;
+        Assert.DoesNotContain("Connected ·", commissioning.ConnectionBanner);
+        Assert.False(commissioning.TryPromoteShadowModel(0, "candidate", DateTimeOffset.UnixEpoch, out string reason));
+        Assert.Equal("REJECTED_LINK_DISCONNECTED", reason);
+        Assert.True(commissioning.TryApplyGatewayStatusJson("""{"role":"Observer","linkConnected":true,"sessionRevision":3}""", out _));
+        Assert.Contains("Connected · Role=Observer · Rev=3", commissioning.ConnectionBanner);
+    }
+
     // ---- Renderer bridge ---------------------------------------------------------------------------------------
     private sealed class RecordingBackend : INativeVizBackend
     {

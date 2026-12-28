@@ -136,6 +136,11 @@ public sealed partial class MainWindow : Window
             _studio.Guard(() => _studio.LogText(LogLevel.Info, _studio.Gateway.OpenWorkspace(file, true).Message));
     }
 
+    public async void OpenCampaign(object? sender, RoutedEventArgs e)
+    {
+        if (await PickFile(new FilePickerFileType("CSV") { Patterns = ["*.csv"] }) is { } file) _studio.Guard(() => _studio.Experiments.Open(file));
+    }
+
     private async Task<string?> PickFile(FilePickerFileType type)
     {
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { FileTypeFilter = [type], AllowMultiple = false });

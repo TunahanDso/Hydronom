@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using Hydronom.Contracts;
+using Hydronom.Studio.Client.Experiments;
 using Hydronom.Studio.Client.Localization;
 using Hydronom.Studio.Client.Projects;
 using Hydronom.Studio.Client.Simulation;
@@ -11,7 +12,7 @@ using Hydronom.Studio.Client.Visualization;
 
 namespace Hydronom.Studio.Client.ViewModels;
 
-public enum StudioDocument { Start, Simulation, Vehicle, Commissioning, Operations }
+public enum StudioDocument { Start, Simulation, Vehicle, Commissioning, Operations, Experiments }
 
 /// <summary>What the viewport draws now. <see cref="TrailVersion"/> changes only when the trail does.</summary>
 public sealed record StudioSceneFrame(byte[] SceneUtf8, double DisplaySeconds, long TrailVersion, double[] Trail, SilObservationV1? Sample);
@@ -90,13 +91,16 @@ public sealed class StudioAppViewModel : ObservableObject, IAsyncDisposable
         if (damaged != null) Log(LogLevel.Warning, "log.preferences", damaged);
         LoadCatalog(profilesRoot ?? Path.Combine(Path.GetDirectoryName(runtimeDll)!, "Vehicles", "Profiles"));
         RefreshRecordings();
+        if (ExperimentCampaign.FindInCheckout(AppContext.BaseDirectory) is { } campaign) Guard(() => Experiments.Open(campaign));
     }
 
     // ---- Services and commands -------------------------------------------------------------------------------
     public Localizer Text => Localizer.Instance;
     public StudioPaths Paths { get; }
     public StudioPreferences Preferences { get; set; }
-    public StudioShellViewModel Gateway { get; } = new();
+    /// <summary>No Gateway has answered at start, so only a synchronized status may report a link.</summary>
+    public StudioShellViewModel Gateway { get; } = new() { Commissioning = { LinkConnected = false } };
+    public ExperimentsViewModel Experiments { get; } = new();
     public ViewportCamera Camera { get; } = new();
     public PlaybackHead Head { get; } = new();
     public RelayCommand StartCommand { get; }
@@ -874,6 +878,7 @@ public sealed class StudioAppViewModel : ObservableObject, IAsyncDisposable
         BuildResult();
         RebuildInspector();
         UpdateValues();
+        Experiments.Refresh();
         RefreshRecordings();
         Charts = [.. Charts];
         foreach (string name in new[] { nameof(Title), nameof(MissionSummary), nameof(MissionProblem) }) Raise(name);

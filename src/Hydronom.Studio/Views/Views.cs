@@ -53,6 +53,12 @@ public sealed partial class StartView : UserControl
     }
 }
 
+public sealed partial class ExperimentsView : UserControl
+{
+    public ExperimentsView() => InitializeComponent();
+    private void OpenCampaign(object? sender, RoutedEventArgs e) => (TopLevel.GetTopLevel(this) as MainWindow)?.OpenCampaign(sender, e);
+}
+
 public sealed partial class VehiclePackageView : UserControl
 {
     public VehiclePackageView() => InitializeComponent();

@@ -6,7 +6,7 @@
       <TextBlock Text="{c:Tr com.title}" FontSize="18" FontWeight="SemiBold"/>
       <TextBlock Classes="muted" Text="{Binding Commissioning.ConnectionBanner}"/>
       <TextBlock Text="{Binding Commissioning.SessionStatus}" TextWrapping="Wrap"/>
-      <TextBlock Classes="muted" Text="{Binding Commissioning.SummaryReport}" TextWrapping="Wrap"/>
+      <TextBlock Classes="muted" IsVisible="{Binding Commissioning.LinkConnected}" Text="{Binding Commissioning.SummaryReport}" TextWrapping="Wrap"/>
       <WrapPanel>
         <TextBox Name="GatewayUrl" Width="260" Margin="0,0,8,8" Text="http://localhost:5186" Watermark="{c:Tr com.url}"/>
         <TextBox Name="BearerToken" Width="260" Margin="0,0,8,8" PasswordChar="●" Watermark="{c:Tr com.token}"/>
@@ -41,7 +41,7 @@
       <Border Classes="card" Width="380" Margin="0,0,12,12">
         <StackPanel Spacing="5">
           <TextBlock FontWeight="SemiBold" Text="{c:Tr com.confidence}"/>
-          <TextBlock Classes="muted" Text="{Binding Commissioning.ActiveModelHash}" TextWrapping="Wrap"/>
+          <TextBlock Classes="muted" IsVisible="{Binding Commissioning.LinkConnected}" Text="{Binding Commissioning.ActiveModelHash}" TextWrapping="Wrap"/>
           <ItemsControl ItemsSource="{Binding Commissioning.ParameterConfidences}"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Classes="muted" TextWrapping="Wrap" Text="{ReflectionBinding ParameterName}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
         </StackPanel>
       </Border>

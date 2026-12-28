@@ -1,0 +1,34 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Hydronom.Studio.Client.ViewModels" xmlns:c="using:Hydronom.Studio.Controls"
+             x:Class="Hydronom.Studio.Views.ExperimentsView" x:DataType="vm:ExperimentsViewModel">
+  <UserControl.Styles><Style Selector="TextBlock.warn"><Setter Property="Foreground" Value="{StaticResource HsWarning}"/></Style></UserControl.Styles>
+  <DockPanel Margin="20,14">
+    <StackPanel DockPanel.Dock="Top" Spacing="10">
+      <StackPanel Orientation="Horizontal" Spacing="14"><TextBlock Text="{c:Tr exp.title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/><Button Click="OpenCampaign" Content="{c:Tr exp.open}"/></StackPanel>
+      <TextBlock Classes="muted" Text="{c:Tr exp.empty}" IsVisible="{Binding !HasCampaign}"/>
+      <TextBlock Classes="muted" Text="{Binding Source}" TextTrimming="PrefixCharacterEllipsis" IsVisible="{Binding HasCampaign}"/>
+      <StackPanel Orientation="Horizontal" IsVisible="{Binding HasCampaign}">
+        <Border Classes="card" Width="230" Margin="0,0,12,0"><StackPanel Spacing="3"><TextBlock Classes="muted" Text="{c:Tr exp.passed}"/><TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding PassedText}"/></StackPanel></Border>
+        <Border Classes="card" Width="230" Margin="0,0,12,0"><StackPanel Spacing="3"><TextBlock Classes="muted" Text="{c:Tr exp.completed}"/><TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding CompletedText}"/></StackPanel></Border>
+        <Border Classes="card" Width="230" Margin="0,0,12,0"><StackPanel Spacing="3"><TextBlock Classes="muted" Text="{c:Tr exp.stationary}"/><TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding StationaryText}"/></StackPanel></Border>
+      </StackPanel>
+      <TextBlock Classes="warn" Text="{Binding Finding}" TextWrapping="Wrap" IsVisible="{Binding HasCampaign}"/>
+      <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasCampaign}">
+        <TextBlock Classes="muted" Text="{c:Tr exp.family}" VerticalAlignment="Center"/><ComboBox Width="150" ItemsSource="{Binding Families}" SelectedItem="{Binding Family}"/>
+        <TextBlock Classes="muted" Text="{c:Tr exp.arm}" VerticalAlignment="Center"/><ComboBox Width="110" ItemsSource="{Binding Arms}" SelectedItem="{Binding Arm}"/>
+        <TextBlock Classes="muted" Text="{c:Tr exp.mode}" VerticalAlignment="Center"/><ComboBox Width="160" ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode}"/>
+      </StackPanel>
+      <TextBlock Classes="muted" Text="{c:Tr exp.note}" TextWrapping="Wrap" IsVisible="{Binding HasCampaign}"/>
+    </StackPanel>
+    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" IsVisible="{Binding HasCampaign}" Margin="0,10,0,0">
+      <DockPanel Margin="0,0,0,14">
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="150,70,140,80,80,80,80,80,110,100,90" ColumnSpacing="10" Margin="6,0,6,6"><TextBlock Grid.Column="0" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Bottom" Text="{c:Tr exp.family}"/><TextBlock Grid.Column="1" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Bottom" Text="{c:Tr exp.arm}"/><TextBlock Grid.Column="2" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Bottom" Text="{c:Tr exp.mode}"/><TextBlock Grid.Column="3" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Bottom" Text="{c:Tr exp.passed}"/><TextBlock Grid.Column="4" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Bottom" Text="{c:Tr exp.completed}"/><TextBlock Grid.Column="5" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Bottom" Text="{c:Tr exp.stationary}"/><TextBlock Grid.Column="6" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Bottom" Text="{c:Tr exp.progress}"/><TextBlock Grid.Column="7" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Bottom" Text="{c:Tr exp.distance}"/><TextBlock Grid.Column="8" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Bottom" Text="{c:Tr exp.posRmse}"/><TextBlock Grid.Column="9" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Bottom" Text="{c:Tr exp.yawRmse}"/><TextBlock Grid.Column="10" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Bottom" Text="{c:Tr exp.energy}"/></Grid>
+        <ScrollViewer><ItemsControl ItemsSource="{Binding Groups}">
+          <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:CampaignGroupRow">
+            <Border BorderBrush="{StaticResource HsBorder}" BorderThickness="0,1,0,0" Padding="6,5"><Grid ColumnDefinitions="150,70,140,80,80,80,80,80,110,100,90" ColumnSpacing="10"><TextBlock Grid.Column="0" Classes="value" Text="{Binding Group.Family}"/><TextBlock Grid.Column="1" Classes="value" Text="{Binding Group.LearningArm}"/><TextBlock Grid.Column="2" Classes="value" Text="{Binding Group.TwinMode}"/><TextBlock Grid.Column="3" Classes="value" Text="{Binding Passed}" Classes.warn="{Binding HasFailures}"/><TextBlock Grid.Column="4" Classes="value" Text="{Binding Completed}"/><TextBlock Grid.Column="5" Classes="value" Text="{Binding Stationary}" Classes.warn="{Binding HasStationary}"/><TextBlock Grid.Column="6" Classes="value" Text="{Binding Progress}"/><TextBlock Grid.Column="7" Classes="value" Text="{Binding Distance}"/><TextBlock Grid.Column="8" Classes="value" Text="{Binding PositionRmse}"/><TextBlock Grid.Column="9" Classes="value" Text="{Binding YawRmse}"/><TextBlock Grid.Column="10" Classes="value" Text="{Binding Energy}"/></Grid></Border>
+          </DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl></ScrollViewer>
+      </DockPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>
