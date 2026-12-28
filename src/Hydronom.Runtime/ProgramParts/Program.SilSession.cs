@@ -168,6 +168,7 @@ partial class Program
             int ctrlDeltaSamples = 0;
             int collisionCount = 0;
             bool inCollisionPrevTick = false;
+            int holdPositionTicks = 0;
             int unnecessaryHoldTicks = 0;
             int decisionChangeTicks = 0;
             int ecoCruiseTicks = 0;
@@ -339,8 +340,12 @@ partial class Program
                     decisionChangeTicks++;
                 if (intent?.Reason == "SIL_ECO_CRUISE_SPEED")
                     ecoCruiseTicks++;
-                if (intent?.Kind == ControlIntentKind.HoldPosition && remainingBatteryWh > minReserveBatteryWh + 1.0 && dwellElapsedSec <= 0.0)
-                    unnecessaryHoldTicks++;
+                if (intent?.Kind == ControlIntentKind.HoldPosition)
+                {
+                    holdPositionTicks++;
+                    if (remainingBatteryWh > minReserveBatteryWh + 1.0 && dwellElapsedSec <= 0.0)
+                        unnecessaryHoldTicks++;
+                }
 
                 bool isReplanningNow = intent is not null &&
                     (intent.Kind == ControlIntentKind.AvoidObstacle ||
@@ -555,6 +560,7 @@ partial class Program
                     meanCrossTrackErrorM = xteSamples > 0 ? sumXte / xteSamples : 0.0,
                     maxCrossTrackErrorM = maxXte,
                     controlVariabilityRms = ctrlDeltaSamples > 0 ? Math.Sqrt(sumControlDeltaSq / ctrlDeltaSamples) : 0.0,
+                    holdPositionTicks,
                     unnecessaryHoldTicks,
                     decisionChangeTicks,
                     ecoCruiseTicks,

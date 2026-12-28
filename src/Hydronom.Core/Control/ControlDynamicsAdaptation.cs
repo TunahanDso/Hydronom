@@ -40,11 +40,11 @@ public sealed record ControlDynamicsAdaptation(
 
     public ControlDynamicsAdaptation Sanitized()
     {
-        if (!Enabled)
-            return Disabled;
-
         static double Pos(double v, double fb) => double.IsFinite(v) && v > 1e-6 ? v : fb;
         static double NonNeg(double v) => double.IsFinite(v) && v >= 0.0 ? v : 0.0;
+
+        if (!Enabled)
+            return Disabled with { HoverGravityTrimN = NonNeg(HoverGravityTrimN) };
 
         return new ControlDynamicsAdaptation(
             Enabled: true,

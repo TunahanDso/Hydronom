@@ -167,7 +167,8 @@ public sealed class DynamicsSystemIdentifier
         bool allowHeaveIdentification = false,
         bool isWindSailboat = false,
         bool hasHorizontalVelocityObservability = true,
-        bool isPlanarMedium = false)
+        bool isPlanarMedium = false,
+        bool enableAerialGravity = false)
     {
         ArgumentNullException.ThrowIfNull(prior);
         ArgumentNullException.ThrowIfNull(observations);
@@ -262,7 +263,8 @@ public sealed class DynamicsSystemIdentifier
                 {
                     double vzStart = (observations[i + 2].EstZ - observations[i - 2].EstZ) / dtStartSpan;
                     double vzEnd = (observations[iEnd + 2].EstZ - observations[iEnd - 2].EstZ) / dtEndSpan;
-                    double dvz = vzEnd - vzStart;
+                    // Exact integral heave equation under aerial gravity: (vz(t+T) - vz(t)) + g*T = (1/m)*int(Fz dt) - (d1/m)*int(vz dt) - (d2/m)*int(|vz|*vz dt)
+                    double dvz = (vzEnd - vzStart) + (enableAerialGravity ? AerialFlightPhysics.StandardGravityMps2 * tSpan : 0.0);
                     double intFz = 0.0, intVz = 0.0, intVzQuad = 0.0;
                     bool windowOk = Math.Abs(vzStart) < 0.88 * prior.MaxLinearSpeedMps &&
                                     Math.Abs(vzEnd) < 0.88 * prior.MaxLinearSpeedMps;

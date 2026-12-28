@@ -941,20 +941,8 @@ namespace Hydronom.Core.Modules
             return ElapsedSeconds(start, nowTicks) > timeoutSeconds;
         }
 
-        private double GetTaskArrivalThreshold(TaskDefinition task, double speedMps)
-        {
-            double dynamicThreshold = ComputeEffectiveArrivalThreshold(speedMps);
-            double taskThreshold = task.Completion.AcceptanceRadiusM;
-
-            if (!double.IsFinite(taskThreshold) || taskThreshold <= 0.0)
-                taskThreshold = _arriveThresholdM;
-
-            return Math.Clamp(
-                Math.Max(dynamicThreshold, taskThreshold),
-                _arriveThresholdM,
-                Math.Max(_maxArrivalThresholdM, taskThreshold)
-            );
-        }
+        private double GetTaskArrivalThreshold(TaskDefinition task, double speedMps) =>
+            ComputeTaskArrivalThreshold(task, speedMps);
 
         private static TaskDefinition NormalizeTask(TaskDefinition task)
         {
