@@ -242,7 +242,7 @@ partial class Program
     }
 
     /// <summary>
-    /// Gives the mission legs to the task authority in order. Consecutive waypoints of one kind without a hold stay one route,
+    /// Gives the mission legs to the task authority in order. Consecutive waypoints of one kind and tolerance without a hold stay one route,
     /// so a planar mission is the same single task as before. The task name selects the gate objective in the Runtime.
     /// </summary>
     private sealed class SilLegSequence(RuntimeAutonomyHost host, SilLegV2[] legs)
@@ -266,11 +266,12 @@ partial class Program
             else
             {
                 bool spatial = leg.Z != 0;
-                while (leg.HoldSeconds == 0 && _next < legs.Length && legs[_next] is { IsVertical: false, HoldSeconds: 0 } n && n.Z != 0 == spatial) _next++;
+                while (leg.HoldSeconds == 0 && _next < legs.Length && legs[_next] is { IsVertical: false, HoldSeconds: 0 } n && n.Z != 0 == spatial && n.ToleranceM == leg.ToleranceM) _next++;
                 task = TaskDefinition.Route(spatial ? "StudioRoute3D" : "StudioRoute", legs[_first.._next].Select(p => new Vec3(p.X, p.Y, p.Z)));
             }
             // The task manager measures waits with the wall clock. This sequence owns the end of a held leg and counts simulated ticks.
             if (leg.HoldSeconds > 0) task.Completion = task.Completion with { RequiresExternalAck = true };
+            if (leg.ToleranceM is { } tolerance) task.Completion = task.Completion with { AcceptanceRadiusM = tolerance };
             host.Tasks.SetTask(task);
         }
 

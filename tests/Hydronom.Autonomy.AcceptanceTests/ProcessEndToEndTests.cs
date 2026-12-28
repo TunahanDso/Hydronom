@@ -349,6 +349,31 @@ public sealed class ProcessEndToEndTests
         Assert.Equal(first.Select(s => s.Position), runs[1].Select(s => s.Position));
     }
 
+    /// <summary>A leg tolerance changes where the real Runtime counts a waypoint as reached, but never below the Runtime's own threshold.</summary>
+    [Fact]
+    public async Task StudioWaypointTolerance_ReachesTheTaskAuthority()
+    {
+        var runtime = Path.Combine(FindRepoRoot(), "src", "Hydronom.Runtime", "bin", "Release", "net8.0", "Hydronom.Runtime.dll");
+        async Task<double> LastDistanceToFirstPoint(double? tolerance)
+        {
+            SilLegV2[] legs = [new(SilLegKindV2.Waypoint, 8, 0, 0, 0, tolerance), new(SilLegKindV2.Waypoint, 14, 4, 0)];
+            await using var session = new Hydronom.Studio.Client.SilRouteSession(runtime, new SilMissionV2(2, "hydronom_usv_mavera_2026", 30, 0, 0, legs));
+            using var deadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(60));
+            double last = double.NaN;
+            for (int i = 0; i < 800; i++)
+            {
+                var task = (await session.StepAsync(deadline.Token))!.Detail!.Task;
+                if (task.WaypointIndex > 0) return last;
+                last = task.DistanceToWaypointM ?? double.NaN;
+            }
+            throw new InvalidOperationException("The first waypoint was not reached.");
+        }
+        var distances = await Task.WhenAll(LastDistanceToFirstPoint(null), LastDistanceToFirstPoint(0.3), LastDistanceToFirstPoint(2.5));
+        Assert.InRange(distances[0], 0.5, 1.2);
+        Assert.Equal(distances[0], distances[1]);
+        Assert.InRange(distances[2], 2.3, 2.5);
+    }
+
     /// <summary>Every sample project that ships with Studio is completed by the real Runtime inside its own limits.</summary>
     [Fact]
     public async Task ShippedSampleProjects_CompleteInTheRealRuntime()
@@ -408,6 +433,7 @@ public sealed class ProcessEndToEndTests
             Assert.Contains(Enumerable.Range(0, app.Run.Count), i => app.Run[i].Detail?.Twin != null);
             var last = app.Run.Last!;
             app.OpenRecordingCommand.Execute();
+            for (int i = 0; i < 300 && !app.ViewingRecording; i++) await Task.Delay(50); // Long recordings load in the background.
             Assert.True(app.ViewingRecording);
             Assert.Equal((last.Seconds, last.Position, last.YawDeg), (app.Run!.Last!.Seconds, app.Run.Last.Position, app.Run.Last.YawDeg));
             Assert.Equal(result, app.Run.Summarize());
