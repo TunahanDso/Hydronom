@@ -111,6 +111,12 @@ public sealed class VersionComparisonRunner
             limitations.Add($"Execution scope differed: baseline={baseEval.ExecutionScope} vs candidate={candEval.ExecutionScope}.");
         }
 
+        if (string.Equals(scenario.ExecutionMode, "runtime_host_hydrust", StringComparison.OrdinalIgnoreCase))
+        {
+            limitations.Add(
+                "Execution mode 'runtime_host_hydrust' spawns each commit's native hydrust-host.exe process while hosting RuntimeAutonomyHost from the Resilience Lab CLI's linked Hydronom.Runtime assembly (see GAP-05); cross-commit managed C# runtime differences are only isolated in '--sil-session' / 'sil_link_proxy' / 'live_process_supervision' modes.");
+        }
+
         double posDev = 0.0;
         if (basePrimary is not null && candPrimary is not null && basePrimary.Trace.Count > 0 && candPrimary.Trace.Count > 0)
         {
