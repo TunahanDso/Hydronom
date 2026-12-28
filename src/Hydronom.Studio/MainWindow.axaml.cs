@@ -29,8 +29,9 @@ public sealed partial class MainWindow : Window
             _closed = true;
             _local?.Cancel();
             _playback?.Cancel();
-            _bitmap?.Dispose();
             _monitor?.Cancel();
+            _vizRenderer.Dispose();
+            _bitmap?.Dispose();
             _http.Dispose();
         };
     }

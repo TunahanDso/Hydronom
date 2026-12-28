@@ -19,6 +19,7 @@ public sealed partial class MainWindow
     private WriteableBitmap? _bitmap;
     private int _generation;
     private readonly SemaphoreSlim _render = new(1);
+    private readonly PersistentNativeVizRenderer _vizRenderer = new(W, H, 128);
 
     private static void Show(TextBlock target, Func<string> action)
     {
@@ -60,6 +61,7 @@ public sealed partial class MainWindow
         _playback?.Cancel();
         if (_local != null) throw new InvalidOperationException("End local SIL first");
         ViewModel.LoadReplay(SceneFile.Text!);
+        _vizRenderer.ResetContext();
         _replay = true;
         ReplayCursor.Maximum = ViewModel.Replay.Count - 1;
         ReplayCursor.Value = 0;
@@ -230,6 +232,7 @@ public sealed partial class MainWindow
     private void ClearScene(string message)
     {
         _generation++;
+        _vizRenderer.ResetContext();
         Viewport.Source = null;
         RenderStatus.Text = message;
     }
@@ -249,38 +252,21 @@ public sealed partial class MainWindow
         try
         {
             if (generation != _generation || _closed) return;
-            var pixels = await Task.Run(() => RenderFrame(SceneProjectionAdapter.EncodeUtf8Delta(frame)));
+            var payload = SceneProjectionAdapter.EncodeUtf8Delta(frame);
+            await Task.Run(() => _vizRenderer.RenderFrameInto(payload, _framePixels));
             if (generation != _generation || _closed) return;
             _bitmap ??= new WriteableBitmap(new PixelSize(W,H), new Vector(96,96), PixelFormat.Rgba8888, AlphaFormat.Opaque);
             using (var buffer = _bitmap.Lock())
-                for (int y = 0; y < H; y++) Marshal.Copy(pixels, y*W*4, buffer.Address+y*buffer.RowBytes, W*4);
+                for (int y = 0; y < H; y++) Marshal.Copy(_framePixels, y*W*4, buffer.Address+y*buffer.RowBytes, W*4);
             Viewport.Source = _bitmap;
             Viewport.InvalidateVisual();
             RenderStatus.Text = $"{(_replay ? "Replay" : "Live SIL")} · {frame.Vehicles[0].VehicleId} · {frame.SimTimeSeconds:F3} s";
         }
+        catch (ObjectDisposedException) when (_closed) { }
         catch (Exception ex) { if (!_closed && generation == _generation) ClearScene(ex.Message); }
         finally { _render.Release(); }
     }
 
     private const int W = 800, H = 450;
-    private const string Lib = "hydronom_viz_ffi";
-    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] private static extern IntPtr viz_create(uint abi, uint width, uint height, uint mb);
-    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] private static extern int viz_apply_delta(IntPtr ctx, byte[] json, nuint size);
-    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] private static extern int viz_render_frame(IntPtr ctx, [Out] byte[] pixels, nuint size);
-    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] private static extern void viz_destroy(IntPtr ctx);
-
-    private static byte[] RenderFrame(byte[] json)
-    {
-        var ctx = viz_create(StudioViewportLifecycleHost.ExpectedAbiVersion, W,H,128);
-        if (ctx == IntPtr.Zero) throw new InvalidOperationException("Cannot initialize viz ABI");
-        try
-        {
-            var rgba = new byte[W*H*4];
-            int code = viz_apply_delta(ctx, json, (nuint)json.Length);
-            if (code == 0) code = viz_render_frame(ctx, rgba, (nuint)rgba.Length);
-            if (code != 0) throw new IOException($"Native render failed ({code})");
-            return rgba;
-        }
-        finally { viz_destroy(ctx); }
-    }
+    private readonly byte[] _framePixels = new byte[W * H * 4];
 }
