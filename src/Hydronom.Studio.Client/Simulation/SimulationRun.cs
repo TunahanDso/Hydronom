@@ -39,6 +39,10 @@ public sealed class SimulationRun
     public SessionRecord? Session { get; set; }
     /// <summary>Whether the samples are still those that were recorded.</summary>
     public RunIntegrity Integrity { get; set; }
+    /// <summary>First record that could not be read. The run ends before it.</summary>
+    public string? Damage { get; set; }
+    /// <summary>For a part of a longer recording: which part.</summary>
+    public string? PartOf { get; init; }
     /// <summary>The Runtime reported at least one forecast.</summary>
     public bool HasForecasts { get; private set; }
     /// <summary>Closing record of a batch session.</summary>
@@ -119,6 +123,16 @@ public sealed class SimulationRun
             Position = new(Mix(a.Position.X, b.Position.X), Mix(a.Position.Y, b.Position.Y), Mix(a.Position.Z, b.Position.Z)),
             RollDeg = Turn(a.RollDeg, b.RollDeg), PitchDeg = Turn(a.PitchDeg, b.PitchDeg), YawDeg = Turn(a.YawDeg, b.YawDeg)
         };
+    }
+
+    /// <summary>The samples between two times as a run of their own. Its result covers this part only.</summary>
+    public SimulationRun Slice(double from, double to)
+    {
+        var part = new SimulationRun(Mission, CollisionRadiusM, StartedUtc) { World = World, PartOf = FormattableString.Invariant($"{Session?.SessionId ?? StartedUtc.ToString("yyyyMMdd-HHmmss-fff")} {from:0.00}-{to:0.00} s") };
+        for (int i = 0; i < Count && this[i].Seconds <= to + 1e-9; i++) if (this[i].Seconds >= from - 1e-9) part.Append(this[i]);
+        if (part.Count == 0) throw new InvalidOperationException("The range has no samples");
+        if (part.EndSeconds >= EndSeconds) part.Outcome = Outcome;
+        return part;
     }
 
     /// <summary>Index of the last observation at or before <paramref name="seconds"/>, or 0.</summary>

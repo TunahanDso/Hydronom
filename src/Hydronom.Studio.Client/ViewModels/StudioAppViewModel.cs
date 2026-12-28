@@ -93,7 +93,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         [
             StartCommand, PauseCommand, StepCommand, StopCommand, UndoCommand, RedoCommand, AddWaypointCommand, RemoveWaypointCommand, MoveWaypointUpCommand,
             MoveWaypointDownCommand, RemoveObjectCommand, DuplicateObjectCommand, DeleteSelectionCommand, PlayCommand, BackCommand, ForwardCommand, LiveCommand, OpenRecordingCommand,
-            ExportCsvCommand, ExportVideoCommand, ShowDesignCommand, .. CreateSessionCommands()
+            ExportCsvCommand, ExportVideoCommand, ShowDesignCommand, .. CreateSessionCommands(), .. CreateReplayCommands()
         ];
 
         if (damaged != null) Log(LogLevel.Warning, "log.preferences", damaged);
@@ -449,6 +449,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
             {
                 Log(state == SimulationState.Failed ? LogLevel.Error : LogLevel.Info, "log.backgroundEnded", other.SessionId, Text["session." + other.State], other.TerminalReason);
                 RefreshRecordings();
+                OnSeriesSessionEnded(session);
             }
             return;
         }
@@ -461,6 +462,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
             if (session.RecordingDirectory is { } saved)
             {
                 Log(LogLevel.Info, "log.recorded", saved);
+                OnRecorded(saved);
                 RefreshRecordings();
                 SelectedRecording = Recordings.FirstOrDefault(r => r.Entry.Directory == saved) ?? SelectedRecording;
             }
@@ -478,10 +480,11 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         await written.Task.ConfigureAwait(false);
     }
 
-    private void ShowRun(SimulationRun? run, bool recording)
+    private void ShowRun(SimulationRun? run, bool recording, string? directory = null)
     {
         _run = run;
         _viewingRecording = recording;
+        ResetMarkers(directory);
         _trail = [];
         _twinPath = null;
         _trailIndex = -1;
@@ -627,6 +630,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
     {
         Twin.Refresh();
         UpdateLegend();
+        AdvanceMarkers();
         if (BottomIndex == InspectorPanel) Engineering.Refresh();
         void Put(ObservableCollection<ValueRow> rows, int i, string value, string unit = "") { rows[i].Value = value; rows[i].Unit = value == "—" ? "" : unit; }
         var run = _run;
@@ -711,20 +715,47 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         Recordings.Clear();
         foreach (var entry in SimulationRunArchive.List(Paths.Recordings).Take(200)) Recordings.Add(new RecordingRow(entry));
         SelectedRecording = Recordings.FirstOrDefault(r => r.Entry.Directory == keep) ?? Recordings.FirstOrDefault();
+        Comparison.ShowRecordings(Recordings.Select(r => r.Entry).ToArray());
         BuildTree();
     }
 
-    private void OpenSelectedRecording() { if (SelectedRecording is { CanOpen: true } row) OpenRecording(row.Entry.Directory); }
+    /// <summary>A recording of this size loads within a frame or two. A larger one loads in the background, so that the window stays usable.</summary>
+    private const int DirectObservations = 1_000;
+    private int _opening;
+
+    private void OpenSelectedRecording()
+    {
+        if (SelectedRecording is not { CanOpen: true, Entry: var entry }) return;
+        int request = ++_opening;
+        if (entry.Manifest!.ObservationCount <= DirectObservations) { OpenRecording(entry.Directory); return; }
+        Log(LogLevel.Info, "log.recordingLoading", entry.Manifest.ObservationCount);
+        Task.Run(() =>
+        {
+            SimulationRun? run = null;
+            Exception? error = null;
+            try { run = SimulationRunArchive.Load(entry.Directory, keepReadable: true); }
+            catch (Exception e) when (e is IOException or InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException) { error = e; }
+            // Only the recording that was asked for last is shown.
+            _post(() => { if (request == _opening) Guard(() => ShowRecording(run ?? throw new InvalidDataException(error!.Message, error), entry.Directory)); });
+        });
+    }
 
     public void OpenRecording(string directory)
     {
         if (_controller.IsActive) { Log(LogLevel.Warning, "log.stopFirst"); return; }
-        var run = SimulationRunArchive.Load(directory);
+        _opening++;
+        ShowRecording(SimulationRunArchive.Load(directory, keepReadable: true), directory);
+    }
+
+    private void ShowRecording(SimulationRun run, string directory)
+    {
+        if (_controller.IsActive) { Log(LogLevel.Warning, "log.stopFirst"); return; }
         AdoptMission(run);
-        ShowRun(run, true);
+        ShowRun(run, true, directory);
         Document = StudioDocument.Simulation;
         Log(LogLevel.Info, "log.recordingOpened", run.Count);
-        if (run.Integrity == RunIntegrity.Changed) Log(LogLevel.Warning, "log.recordingChanged", directory);
+        if (run.Damage is { } damage) Log(LogLevel.Warning, "log.recordingDamaged", damage, run.Count);
+        else if (run.Integrity == RunIntegrity.Changed) Log(LogLevel.Warning, "log.recordingChanged", directory);
     }
 
     /// <summary>Shows the vehicle and mission of a run when the open project has another vehicle.</summary>
@@ -775,7 +806,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
             foreach (var (_, read) in extra) text.Append(',').Append(F(read(run, i)));
             text.Append('\n');
         }
-        string file = RunFile(Path.Combine(Paths.Documents, "Exports"), ".csv");
+        string file = AtomicFile.Unused(RunFile(Path.Combine(Paths.Documents, "Exports"), ".csv"));
         AtomicFile.WriteAllText(file, text.ToString());
         Log(LogLevel.Info, "log.exported", file);
     }
@@ -914,6 +945,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         Designer.Relabel();
         Twin.Relabel();
         Engineering.Relabel();
+        Comparison.Relabel();
         foreach (var s in Sessions) s.Refresh(force: true);
         BuildSessionDetails();
         Raise(nameof(SimulationMode));

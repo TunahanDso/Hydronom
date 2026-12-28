@@ -51,6 +51,12 @@
           <Button Command="{Binding ExportCsvCommand}" Content="{c:Tr rec.csv}"/>
           <Button Command="{Binding ExportVideoCommand}" Content="{c:Tr rec.video}"/>
           <Button Command="{Binding RefreshRecordingsCommand}" Content="{c:Tr rec.refresh}"/>
+          <Border Width="1" Margin="6,2" Background="{StaticResource HsBorder}"/>
+          <TextBlock Classes="muted" VerticalAlignment="Center" Text="{c:Tr rec.range}"/>
+          <NumericUpDown Width="70" Value="{Binding RangeFrom}" Minimum="0" Watermark="0" AutomationProperties.Name="{c:Tr video.from}"/>
+          <NumericUpDown Width="70" Value="{Binding RangeTo}" Minimum="0" Watermark="{c:Tr video.end}" AutomationProperties.Name="{c:Tr video.to}"/>
+          <Button Command="{Binding ExportRangeCommand}" Content="{c:Tr rec.saveRange}"/>
+          <Button Command="{Binding ExportArchiveCommand}" Content="{c:Tr rec.archive}" ToolTip.Tip="{c:Tr rec.archiveHint}"/>
         </StackPanel>
         <Panel>
           <TextBlock Classes="muted" Text="{c:Tr rec.empty}" IsVisible="{Binding !Recordings.Count}"/>

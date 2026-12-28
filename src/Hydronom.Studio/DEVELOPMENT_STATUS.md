@@ -10,8 +10,8 @@ Branch `development/studio-integration`, started from `96a8187b` (`development/s
 | STI-04 Actuator and force layer | Partial | Thrust, saturation, health, requested and achieved wrench, residual, wind, current. The Runtime reports no wheel contact, slip, sail or aerodynamic force |
 | STI-05 Twin comparison | Partial | Truth, estimate, twin, errors, age. Forecasts are compared at their target time; no Runtime mode reports one yet |
 | STI-07 Engineering inspector | Partial | The whole chain of one tick with its revisions. Rejected candidates are not reported by the Runtime |
-| STI-06 Experiment comparison | Open | |
-| STI-11 Replay and archive | Open | |
+| STI-06 Experiment comparison | Done | Studio recordings and `telemetry_runs_v1.json` of the laboratory in one view, four alignments with their limits, matched check. No statistics: they stay in the laboratory |
+| STI-11 Replay and archive | Partial | `hydronom.run_archive.v1` is written and read, marks, bookmarks, range export, damaged records. Frames of an archive are found through its index, but a run for replay is still held in memory (30 simulated minutes: 1.7 s, 94 MB). Archives with another payload than SIL observations show no vehicle |
 | STI-08 Vehicle designer | Open | |
 | STI-09 World editor | Open | |
 | STI-10 Rendering quality | Open | |

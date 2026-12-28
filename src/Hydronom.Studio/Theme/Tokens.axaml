@@ -25,6 +25,7 @@
   <StreamGeometry x:Key="IconPlay">M3,2 L13,8 L3,14 Z</StreamGeometry>
   <StreamGeometry x:Key="IconPause">M3,2 H6.5 V14 H3 Z M9.5,2 H13 V14 H9.5 Z</StreamGeometry>
   <StreamGeometry x:Key="IconStep">M2,2 L10,8 L2,14 Z M11,2 H14 V14 H11 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconBookmark">M3,1 H13 V15 L8,11 L3,15 Z</StreamGeometry>
   <StreamGeometry x:Key="IconStop">M3,3 H13 V13 H3 Z</StreamGeometry>
   <StreamGeometry x:Key="IconBack">M14,2 L6,8 L14,14 Z M2,2 H5 V14 H2 Z</StreamGeometry>
 </ResourceDictionary>

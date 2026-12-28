@@ -148,6 +148,17 @@ public sealed partial class MainWindow : Window
         if (await PickFile(new FilePickerFileType("analysis.json") { Patterns = ["*.json"] }) is { } file) _studio.Guard(() => _studio.Experiments.OpenReport(file));
     }
 
+    internal async Task OpenLabRuns()
+    {
+        if (await PickFile(new FilePickerFileType("telemetry_runs_v1.json") { Patterns = ["*.json"] }) is { } file) _studio.Guard(() => _studio.Comparison.OpenLab(file));
+    }
+
+    /// <summary>The manifest names the archive, whose other files lie beside it.</summary>
+    internal async void OpenArchive(object? sender, RoutedEventArgs e)
+    {
+        if (await PickFile(new FilePickerFileType("Hydronom archive") { Patterns = ["manifest.json"] }) is { } file) await _studio.OpenArchiveAsync(Path.GetDirectoryName(file)!);
+    }
+
     internal async Task<string?> PickFile(FilePickerFileType type)
     {
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { FileTypeFilter = [type], AllowMultiple = false });
@@ -197,6 +208,9 @@ public sealed partial class MainWindow : Window
             (KeyModifiers.Shift, Key.F5) => () => _studio.StopCommand.Execute(),
             (KeyModifiers.None, Key.F6) => () => _studio.PauseCommand.Execute(),
             (KeyModifiers.None, Key.F10) => () => _studio.StepCommand.Execute(),
+            (KeyModifiers.Control, Key.B) => () => _studio.BookmarkCommand.Execute(),
+            (KeyModifiers.Control, Key.Left) when !typing => () => _studio.PreviousMarkerCommand.Execute(),
+            (KeyModifiers.Control, Key.Right) when !typing => () => _studio.NextMarkerCommand.Execute(),
             (KeyModifiers.None, Key.F11) => () => ToggleFullScreen(null, null),
             (KeyModifiers.None, Key.Escape) when _fullScreen => () => ToggleFullScreen(null, null),
             (KeyModifiers.Control, Key.O) => () => OpenProject(null, null),

@@ -94,10 +94,11 @@ public sealed class StudioTreeNode(StudioNodeKind kind, string title, object? pa
 
 public sealed record RecordingRow(SimulationRunArchive.Entry Entry)
 {
+    public override string ToString() => Title; // Screen readers read this.
     public string Title => Entry.Manifest is { } m ? $"{m.StartedUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss} · {m.ProfileId}" : Path.GetFileName(Entry.Directory);
     public string ShortTitle => Entry.Manifest is { } m ? $"{m.StartedUtc.ToLocalTime():MM-dd HH:mm:ss}" : Path.GetFileName(Entry.Directory);
     public string Detail => Entry.Manifest is { } m
-        ? $"{Localizer.Instance["result." + m.Result.Outcome]} · " + Localizer.Instance.Format("rec.columns", m.Result.SimulatedSeconds, m.Result.WaypointsReached, m.Result.WaypointCount)
+        ? $"{Localizer.Instance["result." + m.Result.Outcome]} · " + Localizer.Instance.Format("rec.columns", m.Result.SimulatedSeconds, m.Result.WaypointsReached, m.Result.WaypointCount) + $" · {m.Request?.TwinMode ?? "Shadow"}" + (m.PartOf is null ? "" : $" · {Localizer.Instance["rec.part"]}")
         : Entry.Error ?? "";
     public bool CanOpen => Entry.Manifest != null;
     public bool Completed => Entry.Manifest?.Result.Outcome == SimulationOutcome.MissionCompleted;

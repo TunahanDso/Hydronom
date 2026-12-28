@@ -25,6 +25,7 @@ public static class SimulationRunArchive
         public SessionRecord? Session { get; init; }
         public string? DataFile { get; init; }
         public string? DataSha256 { get; init; }
+        public string? PartOf { get; init; }
         /// <summary>Version 1 recordings hold a planar route; it reads as the same mission.</summary>
         [JsonIgnore] public SilMissionV2? Request => Mission ?? (Route is { } r ? SilMissionV2.FromV1(r) : null);
         [JsonIgnore] public string Data => DataFile ?? ObservationsName;
@@ -43,7 +44,7 @@ public static class SimulationRunArchive
     internal static void WriteManifest(SimulationRun run, string folder, string data, string? sha256)
     {
         var manifest = new Manifest(3, run.Mission.ProfileId, run.StartedUtc, run.CollisionRadiusM, null, run.Summarize(), run.Count, run.Mission, run.World)
-        { Session = run.Session, DataFile = data, DataSha256 = sha256 };
+        { Session = run.Session, DataFile = data, DataSha256 = sha256, PartOf = run.PartOf };
         File.WriteAllText(Path.Combine(folder, ManifestName), JsonSerializer.Serialize(manifest, Options));
     }
 
@@ -69,31 +70,77 @@ public static class SimulationRunArchive
     }
 
     /// <summary>Loads and re-checks every sample. The result is recomputed from the samples.</summary>
-    public static SimulationRun Load(string directory)
+    /// <param name="keepReadable">Keeps the samples before the first damaged record and names it in <see cref="SimulationRun.Damage"/>, instead of failing.</param>
+    public static SimulationRun Load(string directory, bool keepReadable = false)
     {
         var m = ReadManifest(directory);
         string file = Path.Combine(directory, m.Data);
         if (new FileInfo(file).Length > MaxObservationBytes) throw new InvalidDataException("Recording is too large");
         var run = Open(m);
         run.Integrity = m.DataSha256 is null ? RunIntegrity.NotRecorded : HashOf(file) == m.DataSha256 ? RunIntegrity.Intact : RunIntegrity.Changed;
-        Read(run, m, File.ReadLines(file));
-        return run.Count == m.ObservationCount ? run : throw new InvalidDataException("Recording is incomplete");
+        try
+        {
+            Read(run, m, File.ReadLines(file));
+            if (run.Count != m.ObservationCount) throw new InvalidDataException($"The recording has {run.Count} of {m.ObservationCount} observations");
+        }
+        catch (Exception e) when (keepReadable && run.Count > 0 && e is InvalidDataException)
+        {
+            run.Damage = e.Message;
+            run.Outcome = SimulationOutcome.Interrupted;
+        }
+        return run;
     }
 
-    private static SimulationRun Open(Manifest m) => new(m.Request!, m.CollisionRadiusM, m.StartedUtc) { Outcome = m.Result.Outcome, Error = m.Result.Error, World = m.World ?? [], Session = m.Session };
+    private static SimulationRun Open(Manifest m) => new(m.Request!, m.CollisionRadiusM, m.StartedUtc) { Outcome = m.Result.Outcome, Error = m.Result.Error, World = m.World ?? [], Session = m.Session, PartOf = m.PartOf };
 
     private static void Read(SimulationRun run, Manifest m, IEnumerable<string> lines)
     {
         var trace = m.Data == IntegratedSilSession.TraceName ? new SilSessionTrace(run.Mission) : null;
-        foreach (string line in lines)
+        foreach (var (observation, error) in trace is null ? Decode(lines) : lines.Select(line => Decode(() => trace.Read(line))))
         {
-            var s = trace is null ? JsonSerializer.Deserialize<SilObservationV1>(line) : trace.Read(line);
+            if (error != null) throw new InvalidDataException($"Observation {run.Count + 1} cannot be read: {error.Message}", error);
             if (trace?.Terminal is { } end) { run.Terminal = end with { Evidence = m.Session?.Evidence ?? end.Evidence }; continue; }
+            var s = observation;
             if (s is not { Version: 1 } || s.ProfileId != m.ProfileId || s.Position?.IsFinite() != true || !double.IsFinite(s.Seconds) ||
                 !double.IsFinite(s.RollDeg) || !double.IsFinite(s.PitchDeg) || !double.IsFinite(s.YawDeg))
                 throw new InvalidDataException($"Invalid observation {run.Count + 1}");
             run.Append(s);
         }
+    }
+
+    private static (SilObservationV1?, JsonException?) Decode(Func<SilObservationV1?> read)
+    {
+        try { return (read(), null); }
+        catch (JsonException e) { return (null, e); }
+    }
+
+    /// <summary>Decodes the lines on several threads and returns them in their order. Equal texts share one string, because every sample repeats the same names.</summary>
+    private static IEnumerable<(SilObservationV1?, JsonException?)> Decode(IEnumerable<string> lines)
+    {
+        var options = new JsonSerializerOptions { Converters = { new SharedText() } };
+        foreach (string[] block in lines.Chunk(512))
+        {
+            var decoded = new (SilObservationV1?, JsonException?)[block.Length];
+            Parallel.For(0, block.Length, i => decoded[i] = Decode(() => JsonSerializer.Deserialize<SilObservationV1>(block[i], options)));
+            foreach (var d in decoded) yield return d;
+        }
+    }
+
+    private sealed class SharedText : System.Text.Json.Serialization.JsonConverter<string>
+    {
+        private const int MaxTexts = 4096;
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _texts = new();
+        private int _count;
+
+        public override string? Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+        {
+            string text = reader.GetString()!;
+            if (_texts.TryGetValue(text, out string? known)) return known;
+            if (Volatile.Read(ref _count) < MaxTexts && _texts.TryAdd(text, text)) Interlocked.Increment(ref _count);
+            return text;
+        }
+
+        public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options) => writer.WriteStringValue(value);
     }
 
     /// <summary>

@@ -139,7 +139,12 @@ public sealed partial class StartView : UserControl
 
 public sealed partial class ExperimentsView : UserControl
 {
-    public ExperimentsView() => InitializeComponent();
+    public ExperimentsView()
+    {
+        InitializeComponent();
+        AttachedToVisualTree += (_, _) => { if (TopLevel.GetTopLevel(this) is MainWindow { DataContext: StudioAppViewModel studio }) Comparison.Attach(studio); };
+    }
+
     private async void OpenReport(object? sender, RoutedEventArgs e)
     {
         if (TopLevel.GetTopLevel(this) is MainWindow window) await window.OpenLabReport();

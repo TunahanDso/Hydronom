@@ -115,6 +115,15 @@ public sealed record StudioProject
 
 public static class AtomicFile
 {
+    /// <summary>The path itself, or the first free numbered one, so that an export never replaces an older file or folder.</summary>
+    public static string Unused(string path)
+    {
+        static bool Taken(string p) => File.Exists(p) || Directory.Exists(p);
+        if (!Taken(path)) return path;
+        string stem = Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path)), extension = Path.GetExtension(path);
+        for (int i = 2; ; i++) if ($"{stem} ({i}){extension}" is var next && !Taken(next)) return next;
+    }
+
     public static void WriteAllText(string file, string text)
     {
         string full = Path.GetFullPath(file), temporary = full + $".{Guid.NewGuid():N}.tmp";

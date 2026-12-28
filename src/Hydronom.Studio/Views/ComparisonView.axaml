@@ -1,0 +1,80 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Hydronom.Studio.Client.ViewModels" xmlns:c="using:Hydronom.Studio.Controls"
+             x:Class="Hydronom.Studio.Views.ComparisonView" x:DataType="vm:ComparisonViewModel">
+  <Grid Margin="14,10" ColumnDefinitions="300,*" ColumnSpacing="14">
+    <DockPanel>
+      <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,6">
+        <TextBlock Classes="section" Text="{c:Tr compare.runs}"/>
+        <TextBlock Classes="muted" Text="{c:Tr compare.hint}" TextWrapping="Wrap"/>
+        <WrapPanel>
+          <WrapPanel.Styles><Style Selector="WrapPanel > Button"><Setter Property="Margin" Value="0,0,6,6"/></Style></WrapPanel.Styles>
+          <Button Name="Series" Content="{c:Tr compare.series}" ToolTip.Tip="{c:Tr compare.seriesHint}"/>
+          <Button Click="OpenLab" Content="{c:Tr compare.openLab}"/>
+          <Button Command="{Binding ClearCommand}" Content="{c:Tr compare.clear}"/>
+        </WrapPanel>
+        <TextBox Text="{Binding Filter}" Watermark="{c:Tr compare.filter}"/>
+      </StackPanel>
+      <ListBox ItemsSource="{Binding Candidates}" Background="Transparent">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:CompareCandidate">
+            <CheckBox IsChecked="{Binding IsOn}" AutomationProperties.Name="{Binding Title}">
+              <StackPanel><TextBlock Classes="value" Text="{Binding Title}" TextTrimming="CharacterEllipsis"/><TextBlock Classes="muted" Text="{Binding Detail}" TextTrimming="CharacterEllipsis"/></StackPanel>
+            </CheckBox>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </DockPanel>
+    <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto" RowSpacing="8">
+      <StackPanel Spacing="6">
+        <TextBlock Text="{Binding MatchText}" TextWrapping="Wrap" Classes.good="{Binding IsMatched}" Classes.bad="{Binding IsUnmatched}"/>
+        <WrapPanel IsEnabled="{Binding HasRuns}">
+          <WrapPanel.Styles><Style Selector="WrapPanel > :is(Control)"><Setter Property="Margin" Value="0,0,8,0"/><Setter Property="VerticalAlignment" Value="Center"/></Style></WrapPanel.Styles>
+          <TextBlock Classes="muted" Text="{c:Tr compare.quantity}"/><ComboBox Width="190" ItemsSource="{Binding Quantities}" SelectedIndex="{Binding QuantityIndex}"/>
+          <TextBlock Classes="muted" Text="{c:Tr compare.axis}"/><ComboBox Width="170" ItemsSource="{Binding Axes}" SelectedIndex="{Binding AxisIndex}"/>
+          <ComboBox Width="190" IsVisible="{Binding AlignsByEvent}" ItemsSource="{Binding EventTexts}" SelectedIndex="{Binding EventIndex}"/>
+        </WrapPanel>
+        <TextBlock Classes="muted" Text="{Binding AxisNote}" TextWrapping="Wrap"/>
+        <ItemsControl ItemsSource="{Binding Runs}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ComparedEntry">
+              <StackPanel Orientation="Horizontal" Spacing="7" Margin="0,0,20,0" ToolTip.Tip="{Binding Treatment}">
+                <Border Width="14" Height="4" CornerRadius="2" VerticalAlignment="Center" Background="{Binding Slot, Converter={x:Static c:SlotBrush.Instance}}"/>
+                <TextBlock Text="{Binding Label}"/>
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+      <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="8" MinHeight="180">
+        <c:ComparisonPlot Name="PathPlot" EqualScales="True"/>
+        <c:ComparisonPlot Name="ValuePlot" Grid.Column="1"/>
+      </Grid>
+      <ScrollViewer Grid.Row="2" MaxHeight="230" HorizontalScrollBarVisibility="Auto" IsVisible="{Binding HasRuns}">
+        <StackPanel Spacing="1" Margin="0,0,0,14">
+          <StackPanel.Resources>
+            <DataTemplate x:Key="Row" x:DataType="vm:CompareMetricRow">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Classes="muted" Width="190" Text="{Binding Label}"/>
+                <ItemsControl ItemsSource="{Binding Values}">
+                  <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Classes="value" Width="172" Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding}"/></DataTemplate></ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </DataTemplate>
+          </StackPanel.Resources>
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Classes="section" Width="190" Text="{c:Tr compare.metrics}"/>
+            <ItemsControl ItemsSource="{Binding Runs}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:ComparedEntry"><Border Width="172" Height="14"><Border Width="14" Height="4" CornerRadius="2" HorizontalAlignment="Left" Background="{Binding Slot, Converter={x:Static c:SlotBrush.Instance}}"/></Border></DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+          <ItemsControl ItemsSource="{Binding Metrics}" ItemTemplate="{StaticResource Row}"/>
+          <TextBlock Classes="section" Margin="0,6,0,0" Text="{c:Tr compare.conditions}" IsVisible="{Binding IsUnmatched}"/>
+          <ItemsControl ItemsSource="{Binding Conditions}" ItemTemplate="{StaticResource Row}"/>
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+  </Grid>
+</UserControl>

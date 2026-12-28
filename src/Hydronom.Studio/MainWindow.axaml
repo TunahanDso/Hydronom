@@ -35,6 +35,10 @@
         <MenuItem Header="{c:Tr sim.pause}" Command="{Binding PauseCommand}" InputGesture="F6"/>
         <MenuItem Header="{c:Tr sim.step}" Command="{Binding StepCommand}" InputGesture="F10"/>
         <MenuItem Header="{c:Tr sim.stop}" Command="{Binding StopCommand}" InputGesture="Shift+F5"/>
+        <MenuItem Header="{c:Tr compare.series}" Command="{Binding RecordModesCommand}"/>
+        <MenuItem Header="{c:Tr marker.bookmark}" Command="{Binding BookmarkCommand}" InputGesture="Ctrl+B"/>
+        <MenuItem Header="{c:Tr marker.previous}" Command="{Binding PreviousMarkerCommand}" InputGesture="Ctrl+Left"/>
+        <MenuItem Header="{c:Tr marker.next}" Command="{Binding NextMarkerCommand}" InputGesture="Ctrl+Right"/>
         <MenuItem Header="{c:Tr sim.reset}" Command="{Binding ShowDesignCommand}"/>
       </MenuItem>
       <MenuItem Header="{c:Tr menu.tools}">
@@ -43,6 +47,7 @@
         <MenuItem Header="{c:Tr rec.csv}" Command="{Binding ExportCsvCommand}"/>
         <MenuItem Header="{c:Tr menu.openRecordings}" Click="OpenRecordingsFolder"/>
         <Separator/>
+        <MenuItem Header="{c:Tr menu.openArchive}" Click="OpenArchive"/>
         <MenuItem Header="{c:Tr menu.openScene}" Click="OpenSceneFile"/>
         <MenuItem Header="{c:Tr menu.openWorkspace}" Click="OpenWorkspace"/>
       </MenuItem>
