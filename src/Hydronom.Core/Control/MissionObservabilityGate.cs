@@ -177,23 +177,15 @@ namespace Hydronom.Core.Control
                     Summary: $"REJECTED({requirement.ObjectiveKind}): {string.Join(", ", failures)}");
             }
 
-            var capability = VehicleCapabilityProfileFactory.FromVehicleProfile(profile);
-            var hasSailWindPropulsion =
-                profile.Actuation.Enabled &&
-                profile.Actuation.HasSailAuthority &&
-                profile.Actuation.HasRudderAuthority;
-            var hasForwardActuation = capability.PositiveSurgeAuthority > 1e-6 || hasSailWindPropulsion;
-            var hasYawActuation = capability.CanGenerateYawMoment ||
-                (profile.Actuation.Enabled && profile.Actuation.HasRudderAuthority);
-            var hasVerticalActuation =
-                profile.Actuation.Enabled &&
-                profile.Actuation.ActiveThrusters.Any(t =>
-                    Math.Abs(t.Direction.Z) > 1e-3 && t.MaxForwardThrustN > 0.0);
+            var platformCap = PlatformCapabilityEvaluator.EvaluateStatic(profile);
+            var hasForwardActuation = platformCap.ControlledForwardMotion.ProfileSupported;
+            var hasYawActuation = platformCap.ControlledHeadingChange.ProfileSupported;
+            var hasVerticalActuation = platformCap.ControlledVerticalMotion.ProfileSupported;
 
             CheckAxis(
                 axisName: "HorizontalPosition",
                 required: requirement.RequiredAxes.HasFlag(RequiredMotionAxes.HorizontalPosition),
-                profileCapable: profile.Sensors.Enabled && profile.Sensors.HasGps &&
+                profileCapable: platformCap.HorizontalPositionObservable.ProfileSupported &&
                                 (!requirement.RequireActuationCapability || hasForwardActuation),
                 component: evidence.HorizontalPosition,
                 allowHeld: requirement.AllowHeldHorizontal,
@@ -205,7 +197,7 @@ namespace Hydronom.Core.Control
             CheckAxis(
                 axisName: "VerticalPosition",
                 required: requirement.RequiredAxes.HasFlag(RequiredMotionAxes.VerticalPosition),
-                profileCapable: profile.Sensors.Enabled && profile.Sensors.HasDepthSensor &&
+                profileCapable: platformCap.VerticalPositionObservable.ProfileSupported &&
                                 (!requirement.RequireActuationCapability || hasVerticalActuation),
                 component: evidence.VerticalPosition,
                 allowHeld: requirement.AllowHeldVertical,
@@ -217,7 +209,7 @@ namespace Hydronom.Core.Control
             CheckAxis(
                 axisName: "Heading",
                 required: requirement.RequiredAxes.HasFlag(RequiredMotionAxes.Heading),
-                profileCapable: profile.Sensors.Enabled && profile.Sensors.HasImu &&
+                profileCapable: platformCap.HeadingObservable.ProfileSupported &&
                                 (!requirement.RequireActuationCapability || hasYawActuation),
                 component: evidence.Yaw,
                 allowHeld: false,

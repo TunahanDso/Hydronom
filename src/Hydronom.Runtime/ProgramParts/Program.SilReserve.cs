@@ -28,22 +28,34 @@ partial class Program
 
         private ControlDynamicsAdaptation BuildControlDynamicsAdaptation()
         {
-            // Strictly bind learned/active dynamics into PlatformControlModule ONLY when explicitly enabled
-            // AND in PredictiveAdvisory mode — NEVER in Disabled or Shadow (preserving OFF == Shadow zero impact!).
-            bool enabled = ReadBool(_config, "ActiveDigitalTwin:AdaptiveControlFromActiveTwin", false);
-            if (!enabled ||
-                _digitalTwinSession?.Mode != TwinModeV1.PredictiveAdvisory ||
-                _activeVehicleContext.Profile is not { } profile)
+            if (_activeVehicleContext.Profile is not { } profile)
             {
                 AdaptiveControlActive = false;
                 return ControlDynamicsAdaptation.Disabled;
             }
 
-            var model = ResolveActiveTwinDynamicsModel(profile);
-            AdaptiveControlActive = true;
+            // Aerial rotorcraft gravity trim is physical baseline flight-control behavior in ALL modes
+            // (Disabled, Shadow, PredictiveAdvisory), preventing runaway climb or free-fall in Studio / Runtime.
+            // In Disabled/Shadow mode, ONLY nominal profile mass is used (preserving strict OFF == Shadow equality
+            // and AdaptiveControlActive = false). Adaptive gains & learned mass apply ONLY in PredictiveAdvisory!
             bool aerialGravity =
                 profile.Simulation.Medium == Hydronom.Core.Simulation.Environment.SimMediumKind.Air &&
-                ReadBool(_config, "Simulation:EnableAerialFlightPhysics", false);
+                ReadBool(_config, "Simulation:EnableAerialFlightPhysics", true);
+
+            bool enabled = ReadBool(_config, "ActiveDigitalTwin:AdaptiveControlFromActiveTwin", false);
+            if (!enabled || _digitalTwinSession?.Mode != TwinModeV1.PredictiveAdvisory)
+            {
+                AdaptiveControlActive = false;
+                return aerialGravity
+                    ? ControlDynamicsAdaptation.Disabled with
+                    {
+                        HoverGravityTrimN = AerialFlightPhysics.ComputeHoverThrustN(profile.Physical.Mass.MassKg)
+                    }
+                    : ControlDynamicsAdaptation.Disabled;
+            }
+
+            var model = ResolveActiveTwinDynamicsModel(profile);
+            AdaptiveControlActive = true;
             return new ControlDynamicsAdaptation(
                 Enabled: true,
                 MassKg: model.MassKg,
@@ -57,7 +69,7 @@ partial class Program
                 AngularLinearDragZ: model.AngularLinearDragBody.Z,
                 AngularQuadraticDragZ: model.AngularQuadraticDragBody.Z,
                 RudderYawEffectivenessScale: model.RudderYawEffectivenessScale,
-                HoverGravityTrimN: aerialGravity ? model.MassKg * 9.80665 : 0.0);
+                HoverGravityTrimN: aerialGravity ? AerialFlightPhysics.ComputeHoverThrustN(model.MassKg) : 0.0);
         }
 
         private TwinDynamicsOverride ResolveActiveTwinDynamicsModel(VehicleProfile profile)
@@ -212,7 +224,7 @@ partial class Program
 
             bool isAerialFlight =
                 _activeVehicleContext.DigitalTwinView?.Simulation.Medium == Hydronom.Core.Simulation.Environment.SimMediumKind.Air &&
-                ReadBool(_config, "Simulation:EnableAerialFlightPhysics", false);
+                ReadBool(_config, "Simulation:EnableAerialFlightPhysics", true);
             if (isAerialFlight)
             {
                 forceBody = AerialFlightPhysics.ApplyGravityAndAerodynamicDrag(

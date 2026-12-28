@@ -32,7 +32,8 @@ namespace Hydronom.Core.Modules.Control
                 MaxTyNm;
 
             var fz = 0.0;
-            double maxPosFz = DynamicsModel.Enabled && DynamicsModel.HoverGravityTrimN > 0.0
+            bool hasHoverTrim = double.IsFinite(DynamicsModel.HoverGravityTrimN) && DynamicsModel.HoverGravityTrimN > 0.0;
+            double maxPosFz = hasHoverTrim
                 ? Math.Min(400.0, DynamicsModel.HoverGravityTrimN + MaxFzN)
                 : MaxFzN;
 
@@ -45,7 +46,7 @@ namespace Hydronom.Core.Modules.Control
                 double heaveDragFf = dyn.Enabled
                     ? dyn.LinearDragZ * Math.Clamp(depthError * 0.6, -1.5, 1.5) * 0.35
                     : 0.0;
-                double hoverTrim = dyn.Enabled ? dyn.HoverGravityTrimN : 0.0;
+                double hoverTrim = hasHoverTrim ? dyn.HoverGravityTrimN : 0.0;
 
                 fz = hoverTrim +
                     (depthError * DepthKp - verticalVelocity * DepthKd) *

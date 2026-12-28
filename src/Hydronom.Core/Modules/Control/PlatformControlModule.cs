@@ -144,7 +144,7 @@ namespace Hydronom.Core.Modules.Control
 
         private DecisionCommand ClampCommand(DecisionCommand command)
         {
-            double maxPosFz = DynamicsModel.Enabled && DynamicsModel.HoverGravityTrimN > 0.0
+            double maxPosFz = double.IsFinite(DynamicsModel.HoverGravityTrimN) && DynamicsModel.HoverGravityTrimN > 0.0
                 ? Math.Min(400.0, DynamicsModel.HoverGravityTrimN + MaxFzN)
                 : MaxFzN;
             return new DecisionCommand(
