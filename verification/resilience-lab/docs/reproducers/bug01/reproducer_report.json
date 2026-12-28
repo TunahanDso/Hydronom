@@ -1,0 +1,28 @@
+{
+  "originalScenarioId": "mavera_bug01_gps_only_loss_nan_crash",
+  "minimizedScenarioId": "mavera_bug01_gps_only_loss_nan_crash_min",
+  "sourceCommitSha": "d0d455f06fe06b241330c11a65aa1b0b01808957",
+  "seed": 1337,
+  "signature": {
+    "classification": "BLOCKED_BY_RUNTIME",
+    "missionOutcome": "NotExecuted",
+    "primaryErrorMarker": "SIL_SESSION_EXCEPTION"
+  },
+  "failureReproducedOnOriginal": true,
+  "minimizedReproducesSameSignature": true,
+  "originalWaypointCount": 1,
+  "minimizedWaypointCount": 1,
+  "originalFaultCount": 1,
+  "minimizedFaultCount": 1,
+  "originalDurationSec": 20,
+  "minimizedDurationSec": 5,
+  "firstDivergenceTick": 0,
+  "expectedBehavior": "AllowedTerminal=[MissionAborted], ExpectedHandling=[SafeFailClosed]",
+  "actualBehavior": "BLOCKED_BY_RUNTIME / NotExecuted / NotEvaluated: Real Runtime SIL output was not produced.",
+  "reproduceCommand": "dotnet verification/resilience-lab/Hydronom.ResilienceLab/bin/Release/net8.0/hydronom-resilience.dll reproduce minimized_reproducer.json --seed 1337",
+  "appliedReductions": [
+    "Reduced simulationDurationSec from 20,0s to 5,0s."
+  ],
+  "relevantLogsRedacted": "ensorRequirement = TaskSensorRequirement { RequiredSensorMode = , RequiredTargetClass = , MinConfidence01 = 0.5, RequiredConsecutiveFrames = 1, AllowSimulatedSensor = True, AllowRealSensor = True }, FleetRequirement = TaskFleetRequirement { PartnerVehicleId = , Role = None, Formation = None, DesiredSeparationM = 3, CommunicationTimeoutSeconds = 5, SharedObjectiveId =  }, TargetObjectId = , TargetObjectKind = , TargetObjectRole = , CompletionAuthority = TaskManager, ExternalOwnerId = , ExternalObjectiveId = , Tags = System.Collections.Generic.Dictionary\u00602[System.String,System.String], IsExternallyCompleted = False, HasTarget = True, IsStationKeeping = False, AllowsParallelExecution = False, CanGenerateSubtasks = False, IsGuardTask = False, IsFleetTask = False }\r\n[TASK] --------------------------------------------------\r\n[LOOP] mode=ESTIMATE_UNAVAILABLE decision=Idle reason=ESTIMATED_STATE_UNAVAILABLE plan=NAVCORE_SELECTED kind=direct score=48.00 feasible=True safe=True progre\u2026 traj=TRAJECTORY points=2 progress=0.00m seg=0 lookahead=traj-1-G\u2026 lookahead=traj-1-GoToPoint@(8.0,0.0) lhHead=0.0\u00B0 lhSpeed=1.20m/s planRisk=0.00 planAge=31271657724ms task=GoToPoint (8.0,0.0,0.0) taskPhase=Active taskProg=0.0% wp=1/1 accept=0.75m queue=0 pos=(0.00,0.00) yaw=0.0\u00B0 yawRate=0.0\u00B0/s dist=8.0m dHead=0.0\u00B0 decDHead=0.0\u00B0 vFwd=0.00m/s Fx=0.00 Fy=0.00 Fz=0.00 Tz=0.00 obsAhead=False risk=0.00 avoid=center thr=0.00 rud=0.00 lim=none limited=False\r\n[STATE] Synthetic state integration aktif (karar/rota testi i\u00E7in i\u00E7 fizik y\u00FCr\u00FCt\u00FCl\u00FCyor).\r\n[ENV-PHYS] VP9A WorldModel sampling aktif (environment resolver \u002B config-backed surface/floor clamp).\r\n[RT-TEL] tick=0 executed=True samples=2 sensors=2/2 candidate=True accepted=False published=True health=Warning reason=published\r\n[2026-01-01T00:00:00.0500000Z] pos=(0.00,0.00,0.00) rpy=(0.0,0.0,0.0) vel=(0.00,0.00,0.00) obsAhead=False cmd(thr=0.00, rud=0.00)\r\n[FORCE] Fb=(0.00,0.00,0.00) Tb=(0.00,0.00,0.00)\r\n[SIL-SESSION FAILED] System.ArgumentException: .NET number values such as positive and negative infinity cannot be written as valid JSON. To make it work when using \u0027JsonSerializer\u0027, consider specifying \u0027JsonNumberHandling.AllowNamedFloatingPointLiterals\u0027 (see https://learn.microsoft.com/dotnet/api/system.text.json.serialization.jsonnumberhandling).\r\n   at System.Text.Json.ThrowHelper.ThrowArgumentException_ValueNotSupported()\r\n   at System.Text.Json.Utf8JsonWriter.WriteNumberValue(Double value)\r\n   at System.Text.Json.Serialization.Converters.DoubleConverter.Write(Utf8JsonWriter writer, Double value, JsonSerializerOptions options)\r\n   at System.Text.Json.Serialization.JsonConverter\u00601.TryWrite(Utf8JsonWriter writer, T\u0026 value, JsonSerializerOptions options, WriteStack\u0026 state)\r\n   at System.Text.Json.Serialization.Metadata.JsonPropertyInfo\u00601.GetMemberAndWriteJson(Object obj, WriteStack\u0026 state, Utf8JsonWriter writer)\r\n   at System.Text.Json.Serialization.Converters.ObjectDefaultConverter\u00601.OnTryWrite(Utf8JsonWriter writer, T value, JsonSerializerOptions options, WriteStack\u0026 state)\r\n   at System.Text.Json.Serialization.JsonConverter\u00601.TryWrite(Utf8JsonWriter writer, T\u0026 value, JsonSerializerOptions options, WriteStack\u0026 state)\r\n   at System.Text.Json.Serialization.JsonConverter\u00601.WriteCore(Utf8JsonWriter writer, T\u0026 value, JsonSerializerOptions options, WriteStack\u0026 state)\r\n   at System.Text.Json.Serialization.Metadata.JsonTypeInfo\u00601.Serialize(Utf8JsonWriter writer, T\u0026 rootValue, Object rootValueBoxed)\r\n   at System.Text.Json.JsonSerializer.WriteString[TValue](TValue\u0026 value, JsonTypeInfo\u00601 jsonTypeInfo)\r\n   at System.Text.Json.JsonSerializer.Serialize[TValue](TValue value, JsonSerializerOptions options)\r\n   at Program.RunSilSessionAsync(String configJsonPath) in \u003CUSERPROFILE\u003E\\Hydronom-Resilience-Lab\\src\\Hydronom.Runtime\\ProgramParts\\Program.SilSession.cs:line 453\r\n   at Program.RunSilSessionAsync(String configJsonPath) in \u003CUSERPROFILE\u003E\\Hydronom-Resilience-Lab\\src\\Hydronom.Runtime\\ProgramParts\\Program.SilSession.cs:line 560\r\n",
+  "bundleDirectory": "\u003CUSERPROFILE\u003E\\Hydronom-Resilience-Lab\\verification\\resilience-lab\\docs\\reproducers\\bug01"
+}

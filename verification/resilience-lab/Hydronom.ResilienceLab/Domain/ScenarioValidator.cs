@@ -17,6 +17,7 @@ public static class ScenarioValidator
         "sil_session",
         "sil_link_proxy",
         "live_process_supervision",
+        "runtime_host_hydrust",
         "subsystem_simulation"
     };
 

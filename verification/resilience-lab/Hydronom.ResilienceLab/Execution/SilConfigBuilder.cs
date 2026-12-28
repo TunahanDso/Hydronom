@@ -11,11 +11,16 @@ public sealed record BuiltSilConfig(
     string ConfigJson,
     string ConfigDigestSha256,
     string? LinkProxyConfigJson,
-    string? LinkProxyWrapperPath);
+    string? LinkProxyWrapperPath,
+    ProfileConfigurationMode ProfileConfigMode,
+    bool ProfileModifiedFromOriginal,
+    IReadOnlyList<string> AddedAuxiliarySensors,
+    IReadOnlyList<string> RemovedSensors);
 
 /// <summary>
-/// Builds deterministic, auditable JSON configurations for production <c>Hydronom.Runtime.dll --sil-session</c>.
-/// Supports both baseline (fault-free) and fault-injected runs from the exact same ScenarioDefinition.
+/// Builds deterministic, auditable JSON configurations for production <c>Hydronom.Runtime.dll --sil-session</c>
+/// and <c>RuntimeAutonomyHost</c>. Explicitly tracks any deviation from the vehicle's original sensor profile
+/// (HYD-RL-14: OriginalProfile vs ModifiedSensorDisabled vs ModifiedAuxiliarySensorAdded).
 /// </summary>
 public static class SilConfigBuilder
 {
@@ -28,7 +33,6 @@ public static class SilConfigBuilder
     {
         var activeFaults = applyFaults ? scenario.Faults : Array.Empty<FaultSpec>();
 
-        // Start from scenario baseline parameters
         double currentEast = scenario.Environment.CurrentEastMps;
         double currentNorth = scenario.Environment.CurrentNorthMps;
         double currentOsc = scenario.Environment.CurrentOscillationAmpMps;
@@ -47,13 +51,18 @@ public static class SilConfigBuilder
         bool localVirtualArm = scenario.Mission.LocalVirtualArm;
         int hydRustReadTimeoutMs = scenario.Mission.HydRustReadTimeoutMs;
 
-        string sensorSource = "Profile";
-        bool enableGps = profile.Sensors.HasGps;
-        bool enableImu = profile.Sensors.HasImu;
-        bool enableDepth = profile.Sensors.HasDepthSensor;
-        bool enableLidar = profile.Sensors.HasAny(
+        bool origGps = profile.Sensors.HasGps;
+        bool origImu = profile.Sensors.HasImu;
+        bool origDepth = profile.Sensors.HasDepthSensor;
+        bool origLidar = profile.Sensors.HasAny(
             Hydronom.Core.Vehicles.Sensors.VehicleSensorKind.Lidar,
             Hydronom.Core.Vehicles.Sensors.VehicleSensorKind.Sonar);
+
+        string sensorSource = "Profile";
+        bool enableGps = origGps;
+        bool enableImu = origImu;
+        bool enableDepth = origDepth;
+        bool enableLidar = origLidar;
         double lidarNoiseMeters = 0.01;
 
         double? observedAgeBiasMs = null;
@@ -73,12 +82,21 @@ public static class SilConfigBuilder
                         enableGps = false;
                         if (fault.Parameters.TryGetValue("enableDepthFallback", out var edf) && edf >= 0.5)
                             enableDepth = true;
+                        if (fault.Parameters.TryGetValue("disableDepth", out var dd) && dd >= 0.5)
+                            enableDepth = false;
+                    }
+                    else if (fault.FaultType.Equals("all_measurements_unavailable", StringComparison.OrdinalIgnoreCase))
+                    {
+                        sensorSource = "Config";
+                        enableGps = false;
+                        enableImu = false;
+                        enableDepth = false;
+                        enableLidar = false;
                     }
                     else if (fault.FaultType.Equals("delayed_observation_age_bias", StringComparison.OrdinalIgnoreCase))
                     {
                         observedAgeBiasMs = GetParam(fault, "observedAgeBiasMs", 2500.0);
                         maxEstimateAgeMs = GetParam(fault, "maxEstimateAgeMs", 1000.0);
-                        // Ensure SIL reserve evaluator runs so staleness rejection is actively evaluated!
                         initialBatteryWh ??= 50.0;
                     }
                     break;
@@ -194,6 +212,23 @@ public static class SilConfigBuilder
             }
         }
 
+        // HYD-RL-14: Classify exact sensor profile integrity delta vs original vehicle profile
+        var addedAux = new List<string>();
+        var removed = new List<string>();
+        if (enableGps && !origGps) addedAux.Add("sim_gps");
+        if (!enableGps && origGps) removed.Add("sim_gps");
+        if (enableImu && !origImu) addedAux.Add("sim_imu");
+        if (!enableImu && origImu) removed.Add("sim_imu");
+        if (enableDepth && !origDepth) addedAux.Add("sim_depth");
+        if (!enableDepth && origDepth) removed.Add("sim_depth");
+        if (enableLidar && !origLidar) addedAux.Add("sim_lidar");
+        if (!enableLidar && origLidar) removed.Add("sim_lidar");
+
+        var profileMode = addedAux.Count > 0
+            ? ProfileConfigurationMode.ModifiedAuxiliarySensorAdded
+            : (removed.Count > 0 ? ProfileConfigurationMode.ModifiedSensorDisabled : ProfileConfigurationMode.OriginalProfile);
+        bool profileModified = addedAux.Count > 0;
+
         string hydRustExecutable = paths.HydRustHostExePath;
         string? proxyConfigJson = null;
         string? wrapperPath = null;
@@ -213,8 +248,6 @@ public static class SilConfigBuilder
             proxyConfigJson = JsonSerializer.Serialize(proxyConfig, ResilienceJson.Pretty);
             File.WriteAllText(proxyCfgPath, proxyConfigJson, new UTF8Encoding(false));
 
-            // Create an OS-executable launcher wrapper for Runtime's ProcessStartInfo (UseShellExecute=false).
-            // Hydronom.Runtime passes --vehicle-id ... directly to Execution:HydRustHost:ExecutablePath.
             string linkProxyExe = Path.ChangeExtension(paths.LinkProxyDllPath, OperatingSystem.IsWindows() ? ".exe" : null);
             if (OperatingSystem.IsWindows() && File.Exists(linkProxyExe))
             {
@@ -223,7 +256,6 @@ public static class SilConfigBuilder
             }
             else if (OperatingSystem.IsWindows())
             {
-                // Fallback .cmd shim invoking dotnet LinkProxy.dll
                 string cmdShim = Path.Combine(isolatedWorkDir, "hydrust-link-proxy.cmd");
                 string dotnetExe = Environment.ProcessPath ?? "dotnet";
                 File.WriteAllText(cmdShim,
@@ -368,7 +400,7 @@ public static class SilConfigBuilder
                     VehicleId = profile.Identity.VehicleId,
                     Every = 1,
                     RandomSeed = scenario.Seed,
-                    EnableDefaultSimSensors = true,
+                    EnableDefaultSimSensors = enableImu || enableGps || enableDepth || enableLidar,
                     EnableImu = enableImu,
                     EnableGps = enableGps,
                     EnableDepth = enableDepth,
@@ -384,7 +416,15 @@ public static class SilConfigBuilder
 
         string json = JsonSerializer.Serialize(cfg, ResilienceJson.Pretty);
         string digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json))).ToLowerInvariant();
-        return new BuiltSilConfig(json, digest, proxyConfigJson, wrapperPath);
+        return new BuiltSilConfig(
+            ConfigJson: json,
+            ConfigDigestSha256: digest,
+            LinkProxyConfigJson: proxyConfigJson,
+            LinkProxyWrapperPath: wrapperPath,
+            ProfileConfigMode: profileMode,
+            ProfileModifiedFromOriginal: profileModified,
+            AddedAuxiliarySensors: addedAux,
+            RemovedSensors: removed);
     }
 
     private static Dictionary<string, object?> BuildProxyRule(FaultSpec fault, int tickMs)

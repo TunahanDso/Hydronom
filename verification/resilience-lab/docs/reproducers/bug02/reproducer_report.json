@@ -1,0 +1,28 @@
+{
+  "originalScenarioId": "yelkin_reduced_and_oscillating_wind",
+  "minimizedScenarioId": "yelkin_reduced_and_oscillating_wind_min",
+  "sourceCommitSha": "d0d455f06fe06b241330c11a65aa1b0b01808957",
+  "seed": 1337,
+  "signature": {
+    "classification": "FAIL",
+    "missionOutcome": "MissionAborted",
+    "primaryErrorMarker": "FAULT_IGNORED_NO_OBSERVABLE_SYSTEM_RESPONSE"
+  },
+  "failureReproducedOnOriginal": true,
+  "minimizedReproducesSameSignature": true,
+  "originalWaypointCount": 1,
+  "minimizedWaypointCount": 1,
+  "originalFaultCount": 1,
+  "minimizedFaultCount": 1,
+  "originalDurationSec": 70,
+  "minimizedDurationSec": 5,
+  "firstDivergenceTick": 1,
+  "expectedBehavior": "AllowedTerminal=[MissionCompleted,MissionTimeout], ExpectedHandling=[Recovered,SafeDegraded]",
+  "actualBehavior": "FAIL / MissionAborted / IgnoredFault: Fault was independently applied, but no system detection or measurable response was observed (possible silent ignore).",
+  "reproduceCommand": "dotnet verification/resilience-lab/Hydronom.ResilienceLab/bin/Release/net8.0/hydronom-resilience.dll reproduce minimized_reproducer.json --seed 1337",
+  "appliedReductions": [
+    "Reduced simulationDurationSec from 70,0s to 5,0s."
+  ],
+  "relevantLogsRedacted": "els=2 localArm=True state=3\r\nHydronom runtime started. Frames on None, Commands on 127.0.0.1:5060.\r\n[GEOM-AUTH] tick=0 obs=0 nearest=none clear=Infinity ahead=none aheadClear=Infinity risk=0.00 hard=False soft=False collision=False pos=(0.00,0.00,0.00) ref=(8.00,4.00,0.00) summary=GEOMETRY_EMPTY\r\n[SCHED] tick=1 modules=6 moduleTicks=5 failures=0 overruns=0 late=5\r\n[TASK] --------------------------------------------------\r\n[TASK] type   : TaskDefinition\r\n[TASK] title  : GoToPoint\r\n[TASK] mode   : GoToWaypoint\r\n[TASK] target : (8.0,4.0,0.0)\r\n[TASK] desc   : TaskDefinition { Name = GoToPoint, Target = Vec3 { X = 8, Y = 4, Z = 0, Length = 8.94427190999916 }, Kind = GoToWaypoint, Priority = Normal, Waypoints = System.Collections.Generic.List\u00601[Hydronom.Core.Domain.Vec3], HoldOnArrive = False, WaitSecondsPerPoint = 0, Loop = False, Behavior = TaskBehaviorFlags { IsStationKeeping = False, AllowsParallelExecution = False, CanGenerateSubtasks = False, RequiresStablePose = False, RequiresTargetObject = False, RequiresSensorConfirmation = False, MayPausePrimaryTask = False, IsSafetyCritical = False, IsGuardTask = False, IsFleetTask = False }, Completion = TaskCompletionCriteria { Mode = DistanceToTarget, AcceptanceRadiusM = 0.75, RequiredHoldSeconds = 0, RequiredOrbitTurns = 1, RequiredSearchCoverage01 = 1, RequiredImageQuality01 = 0.7, RequiredValidSensorFrames = 1, RequiresExternalAck = False }, Timing = TaskTimingPolicy { TimeoutSeconds = , MaxNoProgressSeconds = , MaxObstacleHoldSeconds = , StartDelaySeconds =  }, Spatial = TaskSpatialPolicy { PreferredApproachDistanceM = , MinApproachDistanceM = , MaxApproachDistanceM = , OrbitRadiusM = , OrbitDirection = Auto, OrbitSpeedLimitMps = , DesiredDepthM = , DepthToleranceM = , MaxSpeedMps = , AreaCenter = , AreaRadiusM = , AreaPolygon = System.Collections.Generic.List\u00601[Hydronom.Core.Domain.Vec3] }, SensorRequirement = TaskSensorRequirement { RequiredSensorMode = , RequiredTargetClass = , MinConfidence01 = 0.5, RequiredConsecutiveFrames = 1, AllowSimulatedSensor = True, AllowRealSensor = True }, FleetRequirement = TaskFleetRequirement { PartnerVehicleId = , Role = None, Formation = None, DesiredSeparationM = 3, CommunicationTimeoutSeconds = 5, SharedObjectiveId =  }, TargetObjectId = , TargetObjectKind = , TargetObjectRole = , CompletionAuthority = TaskManager, ExternalOwnerId = , ExternalObjectiveId = , Tags = System.Collections.Generic.Dictionary\u00602[System.String,System.String], IsExternallyCompleted = False, HasTarget = True, IsStationKeeping = False, AllowsParallelExecution = False, CanGenerateSubtasks = False, IsGuardTask = False, IsFleetTask = False }\r\n[TASK] --------------------------------------------------\r\n[LOOP] mode=ESTIMATE_UNAVAILABLE decision=Idle reason=ESTIMATED_STATE_UNAVAILABLE plan=NAVCORE_SELECTED kind=direct score=48.00 feasible=True safe=True progre\u2026 traj=TRAJECTORY points=2 progress=0.00m seg=0 lookahead=traj-1-G\u2026 lookahead=traj-1-GoToPoint@(8.0,4.0) lhHead=26.6\u00B0 lhSpeed=1.20m/s planRisk=0.00 planAge=31271661415ms task=GoToPoint (8.0,4.0,0.0) taskPhase=Active taskProg=0.0% wp=1/1 accept=0.75m queue=0 pos=(0.00,0.00) yaw=0.0\u00B0 yawRate=0.0\u00B0/s dist=8.9m dHead=26.6\u00B0 decDHead=0.0\u00B0 vFwd=0.00m/s Fx=0.00 Fy=0.00 Fz=0.00 Tz=0.00 obsAhead=False risk=0.00 avoid=center thr=0.00 rud=0.00 lim=none limited=False\r\n[STATE] Synthetic state integration aktif (karar/rota testi i\u00E7in i\u00E7 fizik y\u00FCr\u00FCt\u00FCl\u00FCyor).\r\n[ENV-PHYS] VP9A WorldModel sampling aktif (environment resolver \u002B config-backed surface/floor clamp).\r\n[RT-TEL] tick=0 executed=True samples=2 sensors=2/2 candidate=True accepted=True published=True health=Healthy reason=published\r\n[2026-01-01T00:00:00.0500000Z] pos=(0.00,0.00,0.00) rpy=(0.0,0.0,0.0) vel=(0.01,0.01,0.00) obsAhead=False cmd(thr=0.00, rud=0.00)\r\n[FORCE] Fb=(0.00,0.00,0.00) Tb=(0.00,0.00,0.00)\r\n[2026-01-01T00:00:00.1000000Z] pos=(0.00,0.00,0.00) rpy=(0.0,0.0,0.0) vel=(0.02,0.03,0.00) obsAhead=False cmd(thr=0.00, rud=0.00)\r\n[FORCE] Fb=(0.00,0.00,0.00) Tb=(0.00,0.00,0.00)\r\n",
+  "bundleDirectory": "\u003CUSERPROFILE\u003E\\Hydronom-Resilience-Lab\\verification\\resilience-lab\\docs\\reproducers\\bug02"
+}

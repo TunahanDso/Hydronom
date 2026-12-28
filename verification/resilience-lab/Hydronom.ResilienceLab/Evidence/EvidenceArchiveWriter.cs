@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Hydronom.Contracts;
 using Hydronom.Data.Archive;
+using Hydronom.ResilienceLab.Analysis;
 using Hydronom.ResilienceLab.Domain;
 
 namespace Hydronom.ResilienceLab.Evidence;
@@ -109,6 +110,10 @@ public static class EvidenceArchiveWriter
         WriteTextArtifact("recovery_events.json", JsonSerializer.Serialize(primaryRun?.RecoveryEvents ?? Array.Empty<RecoveryEventRecord>(), ResilienceJson.Pretty));
         WriteTextArtifact("fault_proofs.json", JsonSerializer.Serialize(result.FaultProofs, ResilienceJson.Pretty));
 
+        // 3b. HYD-RL-16 Studio Engineering Inspector compatible Failure Timeline
+        var timeline = FailureTimelineBuilder.Build(result);
+        WriteTextArtifact("failure_timeline.json", JsonSerializer.Serialize(timeline, ResilienceJson.Pretty));
+
         // 4. Metric summaries & terminal state
         WriteTextArtifact("metrics_summary.json", JsonSerializer.Serialize(result.Metrics, ResilienceJson.Pretty));
         var terminalState = new
@@ -119,6 +124,10 @@ public static class EvidenceArchiveWriter
             missionOutcome = result.MissionOutcome.ToString(),
             faultHandlingOutcome = result.FaultHandlingOutcome.ToString(),
             executionScope = result.ExecutionScope.ToString(),
+            profileConfigMode = result.ProfileConfigMode.ToString(),
+            profileModifiedFromOriginal = result.ProfileModifiedFromOriginal,
+            addedAuxiliarySensors = result.AddedAuxiliarySensors,
+            removedSensors = result.RemovedSensors,
             summaryReason = result.SummaryReason,
             missingContractGap = result.MissingContractGap,
             violations = result.Violations,
@@ -221,7 +230,8 @@ public static class EvidenceArchiveWriter
             sumSb.AppendLine($"{c.Sha256Hex}  {c.RelativePath}");
         WriteTextArtifact("SHA256SUMS.txt", sumSb.ToString());
 
-        // 8. Sealed manifest.json
+        // 8. Sealed manifest.json (with independent evidence states & binary hashes)
+        var independentEv = FaultCoverageMatrixBuilder.EvaluateIndependentEvidence(scenario, result);
         var unsignedManifest = new EvidenceManifestV1
         {
             SchemaId = EvidenceManifestV1.CurrentSchemaId,
@@ -233,17 +243,36 @@ public static class EvidenceArchiveWriter
             VehicleProfile = result.VehicleProfile,
             VehicleProfileDigest = primaryRun?.VehicleProfileDigest ?? "unknown",
             GitCommitSha = primaryRun?.GitCommitSha ?? "unknown",
+            RuntimeAssemblySha256 = primaryRun?.RuntimeAssemblySha256 ?? string.Empty,
+            HydRustBinarySha256 = primaryRun?.HydRustBinarySha256 ?? string.Empty,
+            RuntimeIsolationVerified = primaryRun?.RuntimeIsolationVerified ?? true,
             Seed = result.Seed,
             CreatedUtc = DateTime.UtcNow,
             ExecutionScope = result.ExecutionScope,
+            ExecutionMode = scenario.ExecutionMode,
             Classification = result.Classification,
             MissionOutcome = result.MissionOutcome,
             FaultHandlingOutcome = result.FaultHandlingOutcome,
             SummaryReason = RedactSensitiveText(result.SummaryReason),
+            RecoveryEvidenceObserved = independentEv.RecoveryEvidenceObserved,
+            RecoveryEvidenceDetail = independentEv.RecoveryEvidenceDetail,
+            SafeHandlingEvidenceObserved = independentEv.SafeHandlingEvidenceObserved,
+            SafeHandlingEvidenceDetail = independentEv.SafeHandlingEvidenceDetail,
+            InjectionEvidenceState = independentEv.InjectionEvidence,
+            DetectionEvidenceState = independentEv.DetectionEvidence,
+            ResponseEvidenceState = independentEv.ResponseEvidence,
+            SafeHandlingEvidenceState = independentEv.SafeHandlingEvidence,
+            RecoveryEvidenceState = independentEv.RecoveryEvidence,
+            MissionCompletionEvidenceState = independentEv.MissionCompletionEvidence,
+            ProfileConfigMode = result.ProfileConfigMode,
+            ProfileModifiedFromOriginal = result.ProfileModifiedFromOriginal,
+            AddedAuxiliarySensors = result.AddedAuxiliarySensors,
+            RemovedSensors = result.RemovedSensors,
             RuntimePid = primaryRun?.RuntimePid,
             HydRustPid = primaryRun?.HydRustPid,
             FaultProofs = result.FaultProofs,
             Metrics = result.Metrics,
+            ResourceMetrics = primaryRun?.ResourceMetrics,
             Artifacts = checksums,
             ManifestDigestSha256 = string.Empty
         };

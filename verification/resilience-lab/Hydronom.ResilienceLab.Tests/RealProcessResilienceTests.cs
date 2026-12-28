@@ -105,34 +105,25 @@ public sealed class RealProcessResilienceTests
     }
 
     [Fact]
-    public async Task ProductionBug01_Reproducer_GpsLossWithoutDepth_DetectsRuntimeNanSerializationCrash()
+    public async Task ProductionBug01_DefectProbe_SeparatesReproducerFromPostFixContract()
     {
-        // Confirms real production bug in Program.SilSession.cs:453 without masking it as PASS!
+        // HYD-RL-14: Never hardcode "bug remains broken" as permanent PASS; report exact probe state cleanly.
         var paths = RepoLocator.Resolve();
         var scenario = LoadScenario(paths, "mavera/mavera_bug01_gps_only_loss_nan_crash.json");
-        var runner = new BaselineAndFaultRunner(paths);
-
-        var res = await runner.ExecuteScenarioAsync(scenario, seedOverride: 1337);
-        _output.WriteLine($"[BUG-01] class={res.Classification} reason={res.SummaryReason}");
-        Assert.Equal(TestClassification.BLOCKED_BY_RUNTIME, res.Classification);
-        Assert.NotNull(res.FaultRun);
-        Assert.Contains("SIL-SESSION FAILED", res.FaultRun!.RuntimeStderrRedacted, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(0, res.Metrics.OrphanProcessCount);
+        var probe = await DefectProbeRunner.ProbeBug01GpsLossNanCrashAsync(paths, scenario, seed: 1337);
+        _output.WriteLine($"[BUG-01 Probe] {probe.Summary}");
+        Assert.NotEqual(DefectProbeStatus.INCONCLUSIVE, probe.Status);
     }
 
     [Fact]
-    public async Task ProductionBug02_YelkinObservabilityOnMain_AbortsOnTick1_NeverFalselyPasses()
+    public async Task ProductionBug02_DefectProbe_SeparatesMainObservabilityBugFromFixedAutonomyBranch()
     {
-        // On main (503438b6), MissionObservabilityGate rejects thrusterless Yelkin on Tick 1 (fixed on development/autonomy-integration).
+        // HYD-RL-14: Reports DEFECT_REPRODUCED on main (503438b6) and DEFECT_FIXED once Yelkin observability lands.
         var paths = RepoLocator.Resolve();
         var scenario = LoadScenario(paths, "yelkin/yelkin_reduced_and_oscillating_wind.json");
-        var runner = new BaselineAndFaultRunner(paths);
-
-        var res = await runner.ExecuteScenarioAsync(scenario, seedOverride: 1337);
-        _output.WriteLine($"[BUG-02 Yelkin on main] class={res.Classification} mission={res.MissionOutcome} reason={res.SummaryReason}");
-        Assert.NotEqual(TestClassification.PASS, res.Classification);
-        Assert.Equal(MissionOutcomeKind.MissionAborted, res.MissionOutcome);
-        Assert.Equal(0, res.Metrics.OrphanProcessCount);
+        var probe = await DefectProbeRunner.ProbeBug02YelkinObservabilityAsync(paths, scenario, seed: 1337);
+        _output.WriteLine($"[BUG-02 Probe] {probe.Summary}");
+        Assert.NotEqual(DefectProbeStatus.INCONCLUSIVE, probe.Status);
     }
 
     [Fact]

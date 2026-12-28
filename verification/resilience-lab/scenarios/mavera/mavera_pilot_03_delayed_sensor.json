@@ -1,10 +1,10 @@
 {
   "scenarioId": "mavera_pilot_03_delayed_sensor",
   "schemaVersion": "1.0.0",
-  "title": "Mavera USV Pilot 03 - Delayed/Stale Observation Evidence Rejection",
-  "description": "Injects stale observation age bias exceeding MaxEstimateAgeMs into Runtime SIL reserve evaluation and verifies PredictiveDecisionIntegrator abstains from stale live emission.",
+  "title": "Mavera USV Pilot 03 - Delayed/Stale Observation Evidence Rejection (Direct Host Explanation Proof)",
+  "description": "Injects stale observation age bias exceeding MaxEstimateAgeMs via RuntimeAutonomyHost + real external hydrust-host, capturing exact PredictiveDecisionIntegrator.DecisionExplanation ('Stale observation age') and proving causal energy-reserve impact.",
   "category": "pilot_delayed_sensor",
-  "executionMode": "sil_session",
+  "executionMode": "runtime_host_hydrust",
   "vehicleFamily": "Mavera",
   "vehicleProfile": "hydronom_usv_mavera_2026",
   "seed": 1337,

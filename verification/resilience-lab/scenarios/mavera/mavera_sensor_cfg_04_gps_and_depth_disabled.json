@@ -1,0 +1,41 @@
+{
+  "scenarioId": "mavera_sensor_cfg_04_gps_and_depth_disabled",
+  "schemaVersion": "1.0.0",
+  "title": "HYD-RL-14 Mavera Sensor Matrix 04 - GPS and Depth Both Disabled",
+  "description": "Explicitly disables both GPS and Depth on Mavera via RuntimeAutonomyHost + real hydrust-host, confirming IMU-only confidence (<0.45) rejects state updates and produces strictly 0.0 N wrench.",
+  "category": "sensor_config_integrity",
+  "executionMode": "runtime_host_hydrust",
+  "vehicleFamily": "Mavera",
+  "vehicleProfile": "hydronom_usv_mavera_2026",
+  "seed": 1337,
+  "simulationDurationSec": 5.0,
+  "tickMs": 50,
+  "mission": {
+    "taskName": "GoToPoint",
+    "longMission": true,
+    "waypoints": [{ "x": 8.0, "y": 0.0, "z": 0.0 }],
+    "arrivalRadiusM": 1.5,
+    "adtMode": "PredictiveAdvisory",
+    "requireHydRustHost": true,
+    "localVirtualArm": true
+  },
+  "faults": [
+    {
+      "faultId": "gps_and_depth_off",
+      "domain": "sensor_gps",
+      "faultType": "static_loss",
+      "targetComponent": "usv_gnss",
+      "start": { "triggerKind": "TickIndex", "tickIndex": 0 },
+      "parameters": {
+        "disableDepth": 1.0
+      }
+    }
+  ],
+  "expectedBehavior": {
+    "allowedTerminalStatuses": ["MissionTimeout", "MissionAborted"],
+    "expectedFaultHandling": ["SafeFailClosed"],
+    "requireFailClosedZeroWrench": true
+  },
+  "requiredCapabilities": ["runtime_host_hydrust", "hydrust_host"],
+  "tags": ["mavera", "hyd_rl_14", "gps_depth_disabled"]
+}

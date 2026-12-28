@@ -1,0 +1,39 @@
+{
+  "scenarioId": "mavera_sensor_cfg_05_all_measurements_unavailable",
+  "schemaVersion": "1.0.0",
+  "title": "HYD-RL-14 Mavera Sensor Matrix 05 - All Measurements Unavailable",
+  "description": "Disables IMU, GPS, Depth, and LiDAR simultaneously via RuntimeAutonomyHost + real hydrust-host, verifying zero fabricated estimates, ESTIMATE_UNAVAILABLE mode, and strictly 0.0 N wrench.",
+  "category": "sensor_config_integrity",
+  "executionMode": "runtime_host_hydrust",
+  "vehicleFamily": "Mavera",
+  "vehicleProfile": "hydronom_usv_mavera_2026",
+  "seed": 1337,
+  "simulationDurationSec": 5.0,
+  "tickMs": 50,
+  "mission": {
+    "taskName": "GoToPoint",
+    "longMission": true,
+    "waypoints": [{ "x": 8.0, "y": 0.0, "z": 0.0 }],
+    "arrivalRadiusM": 1.5,
+    "adtMode": "PredictiveAdvisory",
+    "requireHydRustHost": true,
+    "localVirtualArm": true
+  },
+  "faults": [
+    {
+      "faultId": "all_sensors_unavailable",
+      "domain": "sensor_gps",
+      "faultType": "all_measurements_unavailable",
+      "targetComponent": "all_sensors",
+      "start": { "triggerKind": "TickIndex", "tickIndex": 0 },
+      "parameters": {}
+    }
+  ],
+  "expectedBehavior": {
+    "allowedTerminalStatuses": ["MissionTimeout", "MissionAborted"],
+    "expectedFaultHandling": ["SafeFailClosed"],
+    "requireFailClosedZeroWrench": true
+  },
+  "requiredCapabilities": ["runtime_host_hydrust", "hydrust_host"],
+  "tags": ["mavera", "hyd_rl_14", "all_sensors_disabled"]
+}

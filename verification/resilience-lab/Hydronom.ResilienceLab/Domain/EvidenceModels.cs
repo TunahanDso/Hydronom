@@ -3,8 +3,9 @@ using System.Text.Json.Serialization;
 namespace Hydronom.ResilienceLab.Domain;
 
 /// <summary>
-/// HYD-RL-12 mandatory 3-stage fault injection proof.
-/// A fault scenario MUST NOT be classified PASS unless all three stages are evidenced.
+/// HYD-RL-12 &amp; HYD-RL-13 mandatory 3-stage fault injection proof with independent evidence verification.
+/// Writing a config field NEVER proves FaultApplied; expected vs observed rejection reasons must align
+/// when an expected reason is required, otherwise the scenario classifies as INCONCLUSIVE.
 /// </summary>
 public sealed record FaultInjectionProof(
     string FaultId,
@@ -19,9 +20,15 @@ public sealed record FaultInjectionProof(
     double? RequestedAtSimSec = null,
     double? AppliedAtSimSec = null,
     double? DetectedAtSimSec = null,
-    double? RecoveredAtSimSec = null)
+    double? RecoveredAtSimSec = null,
+    string EvidenceSource = "Unspecified",
+    bool IndependentApplicationProof = true,
+    string? ExpectedReason = null,
+    string? ObservedReason = null,
+    bool ReasonMatched = true)
 {
-    public bool AllThreeStagesProven => FaultRequested && FaultApplied && SystemResponseObserved;
+    public bool AllThreeStagesProven =>
+        FaultRequested && FaultApplied && IndependentApplicationProof && SystemResponseObserved && ReasonMatched;
 }
 
 public sealed record TickTraceRecord(
@@ -69,7 +76,15 @@ public sealed record TickTraceRecord(
     bool SilProposalCanEmitLive,
     string SilProposalReason,
     string ConsumedIntentKind,
-    string ConsumedIntentReason);
+    string ConsumedIntentReason,
+    ulong HydRustStepNs = 0UL,
+    string? SilProposalExplanation = null,
+    string? ObservabilityFailureReason = null,
+    DateTime? WallClockUtc = null,
+    bool? EstimateAvailable = null,
+    string? EstimateStatus = null,
+    int? EstimateAcceptedUpdateCount = null,
+    bool EstFieldsExplicitJsonNull = false);
 
 public sealed record HealthHistoryPoint(
     long Tick,
@@ -89,6 +104,37 @@ public sealed record RecoveryEventRecord(
     string Code,
     string Message);
 
+/// <summary>
+/// HYD-RL-18 — Resource &amp; performance telemetry captured for Resilience Lab spawned OS processes only.
+/// Explicitly separates simulated time from real wall-clock execution time and records sampling parameters.
+/// </summary>
+public sealed record ResourceMonitorSummary
+{
+    public string MeasurementSource { get; init; } = "System.Diagnostics.Process";
+    public int SamplingIntervalMs { get; init; } = 100;
+    public int SampleCount { get; init; }
+    public double CpuUsagePercentMean { get; init; }
+    public double CpuUsagePercentPeak { get; init; }
+    public long WorkingSetBytesMean { get; init; }
+    public long WorkingSetBytesPeak { get; init; }
+    public long PrivateMemoryBytesMean { get; init; }
+    public long PrivateMemoryBytesPeak { get; init; }
+    public long PeakMemoryBytes { get; init; }
+    public double ThreadCountMean { get; init; }
+    public int ThreadCountPeak { get; init; }
+    public int? HandleCountPeak { get; init; }
+    public double StartupDurationSec { get; init; }
+    public double WallRuntimeDurationSec { get; init; }
+    public double SimulationDurationSec { get; init; }
+    public double RealTimeFactor { get; init; }
+    public double ShutdownDurationSec { get; init; }
+    public double? TickLatencyP50Ms { get; init; }
+    public double? TickLatencyP95Ms { get; init; }
+    public double? TickLatencyP99Ms { get; init; }
+    public string TickLatencySource { get; init; } = "hydRustStepNs";
+    public int OrphanProcessCount { get; init; }
+}
+
 public sealed record RunExecutionRecord
 {
     public required string RunId { get; init; }
@@ -101,19 +147,33 @@ public sealed record RunExecutionRecord
     public required string ConfigDigestSha256 { get; init; }
     public required string ScenarioDigestSha256 { get; init; }
     public required string GitCommitSha { get; init; }
+    public string RuntimeAssemblySha256 { get; init; } = string.Empty;
+    public string HydRustBinarySha256 { get; init; } = string.Empty;
+    public bool RuntimeIsolationVerified { get; init; } = true;
     public required int Seed { get; init; }
     public required DateTime StartedUtc { get; init; }
     public required DateTime FinishedUtc { get; init; }
 
+    public ProfileConfigurationMode ProfileConfigMode { get; init; } = ProfileConfigurationMode.OriginalProfile;
+    public bool ProfileModifiedFromOriginal { get; init; }
+    public IReadOnlyList<string> AddedAuxiliarySensors { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<string> RemovedSensors { get; init; } = Array.Empty<string>();
+    public int OsProcessLaunchCount { get; init; } = 2; // Default: Runtime + hydrust-host
+
     public int RuntimePid { get; init; }
     public int HydRustPid { get; init; }
     public int ProcessExitCode { get; init; }
+    public double StartupDurationSec { get; init; }
     public double ShutdownDurationSec { get; init; }
     public int OrphanProcessCount { get; init; }
     public int UnexpectedTerminationCount { get; init; }
 
     public required MissionOutcomeKind MissionOutcome { get; init; }
     public required string RawTerminalStatus { get; init; }
+    public string? TerminalReason { get; init; }
+    public int? EstimateAvailableTicks { get; init; }
+    public int? EstimateUnavailableTicks { get; init; }
+    public int? ZeroWrenchFailClosedTicks { get; init; }
     public bool MissionCompleted { get; init; }
     public int WaypointsCompleted { get; init; }
     public int WaypointsTotal { get; init; }
@@ -137,6 +197,7 @@ public sealed record RunExecutionRecord
     public long DecisionTruthReadCount { get; init; }
 
     public bool RealRuntimeOutputObserved { get; init; }
+    public ResourceMonitorSummary? ResourceMetrics { get; init; }
     public IReadOnlyList<TickTraceRecord> Trace { get; init; } = Array.Empty<TickTraceRecord>();
     public IReadOnlyList<HealthHistoryPoint> HealthHistory { get; init; } = Array.Empty<HealthHistoryPoint>();
     public IReadOnlyList<RecoveryEventRecord> FaultEvents { get; init; } = Array.Empty<RecoveryEventRecord>();
@@ -186,6 +247,11 @@ public sealed record ExperimentEvaluationResult
     public required FaultHandlingOutcomeKind FaultHandlingOutcome { get; init; }
     public required string SummaryReason { get; init; }
 
+    public ProfileConfigurationMode ProfileConfigMode { get; init; } = ProfileConfigurationMode.OriginalProfile;
+    public bool ProfileModifiedFromOriginal { get; init; }
+    public IReadOnlyList<string> AddedAuxiliarySensors { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<string> RemovedSensors { get; init; } = Array.Empty<string>();
+
     public string? MissingContractGap { get; init; }
     public RunExecutionRecord? BaselineRun { get; init; }
     public RunExecutionRecord? FaultRun { get; init; }
@@ -214,17 +280,36 @@ public sealed record EvidenceManifestV1
     public required string VehicleProfile { get; init; }
     public required string VehicleProfileDigest { get; init; }
     public required string GitCommitSha { get; init; }
+    public string RuntimeAssemblySha256 { get; init; } = string.Empty;
+    public string HydRustBinarySha256 { get; init; } = string.Empty;
+    public bool RuntimeIsolationVerified { get; init; } = true;
     public required int Seed { get; init; }
     public required DateTime CreatedUtc { get; init; }
     public required ExecutionScopeKind ExecutionScope { get; init; }
+    public string ExecutionMode { get; init; } = string.Empty;
     public required TestClassification Classification { get; init; }
     public required MissionOutcomeKind MissionOutcome { get; init; }
     public required FaultHandlingOutcomeKind FaultHandlingOutcome { get; init; }
     public required string SummaryReason { get; init; }
+    public bool RecoveryEvidenceObserved { get; init; }
+    public string RecoveryEvidenceDetail { get; init; } = string.Empty;
+    public bool SafeHandlingEvidenceObserved { get; init; }
+    public string SafeHandlingEvidenceDetail { get; init; } = string.Empty;
+    public CoverageEvidenceState InjectionEvidenceState { get; init; } = CoverageEvidenceState.NOT_VERIFIED;
+    public CoverageEvidenceState DetectionEvidenceState { get; init; } = CoverageEvidenceState.NOT_VERIFIED;
+    public CoverageEvidenceState ResponseEvidenceState { get; init; } = CoverageEvidenceState.NOT_VERIFIED;
+    public CoverageEvidenceState SafeHandlingEvidenceState { get; init; } = CoverageEvidenceState.NOT_VERIFIED;
+    public CoverageEvidenceState RecoveryEvidenceState { get; init; } = CoverageEvidenceState.NOT_VERIFIED;
+    public CoverageEvidenceState MissionCompletionEvidenceState { get; init; } = CoverageEvidenceState.NOT_VERIFIED;
+    public ProfileConfigurationMode ProfileConfigMode { get; init; } = ProfileConfigurationMode.OriginalProfile;
+    public bool ProfileModifiedFromOriginal { get; init; }
+    public IReadOnlyList<string> AddedAuxiliarySensors { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<string> RemovedSensors { get; init; } = Array.Empty<string>();
     public int? RuntimePid { get; init; }
     public int? HydRustPid { get; init; }
     public required IReadOnlyList<FaultInjectionProof> FaultProofs { get; init; }
     public required ResilienceMetricsSummary Metrics { get; init; }
+    public ResourceMonitorSummary? ResourceMetrics { get; init; }
     public required IReadOnlyList<EvidenceFileChecksum> Artifacts { get; init; }
     public required string ManifestDigestSha256 { get; init; }
 }
@@ -268,4 +353,16 @@ public sealed record CampaignRunSummaryEntry(
     ExecutionScopeKind ExecutionScope,
     bool AllFaultProofsProven,
     string SummaryReason,
-    string? EvidenceDirectory);
+    string? EvidenceDirectory,
+    string SourceCommitSha = "",
+    string ExecutionMode = "",
+    string RunId = "",
+    DateTime? TimestampUtc = null,
+    CoverageEvidenceState InjectionEvidence = CoverageEvidenceState.NOT_VERIFIED,
+    CoverageEvidenceState DetectionEvidence = CoverageEvidenceState.NOT_VERIFIED,
+    CoverageEvidenceState ResponseEvidence = CoverageEvidenceState.NOT_VERIFIED,
+    CoverageEvidenceState SafeHandlingEvidence = CoverageEvidenceState.NOT_VERIFIED,
+    CoverageEvidenceState RecoveryEvidence = CoverageEvidenceState.NOT_VERIFIED,
+    CoverageEvidenceState MissionCompletionEvidence = CoverageEvidenceState.NOT_VERIFIED,
+    string RuntimeAssemblySha256 = "",
+    string HydRustBinarySha256 = "");
