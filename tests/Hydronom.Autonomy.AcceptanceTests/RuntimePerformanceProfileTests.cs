@@ -794,15 +794,8 @@ public sealed class RuntimePerformanceProfileTests
             Encoding.UTF8);
     }
 
-    private static string ResolveHydRustHostBinary(string repoRoot)
-    {
-        string exeName = OperatingSystem.IsWindows() ? "hydrust-host.exe" : "hydrust-host";
-        string release = Path.Combine(repoRoot, "hydrust", "target", "release", exeName);
-        if (File.Exists(release)) return release;
-        string debug = Path.Combine(repoRoot, "hydrust", "target", "debug", exeName);
-        if (File.Exists(debug)) return debug;
-        throw new FileNotFoundException($"hydrust-host binary not found under {Path.Combine(repoRoot, "hydrust", "target")}.");
-    }
+    private static string ResolveHydRustHostBinary(string repoRoot) =>
+        HydRustHostBinaryResolver.ResolveOrBuild(repoRoot);
 
     private static string? TryLocateCompiledVizLibrary(string repoRoot)
     {

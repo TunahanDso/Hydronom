@@ -24,6 +24,8 @@ jobs:
         run: ./scripts/check-repository.ps1
       - name: Build complete solution
         run: dotnet build Hydronom.sln -c Release -warnaserror
+      - name: Build hydrust-host binary (Release)
+        run: cargo build --manifest-path hydrust/Cargo.toml -p hydrust-host --release --locked
       - name: Run xUnit architecture and core tests
         run: dotnet test Hydronom.sln -c Release --no-build --verbosity normal
       - name: Runtime execution mode rejection (real process)

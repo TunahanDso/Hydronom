@@ -41,6 +41,7 @@ partial class Program
             bool aerialGravity =
                 profile.Simulation.Medium == Hydronom.Core.Simulation.Environment.SimMediumKind.Air &&
                 ReadBool(_config, "Simulation:EnableAerialFlightPhysics", true);
+            double profileMaxPosHeaveN = PlatformCapabilityEvaluator.EvaluateStatic(profile).MaxPositiveHeaveN;
 
             bool enabled = ReadBool(_config, "ActiveDigitalTwin:AdaptiveControlFromActiveTwin", false);
             if (!enabled || _digitalTwinSession?.Mode != TwinModeV1.PredictiveAdvisory)
@@ -49,7 +50,8 @@ partial class Program
                 return aerialGravity
                     ? ControlDynamicsAdaptation.Disabled with
                     {
-                        HoverGravityTrimN = AerialFlightPhysics.ComputeHoverThrustN(profile.Physical.Mass.MassKg)
+                        HoverGravityTrimN = AerialFlightPhysics.ComputeHoverThrustN(profile.Physical.Mass.MassKg),
+                        MaxPositiveHeaveN = profileMaxPosHeaveN
                     }
                     : ControlDynamicsAdaptation.Disabled;
             }
@@ -69,7 +71,8 @@ partial class Program
                 AngularLinearDragZ: model.AngularLinearDragBody.Z,
                 AngularQuadraticDragZ: model.AngularQuadraticDragBody.Z,
                 RudderYawEffectivenessScale: model.RudderYawEffectivenessScale,
-                HoverGravityTrimN: aerialGravity ? AerialFlightPhysics.ComputeHoverThrustN(model.MassKg) : 0.0);
+                HoverGravityTrimN: aerialGravity ? AerialFlightPhysics.ComputeHoverThrustN(model.MassKg) : 0.0,
+                MaxPositiveHeaveN: aerialGravity ? profileMaxPosHeaveN : 0.0);
         }
 
         private TwinDynamicsOverride ResolveActiveTwinDynamicsModel(VehicleProfile profile)

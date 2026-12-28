@@ -83,15 +83,8 @@ public sealed class LongMissionAdaptivePerformanceTests
         throw new DirectoryNotFoundException("Hydronom.sln not found.");
     }
 
-    private static string ResolveHydRustHostBinary(string repoRoot)
-    {
-        string exeName = OperatingSystem.IsWindows() ? "hydrust-host.exe" : "hydrust-host";
-        string release = Path.Combine(repoRoot, "hydrust", "target", "release", exeName);
-        if (File.Exists(release)) return release;
-        string debug = Path.Combine(repoRoot, "hydrust", "target", "debug", exeName);
-        if (File.Exists(debug)) return debug;
-        throw new FileNotFoundException($"hydrust-host binary not found under {Path.Combine(repoRoot, "hydrust", "target")}.");
-    }
+    private static string ResolveHydRustHostBinary(string repoRoot) =>
+        HydRustHostBinaryResolver.ResolveOrBuild(repoRoot);
 
     private static TwinDynamicsOverride BuildTwinOverride(VehicleProfile profile, DynamicsModelParameters model, string armName)
     {

@@ -41,33 +41,8 @@ public sealed class AutonomousCommissioningAc08To14Tests
         throw new DirectoryNotFoundException("Could not locate Hydronom.sln.");
     }
 
-    private static string ResolveHydRustHostBinary(string repoRoot)
-    {
-        string exe = OperatingSystem.IsWindows() ? "hydrust-host.exe" : "hydrust-host";
-        string rel = Path.Combine(repoRoot, "hydrust", "target", "release", exe);
-        if (File.Exists(rel)) return rel;
-        string dbg = Path.Combine(repoRoot, "hydrust", "target", "debug", exe);
-        if (File.Exists(dbg)) return dbg;
-
-        var psi = new ProcessStartInfo("cargo")
-        {
-            WorkingDirectory = repoRoot,
-            UseShellExecute = false,
-            RedirectStandardError = true,
-            CreateNoWindow = true
-        };
-        psi.ArgumentList.Add("build");
-        psi.ArgumentList.Add("--manifest-path");
-        psi.ArgumentList.Add(Path.Combine("hydrust", "Cargo.toml"));
-        psi.ArgumentList.Add("-p");
-        psi.ArgumentList.Add("hydrust-host");
-        psi.ArgumentList.Add("--locked");
-        using var p = Process.Start(psi)!;
-        string err = p.StandardError.ReadToEnd();
-        p.WaitForExit(120_000);
-        Assert.True(p.ExitCode == 0, $"cargo build hydrust-host failed: {err}");
-        return dbg;
-    }
+    private static string ResolveHydRustHostBinary(string repoRoot) =>
+        HydRustHostBinaryResolver.ResolveOrBuild(repoRoot);
 
     [Fact]
     public void HydAc08_PassiveCalibration_RejectsMovingWindowAndClockJump_AndFlagsUnobservableHeading()

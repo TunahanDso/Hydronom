@@ -111,14 +111,27 @@ public sealed class AutonomyPackage03StagedCampaignTests
         throw new DirectoryNotFoundException("Could not locate Hydronom.sln.");
     }
 
-    private static string ResolveHydRustHostBinary(string repoRoot)
+    private static string ResolveHydRustHostBinary(string repoRoot) =>
+        HydRustHostBinaryResolver.ResolveOrBuild(repoRoot);
+
+    private static bool IsGitWorkingTreeDirty(string repoRoot)
     {
-        string ext = OperatingSystem.IsWindows() ? ".exe" : string.Empty;
-        string rel = Path.Combine(repoRoot, "hydrust", "target", "release", $"hydrust-host{ext}");
-        if (File.Exists(rel)) return rel;
-        string dbg = Path.Combine(repoRoot, "hydrust", "target", "debug", $"hydrust-host{ext}");
-        if (File.Exists(dbg)) return dbg;
-        throw new FileNotFoundException($"hydrust-host binary not found under '{Path.Combine(repoRoot, "hydrust", "target")}'.");
+        try
+        {
+            var psi = new ProcessStartInfo("git", "status --porcelain")
+            {
+                WorkingDirectory = repoRoot,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+            using var p = Process.Start(psi)!;
+            string stdout = p.StandardOutput.ReadToEnd();
+            p.WaitForExit(3000);
+            return !string.IsNullOrWhiteSpace(stdout);
+        }
+        catch { return true; }
     }
 
     private static string ResolveGitCommitSha(string repoRoot)
@@ -609,7 +622,7 @@ public sealed class AutonomyPackage03StagedCampaignTests
             new FamilyScenarioSpec(
                 FamilyName: "Yelkin_Sailboat", ProfileId: "hydronom_sailboat_yelkin_2026", ScenarioId: "yelkin_variable_wind_reaching_course",
                 TaskName: "GoToPoint",
-                Waypoints: new[] { new Wp(8.0, -2.5, 0.0), new Wp(15.0, -8.5, 0.0), new Wp(22.0, -10.5, 0.0) },
+                Waypoints: new[] { new Wp(8.0, -2.5, 0.0), new Wp(15.0, -8.5, 0.0), new Wp(22.0, -12.0, 0.0) },
                 MaxSimSeconds: 70.0, ArrivalRadiusM: 2.0, VerticalArrivalRadiusM: 0.75, StationHoldSeconds: 0.0,
                 PreRegMaxXteM: 1.60, InitialBatteryWh: 50.0,
                 CurrentEastMps: 0.0, CurrentNorthMps: 0.0, CurrentOscAmpMps: 0.0,
@@ -623,9 +636,14 @@ public sealed class AutonomyPackage03StagedCampaignTests
 
         var identifier = new DynamicsSystemIdentifier();
         var allRuns = new List<IntelligenceLabTelemetryExporter.IntelligenceLabRunRecordV1>();
+        var fullRawTicks = new List<IntelligenceLabTelemetryExporter.RawTickArchiveRowV1>();
+        var profileDigestsByFamily = new Dictionary<string, string>(StringComparer.Ordinal);
         var sessions = new List<IntelligenceLabTelemetryExporter.TrainingSessionRecordV1>();
         var modelArtifacts = new List<IntelligenceLabTelemetryExporter.LearningModelArtifactV1>();
         string[] adtModes = { "Disabled", "Shadow", "PredictiveAdvisory" };
+        bool isDirtyTree = IsGitWorkingTreeDirty(repoRoot);
+        string runtimeDllSha256 = HydRustHostBinaryResolver.ComputeFileSha256Hex(runtimeDll);
+        string hydRustBinSha256 = HydRustHostBinaryResolver.ComputeFileSha256Hex(hydRustExe);
         var swTotal = Stopwatch.StartNew();
 
         foreach (var spec in specs)
@@ -633,6 +651,7 @@ public sealed class AutonomyPackage03StagedCampaignTests
             var profile = profiles[spec.ProfileId];
             string profileDigest = IntelligenceLabTelemetryExporter.ComputeCanonicalSha256Hex(
                 $"{profile.Identity.ProfileId}|{profile.Identity.VehicleId}|{profile.Physical.Mass.MassKg:F4}|{profile.Actuation.Thrusters.Count}");
+            profileDigestsByFamily[spec.FamilyName] = profileDigest;
             string scenarioDigest = IntelligenceLabTelemetryExporter.ComputeCanonicalSha256Hex(
                 JsonSerializer.Serialize(new { spec.ScenarioId, spec.TaskName, spec.Waypoints, spec.MaxSimSeconds, spec.CurrentEastMps, spec.CurrentNorthMps, spec.WindNorthMps, spec.SlipFactor }));
             bool hasMotors = profile.Actuation.HasAnyActiveThruster;
@@ -798,18 +817,41 @@ public sealed class AutonomyPackage03StagedCampaignTests
                         bool accepted = failReasons.Count == 0;
                         string acceptReason = accepted ? "PASSED_PREREGISTERED_CRITERIA" : string.Join("|", failReasons);
 
-                        // Sub-sample decision-chain records (every 10th tick + first/last) for compact P1 causal trace
+                        // Record EVERY single raw tick into the verifiable full-resolution gzipped audit archive,
+                        // plus sub-sampled (1-in-10 + first/last) P1 decision-chain samples inside telemetry_runs_v1.json.
                         string runId = $"{experimentId}_{spec.FamilyName}_s{seed}_{armName}_{mode}";
                         var samples = new List<IntelligenceLabTelemetryExporter.IntelligenceLabSampleV1>();
                         for (int idx = 0; idx < res.Ticks.Count; idx++)
                         {
-                            if (idx != 0 && idx != res.Ticks.Count - 1 && idx % 10 != 0) continue;
                             var t = res.Ticks[idx];
+                            string corrId = $"{spec.FamilyName}_s{seed}_tick{t.Tick}";
+                            fullRawTicks.Add(new IntelligenceLabTelemetryExporter.RawTickArchiveRowV1(
+                                run_id: runId,
+                                tick: t.Tick,
+                                simTimeSec: t.SimTimeSec,
+                                correlationId: corrId,
+                                runtimePid: rtPid,
+                                hydRustPid: hrPid,
+                                controlMode: t.ControlMode,
+                                consumedIntentKind: t.ConsumedIntentKind,
+                                consumedIntentReason: t.ConsumedIntentReason,
+                                desiredFx: t.DesiredFx, desiredFy: t.DesiredFy, desiredFz: t.DesiredFz, desiredTz: t.DesiredTz,
+                                achievedFx: t.AchievedFx, achievedFy: t.AchievedFy, achievedFz: t.AchievedFz, achievedTz: t.AchievedTz,
+                                posX: t.PosX, posY: t.PosY, posZ: t.PosZ,
+                                estX: double.IsFinite(t.EstX) ? t.EstX : null,
+                                estY: double.IsFinite(t.EstY) ? t.EstY : null,
+                                estZ: double.IsFinite(t.EstZ) ? t.EstZ : null,
+                                yawDeg: t.YawDeg,
+                                estYawDeg: double.IsFinite(t.EstYawDeg) ? t.EstYawDeg : null,
+                                energyStepWh: t.EnergyStepWh,
+                                activeTwinModelHash: t.ActiveTwinModelHash));
+
+                            if (idx != 0 && idx != res.Ticks.Count - 1 && idx % 10 != 0) continue;
                             var next = idx + 1 < res.Ticks.Count ? res.Ticks[idx + 1] : t;
                             samples.Add(new IntelligenceLabTelemetryExporter.IntelligenceLabSampleV1(
                                 tick: t.Tick,
                                 simTimeSec: t.SimTimeSec,
-                                correlationId: $"{spec.FamilyName}_s{seed}_tick{t.Tick}",
+                                correlationId: corrId,
                                 motionExpected: !string.Equals(t.ConsumedIntentKind, "HoldPosition", StringComparison.Ordinal) &&
                                                 !string.Equals(t.ConsumedIntentKind, "None", StringComparison.Ordinal),
                                 estX: double.IsFinite(t.EstX) ? t.EstX : null,
@@ -929,8 +971,17 @@ public sealed class AutonomyPackage03StagedCampaignTests
                 seedCount,
                 seeds,
                 elapsedWallSeconds = swTotal.Elapsed.TotalSeconds,
-                gitCommitSha = gitSha
-            });
+                gitCommitSha = gitSha,
+                isDirtyWorkingTree = isDirtyTree
+            },
+            reproducibility: new IntelligenceLabTelemetryExporter.ReproducibilityProvenanceV1(
+                gitCommitSha: gitSha,
+                isDirtyWorkingTree: isDirtyTree,
+                runtimeDllSha256: runtimeDllSha256,
+                hydRustBinarySha256: hydRustBinSha256,
+                profileDigestsByFamily: profileDigestsByFamily,
+                seeds: seeds),
+            fullRawTicks: fullRawTicks);
 
         _output.WriteLine($"[CAMPAIGN {stageLabel}] totalRuns={allRuns.Count} completed={allRuns.Count(r => r.missionCompleted)} accepted={allRuns.Count(r => r.acceptancePassed)} wall={swTotal.Elapsed.TotalSeconds:F1}s output={outputDir}");
         foreach (var g in allRuns.GroupBy(r => (r.family, r.adt_mode, r.learning_arm)))

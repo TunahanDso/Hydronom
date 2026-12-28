@@ -89,6 +89,9 @@ namespace Hydronom.Core.Modules.Control
 
             var capability = CapabilityProfile.Sanitized();
 
+            if (intent.Kind is ControlIntentKind.Idle or ControlIntentKind.EmergencyStop or ControlIntentKind.Manual)
+                _depthIntegralN = 0.0;
+
             var output = intent.Kind switch
             {
                 ControlIntentKind.Idle => ControlOutput.Zero,
@@ -145,7 +148,9 @@ namespace Hydronom.Core.Modules.Control
         private DecisionCommand ClampCommand(DecisionCommand command)
         {
             double maxPosFz = double.IsFinite(DynamicsModel.HoverGravityTrimN) && DynamicsModel.HoverGravityTrimN > 0.0
-                ? Math.Min(400.0, DynamicsModel.HoverGravityTrimN + MaxFzN)
+                ? (DynamicsModel.MaxPositiveHeaveN > 1.0
+                    ? Math.Min(DynamicsModel.MaxPositiveHeaveN * 0.94, DynamicsModel.HoverGravityTrimN + MaxFzN + MaxDepthIntegralN)
+                    : Math.Min(400.0, DynamicsModel.HoverGravityTrimN + MaxFzN + MaxDepthIntegralN))
                 : MaxFzN;
             return new DecisionCommand(
                 fx: Math.Clamp(Safe(command.Fx), -MaxFxN, MaxFxN),

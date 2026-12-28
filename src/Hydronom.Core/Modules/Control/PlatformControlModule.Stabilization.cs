@@ -12,6 +12,10 @@ namespace Hydronom.Core.Modules.Control
             double Ty
         );
 
+        private double _depthIntegralN;
+        private const double DepthIntegralKiNPerMSec = 12.0;
+        private const double MaxDepthIntegralN = 45.0;
+
         private SecondaryControlAxes StabilizeSecondaryAxes(
             ControlIntent intent,
             VehicleState state,
@@ -33,8 +37,12 @@ namespace Hydronom.Core.Modules.Control
 
             var fz = 0.0;
             bool hasHoverTrim = double.IsFinite(DynamicsModel.HoverGravityTrimN) && DynamicsModel.HoverGravityTrimN > 0.0;
+            // Reserve 6% collective rotor headroom when profile heave ceiling is known so collective lift
+            // never saturates pitch/roll attitude stabilization on multirotors/VTOLs.
             double maxPosFz = hasHoverTrim
-                ? Math.Min(400.0, DynamicsModel.HoverGravityTrimN + MaxFzN)
+                ? (DynamicsModel.MaxPositiveHeaveN > 1.0
+                    ? Math.Min(DynamicsModel.MaxPositiveHeaveN * 0.94, DynamicsModel.HoverGravityTrimN + MaxFzN + MaxDepthIntegralN)
+                    : Math.Min(400.0, DynamicsModel.HoverGravityTrimN + MaxFzN + MaxDepthIntegralN))
                 : MaxFzN;
 
             if (intent.HoldDepth)
@@ -48,9 +56,47 @@ namespace Hydronom.Core.Modules.Control
                     : 0.0;
                 double hoverTrim = hasHoverTrim ? dyn.HoverGravityTrimN : 0.0;
 
-                fz = hoverTrim +
+                // Standard aerospace bounded anti-windup altitude integral trim for aerial lift vehicles:
+                // allows nominal Disabled/Shadow/Fixed flight controllers to trim unknown payload weight
+                // perturbations without relying on ADT, while Active learned mass starts near-trimmed at tick 0.
+                double integralTrim = 0.0;
+                if (hasHoverTrim)
+                {
+                    if (intent.DesiredDepthMeters <= 0.05 && state.Position.Z <= 0.10)
+                    {
+                        _depthIntegralN *= 0.85;
+                    }
+                    else if (depthError * _depthIntegralN < -0.5)
+                    {
+                        // Fast anti-windup discharge when commanded vertical direction reverses (e.g. climb -> descent)
+                        _depthIntegralN = Math.Clamp(
+                            _depthIntegralN + depthError * DepthIntegralKiNPerMSec * 1.5 * dt,
+                            -MaxDepthIntegralN,
+                            MaxDepthIntegralN);
+                    }
+                    else if (Math.Abs(verticalVelocity) < 0.25 && Math.Abs(depthError) > 0.10)
+                    {
+                        // Conditional anti-windup: integrate only genuine steady-state gravity sag (|vz| < 0.25 m/s),
+                        // never winding up during active climb/descent motion.
+                        _depthIntegralN = Math.Clamp(
+                            _depthIntegralN + depthError * DepthIntegralKiNPerMSec * dt,
+                            -MaxDepthIntegralN,
+                            MaxDepthIntegralN);
+                    }
+                    integralTrim = _depthIntegralN;
+                }
+                else
+                {
+                    _depthIntegralN = 0.0;
+                }
+
+                fz = hoverTrim + integralTrim +
                     (depthError * DepthKp - verticalVelocity * DepthKd) *
                     MaxFzN * massScale + heaveDragFf;
+            }
+            else
+            {
+                _depthIntegralN = 0.0;
             }
 
             return new SecondaryControlAxes(

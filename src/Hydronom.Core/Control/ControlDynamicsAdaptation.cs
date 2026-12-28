@@ -21,7 +21,8 @@ public sealed record ControlDynamicsAdaptation(
     double AngularLinearDragZ,
     double AngularQuadraticDragZ,
     double RudderYawEffectivenessScale = 1.0,
-    double HoverGravityTrimN = 0.0)
+    double HoverGravityTrimN = 0.0,
+    double MaxPositiveHeaveN = 0.0)
 {
     public static ControlDynamicsAdaptation Disabled { get; } = new(
         Enabled: false,
@@ -36,7 +37,8 @@ public sealed record ControlDynamicsAdaptation(
         AngularLinearDragZ: 0.0,
         AngularQuadraticDragZ: 0.0,
         RudderYawEffectivenessScale: 1.0,
-        HoverGravityTrimN: 0.0);
+        HoverGravityTrimN: 0.0,
+        MaxPositiveHeaveN: 0.0);
 
     public ControlDynamicsAdaptation Sanitized()
     {
@@ -44,7 +46,11 @@ public sealed record ControlDynamicsAdaptation(
         static double NonNeg(double v) => double.IsFinite(v) && v >= 0.0 ? v : 0.0;
 
         if (!Enabled)
-            return Disabled with { HoverGravityTrimN = NonNeg(HoverGravityTrimN) };
+            return Disabled with
+            {
+                HoverGravityTrimN = NonNeg(HoverGravityTrimN),
+                MaxPositiveHeaveN = NonNeg(MaxPositiveHeaveN)
+            };
 
         return new ControlDynamicsAdaptation(
             Enabled: true,
@@ -59,7 +65,8 @@ public sealed record ControlDynamicsAdaptation(
             AngularLinearDragZ: NonNeg(AngularLinearDragZ),
             AngularQuadraticDragZ: NonNeg(AngularQuadraticDragZ),
             RudderYawEffectivenessScale: Math.Clamp(Pos(RudderYawEffectivenessScale, 1.0), 0.25, 3.0),
-            HoverGravityTrimN: NonNeg(HoverGravityTrimN));
+            HoverGravityTrimN: NonNeg(HoverGravityTrimN),
+            MaxPositiveHeaveN: NonNeg(MaxPositiveHeaveN));
     }
 
     public double MassRatio =>

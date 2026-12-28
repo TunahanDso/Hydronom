@@ -495,11 +495,12 @@ partial class Program
                         break;
                     }
 
-                    // Waypoint arrival check (for GPS-less UUVs doing depth/heading missions, evaluate depth + heading!)
+                    // Waypoint arrival check (for GPS-less UUVs doing depth/heading missions, evaluate depth + commanded heading
+                    // relative to origin (0,0) matching AdvancedDecision's GPS-less estimated pose, never leaking unobservable truth XY drift!)
                     bool wpReached;
                     if (!hasHorizontalGps && taskName.Equals("HeadingHold", StringComparison.OrdinalIgnoreCase))
                     {
-                        double targetHead = Math.Atan2(activeWp.Y - segStartY, activeWp.X - segStartX) * (180.0 / Math.PI);
+                        double targetHead = Math.Atan2(activeWp.Y, activeWp.X) * (180.0 / Math.PI);
                         double headErr = Math.Abs(Math.IEEERemainder(step.State.Orientation.YawDeg - targetHead, 360.0));
                         wpReached = distZ <= verticalArrivalRadiusM && headErr <= 10.0;
                     }
