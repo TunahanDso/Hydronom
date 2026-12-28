@@ -8,6 +8,7 @@ using Hydronom.Studio.Client.Localization;
 using Hydronom.Studio.Client.Projects;
 using Hydronom.Studio.Client.Vehicles;
 using Hydronom.Studio.Client.ViewModels;
+using Hydronom.Studio.Client.Visualization;
 using Hydronom.Studio.Controls;
 
 namespace Hydronom.Studio.Views;
@@ -41,6 +42,70 @@ public sealed class FileNameText : IValueConverter
     public static FileNameText Instance { get; } = new();
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => Path.GetFileName(value as string) ?? "";
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
+}
+
+/// <summary>Chooses the camera of one viewport.</summary>
+public sealed class CameraBox : ComboBox
+{
+    private StudioAppViewModel? _studio;
+    private ISceneSource? _source;
+    private bool _syncing;
+    protected override Type StyleKeyOverride => typeof(ComboBox);
+
+    /// <summary>The operator chose a camera here.</summary>
+    public event Action? Changed;
+
+    public void Attach(StudioAppViewModel studio, ISceneSource source)
+    {
+        if (_studio is null)
+        {
+            studio.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(StudioAppViewModel.SelectedVehicle)) Sync(); };
+            Localizer.Instance.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Localizer.Language)) Sync(); };
+        }
+        (_studio, _source) = (studio, source);
+        Sync();
+    }
+
+    public void Sync()
+    {
+        if (_studio is not { } studio || _source is not { } source) return;
+        _syncing = true;
+        ItemsSource = studio.Cameras.Select(k => Localizer.Instance[$"camera.{k}"]).ToArray();
+        SelectedIndex = studio.Cameras.ToList().IndexOf(source.Camera.Kind);
+        _syncing = false;
+    }
+
+    protected override void OnPropertyChanged(Avalonia.AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property != SelectedIndexProperty || _syncing || SelectedIndex < 0 || _studio is not { } studio || _source is not { } source) return;
+        studio.SelectCamera(studio.Cameras[SelectedIndex], source.Camera);
+        Changed?.Invoke();
+    }
+}
+
+public sealed partial class TimelineView : UserControl
+{
+    public TimelineView() => InitializeComponent();
+}
+
+public sealed partial class TwinWorkspaceView : UserControl
+{
+    public TwinWorkspaceView()
+    {
+        InitializeComponent();
+        Viewport.CameraChanged += CameraBox.Sync;
+    }
+
+    public SceneViewport Scene => Viewport;
+
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        if (DataContext is not StudioAppViewModel studio) return;
+        Viewport.Source = studio.Twin;
+        CameraBox.Attach(studio, studio.Twin);
+    }
 }
 
 public sealed partial class ProjectTreeView : UserControl

@@ -9,30 +9,54 @@ namespace Hydronom.Studio.Views;
 
 public sealed partial class SimulationView : UserControl
 {
-    private static readonly ViewportCameraKind[] Cameras =
-        [ViewportCameraKind.Orbit, ViewportCameraKind.Follow, ViewportCameraKind.Free, ViewportCameraKind.Top, ViewportCameraKind.Onboard];
-
-    private bool _syncing;
+    private SceneViewport? _second;
 
     public SimulationView()
     {
         InitializeComponent();
         Viewport.CameraChanged += SyncCamera;
+        CameraBox.Changed += SyncCamera;
         Localizer.Instance.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Localizer.Language)) BuildLabels(); };
         DataContextChanged += (_, _) =>
         {
             if (Studio is not { } studio) return;
+            CameraBox.Attach(studio, studio);
             studio.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(StudioAppViewModel.Project)) SyncCamera(); };
             BuildLabels();
         };
     }
 
     public SceneViewport Scene => Viewport;
+    /// <summary>The second picture, while it is open.</summary>
+    public SceneViewport? SecondScene => _second;
+
+    /// <summary>Opens or closes a second picture of the same scene with its own camera and renderer.</summary>
+    private void ToggleSecondView(object? sender, RoutedEventArgs e)
+    {
+        bool open = SecondButton.IsChecked == true && Studio != null;
+        SecondPicture.IsVisible = open;
+        Pictures.ColumnDefinitions[1].Width = open ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
+        if (!open) { CloseSecondView(); return; }
+        var source = new SecondView(Studio!);
+        _second = new SceneViewport { Source = source };
+        SecondHost.Children.Add(_second);
+        SecondCameraBox.Attach(Studio!, source);
+        Studio!.SelectCamera(ViewportCameraKind.Top, source.Camera);
+        _second.CameraChanged += SecondCameraBox.Sync;
+        SecondCameraBox.Sync();
+    }
+
+    public void CloseSecondView()
+    {
+        SecondHost.Children.Clear();
+        _second?.Dispose();
+        _second = null;
+    }
 
     /// <summary>Lets the picture fill the view; the timeline then lies over its lower edge.</summary>
     public void FillWithPicture(bool fill)
     {
-        Grid.SetRowSpan(Viewport, fill ? 2 : 1);
+        Grid.SetRowSpan(Pictures, fill ? 2 : 1);
         TimelineBar.Opacity = fill ? 0.85 : 1;
     }
 
@@ -46,9 +70,6 @@ public sealed partial class SimulationView : UserControl
 
     private void BuildLabels()
     {
-        _syncing = true;
-        CameraBox.ItemsSource = Cameras.Select(k => Localizer.Instance[$"camera.{k}"]).ToArray();
-        _syncing = false;
         SyncCamera();
         LayerList.Children.Clear();
         foreach (var layer in Enum.GetValues<ViewportLayers>())
@@ -62,19 +83,15 @@ public sealed partial class SimulationView : UserControl
 
     private void SyncCamera()
     {
-        if (Studio is not { } studio) return;
-        _syncing = true;
-        CameraBox.SelectedIndex = Array.IndexOf(Cameras, studio.Camera.Kind);
-        OrthoButton.IsChecked = studio.Camera.Orthographic;
-        _syncing = false;
+        CameraBox.Sync();
+        SecondCameraBox.Sync();
+        OrthoButton.IsChecked = Studio?.Camera.Orthographic;
     }
-
-    private void CameraSelected(object? sender, SelectionChangedEventArgs e) { if (!_syncing && CameraBox.SelectedIndex >= 0) SelectCamera(CameraBox.SelectedIndex); }
 
     public void SelectCamera(int index)
     {
-        if (Studio is not { } studio || index >= Cameras.Length) return;
-        studio.SelectCamera(Cameras[index]);
+        if (Studio is not { } studio || index >= studio.Cameras.Count) return;
+        studio.SelectCamera(studio.Cameras[index]);
         SyncCamera();
     }
 

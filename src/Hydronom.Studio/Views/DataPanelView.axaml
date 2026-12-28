@@ -12,10 +12,17 @@
   </UserControl.Resources>
   <TabControl SelectedIndex="{Binding BottomIndex}">
     <TabItem Header="{c:Tr panel.charts}">
-      <Panel>
-        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"><UniformGrid Name="Charts" Rows="1"/></ScrollViewer>
-        <TextBlock Name="ChartsEmpty" Classes="muted" Text="{c:Tr chart.empty}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-      </Panel>
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Margin="4,0,8,4" Spacing="6" Width="104">
+          <Button HorizontalAlignment="Stretch" Content="{c:Tr chart.choose}"><Button.Flyout><Flyout Placement="LeftEdgeAlignedBottom"><StackPanel Name="ChartList" Spacing="2" MinWidth="250"/></Flyout></Button.Flyout></Button>
+          <Button Name="AllTime" HorizontalAlignment="Stretch" Click="ShowAllTime" Content="{c:Tr chart.allTime}"/>
+          <TextBlock Classes="muted" Text="{c:Tr chart.hint}" TextWrapping="Wrap"/>
+        </StackPanel>
+        <Panel>
+          <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"><UniformGrid Name="Charts" Rows="1"/></ScrollViewer>
+          <TextBlock Name="ChartsEmpty" Classes="muted" Text="{c:Tr chart.empty}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Panel>
+      </DockPanel>
     </TabItem>
     <TabItem Header="{c:Tr panel.values}">
       <ScrollViewer><ItemsControl Margin="12,8" ItemsSource="{Binding LiveValues}" ItemTemplate="{StaticResource ValueCell}" ItemsPanel="{StaticResource Wrap}"/></ScrollViewer>

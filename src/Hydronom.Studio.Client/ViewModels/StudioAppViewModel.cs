@@ -12,7 +12,7 @@ using Hydronom.Studio.Client.Visualization;
 
 namespace Hydronom.Studio.Client.ViewModels;
 
-public enum StudioDocument { Start, Simulation, Vehicle, Commissioning, Operations, Experiments }
+public enum StudioDocument { Start, Simulation, Twin, Vehicle, Commissioning, Operations, Experiments }
 
 /// <summary>
 /// Application state shared by all Studio views. Public members are used from one thread; simulation callbacks
@@ -38,6 +38,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
     private RecordingRow? _selectedRecording;
     private bool _editRoute, _viewingRecording, _loadingRows, _busyExport;
     private double[] _trail = [];
+    private VizPointV1[]? _twinPath;
     private int _trailIndex = -1, _loggedIndex;
     private long _trailVersion, _sceneSequence;
     private string? _loggedMode, _loggedIntent;
@@ -52,6 +53,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         _runtimeDll = runtimeDll;
         Preferences = StudioPreferences.Load(paths.PreferencesFile, out string? damaged);
         if (Preferences.Language.Length > 0) Text.Use(Preferences.Language);
+        Twin = new TwinWorkspaceViewModel(this);
         Designer = CreateDesigner();
         _controller = new SimulationController(openSession ?? (mission => new SilRouteSession(runtimeDll, mission)));
         if (openSession is null && File.Exists(runtimeDll)) InspectProfile = new RuntimeProfileInspector(runtimeDll).InspectAsync;
@@ -130,6 +132,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
 
     // ---- Documents and layout --------------------------------------------------------------------------------
     public int DocumentIndex { get => (int)_document; set { if (Enum.IsDefined((StudioDocument)value)) Document = (StudioDocument)value; } }
+    public TwinWorkspaceViewModel Twin { get; }
     public StudioDocument Document { get => _document; set { if (Set(ref _document, value)) { Raise(nameof(DocumentIndex)); OnDocumentChanged(); } } }
 
     // ---- Project ---------------------------------------------------------------------------------------------
@@ -222,7 +225,15 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
     public bool IsPlaying => Head.Playing;
     public bool IsLive => _controller.IsActive && Head.Following;
 
-    public IReadOnlyList<TelemetryChartModel> Charts { get => _charts; private set => Set(ref _charts, value); }
+    /// <summary>Every chart that can be shown for the vehicle.</summary>
+    public IReadOnlyList<TelemetryChartModel> Charts { get => _charts; private set { if (Set(ref _charts, value)) Raise(nameof(VisibleCharts)); } }
+    public IEnumerable<TelemetryChartModel> VisibleCharts => _charts.Where(c => Preferences.Charts.Contains(c.TitleKey));
+    public ChartWindow ChartWindow { get; } = new();
+    public void ShowChart(string key, bool show)
+    {
+        Preferences = Preferences with { Charts = show ? [.. Preferences.Charts.Append(key).Distinct()] : [.. Preferences.Charts.Where(k => k != key)] };
+        Raise(nameof(VisibleCharts));
+    }
     public ObservableCollection<ValueRow> LiveValues { get; } = [.. new[] { "time", "mode", "intent", "phase", "waypoint", "distance", "speed", "position", "attitude", "yawRate", "force", "estimateError", "saturation", "compute" }.Select(k => new ValueRow("value." + k))];
     public ObservableCollection<ValueRow> TwinValues { get; } = [.. new[] { "mode", "time", "age", "position", "yaw", "positionError", "yawError", "positionStd", "velocityStd", "fresh", "model" }.Select(k => new ValueRow("twin." + k))];
     public ObservableCollection<ValueRow> ResultValues { get; } = [];
@@ -286,12 +297,12 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
     }
 
     /// <summary>Selects a camera. The top view frames the start, the route and the obstacles.</summary>
-    public void SelectCamera(ViewportCameraKind kind)
+    public void SelectCamera(ViewportCameraKind kind, ViewportCamera? camera = null)
     {
         var points = (_project?.Waypoints ?? []).Select(w => new PlanarPoint(w.X, w.Y)).Concat((_project?.World ?? []).Select(o => new PlanarPoint(o.X, o.Y))).Append(new PlanarPoint(0, 0)).ToArray();
         double x = (points.Min(p => p.X) + points.Max(p => p.X)) / 2, y = (points.Min(p => p.Y) + points.Max(p => p.Y)) / 2;
         double radius = points.Max(p => Math.Sqrt(Math.Pow(p.X - x, 2) + Math.Pow(p.Y - y, 2)));
-        Camera.Select(kind, _vehicle?.LengthM ?? 1, x, y, radius);
+        (camera ?? Camera).Select(kind, _vehicle?.LengthM ?? 1, x, y, radius);
     }
 
     public void MoveWaypointTo(int number, PlanarPoint to) => Change(p => p with
@@ -450,7 +461,9 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         _run = run;
         _viewingRecording = recording;
         _trail = [];
+        _twinPath = null;
         _trailIndex = -1;
+        ChartWindow.Reset();
         _trailVersion++;
         _loggedIndex = 0;
         _loggedMode = _loggedIntent = null;
@@ -495,17 +508,19 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         {
             var pose = new SilObservationV1(1, _vehicle.ProfileId, _vehicle.VehicleId, 0, 0, new(0, 0, 0), 0, 0, 0, "PREVIEW");
             var preview = SimulationScene.Build(pose, _project.ToMission(), _vehicle.Domain, ++_sceneSequence, 0, _project.World);
-            return new(preview.ToCanonicalUtf8(), 0, _trailVersion, _trail, null);
+            return new(preview.ToCanonicalUtf8(), 0, _trailVersion, _trail, null) { Subject = default(CameraSubject) };
         }
         int index = run.IndexAt(Head.Seconds);
-        if (index != _trailIndex)
+        bool twin = Document == StudioDocument.Twin || Layers.HasFlag(ViewportLayers.Twin);
+        if (index != _trailIndex || twin != _twinPath is not null)
         {
+            _twinPath = twin ? run.TwinPath(index) : null;
             _trail = run.Trail(index, 3000);
             _trailIndex = index;
             _trailVersion++;
         }
         var sample = run.Sample(Head.Seconds)!;
-        return new(SimulationScene.Build(sample, run.Mission, _vehicle.Domain, ++_sceneSequence, 0, run.World).ToCanonicalUtf8(), Head.Seconds, _trailVersion, _trail, sample);
+        return new(SimulationScene.Build(sample, run.Mission, _vehicle.Domain, ++_sceneSequence, 0, run.World, _twinPath).ToCanonicalUtf8(), Head.Seconds, _trailVersion, _trail, sample);
     }
 
     /// <summary>Shows a validated Gateway SIL scene while no local run or recording is open. Null ends the live view.</summary>
@@ -586,6 +601,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
 
     private void UpdateValues()
     {
+        Twin.Refresh();
         void Put(ObservableCollection<ValueRow> rows, int i, string value, string unit = "") { rows[i].Value = value; rows[i].Unit = unit; }
         var run = _run;
         if (run is not { Count: > 0 })
@@ -702,9 +718,14 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
     private void ExportCsv()
     {
         var run = _run!;
+        // New columns stay at the end of the fixed part, so that older evaluation scripts keep working.
         var text = new StringBuilder("time_s,x_m,y_m,z_m,roll_deg,pitch_deg,yaw_deg,vx_mps,vy_mps,vz_mps,est_x_m,est_y_m,est_z_m,mode,intent,waypoint_index,completed");
+        var extra = _charts.Where(c => c.TitleKey is "chart.rates" or "chart.force" or "chart.torque" or "chart.targetXy" or "chart.targetZ" or "chart.crossTrack" or "chart.effort" or "chart.rudder" or "chart.energy"
+            or "chart.confidence" or "chart.estimateError" or "chart.twinError").SelectMany(c => c.Series.Where(l => !l.Name.StartsWith("series.estimate", StringComparison.Ordinal) || c.TitleKey == "chart.estimateError")
+            .Select(l => (Name: CsvName(c.TitleKey, l.Name), l.Read))).ToArray();
         var thrusters = run[0].Detail?.Thrusters.Select(t => t.Id).ToArray() ?? [];
         foreach (string id in thrusters) text.Append(',').Append(id).Append("_n");
+        foreach (var (name, _) in extra) text.Append(',').Append(name);
         text.Append('\n');
         static string F(double? v) => v?.ToString("R", CultureInfo.InvariantCulture) ?? "";
         for (int i = 0; i < run.Count; i++)
@@ -715,12 +736,27 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
                 F(d?.VelocityWorldMps.X), F(d?.VelocityWorldMps.Y), F(d?.VelocityWorldMps.Z), F(d?.Estimate?.Position.X), F(d?.Estimate?.Position.Y),
                 F(d?.Estimate?.Position.Z), s.ControlMode, d?.IntentKind, d?.Task.WaypointIndex, d?.Task.Completed);
             foreach (string id in thrusters) text.Append(',').Append(F(d?.Thrusters.FirstOrDefault(t => t.Id == id)?.ThrustN));
+            foreach (var (_, read) in extra) text.Append(',').Append(F(read(run, i)));
             text.Append('\n');
         }
         string file = RunFile(Path.Combine(Paths.Documents, "Exports"), ".csv");
         AtomicFile.WriteAllText(file, text.ToString());
         Log(LogLevel.Info, "log.exported", file);
     }
+
+    /// <summary>Column name with its unit. It does not follow the language of the application.</summary>
+    private static string CsvName(string chart, string series) => (chart, series) switch
+    {
+        ("chart.rates", _) => $"rate_{series.ToLowerInvariant()}_dps",
+        ("chart.force", _) => $"force_{series.ToLowerInvariant()}_n",
+        ("chart.torque", _) => $"torque_{series.ToLowerInvariant()}_nm",
+        (_, "series.targetX") => "target_x_m", (_, "series.targetY") => "target_y_m", (_, "series.targetZ") => "target_z_m",
+        (_, "series.crossTrack") => "cross_track_m", (_, "series.command") => "mean_command_pct", (_, "series.saturation") => "saturation_pct",
+        (_, "series.rudder") => "rudder_deg", (_, "series.propulsion") => "propulsion_wh", (_, "series.servo") => "servo_wh", (_, "series.avionics") => "avionics_wh",
+        (_, "series.confidence") => "observability_confidence_pct", (_, "series.estimate") => "estimate_error_m",
+        (_, "series.twinError") => "twin_error_m", (_, "series.twinBound") => "twin_2sigma_m",
+        _ => throw new InvalidOperationException($"No column name for {chart}/{series}")
+    };
 
     private async Task ExportVideoAsync()
     {
@@ -853,6 +889,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         RebuildInspector();
         RebuildSupport();
         Designer.Relabel();
+        Twin.Relabel();
         foreach (var w in Waypoints) w.RaiseAll();
         foreach (var o in World) o.RaiseAll();
         Raise(nameof(Tools)); Raise(nameof(Tool));

@@ -103,45 +103,6 @@ public sealed record RecordingRow(SimulationRunArchive.Entry Entry)
     public bool Completed => Entry.Manifest?.Result.Outcome == SimulationOutcome.MissionCompleted;
 }
 
-/// <summary>One plotted quantity. A sample without the quantity returns null and leaves a gap.</summary>
-public sealed record TelemetrySeries(string Name, bool NameIsKey, Func<SimulationRun, int, double?> Read, bool WrapsAt360 = false)
-{
-    public string Label => NameIsKey ? Localizer.Instance[Name] : Name;
-}
-
-public sealed record TelemetryChartModel(string TitleKey, IReadOnlyList<TelemetrySeries> Series)
-{
-    public const int MaxSeries = 4;
-    public string Title => Localizer.Instance[TitleKey];
-
-    public static IReadOnlyList<TelemetryChartModel> For(VehicleProfileSummary? vehicle)
-    {
-        static TelemetrySeries Line(string name, bool key, Func<SilObservationV1, double?> read, bool wraps = false) => new(name, key, (run, i) => read(run[i]), wraps);
-        var thrusters = vehicle?.Actuators ?? [];
-        var thrust = thrusters.Count is > 0 and <= MaxSeries
-            ? new TelemetryChartModel("chart.thrust", thrusters.Select((t, slot) =>
-                Line(t.Id.EndsWith("_thruster", StringComparison.Ordinal) ? t.Id[..^9] : t.Id, false, s => s.Detail is { } d ? Array.Find(d.Thrusters, x => x.Id == t.Id)?.ThrustN : null)).ToArray())
-            : new TelemetryChartModel("chart.thrustPeak", [Line("series.peak", true, s => s.Detail?.Thrusters is { Length: > 0 } t ? t.Max(x => Math.Abs(x.ThrustN)) : null)]);
-        return
-        [
-            new("chart.speed", [Line("series.speed", true, s => s.Detail is { } d ? SimulationRun.Speed(d) : null)]),
-            new("chart.position", [Line("X", false, s => s.Position.X), Line("Y", false, s => s.Position.Y), Line("Z", false, s => s.Position.Z)]),
-            new("chart.attitude", [Line("series.roll", true, s => s.RollDeg), Line("series.pitch", true, s => s.PitchDeg), Line("series.yaw", true, s => s.YawDeg, true)]),
-            thrust,
-            new("chart.estimateError",
-            [
-                Line("series.estimate", true, s => s.Detail?.Estimate is { } e ? SimulationRun.Distance(e.Position, s.Position) : null),
-                new("series.twin", true, (run, i) => TwinError(run, i))
-            ])
-        ];
-    }
-
-    /// <summary>The twin runs behind the plant, so it is compared with the recorded plant position at the twin's own time.</summary>
-    public static double? TwinError(SimulationRun run, int index) =>
-        run[index].Detail?.Twin is { } t && t.Seconds <= run[index].Seconds + 1e-6 && t.Seconds >= run[0].Seconds && run.Sample(t.Seconds) is { } plant
-            ? SimulationRun.Distance(t.Position, plant.Position) : null;
-}
-
 internal static class Show
 {
     public static string N(double v, string format = "0.00") => double.IsFinite(v) ? v.ToString(format, CultureInfo.InvariantCulture) : "—";

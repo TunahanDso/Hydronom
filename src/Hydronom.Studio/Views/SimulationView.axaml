@@ -2,13 +2,20 @@
              xmlns:vm="using:Hydronom.Studio.Client.ViewModels" xmlns:c="using:Hydronom.Studio.Controls" xmlns:v="using:Hydronom.Studio.Views"
              x:Class="Hydronom.Studio.Views.SimulationView" x:DataType="vm:StudioAppViewModel">
   <Grid RowDefinitions="*,Auto">
-    <c:SceneViewport Name="Viewport"/>
+    <Grid Name="Pictures" ColumnDefinitions="*,Auto">
+      <c:SceneViewport Name="Viewport"/>
+      <Panel Name="SecondPicture" Grid.Column="1" Margin="4,0,0,0" IsVisible="False">
+        <Panel Name="SecondHost"/>
+        <Border Classes="hud" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10"><v:CameraBox Name="SecondCameraBox" Width="120"/></Border>
+      </Panel>
+    </Grid>
     <Border Classes="hud" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10">
       <StackPanel Orientation="Horizontal" Spacing="6">
-        <ComboBox Name="CameraBox" Width="110" SelectionChanged="CameraSelected" ToolTip.Tip="1–5"/>
+        <v:CameraBox Name="CameraBox" Width="120" ToolTip.Tip="1–9"/>
         <Button Classes="tool" Click="FocusVehicle" Content="{c:Tr camera.focus}" ToolTip.Tip="F"/>
         <ToggleButton Name="OrthoButton" Click="ToggleOrthographic" Content="{c:Tr camera.ortho}"/>
         <Button Classes="tool" Content="{c:Tr layer.title}"><Button.Flyout><Flyout Placement="BottomEdgeAlignedLeft"><StackPanel Name="LayerList" Spacing="2" MinWidth="200"/></Flyout></Button.Flyout></Button>
+        <ToggleButton Name="SecondButton" Click="ToggleSecondView" Content="{c:Tr camera.second}"/>
         <ToggleButton IsChecked="{Binding EditRoute}" IsEnabled="{Binding CanEditMission}" Content="{c:Tr camera.editRoute}" ToolTip.Tip="{c:Tr mission.hint}"/>
       </StackPanel>
     </Border>
@@ -37,19 +44,6 @@
       </Grid>
     </Border>
     <Border Name="PerformanceHud" Classes="hud" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="10" IsHitTestVisible="False" IsVisible="False"><TextBlock Name="PerformanceText" Classes="muted value"/></Border>
-    <Border Grid.Row="1" Name="TimelineBar" Classes="panel" Padding="8,3">
-      <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
-        <StackPanel Orientation="Horizontal">
-          <Button Classes="tool" Command="{Binding BackCommand}" ToolTip.Tip="{c:Tr timeline.back}" AutomationProperties.Name="{c:Tr timeline.back}"><PathIcon Data="{StaticResource IconBack}"/></Button>
-          <Button Classes="tool" Command="{Binding PlayCommand}" ToolTip.Tip="{Binding PlayText}" AutomationProperties.Name="{Binding PlayText}">
-            <Panel><PathIcon Data="{StaticResource IconPlay}" IsVisible="{Binding !IsPlaying}"/><PathIcon Data="{StaticResource IconPause}" IsVisible="{Binding IsPlaying}"/></Panel>
-          </Button>
-          <Button Classes="tool" Command="{Binding ForwardCommand}" ToolTip.Tip="{c:Tr timeline.forward}" AutomationProperties.Name="{c:Tr timeline.forward}"><PathIcon Data="{StaticResource IconStep}"/></Button>
-        </StackPanel>
-        <Slider Grid.Column="1" Name="Timeline" Minimum="0" Maximum="{Binding TimelineEnd}" Value="{Binding TimelineSeconds}" VerticalAlignment="Center" Focusable="False"/>
-        <TextBlock Grid.Column="2" Classes="value" Text="{Binding TimelineText}" VerticalAlignment="Center" MinWidth="120" TextAlignment="Right"/>
-        <Button Grid.Column="3" Classes="tool" Command="{Binding LiveCommand}" Content="{c:Tr timeline.live}"/>
-      </Grid>
-    </Border>
+    <v:TimelineView Grid.Row="1" Name="TimelineBar"/>
   </Grid>
 </UserControl>

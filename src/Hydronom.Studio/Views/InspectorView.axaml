@@ -82,8 +82,8 @@
               </ListBox.ItemTemplate>
             </ListBox>
             <StackPanel DataContext="{Binding SelectedObject}" x:DataType="vm:WorldRow" IsVisible="{Binding Converter={x:Static ObjectConverters.IsNotNull}}" Spacing="6">
-              <TextBlock Text="{Binding Effect}" TextWrapping="Wrap" Foreground="{StaticResource HsTextMuted}" Classes.affects="{Binding AffectsRuntime}">
-                <TextBlock.Styles><Style Selector="TextBlock.affects"><Setter Property="Foreground" Value="{StaticResource HsAccentBright}"/></Style></TextBlock.Styles>
+              <TextBlock Text="{Binding Effect}" TextWrapping="Wrap" Classes.affects="{Binding AffectsRuntime}">
+                <TextBlock.Styles><Style Selector="TextBlock"><Setter Property="Foreground" Value="{StaticResource HsTextMuted}"/></Style><Style Selector="TextBlock.affects"><Setter Property="Foreground" Value="{StaticResource HsAccentBright}"/></Style></TextBlock.Styles>
               </TextBlock>
               <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="6" RowSpacing="6">
                 <StackPanel><TextBlock Classes="muted" Text="X (m)"/><NumericUpDown Value="{Binding X}" Increment="0.5"/></StackPanel>

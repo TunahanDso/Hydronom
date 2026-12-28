@@ -17,19 +17,39 @@ public sealed partial class DataPanelView : UserControl
         {
             if (ReferenceEquals(DataContext, _studio) || DataContext is not StudioAppViewModel studio) return;
             _studio = studio;
-            studio.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(StudioAppViewModel.Charts)) BuildCharts(); };
+            studio.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(StudioAppViewModel.Charts)) BuildList();
+                if (e.PropertyName == nameof(StudioAppViewModel.VisibleCharts)) BuildCharts();
+            };
             studio.Ticked += Refresh;
             studio.Console.CollectionChanged += (_, _) => { if (studio.Console.Count > 0) Log.ScrollIntoView(studio.Console.Count - 1); };
+            studio.ChartWindow.Changed += () => AllTime.IsEnabled = studio.ChartWindow.To != null;
+            AllTime.IsEnabled = false;
+            BuildList();
             BuildCharts();
         };
     }
 
+    private void BuildList()
+    {
+        ChartList.Children.Clear();
+        foreach (var model in _studio!.Charts.Where(c => c.Group == 0))
+        {
+            var box = new CheckBox { Content = model.Title, IsChecked = _studio.Preferences.Charts.Contains(model.TitleKey) };
+            box.IsCheckedChanged += (_, _) => _studio.ShowChart(model.TitleKey, box.IsChecked == true);
+            ChartList.Children.Add(box);
+        }
+    }
+
+    private void ShowAllTime(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _studio?.ChartWindow.Reset();
+
     private void BuildCharts()
     {
         Charts.Children.Clear();
-        foreach (var model in _studio!.Charts)
+        foreach (var model in _studio!.VisibleCharts)
         {
-            var chart = new TelemetryChart { Model = model, MinWidth = 248, Margin = new Thickness(0, 0, 4, 0) };
+            var chart = new TelemetryChart { Model = model, Window = _studio.ChartWindow, MinWidth = 262, Margin = new Thickness(0, 0, 4, 0) };
             chart.Seek += seconds => _studio.TimelineSeconds = seconds;
             Charts.Children.Add(chart);
         }

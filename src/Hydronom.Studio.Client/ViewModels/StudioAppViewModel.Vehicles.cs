@@ -9,7 +9,8 @@ public sealed partial class StudioAppViewModel
 {
     public VehicleDesignerViewModel Designer { get; }
     /// <summary>The document has its own property panel and shows no run data.</summary>
-    public bool HidesInspector => InDesigner;
+    public bool HidesInspector => InDesigner || _document == StudioDocument.Twin;
+    public bool HidesRunData => InDesigner;
     private string? _designerFollowed;
     private bool InDesigner => _document == StudioDocument.Vehicle;
 
@@ -44,6 +45,7 @@ public sealed partial class StudioAppViewModel
 
     private void OnDocumentChanged()
     {
+        if (_document == StudioDocument.Twin) Twin.Refresh();
         // The designer follows the project's vehicle, but it keeps a package that the operator edits or chose there.
         if (InDesigner && Designer.Package is not { IsReadOnly: false } && (_vehicle ?? Vehicles.FirstOrDefault()) is { } v && (Designer.Package is null || v.ProfileId != _designerFollowed))
         {
@@ -111,6 +113,13 @@ public sealed partial class StudioAppViewModel
     // ---- Simulation viewport ---------------------------------------------------------------------------------
     public ViewportAtmosphere Atmosphere => _project?.Atmosphere ?? new();
     public byte[]? VehicleModel => _vehicle?.RenderModelUtf8;
+
+    /// <summary>Cameras in the order of their number keys. Below the ground, or in the air, there is nothing to look up from.</summary>
+    public IReadOnlyList<ViewportCameraKind> Cameras =>
+    [
+        ViewportCameraKind.Orbit, ViewportCameraKind.Follow, ViewportCameraKind.Free, ViewportCameraKind.Top, ViewportCameraKind.Onboard, ViewportCameraKind.Chase, ViewportCameraKind.Side,
+        ViewportCameraKind.Cinematic, .. _vehicle?.Domain is Contracts.VizSceneDomainV1.GroundTerrain or Contracts.VizSceneDomainV1.AerialSky ? [] : new[] { ViewportCameraKind.Underwater }
+    ];
     public string EmptyText => Text["viewport.noVehicle"];
 
     public ViewportLayers Layers

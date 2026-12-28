@@ -24,7 +24,7 @@ public sealed class SceneViewport : Control, IDisposable
 
     private readonly PersistentNativeVizRenderer _renderer = new(640, 360, 512);
     private readonly WriteableBitmap?[] _bitmaps = new WriteableBitmap?[3];
-    private readonly Stopwatch _window = Stopwatch.StartNew();
+    private readonly Stopwatch _window = Stopwatch.StartNew(), _sinceFrame = Stopwatch.StartNew();
     private byte[] _pixels = [];
     private int _front = -1, _presented;
     private bool _attached, _busy, _disposed, _failed;
@@ -87,6 +87,9 @@ public sealed class SceneViewport : Control, IDisposable
         }
         _busy = true;
         var size = TargetSize();
+        double elapsed = _sinceFrame.Elapsed.TotalSeconds;
+        _sinceFrame.Restart();
+        scene.Camera.Advance(elapsed, frame.Subject);
         var view = scene.Camera.ToNative(scene.Layers, scene.Atmosphere, frame.DisplaySeconds);
         byte[]? model = ReferenceEquals(scene.VehicleModel, _model) ? null : _model = scene.VehicleModel;
         double[]? trail = frame.TrailVersion != _trailVersion || !ReferenceEquals(scene, _drawn) ? frame.Trail : null;

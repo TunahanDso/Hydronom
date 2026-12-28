@@ -138,6 +138,8 @@ public sealed record StudioPreferences
     public bool ShowRight { get; init; } = true;
     public bool ShowBottom { get; init; } = true;
     public uint Layers { get; init; } = (uint)ViewportLayers.Default;
+    /// <summary>Title keys of the charts that the operator chose to see.</summary>
+    public IReadOnlyList<string> Charts { get; init; } = ViewModels.TelemetryChartModel.DefaultKeys;
     public IReadOnlyList<string> RecentProjects { get; init; } = [];
 
     public StudioPreferences WithRecent(string file) =>
@@ -158,7 +160,8 @@ public sealed record StudioPreferences
             {
                 Language = p.Language ?? "",
                 LeftWidth = Bounded(p.LeftWidth, 160, 600, 230), RightWidth = Bounded(p.RightWidth, 220, 700, 310),
-                BottomHeight = Bounded(p.BottomHeight, 120, 900, 240), RecentProjects = p.RecentProjects ?? []
+                BottomHeight = Bounded(p.BottomHeight, 120, 900, 240), RecentProjects = p.RecentProjects ?? [],
+                Charts = p.Charts ?? ViewModels.TelemetryChartModel.DefaultKeys
             };
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { problem = e.Message; return new(); }

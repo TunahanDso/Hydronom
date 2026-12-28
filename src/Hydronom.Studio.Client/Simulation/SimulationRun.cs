@@ -138,6 +138,16 @@ public sealed class SimulationRun
         return xyz;
     }
 
+    /// <summary>Reported twin positions up to <paramref name="lastIndex"/>, thinned evenly to the given budget.</summary>
+    public VizPointV1[] TwinPath(int lastIndex, int maxPoints = 600)
+    {
+        int n = Math.Min(lastIndex + 1, Count), stride = Math.Max(1, (n + maxPoints - 1) / maxPoints);
+        var path = new List<VizPointV1>(maxPoints + 1);
+        for (int i = 0; i < n; i += stride) if (this[i].Detail?.Twin is { } t) path.Add(new(t.Position.X, t.Position.Y, t.Position.Z));
+        if (n > 0 && (n - 1) % stride != 0 && this[n - 1].Detail?.Twin is { } last) path.Add(new(last.Position.X, last.Position.Y, last.Position.Z));
+        return [.. path];
+    }
+
     public static double Speed(SilDetailV1 d) => Length(d.VelocityWorldMps);
     public static double Length(Vector3SiV1 v) => Math.Sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z);
     public static double Distance(Vector3SiV1 a, Vector3SiV1 b) => Length(new(a.X - b.X, a.Y - b.Y, a.Z - b.Z));
@@ -146,7 +156,7 @@ public sealed class SimulationRun
 public static class SimulationScene
 {
     /// <summary>Builds the visual scene for one observation. Quantities the Runtime did not report stay absent.</summary>
-    public static VizSceneDeltaV1 Build(SilObservationV1 s, SilMissionV2 mission, VizSceneDomainV1 domain, long sequence, double waveAmplitudeM = 0, IReadOnlyList<WorldObject>? world = null)
+    public static VizSceneDeltaV1 Build(SilObservationV1 s, SilMissionV2 mission, VizSceneDomainV1 domain, long sequence, double waveAmplitudeM = 0, IReadOnlyList<WorldObject>? world = null, IReadOnlyList<VizPointV1>? twinPath = null)
     {
         // An obstacle is always drawn where the Runtime has it. The placed object adds only its look.
         IEnumerable<VizObstacleNodeV1> obstacles = (mission.Obstacles ?? []).Select(o => (world?.FirstOrDefault(w => w.Id == o.Id && w.AffectsRuntime) is { } w
@@ -167,7 +177,9 @@ public static class SimulationScene
                 ActiveWaypoint = d is { Task: { Completed: false, WaypointIndex: >= 0 } task } ? task.WaypointIndex : null,
                 RouteCompleted = d?.Task.Completed == true,
                 Estimate = d?.Estimate is { } e
-                    ? new(P(e.Position), e.RollDeg, e.PitchDeg, e.YawDeg, d.Twin is { IsFresh: true } twin ? twin.PositionStdM : 0) : null,
+                    ? new(P(e.Position), e.RollDeg, e.PitchDeg, e.YawDeg, 0) : null, // The Runtime reports no uncertainty for its estimate.
+                Twin = d?.Twin is { } twin ? new(P(twin.Position), 0, 0, twin.YawDeg, twin.PositionStdM) : null,
+                TwinPath = twinPath,
                 VelocityWorldMps = d is null ? null : P(d.VelocityWorldMps),
                 ForceBodyN = d is null ? null : P(d.ForceBodyN),
                 RudderDeg = d?.Sail?.RudderDeg,

@@ -43,8 +43,9 @@ public sealed partial class MainWindow : Window
     {
         var text = _studio.Text;
         FactorText.Text = _studio.IsRunning ? text.Format("status.factor", _studio.MeasuredSpeed) : "";
-        FpsText.Text = _studio.Document == StudioDocument.Simulation && Simulation.Scene.RenderSize.Width > 0
-            ? text.Format("status.fps", Simulation.Scene.FramesPerSecond, Simulation.Scene.RenderMilliseconds) : "";
+        var shown = new[] { _studio.Document switch { StudioDocument.Simulation => Simulation.Scene, StudioDocument.Twin => TwinWorkspace.Scene, StudioDocument.Vehicle => Vehicle.Scene, _ => null },
+            _studio.Document == StudioDocument.Simulation ? Simulation.SecondScene : null };
+        FpsText.Text = string.Join(" | ", shown.Where(s => s?.RenderSize.Width > 0).Select(s => text.Format("status.fps", s!.FramesPerSecond, s.RenderMilliseconds)));
         var size = Simulation.Scene.RenderSize;
         Simulation.ShowPerformance(_fullScreen ? $"{size.Width}×{size.Height} · {FpsText.Text}" : null);
         ConnectionText.Text = _studio.Gateway.IsMonitoring ? _studio.Gateway.ConnectionStatus : text["status.notConnected"];
@@ -60,7 +61,7 @@ public sealed partial class MainWindow : Window
     private void ApplyLayout()
     {
         var p = _studio.Preferences;
-        bool left = p.ShowLeft && !_fullScreen, right = p.ShowRight && !_fullScreen && !_studio.HidesInspector, bottom = p.ShowBottom && !_fullScreen && !_studio.HidesInspector;
+        bool left = p.ShowLeft && !_fullScreen, right = p.ShowRight && !_fullScreen && !_studio.HidesInspector, bottom = p.ShowBottom && !_fullScreen && !_studio.HidesRunData;
         LeftPanel.IsVisible = LeftSplitter.IsVisible = left;
         RightPanel.IsVisible = RightSplitter.IsVisible = right;
         BottomPanel.IsVisible = BottomSplitter.IsVisible = bottom;
@@ -200,7 +201,7 @@ public sealed partial class MainWindow : Window
             (KeyModifiers.None, Key.Space) when Simulation.Scene.IsFocused => () => _studio.PlayCommand.Execute(),
             (KeyModifiers.None, Key.Delete) when Simulation.Scene.IsFocused => () => _studio.DeleteSelectionCommand.Execute(),
             (KeyModifiers.None, Key.F) when Simulation.Scene.IsFocused => () => Simulation.FocusVehicle(null, null),
-            (KeyModifiers.None, >= Key.D1 and <= Key.D5) when Simulation.Scene.IsFocused => () => Simulation.SelectCamera(e.Key - Key.D1),
+            (KeyModifiers.None, >= Key.D1 and <= Key.D9) when Simulation.Scene.IsFocused => () => Simulation.SelectCamera(e.Key - Key.D1),
             _ => null
         };
         if (action is null) return;
@@ -222,6 +223,8 @@ public sealed partial class MainWindow : Window
         _timer.Stop();
         Operations.Dispose();
         Simulation.Scene.Dispose();
+        Simulation.CloseSecondView();
+        TwinWorkspace.Scene.Dispose();
         Vehicle.Scene.Dispose();
         await _studio.DisposeAsync();
         _readyToClose = true;

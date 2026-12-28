@@ -4,7 +4,11 @@ using Hydronom.Studio.Client.Projects;
 namespace Hydronom.Studio.Client.Visualization;
 
 /// <summary>What a viewport draws now. <see cref="TrailVersion"/> changes only when the trail does.</summary>
-public sealed record StudioSceneFrame(byte[] SceneUtf8, double DisplaySeconds, long TrailVersion, double[] Trail, SilObservationV1? Sample);
+public sealed record StudioSceneFrame(byte[] SceneUtf8, double DisplaySeconds, long TrailVersion, double[] Trail, SilObservationV1? Sample)
+{
+    /// <summary>What a tracking camera follows. A preview has a vehicle to look at although it has no observation.</summary>
+    public CameraSubject? Subject { get; init; } = Sample is { } s ? new(s.Position.X, s.Position.Y, s.Position.Z, s.YawDeg, DisplaySeconds) : null;
+}
 
 /// <summary>A point that the operator can see, pick and, when <paramref name="CanMove"/> is set, drag over its horizontal plane.</summary>
 public sealed record SceneHandle(string Id, double X, double Y, double Z, string Label, bool Selected, bool CanMove);
