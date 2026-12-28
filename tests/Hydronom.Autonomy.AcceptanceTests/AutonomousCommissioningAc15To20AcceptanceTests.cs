@@ -764,13 +764,15 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
             learnedTwinModel: null, hiddenSailEfficiencyScale, hiddenRudderEfficiencyScale,
             currentEastMps: currentEastMps, currentNorthMps: currentNorthMps);
 
+        bool isAerialGravity = profile.Simulation.Medium == Hydronom.Core.Simulation.Environment.SimMediumKind.Air;
         var passiveModel = identifier.IdentifyFromObservations(
             fixedModel, passiveMission.Observations, $"{familyName}_Passive",
             allowSurgeIdentification: hasMotorThrusters,
             allowHeaveIdentification: hasVertical,
             isWindSailboat: isWindSailboat,
             hasHorizontalVelocityObservability: hasHorizVelObs,
-            isPlanarMedium: isPlanarMedium);
+            isPlanarMedium: isPlanarMedium,
+            enableAerialGravity: isAerialGravity);
 
         // 3. ACTIVE ARM: Compute axis-specific Fisher uncertainty (surge + heave + yaw + sail) -> select highest info-gain
         //    experiment (AC-13) -> authorize via AC-09 -> execute REAL separate Runtime + HydRust process -> pay REAL LearningCostWh!
@@ -847,7 +849,8 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
             allowHeaveIdentification: hasVertical,
             isWindSailboat: isWindSailboat,
             hasHorizontalVelocityObservability: hasHorizVelObs,
-            isPlanarMedium: isPlanarMedium);
+            isPlanarMedium: isPlanarMedium,
+            enableAerialGravity: isAerialGravity);
 
         // 4. REAL CLOSED-LOOP HELD-OUT EVALUATION OVER 9 INDEPENDENT MULTI-PROCESS RUNS:
         //    Each arm (Fixed, Passive, Active) loads its OWN TwinDynamicsOverride (with real SHA-256 hash,
@@ -898,7 +901,8 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
                     model, run.Observations,
                     isSurfaceWaterMedium: isPlanarMedium,
                     isWindSailboat: isWindSailboat,
-                    hasHorizontalPositionObservability: hasHorizVelObs);
+                    hasHorizontalPositionObservability: hasHorizVelObs,
+                    enableAerialGravity: isAerialGravity);
 
                 bool modelBindingVerified =
                     string.Equals(run.ActiveTwinModelHash, twinOverride.ModelHashSha256, StringComparison.OrdinalIgnoreCase) &&

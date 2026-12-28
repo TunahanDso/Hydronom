@@ -159,7 +159,7 @@ public sealed class LongMissionAdaptivePerformanceTests
         double hiddenAngularDragScale = 1.50,
         double hiddenSailEffScale = 1.0,
         double hiddenRudderEffScale = 1.0,
-        bool enableAerialFlightPhysics = false)
+        bool enableAerialFlightPhysics = true)
     {
         string cfgPath = Path.Combine(Path.GetTempPath(), $"hyd_lm_{profile.Identity.ProfileId}_{Guid.NewGuid():N}.json");
         var adtSection = new Dictionary<string, object?>
@@ -639,6 +639,7 @@ public sealed class LongMissionAdaptivePerformanceTests
             bool isSail = !hasMotors && profile.Actuation.HasSailAuthority;
             bool isPlanar = profile.Identity.PlatformKind is VehiclePlatformKind.SurfaceVessel or VehiclePlatformKind.GroundVehicle;
             bool hasGps = profile.Sensors.HasGps;
+            bool isAerialGravity = profile.Simulation.Medium == Hydronom.Core.Simulation.Environment.SimMediumKind.Air;
 
             var fixedM = DynamicsModelParameters.FromNominalProfile(profile, $"{famName}_Fixed");
             var pTrace = await RunRealSilAsync(
@@ -650,7 +651,8 @@ public sealed class LongMissionAdaptivePerformanceTests
             var passiveM = identifier.IdentifyFromObservations(
                 fixedM, pTrace.Observations, $"{famName}_Passive",
                 allowSurgeIdentification: hasMotors, allowHeaveIdentification: hasVert,
-                isWindSailboat: isSail, hasHorizontalVelocityObservability: hasGps, isPlanarMedium: isPlanar);
+                isWindSailboat: isSail, hasHorizontalVelocityObservability: hasGps, isPlanarMedium: isPlanar,
+                enableAerialGravity: isAerialGravity);
 
             var aTrace = await RunRealSilAsync(
                 runtimeBin, runtimeDll, profilesRoot, hydRustExe, profile,
@@ -663,7 +665,8 @@ public sealed class LongMissionAdaptivePerformanceTests
             var activeM = identifier.IdentifyFromObservations(
                 fixedM, combined, $"{famName}_Active",
                 allowSurgeIdentification: hasMotors, allowHeaveIdentification: hasVert,
-                isWindSailboat: isSail, hasHorizontalVelocityObservability: hasGps, isPlanarMedium: isPlanar);
+                isWindSailboat: isSail, hasHorizontalVelocityObservability: hasGps, isPlanarMedium: isPlanar,
+                enableAerialGravity: isAerialGravity);
             return (fixedM, passiveM, activeM, aTrace.TotalEnergyWh);
         }
 
