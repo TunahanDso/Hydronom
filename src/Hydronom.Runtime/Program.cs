@@ -58,7 +58,8 @@ partial class Program
         private readonly bool _ownsLifetime;
         private readonly RuntimeLifetime _lifetime;
         private readonly IRuntimeTelemetryPublisher? _telemetryPublisherOverride;
-        private readonly Hydronom.Runtime.Execution.HydRustHostProcessExecutor? _externalHydRustExecutor;
+        private Hydronom.Runtime.Execution.HydRustHostProcessExecutor? _externalHydRustExecutor;
+        private Hydronom.Runtime.Execution.HydRustHostProcessExecutor? _ownedHydRustExecutor;
         private VehicleState? _lastDecisionState;
         private readonly long _deterministicBaseTick = Stopwatch.Frequency;
 
@@ -385,6 +386,62 @@ partial class Program
             _manualCommandTimeoutMs = ReadInt(_config, "Control:ManualCommandTimeoutMs", 1000);
             _manualLimits = ReadManualControlLimits(_config);
             _enforceMissionObservability = ReadBool(_config, "Runtime:EnforceMissionObservability", false);
+
+            if (_externalHydRustExecutor is null && ReadBool(_config, "Execution:HydRustHost:Enabled", false))
+            {
+                if (!_runtime.SimMode)
+                {
+                    throw new InvalidOperationException(
+                        "HYDRUST_HOST_VIRTUAL_ONLY: Execution:HydRustHost is only permitted when Simulation:Mode=Sim (never physical hardware).");
+                }
+
+                if (_activeVehicleContext.Profile is not { } activeProfile ||
+                    _activeVehicleContext.DigitalTwinView is not { } activeTwin)
+                {
+                    throw new InvalidOperationException(
+                        "HYDRUST_HOST_PROFILE_REQUIRED: Active validated VehicleProfile is required when Execution:HydRustHost:Enabled=true.");
+                }
+
+                string hostExe = _config["Execution:HydRustHost:ExecutablePath"]?.Trim() ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(hostExe))
+                    throw new InvalidOperationException("Execution:HydRustHost:ExecutablePath must be configured when Enabled=true.");
+                if (!Path.IsPathRooted(hostExe))
+                    hostExe = Path.GetFullPath(Path.Combine(_baseDirectory, hostExe));
+
+                string executorId = _config["Execution:HydRustHost:ExecutorId"]?.Trim() ?? "hydrust-host-01";
+                bool localVirtualArm = ReadBool(_config, "Execution:HydRustHost:LocalVirtualArm", false);
+                ulong stepBudgetUs = (ulong)Math.Max(100, ReadInt(_config, "Execution:HydRustHost:StepBudgetUs", 2000));
+                int readTimeoutMs = Math.Max(50, ReadInt(_config, "Execution:HydRustHost:ReadTimeoutMs", 1500));
+                ulong sessionId = (ulong)Math.Max(1, ReadInt(_config, "Execution:HydRustHost:SessionId", 5001));
+                ulong sessionEpoch = (ulong)Math.Max(1, ReadInt(_config, "Execution:HydRustHost:SessionEpoch", 1));
+
+                string wireVehicleId = Hydronom.Runtime.Execution.HydRustHostProcessExecutor.ToWireVehicleId(activeTwin.VehicleId);
+                byte[] digestBytes = Convert.FromHexString(activeTwin.ProfileDigest);
+                var hostChannels = Hydronom.Runtime.Execution.HydRustHostProcessExecutor.ResolveHostChannels(activeProfile, activeTwin);
+
+                var spawned = Hydronom.Runtime.Execution.HydRustHostProcessExecutor.Start(
+                    hostExecutablePath: hostExe,
+                    vehicleId: wireVehicleId,
+                    profileDigestSha256: digestBytes,
+                    thrusters: hostChannels,
+                    localVirtualArm: localVirtualArm,
+                    stepBudgetUs: stepBudgetUs,
+                    readTimeoutMs: readTimeoutMs);
+
+                var hs = spawned.PerformHandshake(wireVehicleId, executorId, digestBytes, sessionId, sessionEpoch);
+                if (!hs.Accepted)
+                {
+                    string stderr = spawned.StderrLog;
+                    spawned.Dispose();
+                    throw new InvalidOperationException(
+                        $"HYDRUST_HOST_HANDSHAKE_REJECTED(status={hs.StatusCode}, state={hs.ExecutorStateCode}): {stderr}");
+                }
+
+                _ownedHydRustExecutor = spawned;
+                _externalHydRustExecutor = spawned;
+                Console.WriteLine(
+                    $"[HYDRUST-HOST] started pid={spawned.HostProcessId} profile={activeTwin.ProfileId} wireId={wireVehicleId} channels={hs.ChannelCount} localArm={localVirtualArm} state={hs.ExecutorStateCode}");
+            }
 
             _actuationGate = new SimulationActuationGate(
                 _limiter,
@@ -1064,7 +1121,16 @@ partial class Program
                 committed,
                 _loopState.TickIndex,
                 movementAvailable,
-                ct);
+                ct,
+                actuationGate: _actuationGate,
+                externalHydRustExecutor: _externalHydRustExecutor,
+                lastForceBody: _lastForceBody,
+                lastTorqueBody: _lastTorqueBody,
+                lastAllocationReport: _lastAllocationReport,
+                digitalTwinMode: _digitalTwinSession?.Mode,
+                lastSilProposal: LastSilProposal ?? LatestSilProposal,
+                lastConsumedIntent: LastConsumedIntent,
+                decisionTruthReadCount: _dualStateSources.DecisionTruthReadCount);
 
             var telemetryResult = await TryTickRuntimeTelemetryPipelineAsync(
                 _runtimeTelemetryRuntime,
@@ -1242,6 +1308,11 @@ partial class Program
                 return;
 
             _disposed = true;
+            if (_ownedHydRustExecutor is not null)
+            {
+                _ownedHydRustExecutor.Dispose();
+                _ownedHydRustExecutor = null;
+            }
             if (_ownsLifetime)
             {
                 await _lifetime.StopAsync().ConfigureAwait(false);

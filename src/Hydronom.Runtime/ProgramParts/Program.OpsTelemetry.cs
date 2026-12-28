@@ -2,10 +2,15 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Hydronom.Contracts;
+using Hydronom.Core.Control;
 using Hydronom.Core.Domain;
-using Hydronom.Runtime.Actuators;
-using Hydronom.Runtime.Scenarios.Runtime;
 using Hydronom.Core.State.Authority;
+using Hydronom.Runtime.Actuators;
+using Hydronom.Runtime.Control;
+using Hydronom.Runtime.DigitalTwin;
+using Hydronom.Runtime.Execution;
+using Hydronom.Runtime.Scenarios.Runtime;
 using Hydronom.Runtime.StateRuntime;
 
 partial class Program
@@ -28,7 +33,16 @@ partial class Program
         SimulationControlSnapshot committed,
         long tickIndex,
         bool movementAvailable,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        SimulationActuationGate? actuationGate = null,
+        HydRustHostProcessExecutor? externalHydRustExecutor = null,
+        Vec3? lastForceBody = null,
+        Vec3? lastTorqueBody = null,
+        ActuatorAllocationReport? lastAllocationReport = null,
+        TwinModeV1? digitalTwinMode = null,
+        PredictiveMotionTargetProposal? lastSilProposal = null,
+        ControlIntent? lastConsumedIntent = null,
+        long decisionTruthReadCount = 0)
     {
         if (tcpFrameSource is null)
             return;
@@ -74,7 +88,16 @@ partial class Program
                 scenarioSnapshot,
                 actuatorManager,
                 now,
-                runtimeVehicleId);
+                runtimeVehicleId,
+                actuationGate,
+                externalHydRustExecutor,
+                lastForceBody,
+                lastTorqueBody,
+                lastAllocationReport,
+                digitalTwinMode,
+                lastSilProposal,
+                lastConsumedIntent,
+                decisionTruthReadCount);
 
             await tcpFrameSource.Server
                 .BroadcastAsync(actuatorFrame)
@@ -236,13 +259,30 @@ partial class Program
         RuntimeScenarioSnapshot snapshot,
         ActuatorManager actuatorManager,
         DateTime now,
-        string vehicleId)
+        string vehicleId,
+        SimulationActuationGate? actuationGate = null,
+        HydRustHostProcessExecutor? externalHydRustExecutor = null,
+        Vec3? lastForceBody = null,
+        Vec3? lastTorqueBody = null,
+        ActuatorAllocationReport? lastAllocationReport = null,
+        TwinModeV1? digitalTwinMode = null,
+        PredictiveMotionTargetProposal? lastSilProposal = null,
+        ControlIntent? lastConsumedIntent = null,
+        long decisionTruthReadCount = 0)
     {
         var safeVehicleId = NormalizeVehicleId(vehicleId);
+        bool usesHydRust = actuationGate?.UsesExternalHydRustHost == true || externalHydRustExecutor is not null;
+        var rustRes = actuationGate?.LastExternalHydRustResult;
 
-        var report = actuatorManager.LastAllocationReport;
-        var force = actuatorManager.LastForceBody;
-        var torque = actuatorManager.LastTorqueBody;
+        var report = usesHydRust && lastAllocationReport is { } rep
+            ? rep
+            : actuatorManager.LastAllocationReport;
+        var force = usesHydRust && lastForceBody is { } fb
+            ? fb
+            : actuatorManager.LastForceBody;
+        var torque = usesHydRust && lastTorqueBody is { } tb
+            ? tb
+            : actuatorManager.LastTorqueBody;
 
         var thrusters = actuatorManager.Thrusters
             .OrderBy(x => x.Channel)
@@ -347,6 +387,33 @@ partial class Program
                     y = report.AchievedTorqueBody.Y,
                     z = report.AchievedTorqueBody.Z
                 }
+            },
+
+            hydRustHost = new
+            {
+                enabled = usesHydRust,
+                pid = externalHydRustExecutor?.HostProcessId,
+                running = externalHydRustExecutor?.IsRunning ?? false,
+                faultLatched = externalHydRustExecutor?.FaultLatched ?? (rustRes?.FaultLatched ?? false),
+                lastFaultReason = externalHydRustExecutor?.LastFaultReason ?? "NONE",
+                commandCount = actuationGate?.ExternalHydRustCommandCount ?? 0L,
+                csharpAllocatorCallCount = actuationGate?.CSharpAllocatorCallCount ?? 0L,
+                neutralized = rustRes?.Neutralized ?? false,
+                executorStateCode = rustRes?.ExecutorStateCode ?? (byte)0,
+                outputDomainCode = rustRes?.OutputDomainCode ?? (byte)0,
+                channelCount = rustRes?.ChannelCount ?? (byte)0,
+                stepElapsedNs = rustRes?.StepElapsedNanoseconds ?? 0UL,
+                diagnosticReason = rustRes?.DiagnosticReason ?? "NONE"
+            },
+
+            digitalTwin = new
+            {
+                mode = digitalTwinMode?.ToString() ?? "Unknown",
+                decisionTruthReadCount,
+                silProposalChanged = lastSilProposal?.CausallyChangedFromReference ?? false,
+                silProposalReason = lastSilProposal?.FirstDivergentPredictionReason ?? "NONE",
+                consumedIntentKind = lastConsumedIntent?.Kind.ToString() ?? "None",
+                consumedIntentReason = lastConsumedIntent?.Reason ?? "NONE"
             },
 
             thrusters

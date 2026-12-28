@@ -431,6 +431,34 @@ public class CommandServer
                                 msg: $"Task=GoToPoint X={target3d.X:F1} Y={target3d.Y:F1} Z={target3d.Z:F1}"
                             ).ConfigureAwait(false);
                         }
+                        else if (type.Equals("HeadingHold", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (cmd.Target is not { X: double x, Y: double y } target ||
+                                !double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(target.Z))
+                            {
+                                await SendAckAsync(writer, ok: false, msg: "Finite target X/Y/Z required").ConfigureAwait(false);
+                                continue;
+                            }
+
+                            var target3d = new Vec3(x, y, target.Z);
+                            if (!TryMissionCommand(() =>
+                            {
+                                _scenarioController?.StopScenario($"HeadingHold overrides scenario by client#{clientId}");
+                                _taskManager.SetTask(new TaskDefinition("HeadingHold", target3d));
+                            }))
+                            {
+                                await SendAckAsync(writer, ok: false, msg: "EmergencyStop active").ConfigureAwait(false);
+                                continue;
+                            }
+
+                            Console.WriteLine($"[CMD] Task set → HeadingHold {target3d.X:F1},{target3d.Y:F1},{target3d.Z:F1}");
+
+                            await SendAckAsync(
+                                writer,
+                                ok: true,
+                                msg: $"Task=HeadingHold X={target3d.X:F1} Y={target3d.Y:F1} Z={target3d.Z:F1}"
+                            ).ConfigureAwait(false);
+                        }
                         else if (type.Equals("StartScenario", StringComparison.OrdinalIgnoreCase)
                               || type.Equals("RunScenario", StringComparison.OrdinalIgnoreCase))
                         {

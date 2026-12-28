@@ -8,6 +8,7 @@ using System.Linq;
 using System.Text;
 using Hydronom.Contracts;
 using Hydronom.Core.Domain;
+using Hydronom.Core.Vehicles;
 using Hydronom.Core.Vehicles.Views;
 
 namespace Hydronom.Runtime.Execution;
@@ -55,6 +56,7 @@ public sealed class HydRustHostProcessExecutor : IDisposable
     private readonly byte[] _rxChunk = new byte[512];
     private readonly StringBuilder _stderrLog;
     private readonly object _stderrLock;
+    private readonly int _readTimeoutMs;
 
     private uint _txSeq;
     private ulong _sessionId;
@@ -63,6 +65,7 @@ public sealed class HydRustHostProcessExecutor : IDisposable
     private string _lastFaultReason = "NONE";
     private bool _disposed;
 
+    public int HostProcessId => _process.Id;
     public bool IsRunning => !_process.HasExited;
     public bool FaultLatched => _faultLatched;
     public string LastFaultReason => _lastFaultReason;
@@ -71,13 +74,71 @@ public sealed class HydRustHostProcessExecutor : IDisposable
     public long BadCrcRejections => _framer.BadCrcRejections;
     public string StderrLog { get { lock (_stderrLock) return _stderrLog.ToString(); } }
 
-    private HydRustHostProcessExecutor(Process process, StringBuilder stderrLog, object stderrLock)
+    private HydRustHostProcessExecutor(Process process, StringBuilder stderrLog, object stderrLock, int readTimeoutMs)
     {
         _process = process;
         _stdin = process.StandardInput.BaseStream;
         _stdout = process.StandardOutput.BaseStream;
         _stderrLog = stderrLog;
         _stderrLock = stderrLock;
+        _readTimeoutMs = readTimeoutMs;
+    }
+
+    /// <summary>
+    /// Maps an arbitrary vehicle ID to a deterministic 1..=16 ASCII wire ID compatible with
+    /// HydroLink HR/2 <c>fixed_id_from_bytes</c>.
+    /// </summary>
+    public static string ToWireVehicleId(string vehicleId)
+    {
+        string raw = string.IsNullOrWhiteSpace(vehicleId) ? "hydronom-veh" : vehicleId.Trim();
+        var sb = new StringBuilder(16);
+        foreach (char c in raw)
+        {
+            if (c >= 0x20 && c <= 0x7E)
+                sb.Append(c);
+            if (sb.Length == 16)
+                break;
+        }
+        return sb.Length > 0 ? sb.ToString() : "hydronom-veh";
+    }
+
+    /// <summary>
+    /// Resolves the virtual actuator channel list to bind into <c>hydrust-host</c> for any vehicle family.
+    /// For motor-propelled vehicles (USV, UUV, UGV, VTOL) uses active thrusters; for thrusterless
+    /// wind-propelled sailboats (Yelkin), binds their explicit 0.0 N control-surface channels so
+    /// HydRust enforces session/veto/guard invariants while guaranteeing strictly 0.0 N motor thrust.
+    /// </summary>
+    public static IReadOnlyList<DigitalTwinThrusterSpec> ResolveHostChannels(
+        VehicleProfile profile,
+        VehicleDigitalTwinView twin)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(twin);
+
+        if (twin.LogicalThrusters.Count > 0)
+            return twin.LogicalThrusters;
+
+        if (profile.Actuation.Enabled && profile.Actuation.Thrusters.Count > 0)
+        {
+            var surfaceChannels = profile.Actuation.Thrusters
+                .Where(t => t.IsEnabled)
+                .Take(8)
+                .Select(t => new DigitalTwinThrusterSpec(
+                    LogicalId: t.Id.Trim(),
+                    Name: t.Name.Trim(),
+                    PositionM: t.PositionM,
+                    Direction: t.Direction,
+                    MaxForwardThrustN: 0.0,
+                    MaxReverseThrustN: 0.0,
+                    CanReverse: false))
+                .ToArray();
+
+            if (surfaceChannels.Length > 0)
+                return surfaceChannels;
+        }
+
+        throw new InvalidOperationException(
+            $"Profile '{profile.ProfileId}' defines zero enabled thrusters or control-surface channels for hydrust-host.");
     }
 
     public static HydRustHostProcessExecutor Start(
@@ -86,7 +147,8 @@ public sealed class HydRustHostProcessExecutor : IDisposable
         byte[] profileDigestSha256,
         IReadOnlyList<DigitalTwinThrusterSpec> thrusters,
         bool localVirtualArm,
-        ulong stepBudgetUs = 2_000)
+        ulong stepBudgetUs = 2_000,
+        int readTimeoutMs = 1_500)
     {
         if (string.IsNullOrWhiteSpace(hostExecutablePath) || !File.Exists(hostExecutablePath))
             throw new FileNotFoundException("hydrust-host binary not found.", hostExecutablePath);
@@ -94,6 +156,8 @@ public sealed class HydRustHostProcessExecutor : IDisposable
             throw new ArgumentException("Profile digest must be 32 bytes.", nameof(profileDigestSha256));
         if (thrusters is null || thrusters.Count == 0 || thrusters.Count > 8)
             throw new ArgumentOutOfRangeException(nameof(thrusters), "Thruster count must be 1..8.");
+        if (readTimeoutMs <= 0)
+            throw new ArgumentOutOfRangeException(nameof(readTimeoutMs), "Read timeout must be positive.");
 
         string thrusterArg = string.Join(";", thrusters.Select(t =>
             string.Format(
@@ -139,7 +203,7 @@ public sealed class HydRustHostProcessExecutor : IDisposable
             throw new InvalidOperationException("Failed to start hydrust-host process.");
 
         process.BeginErrorReadLine();
-        return new HydRustHostProcessExecutor(process, stderrBuf, stderrLock);
+        return new HydRustHostProcessExecutor(process, stderrBuf, stderrLock, readTimeoutMs);
     }
 
     public (bool Accepted, byte StatusCode, byte ExecutorStateCode, byte ChannelCount) PerformHandshake(
@@ -177,7 +241,8 @@ public sealed class HydRustHostProcessExecutor : IDisposable
         var ack = SendAndReceive(HydroLinkV2Kind.SessionHello, payload.AsSpan(0, pLen), HydroLinkV2Kind.SessionAck);
         if (ack is null || ack.Payload.Length < 4)
         {
-            LatchFault("HANDSHAKE_NO_ACK");
+            if (!_faultLatched)
+                LatchFault("HANDSHAKE_NO_ACK");
             return (false, 255, 5, 0);
         }
 
@@ -225,15 +290,58 @@ public sealed class HydRustHostProcessExecutor : IDisposable
             Pitch: desiredTorqueBody.Y,
             Yaw: desiredTorqueBody.Z);
 
+        return SendMotionTargetOrFailClosed(mt);
+    }
+
+    /// <summary>
+    /// Encodes and transmits an arbitrary <see cref="HydroLinkMotionTargetV2"/> frame over real binary HR/2
+    /// stdio framing to <c>hydrust-host</c> and parses the returned <c>MotionTargetAck</c> (fail-closed on any
+    /// transport error, timeout, crash, or invalid payload).
+    /// </summary>
+    public HydRustHostExecutionResult SendMotionTargetOrFailClosed(HydroLinkMotionTargetV2 mt)
+    {
+        if (_faultLatched || _process.HasExited)
+        {
+            LatchFault(_process.HasExited ? $"HYDRUST_HOST_EXITED(code={_process.ExitCode})" : _lastFaultReason);
+            return FailClosedResult(_lastFaultReason);
+        }
+
         byte[] payload = new byte[HydroLinkMotionTargetV2.WirePayloadLength];
-        int pLen = mt.EncodePayload(payload);
+        int pLen;
+        try
+        {
+            pLen = mt.EncodePayload(payload);
+        }
+        catch (Exception ex)
+        {
+            return new HydRustHostExecutionResult(
+                Succeeded: false,
+                FaultLatched: false,
+                FallbackToCSharpAttempted: false,
+                Neutralized: true,
+                ExecutorStateCode: 3,
+                OutputDomainCode: 1,
+                ChannelCount: 0,
+                SaturatedMask: 0,
+                ReverseClampedMask: 0,
+                UnreachableAxesMask: 0,
+                AchievedForceBody: Vec3.Zero,
+                AchievedTorqueBody: Vec3.Zero,
+                ThrustsNewtons: Array.Empty<double>(),
+                StepElapsedNanoseconds: 0,
+                DiagnosticReason: $"HYDROLINK_INVALID_MOTION_TARGET:{ex.Message}",
+                HostExitCode: null);
+        }
 
         var ack = SendAndReceive(HydroLinkV2Kind.MotionTarget, payload.AsSpan(0, pLen), HydroLinkV2Kind.MotionTargetAck);
         if (ack is null || ack.Payload.Length != HostAckPayloadLength)
         {
-            LatchFault(_process.HasExited
-                ? $"HYDRUST_HOST_CRASHED_OR_EXITED(code={_process.ExitCode})"
-                : "HYDRUST_HOST_INVALID_OR_EOF_ACK");
+            if (!_faultLatched)
+            {
+                LatchFault(_process.HasExited
+                    ? $"HYDRUST_HOST_CRASHED_OR_EXITED(code={_process.ExitCode})"
+                    : "HYDRUST_HOST_INVALID_OR_EOF_ACK");
+            }
             return FailClosedResult(_lastFaultReason);
         }
 
@@ -321,6 +429,7 @@ public sealed class HydRustHostProcessExecutor : IDisposable
             _stdin.Write(_txBuf, 0, wireLen);
             _stdin.Flush();
 
+            var deadline = Stopwatch.StartNew();
             while (true)
             {
                 if (_rxFrames.Count > 0)
@@ -331,7 +440,23 @@ public sealed class HydRustHostProcessExecutor : IDisposable
                         return f;
                 }
 
-                int read = _stdout.Read(_rxChunk, 0, _rxChunk.Length);
+                int remainingMs = _readTimeoutMs - (int)deadline.ElapsedMilliseconds;
+                if (remainingMs <= 0)
+                {
+                    LatchFault("HYDRUST_HOST_READ_TIMEOUT");
+                    ForceKillForFaultTest();
+                    return null;
+                }
+
+                var readTask = _stdout.ReadAsync(_rxChunk, 0, _rxChunk.Length);
+                if (!readTask.Wait(remainingMs))
+                {
+                    LatchFault("HYDRUST_HOST_READ_TIMEOUT");
+                    ForceKillForFaultTest();
+                    return null;
+                }
+
+                int read = readTask.GetAwaiter().GetResult();
                 if (read <= 0)
                     return null;
 

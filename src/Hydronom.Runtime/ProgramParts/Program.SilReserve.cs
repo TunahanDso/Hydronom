@@ -16,7 +16,7 @@ partial class Program
         public ControlIntent? LastConsumedIntent { get; private set; }
         private PhysicsOptions ApplySailEnvironment(SimulationActuationResult gated, ref Vec3 force, ref Vec3 torque)
         {
-            if (!_runtime.SimMode || _externalHydRustExecutor != null ||
+            if (!_runtime.SimMode ||
                 _activeVehicleContext.Profile is not { } p || p.Actuation.HasAnyActiveThruster ||
                 !p.Actuation.HasSailAuthority || !p.Actuation.HasRudderAuthority ||
                 !double.TryParse(_config["Simulation:WindNorthMps"], NumberStyles.Float, CultureInfo.InvariantCulture, out var north) ||
@@ -25,8 +25,13 @@ partial class Program
             var model = new SailboatDynamicsModel(SailboatPhysicalSpec.FromProfile(p));
             var state = new RigidBody6DofState(_state.Position, _state.Orientation, _state.LinearVelocity, _state.AngularVelocity);
             // Only the final gated request can deflect the virtual rudder. Wind and passive drift persist at neutral.
-            var yawRequest = gated.Mode == "AUTO" && gated.Reason is "ACTUATOR_COMMAND_APPLIED" or "ACTUATOR_OUTPUT_HELD"
-                ? gated.LimitReport.Output.Tz : 0;
+            // When external hydrust-host is active, rudder authority requires non-faulted, non-neutralized HR/2 ACK.
+            bool rudderAuthorized = gated.Mode == "AUTO" && (
+                _externalHydRustExecutor is null
+                    ? gated.Reason is "ACTUATOR_COMMAND_APPLIED" or "ACTUATOR_OUTPUT_HELD"
+                    : gated.Reason is "HYDRUST_HOST_APPLIED" or "HYDRUST_OUTPUT_HELD"
+                      && _actuationGate.LastExternalHydRustResult is { Succeeded: true, FaultLatched: false, Neutralized: false });
+            var yawRequest = rudderAuthorized ? gated.LimitReport.Output.Tz : 0;
             var wrench = model.ComputeWrench(state, new Vec3(0, north, 0), 40, Math.Clamp(yawRequest * 5, -35, 35)).WrenchWorld;
             force = _state.Orientation.WorldToBody(wrench.ForceWorldN);
             torque = wrench.TorqueBodyNm;
@@ -36,13 +41,19 @@ partial class Program
         }
 
         public PredictiveMotionTargetProposal? LastSilProposal { get; private set; }
+        public PredictiveMotionTargetProposal? LatestSilProposal { get; private set; }
 
-        // Isolated, deterministic SIL energy-reserve experiment. No direct writer or actuator path.
+        // Isolated SIL energy-reserve evaluation. Preserves EstimatedOnly (zero truth reads), SimMode,
+        // Mock motor controller (zero physical I/O), and routes decisions strictly through high-level ControlIntent
+        // -> Decision -> Control -> SafetyLimiter -> SimulationActuationGate -> (optional external hydrust-host).
         private ControlIntent EvaluateSilReserve(ControlIntent intent, VehicleState estimate, DecisionStateProvenanceRecord source)
         {
-            if (!_runtime.SimMode || _timeSource.IsRealWallClock || _startNetworkServers ||
-                _runtime.AllowExternalPoseOverrideInSim || _externalHydRustExecutor != null ||
-                _config["SensorSource:Type"] != "None" || _config["MotorController:Type"] != "Mock" ||
+            bool sensorSourceAllowed = _config["SensorSource:Type"] == "None" ||
+                (string.Equals(_config["SensorSource:Type"], "TcpJson", StringComparison.OrdinalIgnoreCase) &&
+                 !ReadBool(_config, "SensorSource:PreferExternal", true));
+            if (!_runtime.SimMode ||
+                _runtime.AllowExternalPoseOverrideInSim ||
+                !sensorSourceAllowed || _config["MotorController:Type"] != "Mock" ||
                 _dualStateSources.Policy != DecisionStateSourcePolicy.EstimatedOnly || !source.Accepted ||
                 source.EstimationRevision == null || source.DecisionTruthReadCount != 0 ||
                 _activeVehicleContext.Profile is not { } profile ||
@@ -52,6 +63,11 @@ partial class Program
                     CultureInfo.InvariantCulture, out var energy) || !double.IsFinite(energy) || energy <= 0 ||
                 intent.Kind != ControlIntentKind.Navigate || _loopWorld.ActiveObjects.Any(o => o.IsBlocking || o.IsObstacleLike))
                 return intent;
+
+            double deadlineMs = double.TryParse(_config["ActiveDigitalTwin:RolloutDeadlineMs"], NumberStyles.Float,
+                CultureInfo.InvariantCulture, out var parsedDeadline) && double.IsFinite(parsedDeadline) && parsedDeadline > 0
+                ? parsedDeadline
+                : 20.0;
 
             // Short nominal energy comparison, not a calibrated actuator or wind model.
             var headingError = Math.IEEERemainder(intent.TargetHeadingDeg - estimate.Orientation.YawDeg, 360);
@@ -63,14 +79,15 @@ partial class Program
             var state = new RigidBody6DofState(estimate.Position, estimate.Orientation, estimate.LinearVelocity, estimate.AngularVelocity);
             var observed = store.Current.TimestampUtc;
             var manifest = new PredictiveRolloutEngine().EvaluateRollouts(profile, state, Vec3.Zero, 0.15,
-                energy, options, null, new PredictiveRolloutBudget(DeadlineBudgetMs: 20));
-            if (manifest.ComputeElapsedMs > 20)
+                energy, options, null, new PredictiveRolloutBudget(DeadlineBudgetMs: deadlineMs));
+            if (manifest.ComputeElapsedMs > deadlineMs)
                 manifest = manifest with { Status = RolloutRunStatus.AbstainedDeadlineExceeded };
             LastSilProposal = new PredictiveDecisionIntegrator().SelectHighLevelTarget(
                 _digitalTwinSession.Mode == TwinModeV1.Shadow ? PredictiveDecisionMode.Shadow : PredictiveDecisionMode.IntegratedSilPredictive,
                 DataSourceDomainV1.SimulationEstimated, reference, options, manifest,
                 _tasks.Revision, _loopTask.Revision, _runtimeWorldModel.Capture().Revision, _loopWorld.Revision,
                 (NowUtc() - observed).TotalSeconds, SimulationActuationGate.MaxControlAgeMs / 1000d);
+            LatestSilProposal = LastSilProposal;
             if (!LastSilProposal.CausallyChangedFromReference || LastSilProposal.SelectedCandidateId != coast.CandidateId)
                 return intent;
             return intent with {
