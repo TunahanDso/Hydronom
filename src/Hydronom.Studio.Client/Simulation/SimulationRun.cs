@@ -4,7 +4,7 @@ using Hydronom.Studio.Client.Projects;
 
 namespace Hydronom.Studio.Client.Simulation;
 
-public enum SimulationOutcome { Unfinished, MissionCompleted, StoppedByOperator, TimeLimit, RuntimeFailure }
+public enum SimulationOutcome { Unfinished, MissionCompleted, StoppedByOperator, TimeLimit, RuntimeFailure, MissionFailed, MissionAborted, Interrupted }
 
 /// <summary>Judgement derived only from recorded observations.</summary>
 public sealed record SimulationResult(SimulationOutcome Outcome, double SimulatedSeconds, double? CompletedAtSeconds, int WaypointsReached,
@@ -36,6 +36,17 @@ public sealed class SimulationRun
     /// <summary>Placed objects, for the picture and for Studio's evaluation. The Runtime received only <see cref="SilMissionV2.Obstacles"/>.</summary>
     public IReadOnlyList<WorldObject> World { get; init; } = [];
     public string? Error { get; set; }
+    public SessionRecord? Session { get; set; }
+    /// <summary>Whether the samples are still those that were recorded.</summary>
+    public RunIntegrity Integrity { get; set; }
+    /// <summary>First record that could not be read. The run ends before it.</summary>
+    public string? Damage { get; set; }
+    /// <summary>For a part of a longer recording: which part.</summary>
+    public string? PartOf { get; init; }
+    /// <summary>The Runtime reported at least one forecast.</summary>
+    public bool HasForecasts { get; private set; }
+    /// <summary>Closing record of a batch session.</summary>
+    public SessionTerminal? Terminal { get; set; }
     public SimulationOutcome Outcome { get; set; }
 
     public int Count => Volatile.Read(ref _count);
@@ -56,6 +67,7 @@ public sealed class SimulationRun
             Volatile.Write(ref _items, grown);
         }
         _items[n] = sample;
+        if (sample.Detail?.Forecasts is { Length: > 0 }) HasForecasts = true;
         Measure(n > 0 ? _items[n - 1] : null, sample);
         Volatile.Write(ref _count, n + 1);
     }
@@ -74,12 +86,17 @@ public sealed class SimulationRun
         _maxSpeed = Math.Max(_maxSpeed, Speed(d));
         if (d.Estimate is { } e) _maxError = Math.Max(_maxError, Distance(e.Position, s.Position));
         if (d.Task.Completed) { _completedAt ??= s.Seconds; _reached = Mission.Legs.Length; }
-        else _reached = Math.Max(_reached, d.Task.WaypointIndex);
+        else _reached = Math.Max(_reached, d.Task.WaypointIndex); // -1 when not reported
     }
 
     public SimulationResult Summarize()
     {
         var task = Last?.Detail?.Task;
+        // A batch trace does not name the active waypoint. Its closing record does.
+        if (Terminal is { } end)
+            return new(Outcome, EndSeconds, end.MissionCompleted == true ? end.DurationSeconds : null, end.WaypointsCompleted ?? 0, Mission.Legs.Length, _path, _maxSpeed, _maxError, _clearance,
+                _clearance < 0, Mission.RadiusM > 0 && _maxRadius > Mission.RadiusM, "—", end.Status, Error,
+                Mission.MaxZ > Mission.MinZ && (_minZ < Mission.MinZ || _maxZ > Mission.MaxZ), end.EnergyWh);
         return new(Outcome, EndSeconds, _completedAt, _reached, Mission.Legs.Length, _path, _maxSpeed, _maxError, _clearance,
             _clearance < 0, Mission.RadiusM > 0 && _maxRadius > Mission.RadiusM, task?.Phase ?? "—", task?.Reason ?? "—", Error,
             Mission.MaxZ > Mission.MinZ && (_minZ < Mission.MinZ || _maxZ > Mission.MaxZ), Last?.Detail?.Energy?.TotalWh);
@@ -106,6 +123,16 @@ public sealed class SimulationRun
             Position = new(Mix(a.Position.X, b.Position.X), Mix(a.Position.Y, b.Position.Y), Mix(a.Position.Z, b.Position.Z)),
             RollDeg = Turn(a.RollDeg, b.RollDeg), PitchDeg = Turn(a.PitchDeg, b.PitchDeg), YawDeg = Turn(a.YawDeg, b.YawDeg)
         };
+    }
+
+    /// <summary>The samples between two times as a run of their own. Its result covers this part only.</summary>
+    public SimulationRun Slice(double from, double to)
+    {
+        var part = new SimulationRun(Mission, CollisionRadiusM, StartedUtc) { World = World, PartOf = FormattableString.Invariant($"{Session?.SessionId ?? StartedUtc.ToString("yyyyMMdd-HHmmss-fff")} {from:0.00}-{to:0.00} s") };
+        for (int i = 0; i < Count && this[i].Seconds <= to + 1e-9; i++) if (this[i].Seconds >= from - 1e-9) part.Append(this[i]);
+        if (part.Count == 0) throw new InvalidOperationException("The range has no samples");
+        if (part.EndSeconds >= EndSeconds) part.Outcome = Outcome;
+        return part;
     }
 
     /// <summary>Index of the last observation at or before <paramref name="seconds"/>, or 0.</summary>
@@ -155,14 +182,25 @@ public sealed class SimulationRun
 
 public static class SimulationScene
 {
+    /// <summary>A command of this size leaves the actuator no reserve.</summary>
+    public const double SaturatedCommand = 0.99;
+
     /// <summary>Builds the visual scene for one observation. Quantities the Runtime did not report stay absent.</summary>
-    public static VizSceneDeltaV1 Build(SilObservationV1 s, SilMissionV2 mission, VizSceneDomainV1 domain, long sequence, double waveAmplitudeM = 0, IReadOnlyList<WorldObject>? world = null, IReadOnlyList<VizPointV1>? twinPath = null)
+    public static VizSceneDeltaV1 Build(SilObservationV1 s, SilMissionV2 mission, VizSceneDomainV1 domain, long sequence, double waveAmplitudeM = 0, IReadOnlyList<WorldObject>? world = null,
+        IReadOnlyList<VizPointV1>? twinPath = null, SimulationRun? run = null)
     {
         // An obstacle is always drawn where the Runtime has it. The placed object adds only its look.
         IEnumerable<VizObstacleNodeV1> obstacles = (mission.Obstacles ?? []).Select(o => (world?.FirstOrDefault(w => w.Id == o.Id && w.AffectsRuntime) is { } w
             ? w with { X = o.X, Y = o.Y, RadiusM = o.RadiusM } : WorldObject.From(o)).ToNode());
         static VizPointV1 P(Vector3SiV1 v) => new(v.X, v.Y, v.Z);
+        static VizPointV1? F(SilWrenchV1? w) => w is { Fx: { } x, Fy: { } y, Fz: { } z } ? new(x, y, z) : null;
+        static VizPointV1? T(SilWrenchV1? w) => w is { Tz: { } z } ? new(w.Tx ?? 0, w.Ty ?? 0, z) : null;
         var d = s.Detail;
+        // Wind and current are inputs of the simulation. The sail report has the wind that the physics used.
+        var env = mission.Environment;
+        double north = d?.Sail?.WindNorthMps ?? env?.WindNorthMps ?? 0;
+        var measured = (d?.Sensors ?? []).Where(q => q.Measurement != null).Select(q => q.Measurement!).ToArray();
+        SilObservationV1 Then(double seconds) => run is { Count: > 0 } ? run.Sample(seconds)! : s;
         return new VizSceneDeltaV1
         {
             Epoch = 1, BaseRevision = 0, Sequence = sequence, IsFullSnapshot = true, SimTimeSeconds = s.Seconds,
@@ -183,77 +221,18 @@ public static class SimulationScene
                 VelocityWorldMps = d is null ? null : P(d.VelocityWorldMps),
                 ForceBodyN = d is null ? null : P(d.ForceBodyN),
                 RudderDeg = d?.Sail?.RudderDeg,
-                Thrusters = d?.Thrusters.Select(t => new VizThrustV1(t.Id, t.ThrustN)).ToArray()
+                Thrusters = d?.Thrusters.Select(t => new VizThrustV1(t.Id, t.ThrustN, Math.Abs(t.Command) >= SaturatedCommand, !t.Healthy)).ToArray(),
+                TorqueBodyNm = d is null ? null : P(d.TorqueBodyNm),
+                RequestedForceBodyN = F(d?.Requested), RequestedTorqueBodyNm = T(d?.Requested),
+                WindWorldMps = d != null && north != 0 ? new(0, north, 0) : null,
+                ApparentWindWorldMps = d != null && north != 0 ? new(-d.VelocityWorldMps.X, north - d.VelocityWorldMps.Y, -d.VelocityWorldMps.Z) : null,
+                CurrentWorldMps = d != null && env is { } c && (c.CurrentEastMps != 0 || c.CurrentNorthMps != 0) ? new(c.CurrentEastMps, c.CurrentNorthMps, 0) : null,
+                Sensors = d?.Sensors?.Select(q => new VizSensorV1(q.Id, q.Health switch { "Healthy" or "Simulated" => 0, "Degraded" or "Stale" or "Unknown" => 1, _ => 2 })).ToArray(),
+                Fixes = measured.Where(m => m.PositionM != null).Select(m => new VizFixV1(P(m.PositionM!), s.Seconds - m.Seconds)).ToArray(),
+                Scans = measured.Where(m => m.Scan != null).Select(m => (m, at: Then(m.Seconds))).Select(x =>
+                    new VizScanV1(P(x.at.Position), x.at.YawDeg, x.m.Scan!.FirstAngleDeg, x.m.Scan.StepDeg, x.m.Scan.RangesM, s.Seconds - x.m.Seconds)).ToArray(),
+                Forecast = d?.Forecasts?.Where(q => q.TargetSeconds > s.Seconds).OrderBy(q => q.TargetSeconds).Select(q => new VizForecastV1(P(q.Position), q.PositionStdM)).ToArray()
             }
         };
-    }
-}
-
-/// <summary>Run files: <c>run.json</c> (request and result), <c>observations.ndjson</c> (raw samples), <c>scene.ndjson</c> on demand.</summary>
-public static class SimulationRunArchive
-{
-    public const string ManifestName = "run.json", ObservationsName = "observations.ndjson";
-    public const long MaxObservationBytes = 256L * 1024 * 1024;
-    private static readonly JsonSerializerOptions Options = new() { WriteIndented = true, Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
-
-    public sealed record Manifest(int Version, string ProfileId, DateTimeOffset StartedUtc, double CollisionRadiusM, SilRouteV1? Route,
-        SimulationResult Result, int ObservationCount, SilMissionV2? Mission = null, IReadOnlyList<WorldObject>? World = null)
-    {
-        /// <summary>Version 1 recordings hold a planar route; it reads as the same mission.</summary>
-        [System.Text.Json.Serialization.JsonIgnore] public SilMissionV2? Request => Mission ?? (Route is { } r ? SilMissionV2.FromV1(r) : null);
-    }
-
-    public sealed record Entry(string Directory, Manifest? Manifest, string? Error);
-
-    public static string Save(SimulationRun run, string root)
-    {
-        if (run.Count == 0) throw new InvalidOperationException("Nothing was recorded");
-        string name = $"{run.StartedUtc:yyyyMMdd-HHmmss-fff}_{run.Mission.ProfileId}";
-        string target = Path.Combine(root, name), temporary = target + ".partial";
-        if (Directory.Exists(target)) throw new IOException($"Recording already exists: {target}");
-        Directory.CreateDirectory(temporary);
-        int count = run.Count;
-        using (var stream = new BufferedStream(new FileStream(Path.Combine(temporary, ObservationsName), FileMode.Create, FileAccess.Write), 1 << 16))
-            for (int i = 0; i < count; i++)
-            {
-                JsonSerializer.Serialize(stream, run[i]);
-                stream.WriteByte((byte)'\n');
-            }
-        var manifest = new Manifest(2, run.Mission.ProfileId, run.StartedUtc, run.CollisionRadiusM, null, run.Summarize(), count, run.Mission, run.World);
-        File.WriteAllText(Path.Combine(temporary, ManifestName), JsonSerializer.Serialize(manifest, Options));
-        Directory.Move(temporary, target);
-        return target;
-    }
-
-    public static IReadOnlyList<Entry> List(string root) => !Directory.Exists(root) ? [] :
-        Directory.EnumerateDirectories(root).Where(d => !d.EndsWith(".partial", StringComparison.Ordinal)).OrderDescending(StringComparer.Ordinal).Select(d =>
-        {
-            try { return new Entry(d, ReadManifest(d), null); }
-            catch (Exception e) when (e is IOException or JsonException or InvalidDataException) { return new Entry(d, null, e.Message); }
-        }).ToArray();
-
-    private static Manifest ReadManifest(string directory)
-    {
-        var m = JsonSerializer.Deserialize<Manifest>(File.ReadAllText(Path.Combine(directory, ManifestName)), Options);
-        return m is { Version: 1 or 2, ObservationCount: > 0 and <= SimulationRun.MaxObservations } && m.Request?.IsValid() == true && m.World?.All(o => o?.IsValid() == true) != false && m.Result is not null
-            ? m : throw new InvalidDataException("Invalid recording manifest");
-    }
-
-    /// <summary>Loads and re-checks every sample. The result is recomputed from the samples.</summary>
-    public static SimulationRun Load(string directory)
-    {
-        var m = ReadManifest(directory);
-        string file = Path.Combine(directory, ObservationsName);
-        if (new FileInfo(file).Length > MaxObservationBytes) throw new InvalidDataException("Recording is too large");
-        var run = new SimulationRun(m.Request!, m.CollisionRadiusM, m.StartedUtc) { Outcome = m.Result.Outcome, Error = m.Result.Error, World = m.World ?? [] };
-        foreach (string line in File.ReadLines(file))
-        {
-            var s = JsonSerializer.Deserialize<SilObservationV1>(line);
-            if (s is not { Version: 1 } || s.ProfileId != m.ProfileId || s.Position?.IsFinite() != true || !double.IsFinite(s.Seconds) ||
-                !double.IsFinite(s.RollDeg) || !double.IsFinite(s.PitchDeg) || !double.IsFinite(s.YawDeg))
-                throw new InvalidDataException($"Invalid observation {run.Count + 1}");
-            run.Append(s);
-        }
-        return run.Count == m.ObservationCount ? run : throw new InvalidDataException("Recording is incomplete");
     }
 }

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Hydronom.Contracts;
 
 // Local pipe protocol. No socket addresses, controller overrides or physical output fields.
@@ -41,10 +43,86 @@ public sealed record SilObservationV1(int Version, string ProfileId, string Vehi
     SilDetailV1? Detail = null);
 
 public sealed record SilDetailV1(
-    Vector3SiV1 VelocityWorldMps, Vector3SiV1 AngularVelocityDegSec, Vector3SiV1 ForceBodyN, Vector3SiV1 TorqueBodyNm,
+    Vector3SiV1 VelocityWorldMps, Vector3SiV1? AngularVelocityDegSec, Vector3SiV1 ForceBodyN, Vector3SiV1 TorqueBodyNm,
     SilEstimateV1? Estimate, SilTaskProgressV1 Task, SilThrusterV1[] Thrusters, SilTwinStateV1? Twin,
-    string IntentKind, string IntentReason, double SaturationRatio, double StepComputeMs,
-    SilGateV1? Gate = null, SilSailV1? Sail = null, SilEnergyV1? Energy = null);
+    string IntentKind, string IntentReason, double? SaturationRatio, double? StepComputeMs,
+    SilGateV1? Gate = null, SilSailV1? Sail = null, SilEnergyV1? Energy = null)
+{
+    /// <summary>Wrench that the controller asked for, before the limiter.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilWrenchV1? Commanded { get; init; }
+    /// <summary>Wrench that the limiter passed on for allocation. An axis that the producer did not report is null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilWrenchV1? Requested { get; init; }
+    /// <summary>Only from a session with a separate hydrust-host process.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilIntegratedV1? Integrated { get; init; }
+    /// <summary>Limiter actions of this tick, such as <c>RateLimitedTz</c>. Empty means that nothing was limited.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string[]? Limits { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilAllocationV1? Allocation { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilSensorV1[]? Sensors { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilFusionV1? Fusion { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilIntentV1? Intent { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilDecisionChainV1? Chain { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilProposalV1? Proposal { get; init; }
+    /// <summary>Forecasts that the Runtime made in this tick. No Runtime mode reports them today.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilForecastV1[]? Forecasts { get; init; }
+    /// <summary>Quantities that this producer does not report although their members cannot be empty (true roll and pitch, for example).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string[]? Unreported { get; init; }
+}
+
+public sealed record SilWrenchV1(double? Fx, double? Fy, double? Fz, double? Tx, double? Ty, double? Tz);
+
+/// <summary>What the allocation made of <see cref="SilDetailV1.Requested"/>. The residual is requested minus achieved.</summary>
+public sealed record SilAllocationV1(bool Success, string Reason, SilWrenchV1 Achieved, SilWrenchV1 Residual, double NormalizedError,
+    int ActiveActuators, int HealthyActuators, bool Saturated, bool AuthorityLimited, int ReverseClamps);
+
+/// <summary>State of one simulated sensor. <see cref="Measurement"/> is null when the producer reports health only.</summary>
+/// <param name="SampleSeconds">Simulated time of the last measurement. Null before the first one.</param>
+/// <param name="UsedByFusion">The estimator used a sample of this sensor in this tick.</param>
+public sealed record SilSensorV1(string Id, string Kind, string Health, double? SampleSeconds, double RateHz, int Errors, string? LastError, bool? UsedByFusion)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilMeasurementV1? Measurement { get; init; }
+}
+
+/// <summary>One measurement as the sensor delivered it, in the frame that it names. Absent quantities were not measured.</summary>
+public sealed record SilMeasurementV1(double Seconds, string Frame)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Vector3SiV1? PositionM { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Vector3SiV1? AccelerationMps2 { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Vector3SiV1? AngularVelocityDegSec { get; init; }
+    /// <summary>Roll, pitch and yaw in degrees.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Vector3SiV1? AttitudeDeg { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public double? DepthM { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public double? PressureKPa { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public double? AltitudeM { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilScanV1? Scan { get; init; }
+}
+
+/// <summary>Planar range scan. A beam without a return is null.</summary>
+public sealed record SilScanV1(double FirstAngleDeg, double StepDeg, double MinRangeM, double MaxRangeM, double?[] RangesM);
+
+public sealed record SilFusionV1(string Engine, int Samples, int Used, int Rejected, double Confidence);
+
+/// <summary>Motion target that the controller consumed in this tick.</summary>
+public sealed record SilIntentV1(Vector3SiV1 TargetPosition, double TargetHeadingDeg, double ForwardSpeedMps, double DepthM, double AltitudeM,
+    bool HoldHeading, bool HoldDepth, bool AllowReverse, double Risk);
+
+/// <summary>
+/// Verdict of the decision chain guard and the revisions that it compared. The revisions tie an estimate, a plan, a target and
+/// the actuation of one tick together.
+/// </summary>
+public sealed record SilDecisionChainV1(bool? Authorized, string Reason, string[] Mismatched, long AuthorityEpoch, long TaskRevision, long PlanRevision,
+    long WorldRevision, long EstimateRevision, string? StateSource, string? StateReason, long? DecisionTruthReads);
+
+/// <summary>Predictive motion target. It exists only in the twin mode PredictiveAdvisory.</summary>
+public sealed record SilProposalV1(string Candidate, bool Changed, bool UsedReference, string? Divergence, string Explanation);
+
+/// <summary>A prediction for <see cref="TargetSeconds"/> that was made at <see cref="CreatedSeconds"/>. It is compared with the state at the target time only.</summary>
+public sealed record SilForecastV1(double CreatedSeconds, double TargetSeconds, Vector3SiV1 Position, double? YawDeg, Vector3SiV1? VelocityMps,
+    double? PositionStdM, string Model, string? ModelVersion, double? Confidence);
+
+/// <summary>Evidence of one tick from the Runtime and the hydrust-host process behind HydroLink HR/2. Null means not reported.</summary>
+public sealed record SilIntegratedV1(long? RuntimePid, long? HydRustPid, long? HydRustCommands, long? CSharpAllocatorCalls, long? PhysicalOutputs,
+    long? DecisionTruthReads, int? OutputDomain, int? Channels, bool? FaultLatched, bool? Neutralized, long? StepNanoseconds, string? Reason,
+    string? TwinModelHash, string? TwinModelVersion, string? TwinModelArm, bool? ProposalEvaluated, string? ProposalCandidate, bool? ProposalChanged, string? ProposalReason);
 
 /// <summary>Verdict of the mission observability gate for the active objective, with the evidence for each axis.</summary>
 public sealed record SilGateV1(string Objective, bool Authorized, double Confidence, SilAxisEvidenceV1[] Axes, string Summary);
@@ -64,7 +142,7 @@ public sealed record SilEstimateV1(Vector3SiV1 Position, double RollDeg, double 
     Vector3SiV1 VelocityMps);
 
 public sealed record SilTaskProgressV1(string Phase, string Reason, int WaypointIndex, int WaypointCount,
-    double DistanceToWaypointM, bool Completed);
+    double? DistanceToWaypointM, bool Completed);
 
 public sealed record SilThrusterV1(string Id, double Command, double ThrustN, bool Healthy);
 

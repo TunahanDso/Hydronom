@@ -60,6 +60,18 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+          <TextBlock Classes="section" Margin="0,8,0,0" Text="{c:Tr forecast.title}"/>
+          <ItemsControl ItemsSource="{Binding Forecast}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:InspectRow">
+                <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                  <TextBlock Classes="muted" Text="{Binding Label}"/>
+                  <TextBlock Grid.Column="1" Classes="value"><Run Text="{Binding Value}"/><Run Text=" "/><Run Text="{Binding Unit}" Foreground="{StaticResource HsTextMuted}"/></TextBlock>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="muted" Text="{c:Tr forecast.note}" TextWrapping="Wrap"/>
           <TextBlock Classes="muted" Margin="0,8,0,0" Text="{c:Tr twinCompare.note}" TextWrapping="Wrap"/>
         </StackPanel>
       </ScrollViewer>

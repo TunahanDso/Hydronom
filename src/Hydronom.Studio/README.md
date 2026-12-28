@@ -23,6 +23,23 @@ The interface is available in English and Turkish (`Hydronom.Studio.Client/Local
 
 Yerel SIL ayrı Runtime sürecini çalıştırır. Fiziksel sürücü veya motor komutu başlatmaz. 3B görünüm yalnız çizim için iki kayıtlı örnek arasında ara değer üretir; kayıtlar değişmez.
 
+## Two simulation modes
+
+| | Standalone SIL | HydRust integrated SIL |
+|---|---|---|
+| Runtime entry | `--sil-route` | `--sil-session` |
+| Processes | Runtime | Runtime and a separate `hydrust-host`, connected over HydroLink HR/2 |
+| Pause, single step, speed | Yes | No. The Runtime computes the mission as a batch; Studio follows it and replays it |
+| A point counts as reached | Capture radius of the task manager | Within 1.5 m, or 0.75 m vertically, of the true position |
+| Holds | At every point | Only at the last point, at most 120 s |
+| Not reported | — | Roll and pitch, angular velocity, active waypoint, single actuators, twin state, gate, saturation |
+
+**Sessions** lists what this Studio started, with identity, times and the reason for the end. **Continue in background** frees the workspace while a session goes on. For an integrated session the panel checks the output of the Runtime: both process numbers, commands run by HydRust, and zero truth reads, C# allocator calls and physical outputs. A value that is not in the output counts as missing, never as zero.
+
+Studio looks for `hydrust-host` in `HYDRONOM_HYDRUST_HOST`, beside the Runtime, and in `hydrust/target` of a checkout. Build it with `cargo build --release --locked -p hydrust-host` in the `hydrust` folder.
+
+A recording is written while the session runs, in a folder that ends in `.partial`. After a crash of Studio the next start closes it and keeps every complete sample. `run.json` has the SHA-256 of the samples, and Studio warns when they were changed.
+
 ## What each vehicle family can do
 
 Measured on 28 December 2026 with the starter mission of each vehicle and seed 1337. A picture of a vehicle is not a claim that its mission works.
@@ -55,17 +72,6 @@ This writes `publish/HydronomStudio-win-x64` with Studio, Runtime, renderer, vid
 ## Laboratory reports
 
 **Experiments → Lab report** reads an `analysis.json` with the schema `hydronom.lab.v1`. Studio shows the verdicts of the report and calculates none.
-
-## Future mode: Runtime with HydRust
-
-Studio runs `Hydronom.Runtime --sil-route`: one process, one step for each request, and the actuators of the simulation. The Runtime also has `--sil-session <config.json>`, which connects over binary HydroLink HR/2 to a separate `hydrust-host` process, so that the embedded execution boundary takes part. **Studio does not start that mode.** It would be a second, clearly named operating mode, and it needs:
-
-- a `hydrust-host` binary in the package and its start, health check and stop by Studio,
-- live samples from `--sil-session` in the form of `SilObservationV1`; today it writes its own trace records and a final result,
-- pause and single steps, which that mode does not offer,
-- its own mark in every recording, so that the two modes are never compared by accident.
-
-It stays a simulation. Physical hardware is a different stage and not part of it.
 
 ## Gateway observations
 

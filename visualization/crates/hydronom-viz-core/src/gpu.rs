@@ -9,11 +9,14 @@ use wgpu::{self as w, util::DeviceExt};
 const FORMAT: w::TextureFormat = w::TextureFormat::Rgba8Unorm;
 const DEPTH: w::TextureFormat = w::TextureFormat::Depth32Float;
 const SAMPLES: u32 = 4;
-const SHADOW_SIZE: u32 = 1024;
+/// Edge of each of the two shadow maps: one around the vehicle, one around what the camera looks at.
+const SHADOW_SIZE: u32 = 1536;
+/// Two viewports and a recording may render different picture sizes in turn.
+const MAX_CACHED_TARGETS: usize = 3;
 const OBJECT_STRIDE: u64 = 256;
 const MAX_CACHED_MODELS: usize = 32;
 /// Shadow map, environment grid and mesh buffers that do not depend on the surface size.
-const FIXED_VRAM: u64 = SHADOW_SIZE as u64 * SHADOW_SIZE as u64 * 4 + 2 * 1024 * 1024;
+const FIXED_VRAM: u64 = SHADOW_SIZE as u64 * SHADOW_SIZE as u64 * 4 * 2 + 2 * 1024 * 1024;
 
 struct SurfaceTargets {
     width: u32,
@@ -29,6 +32,8 @@ struct SurfaceTargets {
 struct Mesh {
     buffer: w::Buffer,
     count: u32,
+    /// Largest distance of a vertex from the mesh origin.
+    radius: f32,
 }
 
 struct VehicleMesh {
@@ -67,7 +72,7 @@ struct Pipelines {
     environment: w::RenderPipeline,
     mesh: w::RenderPipeline,
     ghost: w::RenderPipeline,
-    shadow: w::RenderPipeline,
+    shadow: [w::RenderPipeline; 2],
     flat: w::RenderPipeline,
     line: w::RenderPipeline,
     line_through: w::RenderPipeline,
@@ -82,7 +87,7 @@ struct Renderer {
     globals: w::Buffer,
     globals_group: w::BindGroup,
     shadow_globals_group: w::BindGroup,
-    shadow_view: w::TextureView,
+    shadow_views: [w::TextureView; 2],
     object_layout: w::BindGroupLayout,
     objects: StreamBuffer,
     object_group: w::BindGroup,
@@ -95,7 +100,8 @@ struct Renderer {
     post: Mesh,
     crate_box: Mesh,
     meshes: HashMap<u64, VehicleMesh>,
-    targets: Option<SurfaceTargets>,
+    /// Most recently used last.
+    targets: Vec<SurfaceTargets>,
 }
 
 static GPU: Mutex<Option<Renderer>> = Mutex::new(None);
@@ -118,12 +124,13 @@ pub fn adapter_name() -> Option<String> {
 struct Globals {
     view_proj: Mat4,
     inv_view_proj: Mat4,
-    light_vp: Mat4,
+    light_vp: [Mat4; 2],
     cam_time: [f32; 4],
     sun: [f32; 4],
     env: [f32; 4],
     viewport: [f32; 4],
     focus: [f32; 4],
+    shadow: [f32; 4],
 }
 
 #[repr(C)]
@@ -244,7 +251,7 @@ impl Renderer {
                 visibility: w::ShaderStages::FRAGMENT,
                 ty: w::BindingType::Texture {
                     sample_type: w::TextureSampleType::Depth,
-                    view_dimension: w::TextureViewDimension::D2,
+                    view_dimension: w::TextureViewDimension::D2Array,
                     multisampled: false,
                 },
                 count: None,
@@ -265,18 +272,26 @@ impl Renderer {
             usage: w::BufferUsages::UNIFORM | w::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let shadow_view = device
+        let shadow_map = device
             .create_texture(&w::TextureDescriptor {
                 label: Some("shadow"),
-                size: w::Extent3d { width: SHADOW_SIZE, height: SHADOW_SIZE, depth_or_array_layers: 1 },
+                size: w::Extent3d { width: SHADOW_SIZE, height: SHADOW_SIZE, depth_or_array_layers: 2 },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: w::TextureDimension::D2,
                 format: DEPTH,
                 usage: w::TextureUsages::RENDER_ATTACHMENT | w::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
+            });
+        let shadow_views = [0, 1].map(|layer| {
+            shadow_map.create_view(&w::TextureViewDescriptor {
+                dimension: Some(w::TextureViewDimension::D2),
+                base_array_layer: layer,
+                array_layer_count: Some(1),
+                ..Default::default()
             })
-            .create_view(&Default::default());
+        });
+        let shadow_array = shadow_map.create_view(&w::TextureViewDescriptor { dimension: Some(w::TextureViewDimension::D2Array), ..Default::default() });
         let sampler = device.create_sampler(&w::SamplerDescriptor {
             mag_filter: w::FilterMode::Linear,
             min_filter: w::FilterMode::Linear,
@@ -288,7 +303,7 @@ impl Renderer {
             layout: &globals_layout,
             entries: &[
                 w::BindGroupEntry { binding: 0, resource: globals.as_entire_binding() },
-                w::BindGroupEntry { binding: 1, resource: w::BindingResource::TextureView(&shadow_view) },
+                w::BindGroupEntry { binding: 1, resource: w::BindingResource::TextureView(&shadow_array) },
                 w::BindGroupEntry { binding: 2, resource: w::BindingResource::Sampler(&sampler) },
             ],
         });
@@ -365,7 +380,7 @@ impl Renderer {
             environment: make(Spec { module: &environment, layout: &scene_layout, vs: "vs_env", fs: Some("fs_env"), buffers: &[grid_buffer], blend: true, depth_write: true, compare: GreaterEqual }),
             mesh: make(Spec { module: &mesh, layout: &object_pipeline_layout, vs: "vs_mesh", fs: Some("fs_mesh"), buffers: &mesh_buffers, blend: false, depth_write: true, compare: GreaterEqual }),
             ghost: make(Spec { module: &mesh, layout: &object_pipeline_layout, vs: "vs_mesh", fs: Some("fs_mesh"), buffers: &mesh_buffers, blend: true, depth_write: true, compare: GreaterEqual }),
-            shadow: make(Spec { module: &shadow, layout: &shadow_layout, vs: "vs_shadow", fs: None, buffers: &mesh_buffers, blend: false, depth_write: true, compare: GreaterEqual }),
+            shadow: ["vs_shadow_near", "vs_shadow_far"].map(|vs| make(Spec { module: &shadow, layout: &shadow_layout, vs, fs: None, buffers: &mesh_buffers, blend: false, depth_write: true, compare: GreaterEqual })),
             flat: make(Spec { module: &flat, layout: &scene_layout, vs: "vs_flat", fs: Some("fs_flat"), buffers: &mesh_buffers, blend: true, depth_write: false, compare: GreaterEqual }),
             line_through: make(Spec { module: &flat, layout: &scene_layout, vs: "vs_line", fs: Some("fs_flat"), buffers: &[line_buffer.clone()], blend: true, depth_write: false, compare: w::CompareFunction::Less }),
             line: make(Spec { module: &flat, layout: &scene_layout, vs: "vs_line", fs: Some("fs_flat"), buffers: &[line_buffer], blend: true, depth_write: false, compare: GreaterEqual }),
@@ -377,14 +392,14 @@ impl Renderer {
 
         let init = |contents: &[u8], usage| device.create_buffer_init(&w::util::BufferInitDescriptor { label: None, contents, usage });
         let (vertices, indices) = environment_grid();
-        let solid = |v: Vec<model::Vertex>| Mesh { buffer: init(bytemuck::cast_slice(&v), w::BufferUsages::VERTEX), count: v.len() as u32 };
+        let solid = |v: Vec<model::Vertex>| Mesh { buffer: init(bytemuck::cast_slice(&v), w::BufferUsages::VERTEX), count: v.len() as u32, radius: radius(&v) };
         let objects = StreamBuffer::new(&device, OBJECT_STRIDE * 16, w::BufferUsages::UNIFORM);
         let object_group = object_bind_group(&device, &object_layout, &objects.buffer);
         Ok(Self {
             adapter: format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type),
             globals_group,
             shadow_globals_group,
-            shadow_view,
+            shadow_views,
             objects,
             object_group,
             object_layout,
@@ -400,15 +415,20 @@ impl Renderer {
             globals,
             pipelines,
             device_lost,
-            targets: None,
+            targets: Vec::new(),
             device,
             queue,
         })
     }
 
     fn ensure_targets(&mut self, width: u32, height: u32, stride: u32) {
-        if self.targets.as_ref().is_some_and(|t| t.width == width && t.height == height) {
+        if let Some(i) = self.targets.iter().position(|t| t.width == width && t.height == height) {
+            let used = self.targets.remove(i);
+            self.targets.push(used);
             return;
+        }
+        if self.targets.len() >= MAX_CACHED_TARGETS {
+            self.targets.remove(0);
         }
         let texture = |format, samples, usage| {
             self.device.create_texture(&w::TextureDescriptor {
@@ -424,7 +444,7 @@ impl Renderer {
         };
         let attach = w::TextureUsages::RENDER_ATTACHMENT;
         let resolve = texture(FORMAT, 1, attach | w::TextureUsages::COPY_SRC);
-        self.targets = Some(SurfaceTargets {
+        let created = SurfaceTargets {
             width,
             height,
             stride,
@@ -438,7 +458,8 @@ impl Renderer {
                 usage: w::BufferUsages::MAP_READ | w::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
-        });
+        };
+        self.targets.push(created);
     }
 
     fn ensure_mesh(&mut self, key: u64, source: &model::VehicleModel) {
@@ -456,10 +477,38 @@ impl Renderer {
                 usage: w::BufferUsages::VERTEX,
             }),
             count: data.len() as u32,
+            radius: radius(data),
         };
         let mesh = VehicleMesh { body: upload(&built.body), rudder: built.rudder.map(|(hinge, part)| (hinge, upload(&part))) };
         self.meshes.insert(key, mesh);
     }
+}
+
+fn radius(vertices: &[model::Vertex]) -> f32 {
+    let v: &[f32] = bytemuck::cast_slice(vertices);
+    v.chunks_exact(std::mem::size_of::<model::Vertex>() / 4).map(|p| math::length([p[0], p[1], p[2]])).fold(0., f32::max)
+}
+
+/// False only when a sphere lies completely outside the volume that `view_proj` shows.
+fn in_view(view_proj: &Mat4, center: math::V3, radius: f32) -> bool {
+    let row = |r: usize| [0, 1, 2, 3].map(|c| view_proj[c][r]);
+    let (x, y, z, w) = (row(0), row(1), row(2), row(3));
+    let plus = |a: [f32; 4], b: [f32; 4], s: f32| [0, 1, 2, 3].map(|i| a[i] + b[i] * s);
+    [plus(w, x, 1.), plus(w, x, -1.), plus(w, y, 1.), plus(w, y, -1.), z, plus(w, z, -1.)]
+        .iter()
+        .all(|p| p[0] * center[0] + p[1] * center[1] + p[2] * center[2] + p[3] >= -radius * math::length([p[0], p[1], p[2]]))
+}
+
+/// Sun projection around `center`. It moves in whole texels, so that shadow edges stay still while the centre moves.
+fn light_projection(sun: math::V3, center: math::V3, half: f32, reach: f32) -> Mat4 {
+    let up = if sun[2].abs() > 0.95 { [0., 1., 0.] } else { [0., 0., 1.] };
+    let turn = math::look_at(sun, [0.; 3], up);
+    let texel = 2. * half / SHADOW_SIZE as f32;
+    let seen = math::transform_point(&turn, center);
+    let axis = |r: usize| [turn[0][r], turn[1][r], turn[2][r]];
+    let shift = |v: f32| (v / texel).round() * texel - v;
+    let center = math::add(center, math::add(math::scale(axis(0), shift(seen[0])), math::scale(axis(1), shift(seen[1]))));
+    math::mul(&math::orthographic(half, half, 0.5, 2. * reach), &math::look_at(math::add(center, math::scale(sun, reach)), center, up))
 }
 
 fn object_bind_group(device: &w::Device, layout: &w::BindGroupLayout, buffer: &w::Buffer) -> w::BindGroup {
@@ -564,9 +613,9 @@ fn globals(world: &SceneWorld) -> Option<Globals> {
     let first = world.vehicles.values().next();
     let focus = first.map(|n| overlay::local(world, n.position_world_m)).unwrap_or(cam.eye);
     let extent = first.map(|n| world.model_for(&n.profile_id).length_m as f32 * 1.6).unwrap_or(2.).max(1.5);
-    let light_eye = math::add(focus, math::scale(sun, 40.));
-    let up = if sun[2].abs() > 0.95 { [0., 1., 0.] } else { [0., 0., 1.] };
-    let light_vp = math::mul(&math::orthographic(extent, extent, 1., 90.), &math::look_at(light_eye, focus, up));
+    // The wide map covers more when the camera is farther away, in steps, so that it stays still while the camera moves a little.
+    let wide = 16. * 2f32.powf((v.distance_m as f32 / 12.).max(1.).log2().ceil().min(4.));
+    let (near_reach, wide_reach) = (extent * 3. + 5., wide * 1.5 + 30.);
     let o = world.local_origin_world_m;
     let surface = -o.z as f32;
     let amplitude = if v.wave_amplitude_m > 0. { v.wave_amplitude_m } else { world.visual_wave_amplitude_m.clamp(0., 5.) };
@@ -576,6 +625,7 @@ fn globals(world: &SceneWorld) -> Option<Globals> {
     } else {
         [focus[0], focus[1]]
     };
+    let light_vp = [light_projection(sun, focus, extent, near_reach), light_projection(sun, [anchor[0], anchor[1], focus[2]], wide, wide_reach)];
     let neutral = v.has(layer::NEUTRAL);
     // The workshop floor lies below the vehicle; everywhere else the surface is world height zero.
     let surface = if neutral { focus[2] - v.floor_depth_m as f32 } else { surface };
@@ -594,6 +644,7 @@ fn globals(world: &SceneWorld) -> Option<Globals> {
         ],
         viewport: [world.width as f32, world.height as f32, o.x.rem_euclid(1000.) as f32, o.y.rem_euclid(1000.) as f32],
         focus: [anchor[0].round(), anchor[1].round(), floor, surface],
+        shadow: [2. * extent / SHADOW_SIZE as f32, 2. * wide / SHADOW_SIZE as f32, 2. * near_reach, 2. * wide_reach],
     })
 }
 
@@ -647,19 +698,20 @@ pub fn render(world: &mut SceneWorld, out: &mut [u8]) -> Result<(), VizError> {
     gpu.flats.write(&gpu.device, &gpu.queue, bytemuck::cast_slice(&shapes.flats));
 
     let scene = &*gpu;
-    let targets = scene.targets.as_ref().ok_or(VizError::ReadbackFailed)?;
+    let targets = scene.targets.last().ok_or(VizError::ReadbackFailed)?;
+    let mut drawn;
     let mut cmd = scene.device.create_command_encoder(&Default::default());
-    {
+    for ((view, pipeline), light) in scene.shadow_views.iter().zip(&scene.pipelines.shadow).zip(&uniform.light_vp) {
         let mut pass = cmd.begin_render_pass(&w::RenderPassDescriptor {
             label: Some("sun shadow"),
             color_attachments: &[],
-            depth_stencil_attachment: Some(depth_attachment(&scene.shadow_view, w::StoreOp::Store)),
+            depth_stencil_attachment: Some(depth_attachment(view, w::StoreOp::Store)),
             timestamp_writes: None,
             occlusion_query_set: None,
         });
-        pass.set_pipeline(&scene.pipelines.shadow);
+        pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &scene.shadow_globals_group, &[]);
-        draw_objects(&mut pass, scene, &draws, false);
+        draw_objects(&mut pass, scene, &draws, false, light);
     }
     {
         let mut pass = cmd.begin_render_pass(&w::RenderPassDescriptor {
@@ -677,7 +729,7 @@ pub fn render(world: &mut SceneWorld, out: &mut [u8]) -> Result<(), VizError> {
         pass.set_pipeline(&scene.pipelines.sky);
         pass.draw(0..3, 0..1);
         pass.set_pipeline(&scene.pipelines.mesh);
-        draw_objects(&mut pass, scene, &draws, false);
+        drawn = draw_objects(&mut pass, scene, &draws, false, &uniform.view_proj);
         pass.set_pipeline(&scene.pipelines.environment);
         pass.set_vertex_buffer(0, scene.grid_vertices.slice(..));
         pass.set_index_buffer(scene.grid_indices.slice(..), w::IndexFormat::Uint32);
@@ -695,7 +747,7 @@ pub fn render(world: &mut SceneWorld, out: &mut [u8]) -> Result<(), VizError> {
             pass.draw(0..6, visible_lines..shapes.lines.len() as u32);
         }
         pass.set_pipeline(&scene.pipelines.ghost);
-        draw_objects(&mut pass, scene, &draws, true);
+        drawn += draw_objects(&mut pass, scene, &draws, true, &uniform.view_proj);
     }
     cmd.copy_texture_to_buffer(
         targets.resolve.as_image_copy(),
@@ -728,6 +780,8 @@ pub fn render(world: &mut SceneWorld, out: &mut [u8]) -> Result<(), VizError> {
     world.stats.frame_count += 1;
     world.stats.last_frame_time_us = start.elapsed().as_micros() as u64;
     world.stats.allocated_vram_bytes = vram;
+    world.stats.drawn_objects = drawn;
+    world.stats.objects_out_of_view = draws.len() as u32 - drawn;
     Ok(())
 }
 
@@ -740,7 +794,9 @@ fn depth_attachment(view: &w::TextureView, store: w::StoreOp) -> w::RenderPassDe
     }
 }
 
-fn draw_objects<'a>(pass: &mut w::RenderPass<'a>, scene: &'a Renderer, draws: &[Draw], ghost: bool) {
+/// Draws what `view_proj` can show and returns how many objects that were.
+fn draw_objects<'a>(pass: &mut w::RenderPass<'a>, scene: &'a Renderer, draws: &[Draw], ghost: bool, view_proj: &Mat4) -> u32 {
+    let mut drawn = 0;
     for (i, d) in draws.iter().enumerate().filter(|(_, d)| d.ghost == ghost) {
         let mesh = match d.shape {
             Shape::Buoy => &scene.buoy,
@@ -755,10 +811,17 @@ fn draw_objects<'a>(pass: &mut w::RenderPass<'a>, scene: &'a Renderer, draws: &[
                 None => continue,
             },
         };
+        let m = &d.uniform.model;
+        let scale = m[..3].iter().map(|c| math::length([c[0], c[1], c[2]])).fold(0., f32::max);
+        if !in_view(view_proj, [m[3][0], m[3][1], m[3][2]], mesh.radius * scale) {
+            continue;
+        }
+        drawn += 1;
         pass.set_bind_group(1, &scene.object_group, &[(i as u64 * OBJECT_STRIDE) as u32]);
         pass.set_vertex_buffer(0, mesh.buffer.slice(..));
         pass.draw(0..mesh.count, 0..1);
     }
+    drawn
 }
 
 #[cfg(test)]
@@ -785,6 +848,67 @@ mod tests {
         render(&mut world, &mut resized).unwrap();
         assert!(resized.iter().any(|&b| b != 0));
         assert_eq!(world.stats.frame_count, 2);
+    }
+
+    #[test]
+    fn only_objects_outside_the_picture_are_left_out() {
+        let mut world = SceneWorld::new(320, 180, 64).unwrap();
+        let object = |id: &str, x: f64| format!(r#"{{"obstacleId":"{id}","x":{x},"y":0,"z":0,"radiusM":0.5,"heightM":1}}"#);
+        let json = format!(
+            r#"{{"schemaVersion":1,"schemaId":"hydronom.viz_scene_delta.v1","epoch":1,"baseRevision":0,"sequence":1,"isFullSnapshot":true,"simTimeSeconds":0.5,"units":"SI","axisConvention":"ENU","domain":0,"cameraMode":1,"localOriginX":0.0,"localOriginY":0.0,"localOriginZ":0.0,"visualWaveAmplitudeM":0.0,"underwaterFogDensity":0.0,"lidarRayCount":0,"obstacles":[{},{}],"vehicles":[{{"vehicleId":"v1","profileId":"p1","x":0.0,"y":0.0,"z":0.0,"rollDeg":0.0,"pitchDeg":0.0,"yawDeg":0.0,"thrusterRpmNorm":0,"isSimulated":true,"isRefereeOverlay":false}}]}}"#,
+            object("ahead", 6.), object("behind", -40.)
+        );
+        world.apply_delta(&decode_viz_scene_delta_json(&json).unwrap()).unwrap();
+        let mut buf = vec![0u8; 320 * 180 * 4];
+        render(&mut world, &mut buf).unwrap();
+        assert_eq!((world.stats.drawn_objects, world.stats.objects_out_of_view), (2, 1));
+
+        // Every object with a visible centre is kept, and one that only reaches into the picture too.
+        let camera = resolve_camera(&world).unwrap();
+        for i in -30..30 {
+            let p = [i as f32, (i * 7 % 11) as f32, 0.];
+            if crate::view::project(&world, [p[0] as f64, p[1] as f64, 0.]).is_some_and(|q| (0. ..320.).contains(&q[0]) && (0. ..180.).contains(&q[1])) {
+                assert!(in_view(&camera.view_proj, p, 0.));
+            }
+        }
+        assert!(in_view(&camera.view_proj, [-40., 0., 0.], 60.));
+    }
+
+    #[test]
+    fn objects_far_from_the_vehicle_cast_shadows() {
+        let picture = |object: &str| {
+            let json = format!(
+                r#"{{"schemaVersion":1,"schemaId":"hydronom.viz_scene_delta.v1","epoch":1,"baseRevision":0,"sequence":1,"isFullSnapshot":true,"simTimeSeconds":0.5,"units":"SI","axisConvention":"ENU","domain":2,"cameraMode":1,"localOriginX":0.0,"localOriginY":0.0,"localOriginZ":0.0,"visualWaveAmplitudeM":0.0,"underwaterFogDensity":0.0,"lidarRayCount":0,"obstacles":[{object}],"vehicles":[{{"vehicleId":"v1","profileId":"p1","x":0.0,"y":0.0,"z":0.0,"rollDeg":0.0,"pitchDeg":0.0,"yawDeg":0.0,"thrusterRpmNorm":0,"isSimulated":true,"isRefereeOverlay":false}}]}}"#
+            );
+            let mut world = SceneWorld::new(320, 320, 64).unwrap();
+            world.apply_delta(&decode_viz_scene_delta_json(&json).unwrap()).unwrap();
+            world.view = crate::view::ViewSettings { camera: crate::view::ViewCamera::Top, distance_m: 30., sun_azimuth_deg: 270., sun_elevation_deg: 45., ..Default::default() };
+            let mut buf = vec![0u8; 320 * 320 * 4];
+            render(&mut world, &mut buf).unwrap();
+            // The sun stands in the west, so the shadow of a 3 m post lies up to 3 m east of it.
+            let p = crate::view::project(&world, [11.8, 4., 0.]).unwrap();
+            let i = (p[1] as usize * 320 + p[0] as usize) * 4;
+            buf[i..i + 3].iter().map(|b| *b as u32).sum::<u32>()
+        };
+        let (lit, shaded) = (picture(""), picture(r#"{"obstacleId":"o","kind":"obstacle","x":10,"y":4,"z":0,"radiusM":0.6,"heightM":3}"#));
+        assert!(shaded * 10 < lit * 8, "{shaded} against {lit}");
+    }
+
+    #[test]
+    fn views_of_different_sizes_keep_their_buffers() {
+        let sizes = |world: &mut SceneWorld| {
+            let mut buf = vec![0u8; world.width as usize * world.height as usize * 4];
+            render(world, &mut buf).unwrap();
+            buf
+        };
+        let (mut a, mut b) = (SceneWorld::new(203, 101, 64).unwrap(), SceneWorld::new(97, 101, 64).unwrap());
+        let first = (sizes(&mut a), sizes(&mut b));
+        assert_eq!(first, (sizes(&mut a), sizes(&mut b)));
+        for i in 0..5 {
+            sizes(&mut SceneWorld::new(64 + i, 64, 64).unwrap());
+        }
+        assert!(GPU.lock().unwrap_or_else(|e| e.into_inner()).as_ref().unwrap().targets.len() <= MAX_CACHED_TARGETS);
+        assert_eq!(first.0, sizes(&mut a));
     }
 
     /// Same scene, two cameras: the picture must change, and the scene state must not.

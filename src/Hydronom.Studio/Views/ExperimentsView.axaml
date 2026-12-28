@@ -1,5 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:vm="using:Hydronom.Studio.Client.ViewModels" xmlns:c="using:Hydronom.Studio.Controls"
+             xmlns:vm="using:Hydronom.Studio.Client.ViewModels" xmlns:c="using:Hydronom.Studio.Controls" xmlns:v="using:Hydronom.Studio.Views"
              x:Class="Hydronom.Studio.Views.ExperimentsView" x:DataType="vm:ExperimentsViewModel">
   <UserControl.Styles><Style Selector="TextBlock.warn"><Setter Property="Foreground" Value="{StaticResource HsWarning}"/></Style><Style Selector="TextBlock.good"><Setter Property="Foreground" Value="{StaticResource HsGood}"/></Style></UserControl.Styles>
   <TabControl SelectedIndex="{Binding Page}">
@@ -56,5 +56,6 @@
           </ListBox>
         </DockPanel>
     </TabItem>
+    <TabItem Header="{c:Tr compare.tab}"><v:ComparisonView Name="Comparison"/></TabItem>
   </TabControl>
 </UserControl>

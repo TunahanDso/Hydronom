@@ -43,7 +43,7 @@
           <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="veh:VehicleProfileSummary">
-              <Button Click="OpenVehicle" Width="260" Margin="0,0,10,10" Padding="12,9" HorizontalContentAlignment="Left">
+              <Button Click="OpenVehicle" AutomationProperties.Name="{Binding DisplayName}" Width="260" Margin="0,0,10,10" Padding="12,9" HorizontalContentAlignment="Left">
                 <StackPanel Spacing="3">
                   <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                   <TextBlock Classes="muted" Text="{Binding PlatformKind}"/>

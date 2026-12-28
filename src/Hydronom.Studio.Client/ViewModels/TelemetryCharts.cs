@@ -62,6 +62,8 @@ public sealed record TelemetryChartModel(string TitleKey, IReadOnlyList<Telemetr
         static TelemetrySeries Run(string name, Func<SimulationRun, int, double?> read) => new(name, name.StartsWith("series.", StringComparison.Ordinal), read);
         static TelemetrySeries[] Axes(Func<SilObservationV1, Vector3SiV1?> read) => [Line("X", s => read(s)?.X), Line("Y", s => read(s)?.Y), Line("Z", s => read(s)?.Z)];
 
+        static bool Told(SilObservationV1 s, string quantity) => s.Detail?.Unreported?.Contains(quantity) != true;
+
         var thrusters = vehicle?.Actuators ?? [];
         string Short(string id) => id.EndsWith("_thruster", StringComparison.Ordinal) ? id[..^9] : id.StartsWith("thruster_", StringComparison.Ordinal) ? id[9..] : id;
         // More actuators than colours are shown in groups, so that every line keeps its own colour.
@@ -73,7 +75,7 @@ public sealed record TelemetryChartModel(string TitleKey, IReadOnlyList<Telemetr
         [
             new("chart.speed", [Line("series.speed", s => s.Detail is { } d ? SimulationRun.Speed(d) : null)]),
             new("chart.position", Axes(s => s.Position)),
-            new("chart.attitude", [Line("series.roll", s => s.RollDeg), Line("series.pitch", s => s.PitchDeg), Line("series.yaw", s => s.YawDeg, true)]),
+            new("chart.attitude", [Line("series.roll", s => Told(s, "Roll") ? s.RollDeg : null), Line("series.pitch", s => Told(s, "Pitch") ? s.PitchDeg : null), Line("series.yaw", s => s.YawDeg, true)]),
             new("chart.velocity", Axes(s => s.Detail?.VelocityWorldMps)),
             new("chart.rates", Axes(s => s.Detail?.AngularVelocityDegSec)),
             new("chart.targetXy",
@@ -89,6 +91,9 @@ public sealed record TelemetryChartModel(string TitleKey, IReadOnlyList<Telemetr
                 Line("series.saturation", s => s.Detail?.SaturationRatio * 100)
             ]),
             new("chart.force", Axes(s => s.Detail?.ForceBodyN)),
+            new("chart.wrenchX", [Line("series.requestedF", s => s.Detail?.Requested?.Fx), Line("series.achievedF", s => s.Detail is { } d ? d.ForceBodyN.X : null)]),
+            new("chart.wrenchZ", [Line("series.requestedF", s => s.Detail?.Requested?.Fz), Line("series.achievedF", s => s.Detail is { } d ? d.ForceBodyN.Z : null)]),
+            new("chart.wrenchYaw", [Line("series.requestedT", s => s.Detail?.Requested?.Tz), Line("series.achievedT", s => s.Detail is { } d ? d.TorqueBodyNm.Z : null)]),
             new("chart.torque", Axes(s => s.Detail?.TorqueBodyNm)),
             .. thrust,
             new("chart.rudder", [Line("series.rudder", s => s.Detail?.Sail?.RudderDeg)]),
@@ -99,6 +104,17 @@ public sealed record TelemetryChartModel(string TitleKey, IReadOnlyList<Telemetr
             ]),
             new("chart.confidence", [Line("series.confidence", s => s.Detail?.Gate?.Confidence * 100)]),
             new("chart.estimateError", [Line("series.estimate", s => s.Detail?.Estimate is { } e ? SimulationRun.Distance(e.Position, s.Position) : null)]),
+            new("chart.yawError",
+            [
+                Line("series.estimate", s => s.Detail?.Estimate is { } e ? Math.Abs(Math.IEEERemainder(e.YawDeg - s.YawDeg, 360)) : null),
+                Run("series.twinError", (r, i) => r[i].Detail?.Twin is { } t && Plant(r, i, t) is { } p ? Math.Abs(Math.IEEERemainder(t.YawDeg - p.YawDeg, 360)) : null)
+            ]),
+            new("chart.depthError",
+            [
+                Line("series.estimate", s => s.Detail?.Estimate is { } e ? Math.Abs(e.Position.Z - s.Position.Z) : null),
+                Run("series.twinError", (r, i) => r[i].Detail?.Twin is { } t && Plant(r, i, t) is { } p ? Math.Abs(t.Position.Z - p.Position.Z) : null)
+            ]),
+            new("chart.sensorAge", Sensors(vehicle)),
             new("chart.twinError", [Run("series.twinError", TwinError), Line("series.twinBound", s => s.Detail?.Twin is { PositionStdM: > 0 } t ? t.PositionStdM * 2 : null)])
         ];
     }
@@ -108,8 +124,13 @@ public sealed record TelemetryChartModel(string TitleKey, IReadOnlyList<Telemetr
 
     /// <summary>The twin state is compared with the recorded plant position at the twin's own time.</summary>
     public static double? TwinError(SimulationRun run, int index) =>
-        run[index].Detail?.Twin is { } t && t.Seconds <= run[index].Seconds + 1e-6 && t.Seconds >= run[0].Seconds && run.Sample(t.Seconds) is { } plant
-            ? SimulationRun.Distance(t.Position, plant.Position) : null;
+        run[index].Detail?.Twin is { } t && Plant(run, index, t) is { } plant ? SimulationRun.Distance(t.Position, plant.Position) : null;
+
+    private static SilObservationV1? Plant(SimulationRun run, int index, SilTwinStateV1 t) => t.Seconds <= run[index].Seconds + 1e-6 && t.Seconds >= run[0].Seconds ? run.Sample(t.Seconds) : null;
+
+    /// <summary>Age of the last measurement of each kind of sensor, in milliseconds.</summary>
+    private static TelemetrySeries[] Sensors(VehicleProfileSummary? vehicle) => new[] { "Imu", "Gps", "Depth", "Lidar" }.Select(kind => new TelemetrySeries(kind, false,
+        (run, i) => run[i].Detail?.Sensors is { } all && Array.Find(all, q => q.Kind == kind)?.SampleSeconds is { } at ? (run[i].Seconds - at) * 1000 : null)).ToArray();
 
     private static SilLegV2? ActiveLeg(SimulationRun run, int index) =>
         run[index].Detail?.Task is { Completed: false } task && task.WaypointIndex >= 0 && task.WaypointIndex < run.Mission.Legs.Length ? run.Mission.Legs[task.WaypointIndex] : null;

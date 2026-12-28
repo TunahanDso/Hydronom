@@ -13,6 +13,9 @@ public sealed record StudioSceneFrame(byte[] SceneUtf8, double DisplaySeconds, l
 /// <summary>A point that the operator can see, pick and, when <paramref name="CanMove"/> is set, drag over its horizontal plane.</summary>
 public sealed record SceneHandle(string Id, double X, double Y, double Z, string Label, bool Selected, bool CanMove);
 
+/// <summary>What a measuring click hits.</summary>
+public enum MeasureTarget { None, VehicleSurface, Ground }
+
 /// <summary>Supplies one viewport with its scene, camera and editable points. Used from the UI thread.</summary>
 public interface ISceneSource
 {
@@ -28,7 +31,18 @@ public interface ISceneSource
     IReadOnlyList<SceneHandle> Handles => [];
     /// <summary>A click beside every handle calls <see cref="Place"/>.</summary>
     bool CanPlace => false;
-    void SelectHandle(string id) { }
+    /// <param name="add">Adds the handle to the selection, or takes it out again.</param>
+    void SelectHandle(string id, bool add) { }
+    void SelectHandle(string id) => SelectHandle(id, add: false);
     void MoveHandle(string id, PlanarPoint to) { }
     void Place(PlanarPoint at) { }
+
+    SceneGizmo? Gizmo => null;
+    /// <param name="amount">Metres or degrees since the axis was grabbed.</param>
+    /// <param name="done">False while the operator still drags. Nothing is stored until then.</param>
+    void DragGizmo(int axis, double amount, bool done) { }
+
+    IReadOnlyList<SceneMark> Marks => [];
+    MeasureTarget Measuring => MeasureTarget.None;
+    void Measure(Vector3SiV1 at) { }
 }

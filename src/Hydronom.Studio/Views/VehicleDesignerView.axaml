@@ -1,5 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:vm="using:Hydronom.Studio.Client.ViewModels" xmlns:c="using:Hydronom.Studio.Controls" xmlns:veh="using:Hydronom.Studio.Client.Vehicles"
+             xmlns:vm="using:Hydronom.Studio.Client.ViewModels" xmlns:c="using:Hydronom.Studio.Controls" xmlns:veh="using:Hydronom.Studio.Client.Vehicles" xmlns:v="using:Hydronom.Studio.Views"
              x:Class="Hydronom.Studio.Views.VehicleDesignerView" x:DataType="vm:StudioAppViewModel">
   <UserControl.Resources>
     <DataTemplate x:Key="SectionTemplate" x:DataType="vm:DesignSection">
@@ -10,11 +10,11 @@
             <DataTemplate x:DataType="vm:DesignField">
               <Grid ColumnDefinitions="2*,3*" ColumnSpacing="8" Margin="0,2">
                 <TextBlock Classes="muted" Text="{Binding LabelWithUnit}" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                <NumericUpDown Grid.Column="1" IsVisible="{Binding IsNumber}" Value="{Binding Number}" Increment="{Binding Step}" AutomationProperties.Name="{Binding Label}"/>
+                <NumericUpDown Grid.Column="1" IsVisible="{Binding IsNumber}" Value="{Binding Number}" Increment="{Binding Step}" TextConverter="{Binding Unit, Converter={x:Static v:UnitConverter.Instance}}" AutomationProperties.Name="{Binding Label}"/>
                 <UniformGrid Grid.Column="1" Columns="3" IsVisible="{Binding IsVector}">
-                  <NumericUpDown Value="{Binding X}" Increment="{Binding Step}" ToolTip.Tip="X" Margin="0,0,3,0" AutomationProperties.Name="X"/>
-                  <NumericUpDown Value="{Binding Y}" Increment="{Binding Step}" ToolTip.Tip="Y" Margin="0,0,3,0" AutomationProperties.Name="Y"/>
-                  <NumericUpDown Value="{Binding Z}" Increment="{Binding Step}" ToolTip.Tip="Z" AutomationProperties.Name="Z"/>
+                  <NumericUpDown Value="{Binding X}" Increment="{Binding Step}" TextConverter="{Binding Unit, Converter={x:Static v:UnitConverter.Instance}}" ToolTip.Tip="X" Margin="0,0,3,0" AutomationProperties.Name="X"/>
+                  <NumericUpDown Value="{Binding Y}" Increment="{Binding Step}" TextConverter="{Binding Unit, Converter={x:Static v:UnitConverter.Instance}}" ToolTip.Tip="Y" Margin="0,0,3,0" AutomationProperties.Name="Y"/>
+                  <NumericUpDown Value="{Binding Z}" Increment="{Binding Step}" TextConverter="{Binding Unit, Converter={x:Static v:UnitConverter.Instance}}" ToolTip.Tip="Z" AutomationProperties.Name="Z"/>
                 </UniformGrid>
                 <CheckBox Grid.Column="1" IsVisible="{Binding IsFlag}" IsChecked="{Binding Flag}" AutomationProperties.Name="{Binding Label}"/>
                 <TextBox Grid.Column="1" IsVisible="{Binding IsText}" Text="{Binding Text}" TextWrapping="Wrap" AutomationProperties.Name="{Binding Label}"/>
@@ -30,8 +30,8 @@
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8"><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/><TextBlock Grid.Column="1" Classes="muted" Text="{Binding Kind}" VerticalAlignment="Center"/></Grid>
     </DataTemplate>
   </UserControl.Resources>
-  <Grid RowDefinitions="Auto,*" ColumnDefinitions="*,4,400">
-    <Border Grid.ColumnSpan="3" Classes="panel" Padding="8,5" BorderBrush="{StaticResource HsBorder}" BorderThickness="0,0,0,1">
+  <Grid RowDefinitions="Auto,*" ColumnDefinitions="190,4,*,4,390">
+    <Border Grid.ColumnSpan="5" Classes="panel" Padding="8,5" BorderBrush="{StaticResource HsBorder}" BorderThickness="0,0,0,1">
       <WrapPanel>
         <ComboBox Width="210" Margin="0,2,10,2" ItemsSource="{Binding Vehicles}" SelectedItem="{Binding DesignerVehicle}" AutomationProperties.Name="{c:Tr design.package}">
           <ComboBox.ItemTemplate><DataTemplate x:DataType="veh:VehicleProfileSummary"><TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"/></DataTemplate></ComboBox.ItemTemplate>
@@ -59,15 +59,38 @@
       </WrapPanel>
     </Border>
 
-    <Grid Grid.Row="1">
+    <Border Grid.Row="1" Classes="panel">
+      <TreeView ItemsSource="{Binding Designer.Parts}" SelectedItem="{Binding Designer.SelectedPart}" Background="Transparent" AutomationProperties.Name="{c:Tr design.parts}">
+        <TreeView.Styles><Style Selector="TreeViewItem" x:DataType="vm:DesignPart"><Setter Property="IsExpanded" Value="True"/></Style></TreeView.Styles>
+        <TreeView.ItemTemplate>
+          <TreeDataTemplate DataType="vm:DesignPart" ItemsSource="{Binding Children}">
+            <StackPanel Margin="0,1"><TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/><TextBlock Classes="muted" FontSize="11" Text="{Binding Detail}" IsVisible="{Binding Detail, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/></StackPanel>
+          </TreeDataTemplate>
+        </TreeView.ItemTemplate>
+      </TreeView>
+    </Border>
+    <GridSplitter Grid.Row="1" Grid.Column="1" ResizeDirection="Columns"/>
+
+    <Grid Grid.Row="1" Grid.Column="2">
       <c:SceneViewport Name="Viewport"/>
       <Border Classes="hud" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10">
+        <StackPanel Spacing="6">
+        <WrapPanel>
+          <ToggleButton Margin="0,0,4,4" IsChecked="{Binding Designer.TurnsPart}" IsEnabled="{Binding Designer.CanTurnPart}" Content="{c:Tr design.turn}" ToolTip.Tip="{c:Tr design.turnNote}"/>
+          <ToggleButton Margin="0,0,4,4" IsChecked="{Binding Designer.OwnAxes}" Content="{c:Tr design.ownAxes}" ToolTip.Tip="{c:Tr design.ownAxesNote}"/>
+          <ToggleButton Margin="0,0,10,4" IsChecked="{Binding Designer.IsMeasuring}" Content="{c:Tr measure.title}" ToolTip.Tip="{c:Tr design.measureNote}"/>
+          <TextBlock Classes="muted" Margin="0,0,5,4" Text="{c:Tr snap.title}" VerticalAlignment="Center"/>
+          <ComboBox Margin="0,0,4,4" Width="92" ItemsSource="{Binding Designer.MoveSnapSteps}" SelectedItem="{Binding Designer.MoveSnap}" AutomationProperties.Name="{c:Tr snap.move}" ToolTip.Tip="{c:Tr snap.move}"/>
+          <ComboBox Margin="0,0,4,4" Width="86" ItemsSource="{Binding Designer.TurnSnapSteps}" SelectedItem="{Binding Designer.TurnSnap}" AutomationProperties.Name="{c:Tr snap.turn}" ToolTip.Tip="{c:Tr snap.turn}"/>
+        </WrapPanel>
         <StackPanel Orientation="Horizontal" Spacing="4">
           <ToggleButton IsChecked="{Binding Designer.ShowForces}" Content="{c:Tr layer.Forces}" ToolTip.Tip="{c:Tr design.forceNote}"/>
           <ToggleButton IsChecked="{Binding Designer.ShowSensors}" Content="{c:Tr layer.Sensors}" ToolTip.Tip="{c:Tr design.sensorRange}"/>
           <ToggleButton IsChecked="{Binding Designer.ShowAxes}" Content="{c:Tr layer.Axes}"/>
           <ToggleButton IsChecked="{Binding Designer.ShowCenters}" Content="{c:Tr layer.Centers}"/>
           <ToggleButton IsChecked="{Binding Designer.ShowCollision}" Content="{c:Tr layer.Collision}"/>
+        </StackPanel>
+        <TextBlock Classes="value" Text="{Binding Designer.MeasureText}" IsVisible="{Binding Designer.IsMeasuring}" HorizontalAlignment="Left"/>
         </StackPanel>
       </Border>
       <Border Classes="hud" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10" IsHitTestVisible="False">
@@ -83,9 +106,9 @@
         </StackPanel>
       </Border>
     </Grid>
-    <GridSplitter Grid.Row="1" Grid.Column="1" ResizeDirection="Columns"/>
+    <GridSplitter Grid.Row="1" Grid.Column="3" ResizeDirection="Columns"/>
 
-    <Border Grid.Row="1" Grid.Column="2" Classes="panel">
+    <Border Grid.Row="1" Grid.Column="4" Classes="panel">
       <Grid RowDefinitions="Auto,*">
         <TextBlock Margin="12,8,12,0" Text="{c:Tr design.readOnly}" IsVisible="{Binding Designer.IsReadOnly}" TextWrapping="Wrap" Foreground="{StaticResource HsWarning}"/>
         <TabControl Grid.Row="1" SelectedIndex="{Binding Designer.TabIndex}">
@@ -93,6 +116,8 @@
           <TabItem Header="{c:Tr design.tabBody}">
             <ScrollViewer>
               <StackPanel Margin="12,6">
+                <ItemsControl ItemsSource="{Binding Designer.StudioNotes}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,2" Foreground="{StaticResource HsWarning}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                <TextBlock Classes="muted" Text="{c:Tr design.unitNote}" TextWrapping="Wrap" Margin="0,2,0,6"/>
                 <ItemsControl ItemsSource="{Binding Designer.BodySections}" ItemTemplate="{StaticResource SectionTemplate}" IsEnabled="{Binding Designer.CanEdit}"/>
                 <TextBlock Classes="section" Text="{c:Tr design.derived}"/>
                 <ItemsControl ItemsSource="{Binding Designer.Derived}">
@@ -129,6 +154,11 @@
                 <TextBlock Classes="muted" Text="{c:Tr design.meshNote}" TextWrapping="Wrap"/>
                 <StackPanel Orientation="Horizontal" Spacing="6"><Button Click="ImportMesh" Content="{c:Tr design.meshImport}" IsEnabled="{Binding Designer.CanEdit}"/><Button Command="{Binding Designer.RemoveMeshCommand}" Content="{c:Tr design.meshRemove}"/></StackPanel>
                 <ItemsControl ItemsSource="{Binding Designer.MeshSections}" ItemTemplate="{StaticResource SectionTemplate}" IsEnabled="{Binding Designer.CanEdit}"/>
+                <StackPanel IsVisible="{Binding Designer.HasMesh}" Spacing="6">
+                  <TextBlock Classes="section" Text="{c:Tr design.calibrate}"/>
+                  <TextBlock Classes="muted" Text="{c:Tr design.calibrateNote}" TextWrapping="Wrap"/>
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6"><TextBox Text="{Binding Designer.RealLength}" Watermark="{c:Tr design.realLength}" AutomationProperties.Name="{c:Tr design.realLength}"/><Button Grid.Column="1" Command="{Binding Designer.CalibrateCommand}" Content="{c:Tr design.calibrateApply}"/></Grid>
+                </StackPanel>
                 <TextBlock Classes="value" Text="{Binding Designer.MeshSummary}" IsVisible="{Binding Designer.HasMesh}"/>
                 <ItemsControl ItemsSource="{Binding Designer.MeshNotes}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,2" Foreground="{StaticResource HsWarning}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
               </StackPanel>
@@ -141,6 +171,8 @@
                 <TextBlock Text="{Binding Designer.Status}" TextWrapping="Wrap"/>
                 <ItemsControl ItemsSource="{Binding Designer.Problems}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,2" Foreground="{StaticResource HsCritical}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
                 <ItemsControl ItemsSource="{Binding Designer.Warnings}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,2" Foreground="{StaticResource HsWarning}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                <TextBlock Classes="section" Text="{c:Tr design.studioNotes}" TextWrapping="Wrap" IsVisible="{Binding Designer.StudioNotes.Count}"/>
+                <ItemsControl ItemsSource="{Binding Designer.StudioNotes}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,2" Foreground="{StaticResource HsWarning}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
                 <TextBlock Classes="section" Text="{c:Tr support.title}" TextWrapping="Wrap"/>
                 <ItemsControl ItemsSource="{Binding Designer.LegSupport}">
                   <ItemsControl.ItemTemplate>

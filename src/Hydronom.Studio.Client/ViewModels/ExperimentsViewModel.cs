@@ -34,6 +34,7 @@ public sealed record LabRow(LabComparison Source)
 /// <summary>Read-only view of a recorded experiment campaign and of a report of the Intelligence Lab.</summary>
 public sealed class ExperimentsViewModel : ObservableObject
 {
+    public const int ComparisonPage = 2;
     private ExperimentCampaign? _campaign;
     private string _family = ExperimentCampaign.All, _arm = ExperimentCampaign.All, _mode = ExperimentCampaign.All;
 

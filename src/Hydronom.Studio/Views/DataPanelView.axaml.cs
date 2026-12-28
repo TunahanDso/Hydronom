@@ -23,6 +23,7 @@ public sealed partial class DataPanelView : UserControl
                 if (e.PropertyName == nameof(StudioAppViewModel.VisibleCharts)) BuildCharts();
             };
             studio.Ticked += Refresh;
+            studio.ChartRequested += key => Avalonia.Threading.Dispatcher.UIThread.Post(() => Charts.Children.OfType<TelemetryChart>().FirstOrDefault(c => c.Model?.TitleKey == key)?.BringIntoView(), Avalonia.Threading.DispatcherPriority.Background);
             studio.Console.CollectionChanged += (_, _) => { if (studio.Console.Count > 0) Log.ScrollIntoView(studio.Console.Count - 1); };
             studio.ChartWindow.Changed += () => AllTime.IsEnabled = studio.ChartWindow.To != null;
             AllTime.IsEnabled = false;
@@ -75,6 +76,11 @@ public sealed partial class DataPanelView : UserControl
     private void ShowVideoFile(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (_studio is { } studio) studio.Guard(() => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.GetDirectoryName(studio.Video.File)!) { UseShellExecute = true })?.Dispose());
+    }
+
+    private void ShowInspectChart(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if ((sender as Control)?.DataContext is InspectCard card) _studio?.Engineering.ShowChart(card);
     }
 
     private void OpenRecording(object? sender, TappedEventArgs e) => _studio?.OpenRecordingCommand.Execute();

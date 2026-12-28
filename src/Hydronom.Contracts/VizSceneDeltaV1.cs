@@ -46,7 +46,18 @@ public static class VizObjectKindV1
         FinishZone = "finish_zone", MissionObject = "mission_object";
 }
 
-public sealed record VizThrustV1(string Id, double ThrustN);
+public sealed record VizThrustV1(string Id, double ThrustN, bool Saturated = false, bool Failed = false);
+
+/// <param name="Level">0 good, 1 degraded or stale, 2 failed.</param>
+public sealed record VizSensorV1(string Id, int Level);
+
+/// <summary>A measured position. The age is the scene time minus the measurement time.</summary>
+public sealed record VizFixV1(VizPointV1 Position, double AgeSeconds);
+
+/// <summary>A planar scan at the pose that the vehicle had when it was measured. A beam without a return is null.</summary>
+public sealed record VizScanV1(VizPointV1 Position, double YawDeg, double FirstAngleDeg, double StepDeg, IReadOnlyList<double?> RangesM, double AgeSeconds);
+
+public sealed record VizForecastV1(VizPointV1 Position, double? PositionStdM);
 
 public sealed record VizEstimateV1(VizPointV1 Position, double RollDeg, double PitchDeg, double YawDeg, double PositionStdM);
 
@@ -66,6 +77,18 @@ public sealed record VizOverlayV1
     public IReadOnlyList<VizPointV1>? TwinPath { get; init; }
     /// <summary>Arrow length per newton. Null selects the renderer default.</summary>
     public double? ForceScaleMPerN { get; init; }
+    public VizPointV1? TorqueBodyNm { get; init; }
+    public VizPointV1? RequestedForceBodyN { get; init; }
+    public VizPointV1? RequestedTorqueBodyNm { get; init; }
+    public VizPointV1? WindWorldMps { get; init; }
+    /// <summary>Wind relative to the moving vehicle, derived by the producer of the scene.</summary>
+    public VizPointV1? ApparentWindWorldMps { get; init; }
+    public VizPointV1? CurrentWorldMps { get; init; }
+    public IReadOnlyList<VizSensorV1>? Sensors { get; init; }
+    public IReadOnlyList<VizFixV1>? Fixes { get; init; }
+    public IReadOnlyList<VizScanV1>? Scans { get; init; }
+    /// <summary>Predicted positions in the order of their target times.</summary>
+    public IReadOnlyList<VizForecastV1>? Forecast { get; init; }
     /// <summary>Reported rudder angle; positive turns the vehicle to port.</summary>
     public double? RudderDeg { get; init; }
 }

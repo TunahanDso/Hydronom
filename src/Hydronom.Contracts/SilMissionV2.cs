@@ -16,12 +16,14 @@ public enum SilLegKindV2
     Land = 3
 }
 
-public sealed record SilLegV2(SilLegKindV2 Kind, double X, double Y, double Z, double HoldSeconds = 0)
+/// <param name="ToleranceM">Distance at which the leg counts as reached. Null leaves it to the Runtime. The Runtime never goes below its own arrival threshold.</param>
+public sealed record SilLegV2(SilLegKindV2 Kind, double X, double Y, double Z, double HoldSeconds = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? ToleranceM = null)
 {
-    public const double MaxHoldSeconds = 600;
+    public const double MaxHoldSeconds = 600, MaxToleranceM = 50;
     [JsonIgnore] public bool IsVertical => Kind != SilLegKindV2.Waypoint;
     public bool IsValid() => Enum.IsDefined(Kind) && double.IsFinite(X) && double.IsFinite(Y) && double.IsFinite(Z) &&
-        double.IsFinite(HoldSeconds) && HoldSeconds is >= 0 and <= MaxHoldSeconds;
+        double.IsFinite(HoldSeconds) && HoldSeconds is >= 0 and <= MaxHoldSeconds && ToleranceM is null or > 0 and <= MaxToleranceM;
 }
 
 /// <summary>
@@ -43,7 +45,7 @@ public sealed record SilMissionV2(int Version, string ProfileId, double RadiusM,
         Environment?.IsValid() != false && SilRouteV1.ObstaclesValid(Obstacles) && SilRouteV1.TwinModeValid(TwinMode);
 
     /// <summary>True when V1 can carry the same request.</summary>
-    [JsonIgnore] public bool IsPlanar => Legs.All(l => l is { Kind: SilLegKindV2.Waypoint, Z: 0, HoldSeconds: 0 });
+    [JsonIgnore] public bool IsPlanar => Legs.All(l => l is { Kind: SilLegKindV2.Waypoint, Z: 0, HoldSeconds: 0, ToleranceM: null });
 
     public static SilMissionV2 FromV1(SilRouteV1 r) => new(2, r.ProfileId, r.RadiusM, 0, 0,
         r.Points?.Select(p => new SilLegV2(SilLegKindV2.Waypoint, p.X, p.Y, p.Z)).ToArray() ?? [], r.Environment, r.Obstacles, r.Seed, r.TwinMode);

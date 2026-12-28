@@ -27,9 +27,16 @@ public enum ViewportLayers : uint
     /// <summary>Hides the vehicle at its simulated true pose.</summary>
     HideTruth = 32768,
     Uncertainty = 65536,
+    /// <summary>Requested and achieved force and torque of the whole vehicle.</summary>
+    Wrench = 1 << 17,
+    Flow = 1 << 18,
+    /// <summary>What sensors measured. <see cref="Sensors"/> is the declared volume.</summary>
+    Measurements = 1 << 19,
+    Forecast = 1 << 20,
+    WorldAxes = 1 << 21,
     Default = Route | Trail | Obstacles | Wake | Geofence,
     /// <summary>Layers that an operator switches in the simulation view.</summary>
-    Selectable = 0x1FFF | Twin | Uncertainty
+    Selectable = 0x1FFF | Twin | Uncertainty | Wrench | Flow | Measurements | Forecast | WorldAxes
 }
 
 /// <summary>Visual conditions only. None of these values is seen by the simulation.</summary>

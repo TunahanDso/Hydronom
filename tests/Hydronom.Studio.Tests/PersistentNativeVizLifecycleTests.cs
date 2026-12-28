@@ -465,7 +465,7 @@ public sealed class PersistentNativeVizLifecycleTests
         {
             var sample = await session.StepAsync(CancellationToken.None);
             stepsCompleted++;
-            Assert.Equal(step, sample.Sequence);
+            Assert.Equal(step, sample!.Sequence);
 
             var delta = wb.ObserveLocal(sample, VizSceneDomainV1.SurfaceSea);
             if (step == 3 || step == 4)

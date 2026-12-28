@@ -18,7 +18,8 @@ public sealed record VehicleProfileSummary(
     string ProfileId, string VehicleId, string DisplayName, string PlatformKind, string Description, string Directory,
     VizSceneDomainV1 Domain, double LengthM, double WidthM, double HeightM, double CollisionRadiusM, double MassKg,
     IReadOnlyList<VehicleMountedDevice> Actuators, IReadOnlyList<VehicleMountedDevice> Sensors,
-    IReadOnlyList<VehiclePropertyGroup> Groups, byte[] RenderModelUtf8, bool HasSail = false, bool IsUserPackage = false)
+    IReadOnlyList<VehiclePropertyGroup> Groups, byte[] RenderModelUtf8, bool HasSail = false, bool IsUserPackage = false,
+    double? MaxForwardSpeedMps = null)
 {
     /// <summary>Folder that the Runtime must search for this package. Null for a shipped one.</summary>
     public string? ProfilesRoot => IsUserPackage ? Path.GetDirectoryName(Directory) : null;
@@ -139,7 +140,8 @@ public static class VehicleProfileCatalog
 
         return new VehicleProfileSummary(profileId, Text(identity, "vehicleId"), Optional(identity, "displayName") ?? profileId, kind,
             Optional(identity, "description") ?? "", directory, DomainOf(Text(simulation, "medium")), length, width, height, radius, massKg,
-            actuators, sensors, groups, JsonSerializer.SerializeToUtf8Bytes(model), sail, userPackage);
+            actuators, sensors, groups, JsonSerializer.SerializeToUtf8Bytes(model), sail, userPackage,
+            limits?["maxForwardSpeedMps"] is JsonValue top && top.TryGetValue<double>(out double speed) ? speed : null);
     }
 
     private static VizSceneDomainV1 DomainOf(string medium) => medium switch

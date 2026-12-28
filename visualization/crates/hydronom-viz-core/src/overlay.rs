@@ -26,6 +26,15 @@ const TWIN: [f32; 4] = [0.78, 0.52, 0.98, 0.95];
 const FINISH: [f32; 4] = [0.95, 0.96, 0.98, 0.9];
 const FORCE: [f32; 4] = [0.98, 0.52, 0.18, 1.0];
 const VELOCITY: [f32; 4] = [0.45, 0.95, 0.40, 1.0];
+const SATURATED: [f32; 4] = [1.0, 0.24, 0.20, 1.0];
+const ACHIEVED: [f32; 4] = [1., 0.8, 0.25, 1.];
+const REQUESTED: [f32; 4] = [0.55, 0.85, 1.0, 1.];
+const WIND: [f32; 4] = [0.92, 0.94, 0.97, 0.95];
+const APPARENT: [f32; 4] = [0.98, 0.62, 0.86, 0.95];
+const CURRENT: [f32; 4] = [0.30, 0.55, 1.0, 0.95];
+const MEASURED: [f32; 4] = [0.35, 1.0, 0.62, 1.0];
+const FORECAST: [f32; 4] = [0.60, 0.68, 0.78, 0.95];
+const AXIS_COLORS: [[f32; 4]; 3] = [[0.95, 0.30, 0.28, 1.], [0.40, 0.85, 0.35, 1.], [0.35, 0.60, 1., 1.]];
 
 impl OverlayGeometry {
     pub fn line(&mut self, a: V3, b: V3, c: [f32; 4], width: f32) {
@@ -72,6 +81,32 @@ impl OverlayGeometry {
         self.line(from, tip, c, width);
         for s in [u, scale(u, -1.), v, scale(v, -1.)] {
             self.line(tip, add(sub(tip, scale(d, head)), scale(s, head * 0.45)), c, width);
+        }
+    }
+    /// Arc around an axis with a head that shows the sense of rotation. Its angle follows the magnitude, up to 300 degrees.
+    fn turn(&mut self, center: V3, axis: V3, value: f32, radius: f32, per_unit: f32, c: [f32; 4], width: f32) {
+        let angle = (value * per_unit).clamp(-5.2, 5.2);
+        if angle.abs() < 0.03 {
+            return;
+        }
+        let (u, v) = basis(axis);
+        // `basis` may be left handed; the arc has to turn by the right hand rule.
+        let v = if dot(cross(u, v), axis) < 0. { scale(v, -1.) } else { v };
+        let at = |a: f32, r: f32| add(center, add(scale(u, r * a.cos()), scale(v, r * a.sin())));
+        let n = (angle.abs() * 8.).ceil().max(2.) as usize;
+        for i in 0..n {
+            self.line(at(angle * i as f32 / n as f32, radius), at(angle * (i + 1) as f32 / n as f32, radius), c, width);
+        }
+        let back = angle - angle.abs().min(0.22) * angle.signum();
+        for r in [radius * 0.86, radius * 1.14] {
+            self.line(at(angle, radius), at(back, r), c, width);
+        }
+    }
+    fn axes(&mut self, m: &Mat4, len: f32, width: f32, fade: f32) {
+        let p = transform_point(m, [0.; 3]);
+        for (axis, mut c) in [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]].into_iter().zip(AXIS_COLORS) {
+            c[3] = fade;
+            self.arrow(p, scale(transform_dir(m, axis), len), c, width);
         }
     }
 }
@@ -191,9 +226,11 @@ pub fn build(world: &SceneWorld) -> OverlayGeometry {
             }
         }
         if view.has(layer::AXES) {
-            for (axis, c) in [([1., 0., 0.], [0.95, 0.30, 0.28, 1.]), ([0., 1., 0.], [0.40, 0.85, 0.35, 1.]), ([0., 0., 1.], [0.35, 0.60, 1., 1.])] {
-                g.arrow(p, scale(transform_dir(&m, axis), len * 0.8), c, 2.5);
-            }
+            g.axes(&m, len * 0.8, 2.5, 1.);
+        }
+        if view.has(layer::WORLD_AXES) {
+            // East, north and up at the place of the vehicle, longer and paler than the body axes.
+            g.axes(&pose(p, 0., 0., 0.), len * 1.3, 1.5, 0.6);
         }
         if view.has(layer::COLLISION) && model.collision_radius_m > 0. {
             let r = model.collision_radius_m as f32;
@@ -219,6 +256,20 @@ pub fn build(world: &SceneWorld) -> OverlayGeometry {
             for s in model.sensors.iter().filter(|s| s.fov_deg > 0. && s.range_m > 0.) {
                 sensor_volume(&mut g, &m, s);
             }
+            for s in &model.sensors {
+                let [roll, pitch, yaw] = s.rotation_deg;
+                let mount = mul(&m, &pose(s.position.map(|v| v as f32), roll, pitch, yaw));
+                g.axes(&mount, len * 0.14, 2., 1.);
+                // The ring tells the reported health. Without a report there is no ring.
+                if let Some(state) = o.sensors.iter().find(|r| r.id == s.id).filter(|_| index == 0) {
+                    let color = match state.level {
+                        0 => DONE,
+                        1 => ACTIVE,
+                        _ => SATURATED,
+                    };
+                    g.circle(transform_point(&mount, [0.; 3]), len * 0.06, color, 3.);
+                }
+            }
         }
         if index != 0 {
             continue;
@@ -243,13 +294,56 @@ pub fn build(world: &SceneWorld) -> OverlayGeometry {
                 if let Some((_, thrust)) = o.thrust_n.iter().find(|(id, _)| *id == t.id) {
                     let at = transform_point(&m, t.position.map(|v| v as f32));
                     let d = normalize(transform_dir(&m, t.direction.map(|v| v as f32)));
-                    g.arrow(at, scale(d, *thrust as f32 * per_newton), FORCE, 4.);
+                    g.arrow(at, scale(d, *thrust as f32 * per_newton), if o.saturated.contains(&t.id) { SATURATED } else { FORCE }, 4.);
+                }
+                if o.failed.contains(&t.id) {
+                    let at = transform_point(&m, t.position.map(|v| v as f32));
+                    let r = len * 0.07;
+                    for (a, b) in [([r, r, 0.], [-r, -r, 0.]), ([r, -r, 0.], [-r, r, 0.]), ([0., 0., r], [0., 0., -r])] {
+                        g.line(add(at, a), add(at, b), SATURATED, 4.);
+                    }
                 }
             }
-            if let Some(f) = o.force_body_n {
-                let at = transform_point(&m, model.center_of_mass.map(|v| v as f32));
-                g.arrow(add(at, [0., 0., model.height_m as f32 * 0.8]), scale(transform_dir(&m, f.map(|v| v as f32)), per_newton), [1., 0.8, 0.25, 1.], 4.);
+        }
+        if view.has(layer::WRENCH) {
+            let per_newton = if o.force_scale_m_per_n > 0. { o.force_scale_m_per_n as f32 } else { 0.1 };
+            let at = add(transform_point(&m, model.center_of_mass.map(|v| v as f32)), [0., 0., model.height_m as f32 * 0.8]);
+            for (force, torque, color, width, radius) in
+                [(o.requested_force_body_n, o.requested_torque_body_nm, REQUESTED, 8., 0.46), (o.force_body_n, o.torque_body_nm, ACHIEVED, 3.5, 0.38)]
+            {
+                if let Some(f) = force {
+                    g.arrow(at, scale(transform_dir(&m, f.map(|v| v as f32)), per_newton), color, width);
+                }
+                for (i, axis) in [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]].into_iter().enumerate() {
+                    if let Some(t) = torque {
+                        g.turn(at, normalize(transform_dir(&m, axis)), t[i] as f32, len * radius, 0.6, color, width * 0.7);
+                    }
+                }
             }
+        }
+        if view.has(layer::FLOW) {
+            let at = add(p, [0., 0., model.height_m as f32 * 1.6 + 0.3]);
+            let step = [0., 0., 0.12];
+            for (i, (flow, color)) in [(o.wind_world_mps, WIND), (o.apparent_wind_world_mps, APPARENT), (o.current_world_mps, CURRENT)].into_iter().enumerate() {
+                if let Some(v) = flow {
+                    // The arrow ends at the vehicle, as a flow that arrives there.
+                    let v = scale(v.map(|c| c as f32), len * if i == 2 { 0.9 } else { 0.25 });
+                    g.arrow(sub(add(at, scale(step, i as f32)), v), v, color, 3.);
+                }
+            }
+        }
+        if view.has(layer::MEASUREMENTS) {
+            measurements(&mut g, world, len);
+        }
+        if view.has(layer::FORECAST) && !o.forecast.is_empty() {
+            let mut last = p;
+            for f in &o.forecast {
+                let q = local(world, f.position);
+                g.line(add(last, [0., 0., lift + 0.03]), add(q, [0., 0., lift + 0.03]), FORECAST, 2.5);
+                bound(&mut g, q, f.position_std_m as f32, lift, FORECAST);
+                last = q;
+            }
+            g.circle(add(last, [0., 0., lift + 0.03]), len * 0.12, FORECAST, 3.);
         }
         g.through.extend(g.lines[marks..].iter().map(|l| { let mut l = *l; l[9] *= 0.5; l }));
         if view.has(layer::ESTIMATE) {
@@ -274,6 +368,39 @@ pub fn build(world: &SceneWorld) -> OverlayGeometry {
         }
     }
     g
+}
+
+/// Measured data only. Older measurements are paler and stay where they were taken.
+fn measurements(g: &mut OverlayGeometry, world: &SceneWorld, len: f32) {
+    let fresh = |age: f64| (1. - age.max(0.) as f32 / 1.5).clamp(0.25, 1.);
+    for f in &world.overlay.fixes {
+        let (q, mut c, r) = (local(world, f.position), MEASURED, len * 0.16);
+        c[3] = fresh(f.age_s);
+        for (a, b) in [([r, 0., 0.], [-r, 0., 0.]), ([0., r, 0.], [0., -r, 0.])] {
+            g.line(add(q, a), add(q, b), c, 3.);
+        }
+        g.line(q, add(q, [0., 0., len * 0.9]), c, 2.);
+        g.circle(q, r * 0.7, c, 2.5);
+    }
+    for s in &world.overlay.scans {
+        let from = local(world, s.position);
+        let fade = fresh(s.age_s);
+        let hits: Vec<Option<V3>> = s
+            .ranges_m
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                r.map(|r| {
+                    let (sin, cos) = ((s.yaw_deg + s.first_angle_deg + s.step_deg * i as f64).to_radians() as f32).sin_cos();
+                    add(from, [cos * r as f32, sin * r as f32, 0.])
+                })
+            })
+            .collect();
+        for h in hits.iter().flatten() {
+            g.line(from, *h, [MEASURED[0], MEASURED[1], MEASURED[2], 0.10 * fade], 1.);
+            g.line(add(*h, [0., 0., -0.05]), add(*h, [0., 0., 0.12]), [MEASURED[0], MEASURED[1], MEASURED[2], fade], 4.);
+        }
+    }
 }
 
 /// Two-sigma horizontal bound as reported. Nothing is drawn without a reported deviation.
@@ -372,5 +499,54 @@ fn sensor_volume(g: &mut OverlayGeometry, vehicle: &Mat4, s: &SensorModel) {
     if planar && s.fov_deg < 359. {
         g.line(center, rim(0), edge, 1.5);
         g.line(center, rim(steps), edge, 1.5);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{parser::decode_viz_scene_delta_json, view::layer};
+
+    fn world(overlay: &str, layers: u32) -> SceneWorld {
+        let json = r#"{"schemaVersion":1,"schemaId":"hydronom.viz_scene_delta.v1","epoch":1,"baseRevision":0,"sequence":1,"isFullSnapshot":true,"simTimeSeconds":0.5,"units":"SI","axisConvention":"ENU","domain":0,"cameraMode":1,"localOriginX":0.0,"localOriginY":0.0,"localOriginZ":0.0,"visualWaveAmplitudeM":0.0,"underwaterFogDensity":0.0,"lidarRayCount":0,"overlay":{OVERLAY},"vehicles":[{"vehicleId":"v1","profileId":"p1","x":0,"y":0,"z":0,"rollDeg":0.0,"pitchDeg":0.0,"yawDeg":0.0,"thrusterRpmNorm":0,"isSimulated":true,"isRefereeOverlay":false}]}"#
+            .replace("OVERLAY", overlay);
+        let mut world = SceneWorld::new(64, 64, 64).unwrap();
+        world.apply_delta(&decode_viz_scene_delta_json(&json).unwrap()).unwrap();
+        world.view.layers = layers;
+        world
+    }
+    fn lines(overlay: &str, layers: u32) -> usize {
+        build(&world(overlay, layers)).lines.len()
+    }
+
+    #[test]
+    fn data_layers_draw_nothing_without_reported_data() {
+        for l in [layer::WRENCH, layer::FLOW, layer::MEASUREMENTS, layer::FORECAST] {
+            assert_eq!(lines("", l), 0, "layer {l}");
+        }
+        assert!(lines("", layer::WORLD_AXES) > 0);
+    }
+
+    #[test]
+    fn each_reported_quantity_adds_its_own_marks() {
+        assert!(lines(r#""requestedForceBodyN":{"x":5,"y":0,"z":0}"#, layer::WRENCH) > 0);
+        assert!(lines(r#""torqueBodyNm":{"x":0,"y":0,"z":1}"#, layer::WRENCH) > 0);
+        assert!(lines(r#""windWorldMps":{"x":0,"y":4,"z":0}"#, layer::FLOW) > 0);
+        assert!(lines(r#""forecast":[{"position":{"x":2,"y":0,"z":0},"positionStdM":0.2}]"#, layer::FORECAST) > 0);
+        assert!(lines(r#""fixes":[{"position":{"x":1,"y":0,"z":0},"ageSeconds":0.1}]"#, layer::MEASUREMENTS) > 0);
+        // Two of three beams returned: a beam and a mark for each.
+        let scan = r#""scans":[{"position":{"x":0,"y":0,"z":0},"yawDeg":90,"firstAngleDeg":0,"stepDeg":10,"rangesM":[4,null,6],"ageSeconds":0}]"#;
+        assert_eq!(lines(scan, layer::MEASUREMENTS), 4);
+        assert_eq!(lines(scan, layer::SENSORS), 0, "a measurement is not a declared volume");
+    }
+
+    #[test]
+    fn torque_arc_follows_the_right_hand_rule() {
+        for (value, side) in [(1., 1.), (-1., -1.)] {
+            let mut g = OverlayGeometry::default();
+            g.turn([0.; 3], [0., 0., 1.], value, 1., 1., ACHIEVED, 1.);
+            let (a, b) = (&g.lines[0][0..3], &g.lines[0][3..6]);
+            assert_eq!((a[0] * b[1] - a[1] * b[0]).signum(), side);
+        }
     }
 }

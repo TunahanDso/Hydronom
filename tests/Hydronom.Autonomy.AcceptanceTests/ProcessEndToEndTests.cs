@@ -302,7 +302,7 @@ public sealed class ProcessEndToEndTests
         bool sawAuto = false;
         for (int i = 1; i <= 101; i++)
         {
-            var step = await session.StepAsync(deadline.Token);
+            var step = (await session.StepAsync(deadline.Token))!;
             Assert.Equal(i, step.Sequence);
             sawAuto |= step.ControlMode == "AUTO";
             var frame = vm.ObserveLocal(step, VizSceneDomainV1.SurfaceSea);
@@ -335,7 +335,7 @@ public sealed class ProcessEndToEndTests
             await using var session = new Hydronom.Studio.Client.SilRouteSession(runtime, new SilMissionV2(2, "hydronom_uuv_main_2026", 20, -10, 1, legs));
             using var deadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(60));
             var seen = new List<SilObservationV1>();
-            while (seen.Count < 1200 && seen.LastOrDefault()?.Detail!.Task.Completed != true) seen.Add(await session.StepAsync(deadline.Token));
+            while (seen.Count < 1200 && seen.LastOrDefault()?.Detail!.Task.Completed != true) seen.Add((await session.StepAsync(deadline.Token))!);
             return seen.ToArray();
         }
         var runs = await Task.WhenAll(Dive(), Dive());
@@ -347,6 +347,31 @@ public sealed class ProcessEndToEndTests
         Assert.True(gate.Authorized && gate.Objective == "DepthHold");
         Assert.InRange(first.Count(s => s.Detail!.Task is { WaypointIndex: 1, Phase: "Arrived" }) * 0.05, 3, 5);
         Assert.Equal(first.Select(s => s.Position), runs[1].Select(s => s.Position));
+    }
+
+    /// <summary>A leg tolerance changes where the real Runtime counts a waypoint as reached, but never below the Runtime's own threshold.</summary>
+    [Fact]
+    public async Task StudioWaypointTolerance_ReachesTheTaskAuthority()
+    {
+        var runtime = Path.Combine(FindRepoRoot(), "src", "Hydronom.Runtime", "bin", "Release", "net8.0", "Hydronom.Runtime.dll");
+        async Task<double> LastDistanceToFirstPoint(double? tolerance)
+        {
+            SilLegV2[] legs = [new(SilLegKindV2.Waypoint, 8, 0, 0, 0, tolerance), new(SilLegKindV2.Waypoint, 14, 4, 0)];
+            await using var session = new Hydronom.Studio.Client.SilRouteSession(runtime, new SilMissionV2(2, "hydronom_usv_mavera_2026", 30, 0, 0, legs));
+            using var deadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(60));
+            double last = double.NaN;
+            for (int i = 0; i < 800; i++)
+            {
+                var task = (await session.StepAsync(deadline.Token))!.Detail!.Task;
+                if (task.WaypointIndex > 0) return last;
+                last = task.DistanceToWaypointM ?? double.NaN;
+            }
+            throw new InvalidOperationException("The first waypoint was not reached.");
+        }
+        var distances = await Task.WhenAll(LastDistanceToFirstPoint(null), LastDistanceToFirstPoint(0.3), LastDistanceToFirstPoint(2.5));
+        Assert.InRange(distances[0], 0.5, 1.2);
+        Assert.InRange(distances[1], 0.6, distances[0]);
+        Assert.InRange(distances[2], 2.3, 2.5);
     }
 
     /// <summary>Every sample project that ships with Studio is completed by the real Runtime inside its own limits.</summary>
@@ -363,7 +388,7 @@ public sealed class ProcessEndToEndTests
             var run = new Hydronom.Studio.Client.Simulation.SimulationRun(project.ToMission(), 0.1, DateTimeOffset.UnixEpoch) { World = project.World };
             await using var session = new Hydronom.Studio.Client.SilRouteSession(runtime, run.Mission);
             using var deadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(100));
-            while (run.EndSeconds < project.TimeLimitSeconds && run.Last?.Detail!.Task.Completed != true) run.Append(await session.StepAsync(deadline.Token));
+            while (run.EndSeconds < project.TimeLimitSeconds && run.Last?.Detail!.Task.Completed != true) run.Append((await session.StepAsync(deadline.Token))!);
             Assert.True(run.Last!.Detail!.Task.Completed, Path.GetFileName(file));
             var world = Hydronom.Studio.Client.Simulation.WorldEvaluation.Of(run);
             Assert.True(world.GatesPassed == world.GateCount && world.StartedInZone != false && world.EndedInFinish != false, $"{Path.GetFileName(file)}: {world}");
@@ -408,6 +433,7 @@ public sealed class ProcessEndToEndTests
             Assert.Contains(Enumerable.Range(0, app.Run.Count), i => app.Run[i].Detail?.Twin != null);
             var last = app.Run.Last!;
             app.OpenRecordingCommand.Execute();
+            for (int i = 0; i < 300 && !app.ViewingRecording; i++) await Task.Delay(50); // Long recordings load in the background.
             Assert.True(app.ViewingRecording);
             Assert.Equal((last.Seconds, last.Position, last.YawDeg), (app.Run!.Last!.Seconds, app.Run.Last.Position, app.Run.Last.YawDeg));
             Assert.Equal(result, app.Run.Summarize());

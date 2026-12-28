@@ -29,6 +29,20 @@ public sealed class NumberText : IValueConverter
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => value is decimal d ? DecimalText.Write(d) : "";
 }
 
+/// <summary>Gives a number field the converter that also reads other units, such as "35 cm" in a field in metres.</summary>
+public sealed class UnitConverter : IValueConverter
+{
+    public static UnitConverter Instance { get; } = new();
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => new UnitNumberText(value as string ?? "");
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
+
+    private sealed class UnitNumberText(string unit) : IValueConverter
+    {
+        public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value is string s ? UnitText.Parse(s, unit) : null;
+        public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => value is decimal d ? d.ToString("0.######", CultureInfo.InvariantCulture) : "";
+    }
+}
+
 /// <summary>Shows a mark only when the flag is set, without moving its neighbours.</summary>
 public sealed class FlagOpacity : IValueConverter
 {
@@ -139,7 +153,12 @@ public sealed partial class StartView : UserControl
 
 public sealed partial class ExperimentsView : UserControl
 {
-    public ExperimentsView() => InitializeComponent();
+    public ExperimentsView()
+    {
+        InitializeComponent();
+        AttachedToVisualTree += (_, _) => { if (TopLevel.GetTopLevel(this) is MainWindow { DataContext: StudioAppViewModel studio }) Comparison.Attach(studio); };
+    }
+
     private async void OpenReport(object? sender, RoutedEventArgs e)
     {
         if (TopLevel.GetTopLevel(this) is MainWindow window) await window.OpenLabReport();

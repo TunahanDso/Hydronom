@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using Hydronom.Studio.Client.Localization;
 using Hydronom.Studio.Client.Projects;
 using Hydronom.Studio.Client.ViewModels;
+using Hydronom.Studio.Controls;
 
 namespace Hydronom.Studio;
 
@@ -38,14 +39,28 @@ public sealed partial class MainWindow : Window
     private static StudioAppViewModel CreateStudio() =>
         new(StudioPaths.Resolve(), StudioPaths.LocateRuntime(AppContext.BaseDirectory), action => Dispatcher.UIThread.Post(action));
 
+    /// <summary>Viewports on the screen that have drawn a frame.</summary>
+    private IEnumerable<SceneViewport> ShownScenes()
+    {
+        SceneViewport?[] scenes = [_studio.Document switch { StudioDocument.Simulation => Simulation.Scene, StudioDocument.Twin => TwinWorkspace.Scene, StudioDocument.Vehicle => Vehicle.Scene, _ => null },
+            _studio.Document == StudioDocument.Simulation ? Simulation.SecondScene : null];
+        return scenes.OfType<SceneViewport>().Where(s => s.RenderSize.Width > 0);
+    }
+
+    private void LogFrameTimes(object? sender, RoutedEventArgs e)
+    {
+        foreach (var scene in ShownScenes())
+            if (scene.Times.Summarize() is { } t)
+                _studio.Log(LogLevel.Info, "log.frameTimes", scene.RenderSize.Width, scene.RenderSize.Height, t.Frames, t.RenderMs.P50, t.RenderMs.P95, t.RenderMs.P99,
+                    t.IntervalMs.P50, t.IntervalMs.P95, t.IntervalMs.P99, t.MissedRefreshes, scene.AdapterName);
+    }
+
     // ---- Status bar ------------------------------------------------------------------------------------------
     private void UpdateStatus()
     {
         var text = _studio.Text;
         FactorText.Text = _studio.IsRunning ? text.Format("status.factor", _studio.MeasuredSpeed) : "";
-        var shown = new[] { _studio.Document switch { StudioDocument.Simulation => Simulation.Scene, StudioDocument.Twin => TwinWorkspace.Scene, StudioDocument.Vehicle => Vehicle.Scene, _ => null },
-            _studio.Document == StudioDocument.Simulation ? Simulation.SecondScene : null };
-        FpsText.Text = string.Join(" | ", shown.Where(s => s?.RenderSize.Width > 0).Select(s => text.Format("status.fps", s!.FramesPerSecond, s.RenderMilliseconds)));
+        FpsText.Text = string.Join(" | ", ShownScenes().Select(s => text.Format("status.fps", s.FramesPerSecond, s.RenderMilliseconds)));
         var size = Simulation.Scene.RenderSize;
         Simulation.ShowPerformance(_fullScreen ? $"{size.Width}×{size.Height} · {FpsText.Text}" : null);
         ConnectionText.Text = _studio.Gateway.IsMonitoring ? _studio.Gateway.ConnectionStatus : text["status.notConnected"];
@@ -148,6 +163,17 @@ public sealed partial class MainWindow : Window
         if (await PickFile(new FilePickerFileType("analysis.json") { Patterns = ["*.json"] }) is { } file) _studio.Guard(() => _studio.Experiments.OpenReport(file));
     }
 
+    internal async Task OpenLabRuns()
+    {
+        if (await PickFile(new FilePickerFileType("telemetry_runs_v1.json") { Patterns = ["*.json"] }) is { } file) _studio.Guard(() => _studio.Comparison.OpenLab(file));
+    }
+
+    /// <summary>The manifest names the archive, whose other files lie beside it.</summary>
+    internal async void OpenArchive(object? sender, RoutedEventArgs e)
+    {
+        if (await PickFile(new FilePickerFileType("Hydronom archive") { Patterns = ["manifest.json"] }) is { } file) await _studio.OpenArchiveAsync(Path.GetDirectoryName(file)!);
+    }
+
     internal async Task<string?> PickFile(FilePickerFileType type)
     {
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { FileTypeFilter = [type], AllowMultiple = false });
@@ -197,12 +223,18 @@ public sealed partial class MainWindow : Window
             (KeyModifiers.Shift, Key.F5) => () => _studio.StopCommand.Execute(),
             (KeyModifiers.None, Key.F6) => () => _studio.PauseCommand.Execute(),
             (KeyModifiers.None, Key.F10) => () => _studio.StepCommand.Execute(),
+            (KeyModifiers.Control, Key.B) => () => _studio.BookmarkCommand.Execute(),
+            (KeyModifiers.Control, Key.Left) when !typing => () => _studio.PreviousMarkerCommand.Execute(),
+            (KeyModifiers.Control, Key.Right) when !typing => () => _studio.NextMarkerCommand.Execute(),
             (KeyModifiers.None, Key.F11) => () => ToggleFullScreen(null, null),
             (KeyModifiers.None, Key.Escape) when _fullScreen => () => ToggleFullScreen(null, null),
             (KeyModifiers.Control, Key.O) => () => OpenProject(null, null),
             (KeyModifiers.Control, Key.S) => () => SaveProject(null, null),
             (KeyModifiers.Control, Key.Z) when !typing => () => _studio.UndoCommand.Execute(),
             (KeyModifiers.Control, Key.Y) when !typing => () => _studio.RedoCommand.Execute(),
+            (KeyModifiers.Control, Key.A) when Simulation.Scene.IsFocused => () => _studio.SelectAllCommand.Execute(),
+            (KeyModifiers.Control, Key.C) when Simulation.Scene.IsFocused => () => _studio.CopySelectionCommand.Execute(),
+            (KeyModifiers.Control, Key.V) when Simulation.Scene.IsFocused => () => _studio.PasteCommand.Execute(),
             (KeyModifiers.None, Key.Space) when Simulation.Scene.IsFocused => () => _studio.PlayCommand.Execute(),
             (KeyModifiers.None, Key.Delete) when Simulation.Scene.IsFocused => () => _studio.DeleteSelectionCommand.Execute(),
             (KeyModifiers.None, Key.F) when Simulation.Scene.IsFocused => () => Simulation.FocusVehicle(null, null),

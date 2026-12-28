@@ -2,6 +2,8 @@
   <Style Selector="Window"><Setter Property="FontSize" Value="13"/><Setter Property="Background" Value="{StaticResource HsBackground}"/><Setter Property="Foreground" Value="{StaticResource HsText}"/></Style>
   <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="{StaticResource HsTextMuted}"/><Setter Property="FontSize" Value="12"/></Style>
   <Style Selector="TextBlock.section"><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="FontSize" Value="13"/><Setter Property="Margin" Value="0,6,0,2"/></Style>
+  <Style Selector="TextBlock.good"><Setter Property="Foreground" Value="{StaticResource HsGood}"/></Style>
+  <Style Selector="TextBlock.bad"><Setter Property="Foreground" Value="{StaticResource HsCritical}"/></Style>
   <Style Selector="TextBlock.value"><Setter Property="FontFeatures" Value="tnum"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
   <Style Selector="Border.panel"><Setter Property="Background" Value="{StaticResource HsSurface}"/></Style>
   <Style Selector="Border.card"><Setter Property="Background" Value="{StaticResource HsRaised}"/><Setter Property="BorderBrush" Value="{StaticResource HsBorder}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="4"/><Setter Property="Padding" Value="14"/></Style>

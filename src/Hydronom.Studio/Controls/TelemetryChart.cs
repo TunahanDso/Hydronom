@@ -9,6 +9,14 @@ using Hydronom.Studio.Client.ViewModels;
 
 namespace Hydronom.Studio.Controls;
 
+/// <summary>Colour of a line slot, for legends beside a plot.</summary>
+public sealed class SlotBrush : Avalonia.Data.Converters.IValueConverter
+{
+    public static SlotBrush Instance { get; } = new();
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value is int slot ? TelemetryChart.Fills[slot] : null;
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
+}
+
 /// <summary>Time plot of recorded samples with one value axis, a playback cursor and a hover read-out.</summary>
 public sealed class TelemetryChart : Control
 {
@@ -16,6 +24,7 @@ public sealed class TelemetryChart : Control
     private static readonly Color[] Slots = [Color.Parse("#4C9BE8"), Color.Parse("#1FA890"), Color.Parse("#D08A2E"), Color.Parse("#C46BC0")];
     private static readonly IBrush Surface = Brush("#151B22"), Ink = Brush("#E3E9F0"), Muted = Brush("#93A1B1");
     private static readonly Pen Grid = new(Brush("#26303B"), 1), HeadLine = new(Brush("#E3E9F0"), 1), Hover = new(Brush("#5B6B7C"), 1);
+    internal static readonly IBrush[] Fills = Slots.Select(c => (IBrush)new SolidColorBrush(c)).ToArray();
     private static readonly Pen[] Lines = Slots.Select(c => new Pen(new SolidColorBrush(c), 2, lineJoin: PenLineJoin.Round)).ToArray();
 
     public static readonly StyledProperty<TelemetryChartModel?> ModelProperty = AvaloniaProperty.Register<TelemetryChart, TelemetryChartModel?>(nameof(Model));
@@ -213,13 +222,13 @@ public sealed class TelemetryChart : Control
         return geometry;
     }
 
-    private static double NiceStep(double raw)
+    internal static double NiceStep(double raw)
     {
         double power = Math.Pow(10, Math.Floor(Math.Log10(Math.Max(raw, 1e-9)))), f = raw / power;
         return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * power;
     }
 
-    private static FormattedText Label(string text, double size, IBrush brush, FontWeight weight = FontWeight.Normal) =>
+    internal static FormattedText Label(string text, double size, IBrush brush, FontWeight weight = FontWeight.Normal) =>
         new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(FontFamily.Default, FontStyle.Normal, weight), size, brush);
 
     private static SolidColorBrush Brush(string hex) => new(Color.Parse(hex));

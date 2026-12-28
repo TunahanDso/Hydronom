@@ -4,14 +4,19 @@ namespace Hydronom.Studio.Client.Projects;
 
 public enum WorldObjectKind { Buoy, Obstacle, NoGoZone, Gate, StartZone, FinishZone, MissionObject }
 
+/// <summary>State of one layer of the world editor. A hidden object still reaches the Runtime.</summary>
+public sealed record WorldLayer(string Name, bool Visible = true, bool Locked = false);
+
 /// <summary>
 /// Something placed in the world. Buoys, obstacles and no-go zones reach the Runtime as circles (X, Y, radius), which it
 /// senses and plans around. Every other member and every other kind only changes the picture and Studio's own evaluation.
 /// </summary>
 /// <param name="WidthM">Opening of a gate.</param>
 /// <param name="YawDeg">Direction in which a gate is passed.</param>
+/// <param name="Group">Objects of one group are selected and moved together. Empty means no group.</param>
+/// <param name="Layer">Layer of the editor. Empty is the default layer.</param>
 public sealed record WorldObject(string Id, WorldObjectKind Kind, double X, double Y, double Z = 0, double RadiusM = 0.4, double HeightM = 0.8,
-    double WidthM = 0, double YawDeg = 0, string Note = "")
+    double WidthM = 0, double YawDeg = 0, string Note = "", string Group = "", string Layer = "")
 {
     public const int MaxScenery = 256;
 
@@ -19,7 +24,7 @@ public sealed record WorldObject(string Id, WorldObjectKind Kind, double X, doub
     public SilObstacleV1 ToObstacle() => new(Id, X, Y, RadiusM, Kinds.Wire(Kind));
     public VizObstacleNodeV1 ToNode() => new(Id, X, Y, Z, RadiusM, HeightM, Kinds.Wire(Kind), WidthM, YawDeg);
 
-    public bool IsValid() => Enum.IsDefined(Kind) && !string.IsNullOrWhiteSpace(Id) && double.IsFinite(X + Y + Z + YawDeg) && RadiusM is > 0 and <= 50 &&
+    public bool IsValid() => Enum.IsDefined(Kind) && Group != null && Layer != null && !string.IsNullOrWhiteSpace(Id) && double.IsFinite(X + Y + Z + YawDeg) && RadiusM is > 0 and <= 50 &&
         HeightM is > 0 and <= 500 && WidthM is >= 0 and <= 500 && (Kind != WorldObjectKind.Gate || WidthM > 0);
 
     public static WorldObject Create(WorldObjectKind kind, string id, double x, double y) => kind switch

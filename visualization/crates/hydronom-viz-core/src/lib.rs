@@ -127,6 +127,20 @@ pub struct SceneOverlayV1 {
     pub velocity_world_mps: Option<[f64; 3]>,
     pub force_body_n: Option<[f64; 3]>,
     pub thrust_n: Vec<(String, f64)>,
+    /// Actuators at their limit, and actuators that the source reports as failed.
+    pub saturated: Vec<String>,
+    pub failed: Vec<String>,
+    pub torque_body_nm: Option<[f64; 3]>,
+    pub requested_force_body_n: Option<[f64; 3]>,
+    pub requested_torque_body_nm: Option<[f64; 3]>,
+    pub wind_world_mps: Option<[f64; 3]>,
+    /// Wind relative to the moving vehicle. The scene producer derives it.
+    pub apparent_wind_world_mps: Option<[f64; 3]>,
+    pub current_world_mps: Option<[f64; 3]>,
+    pub sensors: Vec<SensorStateV1>,
+    pub fixes: Vec<PositionFixV1>,
+    pub scans: Vec<ScanV1>,
+    pub forecast: Vec<ForecastPointV1>,
     /// Digital twin state at its own simulation time.
     pub twin: Option<EstimateOverlayV1>,
     pub twin_path: Vec<Vec3f>,
@@ -136,8 +150,53 @@ pub struct SceneOverlayV1 {
     pub rudder_deg: Option<f64>,
 }
 
+/// Health of one mounted sensor: 0 good, 1 degraded or stale, 2 failed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SensorStateV1 {
+    pub id: String,
+    pub level: u8,
+}
+
+/// A measured position. `age_s` is the scene time minus the measurement time.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PositionFixV1 {
+    pub position: Vec3f,
+    pub age_s: f64,
+}
+
+/// A planar scan at the pose that the vehicle had when it was measured. A beam without a return is absent.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScanV1 {
+    pub position: Vec3f,
+    pub yaw_deg: f64,
+    pub first_angle_deg: f64,
+    pub step_deg: f64,
+    pub ranges_m: Vec<Option<f64>>,
+    pub age_s: f64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ForecastPointV1 {
+    pub position: Vec3f,
+    pub position_std_m: f64,
+}
+
 impl SceneOverlayV1 {
     fn is_finite(&self) -> bool {
+        let vectors = [
+            &self.torque_body_nm, &self.requested_force_body_n, &self.requested_torque_body_nm, &self.wind_world_mps,
+            &self.apparent_wind_world_mps, &self.current_world_mps,
+        ];
+        let measured = vectors.into_iter().flatten().flatten().all(|v| v.is_finite())
+            && self.fixes.iter().all(|f| f.position.is_finite() && f.age_s.is_finite())
+            && self.scans.iter().all(|s| {
+                s.position.is_finite()
+                    && [s.yaw_deg, s.first_angle_deg, s.step_deg, s.age_s].iter().all(|v| v.is_finite())
+                    && s.ranges_m.len() <= 4096
+                    && s.ranges_m.iter().flatten().all(|r| r.is_finite() && *r >= 0.)
+            })
+            && self.forecast.iter().all(|f| f.position.is_finite() && f.position_std_m.is_finite());
+        measured &&
         self.geofence_radius_m.is_finite()
             && self.acceptance_radius_m.is_finite()
             && self.velocity_world_mps.iter().chain(&self.force_body_n).flatten().all(|v| v.is_finite())
@@ -254,6 +313,9 @@ pub struct RenderFrameStats {
     pub active_lidar_rays: u32,
     pub allocated_vram_bytes: u64,
     pub needs_full_snapshot_count: u64,
+    pub drawn_objects: u32,
+    /// Objects of the last frame that lie completely outside the picture.
+    pub objects_out_of_view: u32,
 }
 
 /// Deterministic scene graph + offscreen RGBA renderer (visual-only, zero physics feedback).

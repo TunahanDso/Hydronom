@@ -22,7 +22,7 @@ public sealed class SilRouteSession : Simulation.ISimulationSession
         _runtime.BeginErrorReadLine();
     }
 
-    public async Task<SilObservationV1> StepAsync(CancellationToken ct)
+    public async Task<SilObservationV1?> StepAsync(CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
@@ -30,7 +30,7 @@ public sealed class SilRouteSession : Simulation.ISimulationSession
             await _runtime.StandardInput.WriteLineAsync(JsonSerializer.Serialize(_route).AsMemory(), timeout.Token);
         await _runtime.StandardInput.WriteLineAsync("step".AsMemory(), timeout.Token);
         var json = await _runtime.StandardOutput.ReadLineAsync(timeout.Token);
-        if (json == null) throw new IOException(_lastError ?? "Runtime exited before returning a sample");
+        if (json == null) throw new Simulation.RuntimeDisconnectedException(_lastError ?? "Runtime exited before returning a sample");
         var step = JsonSerializer.Deserialize<SilObservationV1>(json);
         if (step is not { Version: 1 } || step.ProfileId != _route.ProfileId || step.Sequence != _sequence + 1 ||
             string.IsNullOrWhiteSpace(step.VehicleId) || (_vehicle != null && _vehicle != step.VehicleId) ||
