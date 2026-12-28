@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using Hydronom.Contracts;
+using Hydronom.Studio.Client.Commissioning;
 using Hydronom.Studio.Client.Workspace;
 
 namespace Hydronom.Studio.Client.ViewModels;
@@ -39,7 +40,10 @@ public sealed partial class StudioShellViewModel : INotifyPropertyChanged
     public StudioShellViewModel(StudioWorkspaceStore? workspaceStore = null)
     {
         _workspaceStore = workspaceStore ?? new StudioWorkspaceStore();
+        Commissioning = new AutonomousCommissioningWorkspaceModel();
     }
+
+    public AutonomousCommissioningWorkspaceModel Commissioning { get; }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

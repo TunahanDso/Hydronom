@@ -274,6 +274,21 @@ public sealed partial class MainWindow
         finally { _render.Release(); }
     }
 
+    private void PromoteCommissioningModel(object? sender, RoutedEventArgs e)
+    {
+        var comm = ViewModel.Commissioning;
+        string candidate = comm.ShadowModelHash ?? string.Empty;
+        comm.TryPromoteShadowModel(comm.SessionRevision, candidate, DateTimeOffset.UtcNow, out string reason);
+        CommissioningActionStatus.Text = reason;
+    }
+
+    private void RollbackCommissioningModel(object? sender, RoutedEventArgs e)
+    {
+        var comm = ViewModel.Commissioning;
+        comm.TryRollbackModel(comm.SessionRevision, DateTimeOffset.UtcNow, out string reason);
+        CommissioningActionStatus.Text = reason;
+    }
+
     private const int W = 800, H = 450;
     private readonly byte[] _framePixels = new byte[W * H * 4];
 }
