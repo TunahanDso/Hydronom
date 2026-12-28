@@ -101,6 +101,32 @@ public sealed class SimulationEngine
     public long StepIndex => _clock.StepIndex;
     public double FixedTimeStepSec => _clock.FixedStep.TotalSeconds;
 
+    public RigidBody6DofState StepStateOnly(Wrench6Dof externalControlWrench = default)
+    {
+        if (_clock.IsPaused)
+            throw new InvalidOperationException("Cannot advance SimulationEngine while DeterministicSimulationClock is paused.");
+
+        double dtSec = _clock.FixedStep.TotalSeconds;
+        double t0 = _clock.Elapsed.TotalSeconds;
+        long nextStepIndex = _clock.StepIndex + 1;
+
+        var (nextState, appliedWrench) = _integrator.StepStateOnly(
+            state: _currentState,
+            parameters: _parameters,
+            dynamicsModel: _dynamicsModel,
+            externalControlWrench: externalControlWrench,
+            dtSec: dtSec,
+            simulationTimeSec: t0,
+            stepIndex: nextStepIndex,
+            method: _method,
+            digitalTwin: _digitalTwin);
+
+        _clock.Step();
+        _currentState = nextState;
+        _lastAppliedWrench = appliedWrench;
+        return nextState;
+    }
+
     public SimulationStepSnapshot Step(Wrench6Dof externalControlWrench = default)
     {
         if (_clock.IsPaused)

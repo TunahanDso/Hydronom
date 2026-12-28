@@ -270,9 +270,7 @@ public sealed class PredictiveRolloutEngine
                 Vec3 netTorqueBody = cand.ConstantTorqueBodyNm + dragTorqueBody;
                 var wrench = Wrench6Dof.FromBodyWrench(netForceBody, netTorqueBody, cur.Orientation);
 
-                forkEngine.Step(wrench);
-
-                var after = forkEngine.CurrentState;
+                var after = forkEngine.StepStateOnly(wrench);
                 peakSpeed = Math.Max(peakSpeed, after.LinearVelocityWorldMps.Length);
                 totalEnergyJ += (25.0 + cand.ConstantForceBodyN.Length * cand.ElectricalPowerFactorWPerN
                     + cand.ConstantTorqueBodyNm.Length * cand.SteeringPowerWPerNm) * effBudget.DtSeconds;

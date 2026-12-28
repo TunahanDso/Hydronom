@@ -20,7 +20,13 @@ public readonly record struct VehicleStateStoreSnapshot(
 {
     public VehicleStateStoreSnapshot Sanitized()
     {
-        var recent = RecentResults ?? Array.Empty<StateUpdateResult>();
+        IReadOnlyList<StateUpdateResult> recent;
+        if (RecentResults is null)
+            recent = Array.Empty<StateUpdateResult>();
+        else if (RecentResults is StateUpdateResult[] || RecentResults is not List<StateUpdateResult>)
+            recent = RecentResults;
+        else
+            recent = RecentResults.ToArray();
 
         return new VehicleStateStoreSnapshot(
             VehicleId: string.IsNullOrWhiteSpace(VehicleId) ? "UNKNOWN" : VehicleId.Trim(),
@@ -30,7 +36,7 @@ public readonly record struct VehicleStateStoreSnapshot(
             AcceptedUpdateCount: AcceptedUpdateCount < 0 ? 0 : AcceptedUpdateCount,
             RejectedUpdateCount: RejectedUpdateCount < 0 ? 0 : RejectedUpdateCount,
             LastResult: LastResult,
-            RecentResults: recent.ToArray(),
+            RecentResults: recent,
             Summary: string.IsNullOrWhiteSpace(Summary) ? "Vehicle state store snapshot." : Summary.Trim()
         );
     }

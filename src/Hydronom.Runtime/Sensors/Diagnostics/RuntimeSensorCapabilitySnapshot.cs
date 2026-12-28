@@ -36,16 +36,47 @@ public readonly record struct RuntimeSensorCapabilitySnapshot(
 
     public RuntimeSensorCapabilitySnapshot Sanitized()
     {
-        var capabilities = (Capabilities ?? Array.Empty<RuntimeSensorCapabilityEntry>())
-            .Select(x => x.Sanitized())
-            .GroupBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(g => g.OrderByDescending(x => x.Confidence).First())
-            .OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
+        var source = Capabilities;
+        RuntimeSensorCapabilityEntry[] capabilities;
+        if (source is null || source.Count == 0)
+        {
+            capabilities = Array.Empty<RuntimeSensorCapabilityEntry>();
+        }
+        else
+        {
+            int count = source.Count;
+            capabilities = new RuntimeSensorCapabilityEntry[count];
+            int outLen = 0;
+            for (int i = 0; i < count; i++)
+            {
+                var item = source[i].Sanitized();
+                int existingIdx = -1;
+                for (int j = 0; j < outLen; j++)
+                {
+                    if (string.Equals(capabilities[j].Name, item.Name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        existingIdx = j;
+                        break;
+                    }
+                }
+                if (existingIdx < 0) capabilities[outLen++] = item;
+                else if (item.Confidence > capabilities[existingIdx].Confidence) capabilities[existingIdx] = item;
+            }
+            if (outLen != count)
+                Array.Resize(ref capabilities, outLen);
+            Array.Sort(capabilities, static (a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name));
+        }
 
-        var available = capabilities.Count(x => x.Status == RuntimeSensorCapabilityStatus.Available);
-        var degraded = capabilities.Count(x => x.Status == RuntimeSensorCapabilityStatus.Degraded);
-        var missing = capabilities.Count(x => x.Status == RuntimeSensorCapabilityStatus.Missing);
+        int available = 0, degraded = 0, missing = 0;
+        for (int i = 0; i < capabilities.Length; i++)
+        {
+            switch (capabilities[i].Status)
+            {
+                case RuntimeSensorCapabilityStatus.Available: available++; break;
+                case RuntimeSensorCapabilityStatus.Degraded: degraded++; break;
+                case RuntimeSensorCapabilityStatus.Missing: missing++; break;
+            }
+        }
 
         return new RuntimeSensorCapabilitySnapshot(
             TimestampUtc: TimestampUtc == default ? DateTime.UtcNow : TimestampUtc,
@@ -67,16 +98,21 @@ public readonly record struct RuntimeSensorCapabilitySnapshot(
 
     public bool Has(string capabilityName, double minConfidence = 0.0)
     {
-        if (string.IsNullOrWhiteSpace(capabilityName))
+        if (string.IsNullOrWhiteSpace(capabilityName) || Capabilities is null || Capabilities.Count == 0)
             return false;
 
         var safeName = capabilityName.Trim();
-
-        return Sanitized().Capabilities.Any(x =>
-            string.Equals(x.Name, safeName, StringComparison.OrdinalIgnoreCase) &&
-            x.Status != RuntimeSensorCapabilityStatus.Missing &&
-            x.Confidence >= minConfidence
-        );
+        for (int i = 0; i < Capabilities.Count; i++)
+        {
+            var x = Capabilities[i];
+            if (x.Status != RuntimeSensorCapabilityStatus.Missing &&
+                x.Confidence >= minConfidence &&
+                string.Equals(x.Name?.Trim(), safeName, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     public RuntimeSensorCapabilityEntry Get(string capabilityName)
@@ -85,20 +121,39 @@ public readonly record struct RuntimeSensorCapabilitySnapshot(
             return RuntimeSensorCapabilityEntry.Missing("capability");
 
         var safeName = capabilityName.Trim();
+        if (Capabilities is null || Capabilities.Count == 0)
+            return RuntimeSensorCapabilityEntry.Missing(safeName);
 
-        return Sanitized().Capabilities
-            .Where(x => string.Equals(x.Name, safeName, StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(x => x.Confidence)
-            .FirstOrDefault(RuntimeSensorCapabilityEntry.Missing(safeName));
+        bool found = false;
+        RuntimeSensorCapabilityEntry best = default;
+        for (int i = 0; i < Capabilities.Count; i++)
+        {
+            var x = Capabilities[i];
+            if (string.Equals(x.Name?.Trim(), safeName, StringComparison.OrdinalIgnoreCase))
+            {
+                var s = x.Sanitized();
+                if (!found || s.Confidence > best.Confidence)
+                {
+                    best = s;
+                    found = true;
+                }
+            }
+        }
+        return found ? best : RuntimeSensorCapabilityEntry.Missing(safeName);
     }
 
     private static bool HasAvailable(
         IReadOnlyList<RuntimeSensorCapabilityEntry> capabilities,
         string name)
     {
-        return capabilities.Any(x =>
-            string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase) &&
-            x.Status == RuntimeSensorCapabilityStatus.Available);
+        for (int i = 0; i < capabilities.Count; i++)
+        {
+            var x = capabilities[i];
+            if (x.Status == RuntimeSensorCapabilityStatus.Available &&
+                string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 
     private static string BuildSummary(

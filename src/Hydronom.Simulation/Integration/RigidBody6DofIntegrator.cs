@@ -66,7 +66,7 @@ public sealed class RigidBody6DofIntegrator
         Vec3 AngularAccelerationBody,
         Wrench6Dof Wrench);
 
-    public RigidBodyStepReport Step(
+    public (RigidBody6DofState NextState, Wrench6Dof AppliedWrench) StepStateOnly(
         RigidBody6DofState state,
         RigidBody6DofParameters parameters,
         IDynamicsModel dynamicsModel,
@@ -104,6 +104,22 @@ public sealed class RigidBody6DofIntegrator
 
         nextState = ApplyOptionalSpeedCaps(nextState, parameters);
         nextState.Validate("nextState");
+        return (nextState, reportedWrench);
+    }
+
+    public RigidBodyStepReport Step(
+        RigidBody6DofState state,
+        RigidBody6DofParameters parameters,
+        IDynamicsModel dynamicsModel,
+        Wrench6Dof externalControlWrench,
+        double dtSec,
+        double simulationTimeSec,
+        long stepIndex,
+        IntegrationMethod method = IntegrationMethod.RungeKutta4,
+        VehicleDigitalTwinView? digitalTwin = null)
+    {
+        var (nextState, reportedWrench) = StepStateOnly(
+            state, parameters, dynamicsModel, externalControlWrench, dtSec, simulationTimeSec, stepIndex, method, digitalTwin);
 
         double tTrans = nextState.TranslationalKineticEnergyJ(parameters.MassKg);
         double tRot = nextState.RotationalKineticEnergyJ(parameters.InertiaBody);
