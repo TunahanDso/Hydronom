@@ -121,4 +121,45 @@ Mavera tek-seed ayrıntısı (gerçek gizli değerler `mass=23,10 kg`, `Izz=3,26
   - `Arazi_UGV` (`9/9`): `exp_ugv_skid_slip_check` (`0,1368 m→0,0439 m→0,0375 m`, `yaw 8,77°→0,00°`, `predWh 0,0943→0,1287`).
   - `Demirag_VTOL` (`3/9` — Active `3/3` geçti): Öğrenmemiş Fixed (`2,7038 m`) ve uyarımsız Passive (`11,8270 m`) dürüstçe başarısız sayılırken Active `exp_surge_drag_step` hatayı `1,1180 m` (`< 1,50 m`, `unc 0,584`, `predWh 0,1109→0,2222`) seviyesine indirdi.
   - `Yelkin_Sailboat` (`9/9`): Motorsuz rüzgâr/dümen tanımlaması ile Fixed `0,1905 m / 9,65°` → Passive `0,0558 m / 0,42°` → Active `0,0558 m / 0,42°` (`unc 1,000→0,345→0,323`, `sail=0,51`, `predWh 0,0500→0,1167`).
-- **Uzun süreli kampanya hazırlığı:** 10-seed 450 koşuluk kampanya için `scripts/run-ac20-campaign.ps1` / `scripts/run-ac20-campaign.sh` (`HYDRONOM_AC20_SEEDS=10`), 8 saatlik Mavera koşusu için `scripts/measure-sil.sh <dir> 28800` ve `.github/workflows/sil-render.yml` `workflow_dispatch` `soak_seconds` girdisi hazırlandı.
+- **Uzun süreli kampanya hazırlığı:** 10-seed 450 koşuluk kampanya için `scripts/run-ac20-campaign.ps1` / `scripts/run-ac20-campaign.sh` (`HYDRONOM_AC20_SEEDS=10`), kesintisiz 8 saatlik Runtime-Only koşusu için `scripts/run-8h-runtime-soak.ps1` / `scripts/run-8h-runtime-soak.sh` (`28800 s = 576,000 tick @ 20 Hz`, GPU renderer/Studio olmadan) hazırlandı.
+
+## V2.2 — Üç Ayrı Performans Profili, Zero-Viz Kanıtı, Görev Başarısı ve 450 Koşuluk Gerçek SIL Kampanyası (2026-12-28)
+
+### 1. Üç Ayrı Benchmark Profili + Zero-Viz İzolasyon Kanıtı (`docs/architecture/roadmap-v2/evidence/benchmarks_v2_2/`)
+
+- **Profile A — Runtime Only (`Hydronom.Runtime + hydrust-host`, GPU renderer ve Studio YOK):**
+  - `200` steady-state tick (`hrPid != rtPid`): `243.87 KiB/tick`, `0` LOH, `GC = 3/0/0` (`0` Gen2 GC, `gcPause = 6.76 ms`), `CPU = 2078.1 ms`, `RSS = 102.9 MiB`, `Heap = 15.96 MiB`, `tick p50 / p95 / p99 = 6.13 / 7.62 / 11.30 ms`, `HydRust step p99 = 0.0167 ms`, `DecisionTruthReads = 0`, `PhysicalOutputs = 0`.
+- **Profile B — Studio Only (`SceneProjectionAdapter + PersistentNativeVizRenderer` / Rust `wgpu`, Runtime YOK):**
+  - Adapter: **NVIDIA GeForce RTX 3050 Ti Laptop GPU (`DiscreteGpu`, Vulkan)** — `320×180`, `60` kare, `CreateCount = 1` (kalıcı bağlam), `114.7 B/kare`, `Studio CPU = 31.25 ms`, `VRAM = 0.81 MiB`, `frame p50 / p95 / p99 = 1.00 / 1.95 / 23.05 ms`, `715.8 FPS`.
+- **Profile C — Integrated (`Hydronom.Runtime + hydrust-host + Gateway HTTP + Studio wgpu` eşzamanlı):**
+  - Ayrı süreçler doğrulandı (`rtPid != hrPid`), `60/60` tick, `HydRust step p99 = 0.0426 ms`, `Gateway 10/10` HTTP 200, `Studio 25/25` `wgpu` kare (`p95 = 2.01 ms`), toplam duvar süresi `2416 ms`.
+- **Zero-Visualization-Library İzolasyon Kanıtı (`RuntimeOnly_ExecutesWithoutVisualizationLibrariesLoadedOrPresent`):**
+  - `Hydronom.Runtime` çıktısı tüm `*viz*`, `*wgpu*`, `*Avalonia*`, `*Skia*`, `*HarfBuzz*` kütüphaneleri hariç tutularak temiz izole bir geçici dizine kopyalandı (`28` dosya, `0` görselleştirme/GUI kütüphanesi), `Hydronom.Runtime.deps.json` içinde sıfır `Avalonia`/`hydronom_viz` referansı doğrulandı ve `hydrust-host` ile `30/30` tick çıkış kodu `0` ile tamamlandı.
+
+### 2. Kesintisiz 8 Saatlik Runtime-Only Soak Altyapısı
+
+- `.github/workflows/sil-render.yml` üzerindeki `timeout-minutes: 215` (ve GitHub-hosted 6 saat iş sınırı) yalnızca 3 saatlik CI smoke içindir; parçalı koşular kesintisiz tek süreç 8 saatlik kabul ile eşdeğer sayılmaz.
+- Yerel Windows/Linux veya self-hosted runner için tek kesintisiz süreç (`28800 s`, `576,000 tick @ 20 Hz`, GPU/Studio olmadan) betikleri eklendi: `scripts/run-8h-runtime-soak.ps1` ve `scripts/run-8h-runtime-soak.sh` (`RuntimeOnly_UninterruptedSoakMeasurement`). **Otomatik başlatılmadı; yerel/self-hosted çalıştırma için hazır.**
+
+### 3. Bağımsız Çoklu Enerji ve Görev Başarısı Karşılaştırması (`HydAc20_Mavera_IndependentMissionAndEnergySuite`)
+
+- `Abundant_ShortWaypoint` (`25.0 Wh`, `(3.5, 2.5)`): 3 kolun tamamı `Completed=True`, `progress=85.0%`, `tTarget=6.35 s`, `unnecHolds=0`, `unnecReject=False`; tahmin hatası `Fixed 0.6195 m → Passive 0.1939 m → Active 0.0871 m`.
+- `Moderate_MediumWaypoint` (`10.50 Wh`, `(8.0, 6.0)`): `progress=44.9%`, `distTraveled=4.81 m`, `unnecHolds=0`; tahmin hatası `Fixed 0.5942 m → Passive 0.2108 m → Active 0.0647 m`.
+- `TightReserve_LongWaypoint` (`10.03 Wh`, `(15.0, 12.0)`): koruyucu `HoldPosition` etkinleşti, `xte=0.000 m` olmasına karşın hareketsiz araç dürüst biçimde `progress=0.0%` ve `Completed=False` raporlandı.
+
+### 4. Araç Ailesi Kök Neden Düzeltmeleri ve 450 Koşuluk Gerçek SIL Kampanyası (`docs/architecture/roadmap-v2/evidence/ac20_450run_campaign/`)
+
+- **Derun UUV:** GPS/DVL olmayan yatay hız gözlenemezliği ayrıştırıldı + 6-tick integral hareket denklemiyle (2. türev derinlik gürültü büyütmesi kaldırıldı) aktif öğrenme ortalama konum RMSE `0.1149 m → 0.0247 m` (`-78.5%`).
+- **Demirağ VTOL:** Hava ortamı tavan sınırı (`z >= SurfaceZ`), barometrik irtifa (`SimDepthSensor.MeasureAltitude` → `DepthSampleData.AltitudeMeters` → `FusionEstimateBuilder`/`EkfStateEstimator`), çoklu-epizod sınır düzeltmesi ve bozulmuş gözlemlerde güvenli nominal geri dönüş (`FallbackToNominalTriggered`) eklendi; `11.8270 m` sapması giderildi (`Fixed 0.8142 m → Active 0.4629 m`, `90/90` geçti).
+- **Yelkin Sailboat:** Motorsuz yelkenlide enerji bileşenleri ayrıştırıldı (`Propulsion = 0.00000 Wh`, `Servo = 0.00986 Wh`, `Avionics = 0.00875 Wh`, aktif deney maliyeti `0.02434 Wh`) ve ölçülmeyen bileşenler (`battery_internal_resistance_loss`, `esc_switching_thermal_loss`, `ambient_hull_fouling_power`) açıkça raporlandı.
+- **450 Koşuluk Kampanya (`5 aile × 3 öğrenme kolu × 3 ADT modu × 10 benzersiz eşleşmiş seed`, toplam süre `16m 31s`, `crossSeedDiverse=True`):**
+  - Arşiv: `docs/architecture/roadmap-v2/evidence/ac20_450run_campaign/ac20_campaign_report.json` ve `ac20_campaign_cells.csv` (`451` satır = başlık + `450` hücre).
+  - Sonuç: **`446/450` hücre geçti, `4` başarısız hücre dürüstçe korundu** (`Yelkin_Sailboat / Fixed` — seeds `1943` ve `2044` altında öğrenmemiş nominal baseline `yawRMSE = 15.22°` ve `17.56° > 15.0°`; aynı seed'lerde `Passive` ve `Active` tüm eşikleri geçti). Öğrenen kollarda `300/300` (`Passive 150/150`, `Active 150/150`) ve aile bazlı kabul `50/50` (`10/10` seed × `5` aile).
+
+| Aile | Geçen / 90 | Başarısız (Korunan) | Kabul Edilen Seed | Fixed Ort. Pos RMSE | Passive Ort. Pos RMSE | Active Ort. Pos RMSE | Active Öğrenme Maliyeti (`prop / servo / avio`) |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Mavera USV | 90 / 90 | 0 | 10 / 10 | 0.1874 m | 0.1466 m | 0.0734 m | 0.06310 Wh (`0.04269 / 0.00000 / 0.00875`) |
+| Derun UUV | 90 / 90 | 0 | 10 / 10 | 0.1149 m | 0.1386 m | 0.0247 m | 0.03684 Wh (`0.05553 / 0.00000 / 0.00969`) |
+| Arazi UGV | 90 / 90 | 0 | 10 / 10 | 0.1393 m | 0.0624 m | 0.0412 m | 0.07447 Wh (`0.05374 / 0.00000 / 0.00875`) |
+| Demirağ VTOL | 90 / 90 | 0 | 10 / 10 | 0.8142 m | 0.8142 m | 0.4629 m | 0.07407 Wh (`0.05796 / 0.00187 / 0.00969`) |
+| Yelkin Sailboat | 86 / 90 | 4 (`Fixed`) | 10 / 10 | 0.2067 m | 0.0785 m | 0.0785 m | 0.02434 Wh (`0.00000 / 0.00986 / 0.00875`) |
