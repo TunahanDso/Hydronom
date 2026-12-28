@@ -6,6 +6,12 @@ namespace Hydronom.Studio.Client.Projects;
 
 public sealed record PlanarPoint(double X, double Y);
 
+/// <summary>One mission leg. Z is up; depth is negative. The Runtime ignores X and Y of vertical legs.</summary>
+public sealed record MissionPoint(double X, double Y, double Z = 0, SilLegKindV2 Kind = SilLegKindV2.Waypoint, double HoldSeconds = 0)
+{
+    public SilLegV2 ToLeg() => new(Kind, X, Y, Z, HoldSeconds);
+}
+
 /// <summary>
 /// Project file. <see cref="Environment"/> reaches the Runtime physics; <see cref="Atmosphere"/> only changes the picture.
 /// </summary>
@@ -13,11 +19,15 @@ public sealed record StudioProject
 {
     public const string FileExtension = ".hydronom.json";
 
-    public int Version { get; init; } = 1;
+    public const int CurrentVersion = 2;
+
+    public int Version { get; init; } = CurrentVersion;
     public string Name { get; init; } = "";
     public string ProfileId { get; init; } = "";
     public double GeofenceRadiusM { get; init; } = 40;
-    public IReadOnlyList<PlanarPoint> Waypoints { get; init; } = [];
+    public IReadOnlyList<MissionPoint> Waypoints { get; init; } = [];
+    public double MinZ { get; init; } = -30;
+    public double MaxZ { get; init; } = 60;
     public IReadOnlyList<SilObstacleV1> Obstacles { get; init; } = [];
     public SilEnvironmentV1 Environment { get; init; } = new(0, 0);
     public ViewportAtmosphere Atmosphere { get; init; } = new();
@@ -32,13 +42,29 @@ public sealed record StudioProject
         Obstacles = [new("buoy-1", 8, 5, 0.4), new("buoy-2", 16, 12, 0.4)]
     };
 
-    public static StudioProject StarterFor(string profileId, string name) => MaveraSample with
+    /// <summary>First mission for a vehicle of the given medium. It is a request, not a promise that the vehicle can complete it.</summary>
+    public static StudioProject StarterFor(string profileId, string name, VizSceneDomainV1 domain = VizSceneDomainV1.SurfaceSea, bool sails = false)
     {
-        Name = name, ProfileId = profileId, Obstacles = []
-    };
+        var basis = MaveraSample with { Name = name, ProfileId = profileId, Obstacles = [] };
+        return domain switch
+        {
+            VizSceneDomainV1.Underwater => basis with
+            {
+                Waypoints = [new(0, 0, -5, SilLegKindV2.Vertical, 5), new(0, 0, -2, SilLegKindV2.Vertical, 5), new(0, 0, 0, SilLegKindV2.Vertical)],
+                MaxZ = 1, TimeLimitSeconds = 120
+            },
+            VizSceneDomainV1.AerialSky => basis with
+            {
+                Waypoints = [new(0, 0, 10, SilLegKindV2.Takeoff), new(25, 0, 10), new(25, 20, 10), new(25, 20, 0, SilLegKindV2.Land)], TimeLimitSeconds = 120
+            },
+            VizSceneDomainV1.GroundTerrain => basis with { Waypoints = [new(10, 0), new(20, 5)], TimeLimitSeconds = 180 },
+            _ => sails ? basis with { Environment = new(0, 0, 6), TimeLimitSeconds = 120 } : basis
+        };
+    }
 
-    public SilRouteV1 ToRoute() => new(1, ProfileId, GeofenceRadiusM, Waypoints.Select(p => new Vector3SiV1(p.X, p.Y, 0)).ToArray(),
-        Environment, Obstacles.ToArray(), Seed, TwinMode);
+    /// <param name="profilesRoot">Folder of a user package; null for a shipped one.</param>
+    public SilMissionV2 ToMission(string? profilesRoot = null) => new(2, ProfileId, GeofenceRadiusM, MinZ, MaxZ, Waypoints.Select(p => p.ToLeg()).ToArray(),
+        Environment, Obstacles.ToArray(), Seed, TwinMode, profilesRoot);
 
     /// <summary>Localisation keys of the problems that would stop a run, in display order.</summary>
     public IReadOnlyList<string> Problems()
@@ -48,12 +74,14 @@ public sealed record StudioProject
         if (Waypoints.Count == 0) found.Add("problem.noWaypoints");
         if (Waypoints.Count > 256) found.Add("problem.tooManyWaypoints");
         if (!(double.IsFinite(GeofenceRadiusM) && GeofenceRadiusM > 0)) found.Add("problem.geofence");
-        else if (Waypoints.Any(p => !(Math.Sqrt(p.X * p.X + p.Y * p.Y) <= GeofenceRadiusM))) found.Add("problem.waypointOutside");
+        else if (Waypoints.Any(p => !p.ToLeg().IsVertical && !(Math.Sqrt(p.X * p.X + p.Y * p.Y) <= GeofenceRadiusM))) found.Add("problem.waypointOutside");
+        if (!(MinZ <= 0 && MaxZ >= 0 && MinZ >= -SilMissionV2.ZLimitM && MaxZ <= SilMissionV2.ZLimitM)) found.Add("problem.verticalLimits");
+        else if (Waypoints.Any(p => !(p.Z >= MinZ && p.Z <= MaxZ))) found.Add("problem.waypointHeight");
         if (Environment?.IsValid() != true) found.Add("problem.environment");
         if (Obstacles.Any(o => o?.IsValid() != true) || Obstacles.Count > SilRouteV1.MaxObstacles ||
             Obstacles.Select(o => o.Id).Distinct(StringComparer.Ordinal).Count() != Obstacles.Count) found.Add("problem.obstacles");
-        else if (Waypoints.Any(p => Obstacles.Any(o => Math.Sqrt(Math.Pow(p.X - o.X, 2) + Math.Pow(p.Y - o.Y, 2)) <= o.RadiusM))) found.Add("problem.waypointInObstacle");
-        if (found.Count == 0 && !ToRoute().IsValid()) found.Add("problem.route");
+        else if (Waypoints.Any(p => !p.ToLeg().IsVertical && Obstacles.Any(o => Math.Sqrt(Math.Pow(p.X - o.X, 2) + Math.Pow(p.Y - o.Y, 2)) <= o.RadiusM))) found.Add("problem.waypointInObstacle");
+        if (found.Count == 0 && !ToMission().IsValid()) found.Add("problem.route");
         return found;
     }
 
@@ -65,9 +93,10 @@ public sealed record StudioProject
     {
         if (new FileInfo(file).Length > 4 * 1024 * 1024) throw new InvalidDataException("Project file is too large");
         var p = JsonSerializer.Deserialize<StudioProject>(File.ReadAllText(file), Options);
-        return p is { Version: 1, Waypoints: not null, Obstacles: not null, Environment: not null, Atmosphere: not null } &&
+        if (p?.Version == 1) p = p with { Version = CurrentVersion }; // Version 1 had planar waypoints only; the new members have defaults.
+        return p is { Version: CurrentVersion, Waypoints: not null, Obstacles: not null, Environment: not null, Atmosphere: not null } &&
             !string.IsNullOrWhiteSpace(p.ProfileId) && p.Waypoints.All(w => w is not null) && p.Obstacles.All(o => o is not null)
-            ? p : throw new InvalidDataException("Not a Hydronom Studio project (version 1)");
+            ? p : throw new InvalidDataException("Not a Hydronom Studio project (version 1 or 2)");
     }
 }
 

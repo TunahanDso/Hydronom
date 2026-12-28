@@ -35,6 +35,7 @@ public sealed class SceneViewport : Control, IDisposable
     private bool _moved;
     private int _dragWaypoint;
     private PlanarPoint? _dragTarget;
+    private double _dragZ;
     private StudioSceneFrame? _shown;
 
     static SceneViewport() => AffectsRender<SceneViewport>(BoundsProperty);
@@ -188,7 +189,7 @@ public sealed class SceneViewport : Control, IDisposable
             };
             context.DrawText(text, new Point(30, area.Height / 2 - text.Height / 2));
         }
-        if (_dragTarget is { } drag && ToScreen(drag) is { } at)
+        if (_dragTarget is { } drag && ToScreen(drag, _dragZ) is { } at)
         {
             var pen = new Pen(new SolidColorBrush(Color.Parse("#2BB8A3")), 2);
             context.DrawEllipse(null, pen, at, 11, 11);
@@ -205,15 +206,15 @@ public sealed class SceneViewport : Control, IDisposable
     }
 
     // ---- Operator input --------------------------------------------------------------------------------------
-    private PlanarPoint? ToWorld(Point p)
+    private PlanarPoint? ToWorld(Point p, double planeZ = 0)
     {
         if (RenderSize.Width == 0) return null;
-        return _renderer.TryUnproject(p.X / Bounds.Width * RenderSize.Width, p.Y / Bounds.Height * RenderSize.Height, 0, out double x, out double y)
+        return _renderer.TryUnproject(p.X / Bounds.Width * RenderSize.Width, p.Y / Bounds.Height * RenderSize.Height, planeZ, out double x, out double y)
             ? new PlanarPoint(x, y) : null;
     }
 
-    private Point? ToScreen(PlanarPoint p) =>
-        RenderSize.Width > 0 && _renderer.TryProject(p.X, p.Y, 0, out double x, out double y)
+    private Point? ToScreen(PlanarPoint p, double z = 0) =>
+        RenderSize.Width > 0 && _renderer.TryProject(p.X, p.Y, z, out double x, out double y)
             ? new Point(x / RenderSize.Width * Bounds.Width, y / RenderSize.Height * Bounds.Height) : null;
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -226,9 +227,10 @@ public sealed class SceneViewport : Control, IDisposable
         if (Studio is { EditRoute: true } studio && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
             foreach (var w in studio.Waypoints)
-                if (ToScreen(new(w.X, w.Y)) is { } at && Distance(at, _pressed) < WaypointHitPixels)
+                if (w.HasPlanarTarget && ToScreen(new(w.X, w.Y), w.Z) is { } at && Distance(at, _pressed) < WaypointHitPixels)
                 {
                     _dragWaypoint = w.Number;
+                    _dragZ = w.Z;
                     studio.SelectedWaypoint = w;
                 }
         }
@@ -246,7 +248,7 @@ public sealed class SceneViewport : Control, IDisposable
         var properties = e.GetCurrentPoint(this).Properties;
         if (_dragWaypoint > 0)
         {
-            _dragTarget = ToWorld(now) ?? _dragTarget;
+            _dragTarget = ToWorld(now, _dragZ) ?? _dragTarget;
             InvalidateVisual();
         }
         else if (properties.IsRightButtonPressed || properties.IsMiddleButtonPressed || studio.Camera.Kind == ViewportCameraKind.Top)

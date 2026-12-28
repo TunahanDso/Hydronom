@@ -18,7 +18,7 @@ public sealed class SimulationController : IAsyncDisposable
 {
     public const double MaximumSpeed = 0; // no pacing
 
-    private readonly Func<SilRouteV1, ISimulationSession> _open;
+    private readonly Func<SilMissionV2, ISimulationSession> _open;
     private readonly SemaphoreSlim _wake = new(0);
     private readonly object _sync = new();
     private CancellationTokenSource? _stop;
@@ -27,9 +27,9 @@ public sealed class SimulationController : IAsyncDisposable
     private int _pendingSteps;
     private double _speed = 1;
 
-    public SimulationController(Func<SilRouteV1, ISimulationSession> open) => _open = open ?? throw new ArgumentNullException(nameof(open));
+    public SimulationController(Func<SilMissionV2, ISimulationSession> open) => _open = open ?? throw new ArgumentNullException(nameof(open));
 
-    public SimulationController(string runtimeDll) : this(route => new SilRouteSession(runtimeDll, route)) { }
+    public SimulationController(string runtimeDll) : this(mission => new SilRouteSession(runtimeDll, mission)) { }
 
     /// <summary>Raised on a worker thread.</summary>
     public event Action<SimulationState>? StateChanged;
@@ -52,16 +52,16 @@ public sealed class SimulationController : IAsyncDisposable
         }
     }
 
-    public void Start(SilRouteV1 route, double collisionRadiusM, double maxSimulatedSeconds = 600, bool startPaused = false)
+    public void Start(SilMissionV2 mission, double collisionRadiusM, double maxSimulatedSeconds = 600, bool startPaused = false)
     {
-        if (!route.IsValid()) throw new InvalidDataException("Invalid SIL route");
+        if (!mission.IsValid()) throw new InvalidDataException("Invalid SIL mission");
         lock (_sync)
         {
             if (_state is SimulationState.Starting or SimulationState.Running or SimulationState.Paused) throw new InvalidOperationException("A simulation is already active");
             _pendingSteps = 0;
             _stop?.Dispose();
             _stop = new CancellationTokenSource();
-            Run = new SimulationRun(route, collisionRadiusM, DateTimeOffset.UtcNow);
+            Run = new SimulationRun(mission, collisionRadiusM, DateTimeOffset.UtcNow);
             _state = SimulationState.Starting;
             var (run, stop) = (Run, _stop.Token);
             _loop = Task.Run(() => LoopAsync(run, Math.Clamp(maxSimulatedSeconds, 1, SimulationRun.MaxObservations * SimulationRun.TickSeconds), startPaused, stop));
@@ -102,7 +102,7 @@ public sealed class SimulationController : IAsyncDisposable
         var final = SimulationState.Finished;
         try
         {
-            await using var session = _open(run.Route);
+            await using var session = _open(run.Mission);
             run.Append(await session.StepAsync(stop).ConfigureAwait(false));
             if (Exchange(SimulationState.Starting, startPaused ? SimulationState.Paused : SimulationState.Running))
                 StateChanged?.Invoke(State);

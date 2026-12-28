@@ -36,22 +36,33 @@
           <TextBlock Text="{Binding MissionProblem}" TextWrapping="Wrap" Foreground="{StaticResource HsGood}" Classes.problem="{Binding HasMissionProblem}">
             <TextBlock.Styles><Style Selector="TextBlock.problem"><Setter Property="Foreground" Value="{StaticResource HsWarning}"/></Style></TextBlock.Styles>
           </TextBlock>
+          <TextBlock Text="{Binding MissionWarning}" IsVisible="{Binding HasMissionWarning}" TextWrapping="Wrap" Foreground="{StaticResource HsWarning}"/>
           <TextBlock Classes="muted" Text="{Binding MissionSummary}"/>
           <TextBlock Classes="muted" Text="{c:Tr mission.locked}" IsVisible="{Binding IsMissionLocked}" TextWrapping="Wrap"/>
           <StackPanel Spacing="7" IsEnabled="{Binding CanEditMission}">
             <TextBlock Classes="section" Text="{c:Tr tree.waypoints}"/>
-            <Grid ColumnDefinitions="28,*,*" ColumnSpacing="6" Margin="6,0"><TextBlock Grid.Column="1" Classes="muted" Text="{c:Tr mission.x}"/><TextBlock Grid.Column="2" Classes="muted" Text="{c:Tr mission.y}"/></Grid>
-            <ListBox ItemsSource="{Binding Waypoints}" SelectedItem="{Binding SelectedWaypoint}" Background="Transparent" MaxHeight="260">
+            <ListBox ItemsSource="{Binding Waypoints}" SelectedItem="{Binding SelectedWaypoint}" Background="Transparent" MaxHeight="220">
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:WaypointRow">
-                  <Grid ColumnDefinitions="28,*,*" ColumnSpacing="6">
-                    <TextBlock Text="{Binding Number}" VerticalAlignment="Center"/>
-                    <NumericUpDown Grid.Column="1" Value="{Binding X}" Increment="0.5"/>
-                    <NumericUpDown Grid.Column="2" Value="{Binding Y}" Increment="0.5"/>
+                  <Grid ColumnDefinitions="24,*,Auto" ColumnSpacing="6">
+                    <TextBlock Text="{Binding Number}"/>
+                    <TextBlock Grid.Column="1" Text="{Binding Kind.Label}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Column="2" Classes="value" Text="{Binding Summary}"/>
                   </Grid>
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
+            <StackPanel DataContext="{Binding SelectedWaypoint}" x:DataType="vm:WaypointRow" IsVisible="{Binding Converter={x:Static ObjectConverters.IsNotNull}}" Spacing="6">
+              <TextBlock Classes="muted" Text="{c:Tr mission.selected}"/>
+              <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" AutomationProperties.Name="{c:Tr mission.kind}"/>
+              <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="6" RowSpacing="6">
+                <StackPanel IsEnabled="{Binding HasPlanarTarget}"><TextBlock Classes="muted" Text="{c:Tr mission.x}"/><NumericUpDown Value="{Binding X}" Increment="0.5"/></StackPanel>
+                <StackPanel Grid.Column="1" IsEnabled="{Binding HasPlanarTarget}"><TextBlock Classes="muted" Text="{c:Tr mission.y}"/><NumericUpDown Value="{Binding Y}" Increment="0.5"/></StackPanel>
+                <StackPanel Grid.Row="1"><TextBlock Classes="muted" Text="{c:Tr mission.z}"/><NumericUpDown Value="{Binding Z}" Increment="0.5"/></StackPanel>
+                <StackPanel Grid.Row="1" Grid.Column="1"><TextBlock Classes="muted" Text="{c:Tr mission.hold}"/><NumericUpDown Value="{Binding HoldSeconds}" Minimum="0" Maximum="600"/></StackPanel>
+              </Grid>
+              <TextBlock Classes="muted" Text="{c:Tr mission.verticalNote}" IsVisible="{Binding !HasPlanarTarget}" TextWrapping="Wrap"/>
+            </StackPanel>
             <WrapPanel>
               <Button Margin="0,0,6,6" Command="{Binding AddWaypointCommand}" Content="{c:Tr mission.add}"/>
               <Button Margin="0,0,6,6" Command="{Binding RemoveWaypointCommand}" Content="{c:Tr mission.remove}"/>
@@ -74,10 +85,28 @@
               </ListBox.ItemTemplate>
             </ListBox>
             <StackPanel Orientation="Horizontal" Spacing="6"><Button Command="{Binding AddObstacleCommand}" Content="{c:Tr mission.addObstacle}"/><Button Command="{Binding RemoveObstacleCommand}" Content="{c:Tr mission.remove}"/></StackPanel>
-            <Grid ColumnDefinitions="*,90" RowDefinitions="Auto,Auto" RowSpacing="6" Margin="0,6,0,0">
+            <Grid ColumnDefinitions="*,90" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="6" Margin="0,6,0,0">
               <TextBlock Classes="muted" Text="{c:Tr mission.geofence}" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" Value="{Binding GeofenceRadiusM}" Minimum="1" Maximum="2000"/>
               <TextBlock Grid.Row="1" Classes="muted" Text="{c:Tr mission.timeLimit}" VerticalAlignment="Center"/><NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding TimeLimitSeconds}" Minimum="1" Maximum="1800"/>
+              <TextBlock Grid.Row="2" Classes="muted" Text="{c:Tr mission.minZ}" VerticalAlignment="Center"/><NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding MinZ}" Minimum="-10000" Maximum="0"/>
+              <TextBlock Grid.Row="3" Classes="muted" Text="{c:Tr mission.maxZ}" VerticalAlignment="Center"/><NumericUpDown Grid.Row="3" Grid.Column="1" Value="{Binding MaxZ}" Minimum="0" Maximum="10000"/>
             </Grid>
+          </StackPanel>
+          <StackPanel IsVisible="{Binding HasLegSupport}" Spacing="4" Margin="0,8,0,0">
+            <TextBlock Classes="section" Text="{c:Tr support.title}" TextWrapping="Wrap"/>
+            <ItemsControl ItemsSource="{Binding LegSupport}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:LegSupportRow">
+                  <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" Margin="0,3">
+                    <TextBlock Text="{Binding Kind}"/>
+                    <TextBlock Grid.Column="1" Text="{c:Tr support.yes}" IsVisible="{Binding Supported}" Foreground="{StaticResource HsGood}"/>
+                    <TextBlock Grid.Column="1" Text="{c:Tr support.no}" IsVisible="{Binding !Supported}" Foreground="{StaticResource HsWarning}"/>
+                    <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Classes="muted" Text="{Binding Reason}" TextWrapping="Wrap"/>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Classes="muted" Text="{c:Tr support.note}" TextWrapping="Wrap"/>
           </StackPanel>
         </StackPanel>
       </ScrollViewer>

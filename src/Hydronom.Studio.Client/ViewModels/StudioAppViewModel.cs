@@ -21,7 +21,7 @@ public sealed record StudioSceneFrame(byte[] SceneUtf8, double DisplaySeconds, l
 /// Application state shared by all Studio views. Public members are used from one thread; simulation callbacks
 /// are marshalled through the supplied dispatcher.
 /// </summary>
-public sealed class StudioAppViewModel : ObservableObject, IAsyncDisposable
+public sealed partial class StudioAppViewModel : ObservableObject, IAsyncDisposable
 {
     private const int MaxLog = 500, MaxUndo = 100;
     private readonly Action<Action> _post;
@@ -47,7 +47,7 @@ public sealed class StudioAppViewModel : ObservableObject, IAsyncDisposable
     private int _loggedWaypoint;
     private IReadOnlyList<TelemetryChartModel> _charts = TelemetryChartModel.For(null);
 
-    public StudioAppViewModel(StudioPaths paths, string runtimeDll, Action<Action> post, Func<SilRouteV1, ISimulationSession>? openSession = null,
+    public StudioAppViewModel(StudioPaths paths, string runtimeDll, Action<Action> post, Func<SilMissionV2, ISimulationSession>? openSession = null,
         string? profilesRoot = null)
     {
         Paths = paths;
@@ -55,7 +55,8 @@ public sealed class StudioAppViewModel : ObservableObject, IAsyncDisposable
         _runtimeDll = runtimeDll;
         Preferences = StudioPreferences.Load(paths.PreferencesFile, out string? damaged);
         if (Preferences.Language.Length > 0) Text.Use(Preferences.Language);
-        _controller = new SimulationController(openSession ?? (route => new SilRouteSession(runtimeDll, route)));
+        _controller = new SimulationController(openSession ?? (mission => new SilRouteSession(runtimeDll, mission)));
+        if (openSession is null && File.Exists(runtimeDll)) InspectProfile = new RuntimeProfileInspector(runtimeDll).InspectAsync;
         _controller.StateChanged += state => _post(() => OnSimulationState(state));
         Text.PropertyChanged += OnLanguageChanged;
 
@@ -149,7 +150,7 @@ public sealed class StudioAppViewModel : ObservableObject, IAsyncDisposable
         set
         {
             if (value is null || value.ProfileId == _vehicle?.ProfileId || _controller.IsActive) return;
-            if (_project is null) OpenProject(StudioProject.StarterFor(value.ProfileId, value.DisplayName), null);
+            if (_project is null) OpenProject(StarterFor(value), null);
             else Change(p => p with { ProfileId = value.ProfileId });
         }
     }
@@ -170,11 +171,13 @@ public sealed class StudioAppViewModel : ObservableObject, IAsyncDisposable
     public bool IsMissionLocked => _controller.IsActive;
     public bool CanEditMission => HasProject && !IsMissionLocked;
     public bool EditRoute { get => _editRoute && CanEditMission; set { if (Set(ref _editRoute, value && CanEditMission) && value) ShowDesign(); } }
-    public string MissionSummary => _project is null ? "" : Text.Format("mission.length", PlannedLength(_project));
+    public string MissionSummary => _project is null ? "" : Text.Format("mission.length", MissionGeometry.Length(_project.Waypoints.Select(w => w.ToLeg())));
     public string MissionProblem => _project is null ? "" : _project.Problems() is { Count: > 0 } p ? Text[p[0]] : Text["problem.none"];
     public bool HasMissionProblem => _project?.Problems().Count > 0;
 
     public double GeofenceRadiusM { get => _project?.GeofenceRadiusM ?? 0; set => Change(p => p with { GeofenceRadiusM = value }); }
+    public double MinZ { get => _project?.MinZ ?? 0; set => Change(p => p with { MinZ = Math.Min(0, value) }); }
+    public double MaxZ { get => _project?.MaxZ ?? 0; set => Change(p => p with { MaxZ = Math.Max(0, value) }); }
     public double TimeLimitSeconds { get => _project?.TimeLimitSeconds ?? 0; set => Change(p => p with { TimeLimitSeconds = Math.Clamp(value, 1, 1800) }); }
     public double CurrentEastMps { get => _project?.Environment.CurrentEastMps ?? 0; set => Change(p => p with { Environment = p.Environment with { CurrentEastMps = value } }); }
     public double CurrentNorthMps { get => _project?.Environment.CurrentNorthMps ?? 0; set => Change(p => p with { Environment = p.Environment with { CurrentNorthMps = value } }); }
@@ -273,8 +276,11 @@ public sealed class StudioAppViewModel : ObservableObject, IAsyncDisposable
     public void AddWaypoint(PlanarPoint? at)
     {
         if (!CanEditMission || _project!.Waypoints.Count >= 256) return;
-        var last = _project.Waypoints.Count > 0 ? _project.Waypoints[^1] : new PlanarPoint(0, 0);
-        var point = at is null ? new PlanarPoint(last.X + 4, last.Y) : new PlanarPoint(Math.Round(at.X, 2), Math.Round(at.Y, 2));
+        var last = _project.Waypoints.Count > 0 ? _project.Waypoints[^1] : new MissionPoint(0, 0);
+        // A vehicle that cannot go to a place still gets a leg that it can perform.
+        var kind = at is null && last.Kind != SilLegKindV2.Waypoint ? SilLegKindV2.Vertical : SilLegKindV2.Waypoint;
+        var point = at is null ? new MissionPoint(kind == SilLegKindV2.Waypoint ? last.X + 4 : last.X, last.Y, last.Z, kind)
+            : new MissionPoint(Math.Round(at.X, 2), Math.Round(at.Y, 2), last.Z);
         Change(p => p with { Waypoints = [.. p.Waypoints, point] });
         SelectedWaypoint = Waypoints[^1];
     }
@@ -282,7 +288,7 @@ public sealed class StudioAppViewModel : ObservableObject, IAsyncDisposable
     /// <summary>Selects a camera. The top view frames the start, the route and the obstacles.</summary>
     public void SelectCamera(ViewportCameraKind kind)
     {
-        var points = (_project?.Waypoints ?? []).Concat((_project?.Obstacles ?? []).Select(o => new PlanarPoint(o.X, o.Y))).Append(new PlanarPoint(0, 0)).ToArray();
+        var points = (_project?.Waypoints ?? []).Select(w => new PlanarPoint(w.X, w.Y)).Concat((_project?.Obstacles ?? []).Select(o => new PlanarPoint(o.X, o.Y))).Append(new PlanarPoint(0, 0)).ToArray();
         double x = (points.Min(p => p.X) + points.Max(p => p.X)) / 2, y = (points.Min(p => p.Y) + points.Max(p => p.Y)) / 2;
         double radius = points.Max(p => Math.Sqrt(Math.Pow(p.X - x, 2) + Math.Pow(p.Y - y, 2)));
         Camera.Select(kind, _vehicle?.LengthM ?? 1, x, y, radius);
@@ -290,7 +296,7 @@ public sealed class StudioAppViewModel : ObservableObject, IAsyncDisposable
 
     public void MoveWaypointTo(int number, PlanarPoint to) => Change(p => p with
     {
-        Waypoints = p.Waypoints.Select((w, i) => i == number - 1 ? new PlanarPoint(Math.Round(to.X, 2), Math.Round(to.Y, 2)) : w).ToArray()
+        Waypoints = p.Waypoints.Select((w, i) => i == number - 1 ? w with { X = Math.Round(to.X, 2), Y = Math.Round(to.Y, 2) } : w).ToArray()
     });
 
     private void RemoveWaypoint()
@@ -360,10 +366,10 @@ public sealed class StudioAppViewModel : ObservableObject, IAsyncDisposable
             for (int i = 0; i < project.Waypoints.Count; i++)
             {
                 var p = project.Waypoints[i];
-                if (i < Waypoints.Count) Waypoints[i].Load(p.X, p.Y);
-                else Waypoints.Add(new WaypointRow(i + 1, p.X, p.Y, row => Change(q => q with
+                if (i < Waypoints.Count) Waypoints[i].Load(p);
+                else Waypoints.Add(new WaypointRow(i + 1, p, row => Change(q => q with
                 {
-                    Waypoints = q.Waypoints.Select((w, n) => n == row.Number - 1 ? new PlanarPoint(row.X, row.Y) : w).ToArray()
+                    Waypoints = q.Waypoints.Select((w, n) => n == row.Number - 1 ? row.Value : w).ToArray()
                 })));
             }
             if (Obstacles.Select(o => o.Id).SequenceEqual(project.Obstacles.Select(o => o.Id)))
@@ -384,12 +390,14 @@ public sealed class StudioAppViewModel : ObservableObject, IAsyncDisposable
             Raise(nameof(SelectedVehicle)); Raise(nameof(SelectedDevice));
             RebuildInspector();
             SelectCamera(Camera.Kind);
+            _ = InspectVehicleAsync(_vehicle);
         }
         BuildTree();
         foreach (string name in new[]
         {
             nameof(Project), nameof(HasProject), nameof(Title), nameof(IsDirty), nameof(MissionSummary), nameof(MissionProblem), nameof(HasMissionProblem),
-            nameof(GeofenceRadiusM), nameof(TimeLimitSeconds), nameof(CurrentEastMps), nameof(CurrentNorthMps), nameof(WindNorthMps), nameof(Seed), nameof(TwinMode),
+            nameof(MissionWarning), nameof(HasMissionWarning),
+            nameof(GeofenceRadiusM), nameof(MinZ), nameof(MaxZ), nameof(TimeLimitSeconds), nameof(CurrentEastMps), nameof(CurrentNorthMps), nameof(WindNorthMps), nameof(Seed), nameof(TwinMode),
             nameof(WaveAmplitudeM), nameof(VisibilityM), nameof(SunElevationDeg), nameof(SunAzimuthDeg), nameof(CanEditMission)
         }) Raise(name);
         RefreshCommands();
@@ -423,7 +431,7 @@ public sealed class StudioAppViewModel : ObservableObject, IAsyncDisposable
         if (_project.Problems() is { Count: > 0 } problems) { Log(LogLevel.Error, problems[0]); return; }
         if (!File.Exists(_runtimeDll)) { Log(LogLevel.Error, "log.runtimeMissing", _runtimeDll); return; }
         EditRoute = false;
-        _controller.Start(_project.ToRoute(), _vehicle.CollisionRadiusM, _project.TimeLimitSeconds, paused);
+        _controller.Start(_project.ToMission(), _vehicle.CollisionRadiusM, _project.TimeLimitSeconds, paused);
         ShowRun(_controller.Run, false);
         Log(LogLevel.Info, "log.simStarted", _project.ProfileId, _project.Seed);
         Document = StudioDocument.Simulation;
@@ -508,7 +516,7 @@ public sealed class StudioAppViewModel : ObservableObject, IAsyncDisposable
         if (_run is not { Count: > 0 } run)
         {
             var pose = new SilObservationV1(1, _vehicle.ProfileId, _vehicle.VehicleId, 0, 0, new(0, 0, 0), 0, 0, 0, "PREVIEW");
-            var preview = SimulationScene.Build(pose, _project.ToRoute(), _vehicle.Domain, ++_sceneSequence);
+            var preview = SimulationScene.Build(pose, _project.ToMission(), _vehicle.Domain, ++_sceneSequence);
             return new(preview.ToCanonicalUtf8(), 0, _trailVersion, _trail, null);
         }
         int index = run.IndexAt(Head.Seconds);
@@ -519,7 +527,7 @@ public sealed class StudioAppViewModel : ObservableObject, IAsyncDisposable
             _trailVersion++;
         }
         var sample = run.Sample(Head.Seconds)!;
-        return new(SimulationScene.Build(sample, run.Route, _vehicle.Domain, ++_sceneSequence).ToCanonicalUtf8(), Head.Seconds, _trailVersion, _trail, sample);
+        return new(SimulationScene.Build(sample, run.Mission, _vehicle.Domain, ++_sceneSequence).ToCanonicalUtf8(), Head.Seconds, _trailVersion, _trail, sample);
     }
 
     /// <summary>Shows a validated Gateway SIL scene while no local run or recording is open. Null ends the live view.</summary>
@@ -543,15 +551,16 @@ public sealed class StudioAppViewModel : ObservableObject, IAsyncDisposable
         var first = Gateway.Replay[0];
         var node = first.Vehicles[0];
         var vehicle = Vehicles.FirstOrDefault(v => v.ProfileId == node.ProfileId) ?? throw new InvalidDataException(Text.Format("log.profileBroken", node.ProfileId));
-        var route = new SilRouteV1(1, node.ProfileId, first.Overlay?.GeofenceRadiusM ?? 0, first.Route?.Select(p => new Vector3SiV1(p.X, p.Y, p.Z)).ToArray() ?? [],
+        var legs = first.Route?.Select(p => new SilLegV2(SilLegKindV2.Waypoint, p.X, p.Y, p.Z)).ToArray() ?? [];
+        var mission = new SilMissionV2(2, node.ProfileId, first.Overlay?.GeofenceRadiusM ?? 0, 0, 0, legs,
             Obstacles: first.Obstacles?.Select(o => new SilObstacleV1(o.ObstacleId, o.X, o.Y, o.RadiusM)).ToArray());
-        var run = new SimulationRun(route, vehicle.CollisionRadiusM, new FileInfo(file).LastWriteTimeUtc);
+        var run = new SimulationRun(mission, vehicle.CollisionRadiusM, new FileInfo(file).LastWriteTimeUtc);
         foreach (var f in Gateway.Replay)
         {
             var v = f.Vehicles[0];
             run.Append(new SilObservationV1(1, v.ProfileId, v.VehicleId, f.Sequence, f.SimTimeSeconds, new(v.X, v.Y, v.Z), v.RollDeg, v.PitchDeg, v.YawDeg, "—"));
         }
-        if (_project?.ProfileId != vehicle.ProfileId) OpenProject(StudioProject.StarterFor(vehicle.ProfileId, vehicle.DisplayName), null);
+        if (_project?.ProfileId != vehicle.ProfileId) OpenProject(StarterFor(vehicle), null);
         ShowRun(run, true);
         Document = StudioDocument.Simulation;
         Log(LogLevel.Info, "log.recordingOpened", run.Count);
@@ -592,7 +601,7 @@ public sealed class StudioAppViewModel : ObservableObject, IAsyncDisposable
             if (s.Detail is not { } d) continue;
             string intent = d.IntentKind;
             if (intent != _loggedIntent) { _loggedIntent = intent; Log(LogLevel.Info, "log.intent", d.IntentKind, d.IntentReason); }
-            int reached = d.Task.Completed ? run.Route.Points.Length : d.Task.WaypointIndex;
+            int reached = d.Task.Completed ? run.Mission.Legs.Length : d.Task.WaypointIndex;
             while (_loggedWaypoint < reached) Log(LogLevel.Info, "log.waypoint", ++_loggedWaypoint, s.Seconds);
         }
     }
@@ -614,7 +623,7 @@ public sealed class StudioAppViewModel : ObservableObject, IAsyncDisposable
         Put(LiveValues, 1, s.ControlMode);
         Put(LiveValues, 2, d is null ? "—" : $"{d.IntentKind} · {d.IntentReason}");
         Put(LiveValues, 3, d is null ? "—" : $"{d.Task.Phase} · {d.Task.Reason}");
-        Put(LiveValues, 4, d is null ? "—" : d.Task.Completed ? $"{run.Route.Points.Length} / {run.Route.Points.Length}" : d.Task.WaypointIndex >= 0 ? $"{d.Task.WaypointIndex + 1} / {run.Route.Points.Length}" : "—");
+        Put(LiveValues, 4, d is null ? "—" : d.Task.Completed ? $"{run.Mission.Legs.Length} / {run.Mission.Legs.Length}" : d.Task.WaypointIndex >= 0 ? $"{d.Task.WaypointIndex + 1} / {run.Mission.Legs.Length}" : "—");
         Put(LiveValues, 5, d is { Task.Completed: false } ? Show.N(d.Task.DistanceToWaypointM) : "—", "m");
         Put(LiveValues, 6, d is null ? "—" : Show.N(SimulationRun.Speed(d)), "m/s");
         Put(LiveValues, 7, Show.V(s.Position), "m");
@@ -660,6 +669,8 @@ public sealed class StudioAppViewModel : ObservableObject, IAsyncDisposable
             Add("clearance", Show.N(r.MinObstacleClearanceM), "m");
             Add("collision", r.MinObstacleClearanceM is null ? "—" : Text[r.CollisionEnvelopeEntered ? "yes" : "no"]);
             Add("geofence", Text[r.LeftGeofence ? "yes" : "no"]);
+            Add("vertical", Text[r.LeftVerticalLimits ? "yes" : "no"]);
+            Add("energy", Show.N(r.EnergyWh), "Wh");
             Add("reason", $"{r.LastPhase} · {r.LastReason}");
             if (r.Error != null) Add("error", r.Error);
         }
@@ -682,28 +693,29 @@ public sealed class StudioAppViewModel : ObservableObject, IAsyncDisposable
     {
         if (_controller.IsActive) { Log(LogLevel.Warning, "log.stopFirst"); return; }
         var run = SimulationRunArchive.Load(directory);
-        var vehicle = Vehicles.FirstOrDefault(v => v.ProfileId == run.Route.ProfileId) ?? throw new InvalidDataException(Text.Format("log.profileBroken", run.Route.ProfileId));
+        var vehicle = Vehicles.FirstOrDefault(v => v.ProfileId == run.Mission.ProfileId) ?? throw new InvalidDataException(Text.Format("log.profileBroken", run.Mission.ProfileId));
         if (_project is null || _project.ProfileId != vehicle.ProfileId)
         {
             _undo.Clear();
             _redo.Clear();
             _projectFile = null;
             _savedProject = null;
-            Apply(FromRoute(run.Route, vehicle.DisplayName));
+            Apply(FromMission(run.Mission, vehicle.DisplayName));
         }
         ShowRun(run, true);
         Document = StudioDocument.Simulation;
         Log(LogLevel.Info, "log.recordingOpened", run.Count);
     }
 
-    private static StudioProject FromRoute(SilRouteV1 r, string name) => new()
+    private static StudioProject FromMission(SilMissionV2 r, string name) => new()
     {
-        Name = name, ProfileId = r.ProfileId, GeofenceRadiusM = r.RadiusM, Waypoints = r.Points.Select(p => new PlanarPoint(p.X, p.Y)).ToArray(),
+        Name = name, ProfileId = r.ProfileId, GeofenceRadiusM = r.RadiusM, Waypoints = r.Legs.Select(l => new MissionPoint(l.X, l.Y, l.Z, l.Kind, l.HoldSeconds)).ToArray(),
+        MinZ = r.MinZ, MaxZ = r.MaxZ,
         Obstacles = r.Obstacles ?? [], Environment = r.Environment ?? new(0, 0), Seed = r.Seed ?? 1337, TwinMode = r.TwinMode ?? "Shadow"
     };
 
     private string RunFile(string folder, string extension) =>
-        Path.Combine(folder, $"{_run!.StartedUtc:yyyyMMdd-HHmmss-fff}_{_run.Route.ProfileId}{extension}");
+        Path.Combine(folder, $"{_run!.StartedUtc:yyyyMMdd-HHmmss-fff}_{_run.Mission.ProfileId}{extension}");
 
     private void ExportCsv()
     {
@@ -838,18 +850,6 @@ public sealed class StudioAppViewModel : ObservableObject, IAsyncDisposable
         Raise(nameof(Vehicles));
     }
 
-    private static double PlannedLength(StudioProject p)
-    {
-        double total = 0;
-        var from = new PlanarPoint(0, 0);
-        foreach (var w in p.Waypoints)
-        {
-            total += Math.Sqrt(Math.Pow(w.X - from.X, 2) + Math.Pow(w.Y - from.Y, 2));
-            from = w;
-        }
-        return total;
-    }
-
     public void Log(LogLevel level, string key, params object?[] args) => LogText(level, args.Length == 0 ? Text[key] : Text.Format(key, args));
 
     public void LogText(LogLevel level, string text)
@@ -877,11 +877,13 @@ public sealed class StudioAppViewModel : ObservableObject, IAsyncDisposable
         foreach (var row in LiveValues.Concat(TwinValues)) row.Relabel();
         BuildResult();
         RebuildInspector();
+        RebuildSupport();
+        foreach (var w in Waypoints) w.RaiseAll();
         UpdateValues();
         Experiments.Refresh();
         RefreshRecordings();
         Charts = [.. Charts];
-        foreach (string name in new[] { nameof(Title), nameof(MissionSummary), nameof(MissionProblem) }) Raise(name);
+        foreach (string name in new[] { nameof(Title), nameof(MissionSummary), nameof(MissionProblem), nameof(MissionWarning) }) Raise(name);
         RaiseSimulation();
     }
 
@@ -907,6 +909,7 @@ public sealed class StudioAppViewModel : ObservableObject, IAsyncDisposable
     {
         Text.PropertyChanged -= OnLanguageChanged;
         _closing.Cancel();
+        _inspection?.Dispose();
         await _controller.DisposeAsync().ConfigureAwait(false);
         _closing.Dispose();
     }

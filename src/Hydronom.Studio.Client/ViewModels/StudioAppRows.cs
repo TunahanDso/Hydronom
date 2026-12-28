@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using Hydronom.Contracts;
 using Hydronom.Studio.Client.Localization;
+using Hydronom.Studio.Client.Projects;
 using Hydronom.Studio.Client.Simulation;
 using Hydronom.Studio.Client.Vehicles;
 
@@ -23,17 +24,50 @@ public sealed record ValueGroup(string TitleKey, IReadOnlyList<ValueRow> Rows)
     public string Title => Localizer.Instance[TitleKey];
 }
 
-public sealed class WaypointRow(int number, double x, double y, Action<WaypointRow> changed) : ObservableObject
+public sealed record LegKindOption(SilLegKindV2 Kind)
 {
-    private double _x = x, _y = y;
+    public string Label => Localizer.Instance["leg." + Kind];
+    public override string ToString() => Label;
+}
+
+public sealed class WaypointRow(int number, MissionPoint value, Action<WaypointRow> changed) : ObservableObject
+{
+    private MissionPoint _value = value;
+    public MissionPoint Value => _value;
     public int Number { get; } = number;
-    public double X { get => _x; set { if (double.IsFinite(value) && Set(ref _x, value)) changed(this); } }
-    public double Y { get => _y; set { if (double.IsFinite(value) && Set(ref _y, value)) changed(this); } }
-    internal void Load(double x, double y)
+    public double X { get => _value.X; set => Change(_value with { X = value }); }
+    public double Y { get => _value.Y; set => Change(_value with { Y = value }); }
+    public double Z { get => _value.Z; set => Change(_value with { Z = value }); }
+    public double HoldSeconds { get => _value.HoldSeconds; set => Change(_value with { HoldSeconds = Math.Clamp(value, 0, SilLegV2.MaxHoldSeconds) }); }
+    public IReadOnlyList<LegKindOption> Kinds { get; } = Enum.GetValues<SilLegKindV2>().Select(k => new LegKindOption(k)).ToArray();
+    public LegKindOption Kind { get => new(_value.Kind); set { if (value != null) Change(_value with { Kind = value.Kind }); } }
+    public bool HasPlanarTarget => _value.Kind == SilLegKindV2.Waypoint;
+    public string Summary => (HasPlanarTarget ? $"{Show.N(X)}, {Show.N(Y)}, " : "Z ") + Show.N(Z) + " m" + (HoldSeconds > 0 ? $" · {Show.N(HoldSeconds, "0.#")} s" : "");
+
+    private void Change(MissionPoint next)
     {
-        Set(ref _x, x, nameof(X));
-        Set(ref _y, y, nameof(Y));
+        if (next == _value || !double.IsFinite(next.X + next.Y + next.Z + next.HoldSeconds)) return;
+        _value = next;
+        changed(this);
+        RaiseAll();
     }
+
+    internal void Load(MissionPoint value)
+    {
+        if (value == _value) return;
+        _value = value;
+        RaiseAll();
+    }
+
+    internal void RaiseAll() { foreach (string n in new[] { nameof(X), nameof(Y), nameof(Z), nameof(HoldSeconds), nameof(Kind), nameof(HasPlanarTarget), nameof(Summary) }) Raise(n); }
+}
+
+/// <summary>What the Runtime's gate rules say about one kind of leg for the selected vehicle.</summary>
+public sealed record LegSupportRow(SilLegSupportV2 Value)
+{
+    public string Kind => Localizer.Instance["leg." + Value.Kind];
+    public bool Supported => Value.Supported;
+    public string Reason => string.Join(", ", Value.Reason.Split(", ").Select(r => Localizer.Instance.Find("support." + r) ?? r));
 }
 
 public sealed class ObstacleRow(SilObstacleV1 value, Action<ObstacleRow> changed) : ObservableObject

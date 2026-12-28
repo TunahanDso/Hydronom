@@ -28,7 +28,7 @@ public sealed class StudioApplicationTests : IDisposable
     }
 
     /// <summary>Scripted peer. It moves one centimetre per tick and can complete or fail at a chosen tick.</summary>
-    private sealed class ScriptedSession(SilRouteV1 route, int completeAt = int.MaxValue, int failAt = int.MaxValue) : ISimulationSession
+    private sealed class ScriptedSession(SilMissionV2 route, int completeAt = int.MaxValue, int failAt = int.MaxValue) : ISimulationSession
     {
         public int Ticks;
         public bool Disposed;
@@ -44,13 +44,13 @@ public sealed class StudioApplicationTests : IDisposable
         public ValueTask DisposeAsync() { Disposed = true; return ValueTask.CompletedTask; }
     }
 
-    private static SilObservationV1 Observation(SilRouteV1 route, int n, bool done = false, double yaw = 0) =>
+    private static SilObservationV1 Observation(SilMissionV2 route, int n, bool done = false, double yaw = 0) =>
         new(1, route.ProfileId, "vehicle", n, n * 0.05, new(n * 0.01, 0, 0), 0, 0, yaw, "AUTO",
             new SilDetailV1(new(0.2, 0, 0), new(0, 0, 0), new(1, 0, 0), new(0, 0, 0), new(new(n * 0.01, 0.03, 0), 0, 0, yaw, new(0.2, 0, 0)),
-                new(done ? "None" : "Active", "TEST", done ? -1 : 0, route.Points.Length, 1, done), [new("port_thruster", 0.1, 3, true)],
+                new(done ? "None" : "Active", "TEST", done ? -1 : 0, route.Legs.Length, 1, done), [new("port_thruster", 0.1, 3, true)],
                 new("Shadow", Math.Max(1, n - 2) * 0.05, new(Math.Max(1, n - 2) * 0.01, 0.02, 0), 0, 0.1, 0.1, true, "hash"), "Navigate", "TEST", 0, 0.1));
 
-    private static SilRouteV1 Route => StudioProject.MaveraSample.ToRoute();
+    private static SilMissionV2 Route => StudioProject.MaveraSample.ToMission();
 
     private static async Task Until(Func<bool> condition)
     {
@@ -125,7 +125,7 @@ public sealed class StudioApplicationTests : IDisposable
         Assert.Contains("problem.waypointOutside", (project with { GeofenceRadiusM = 5 }).Problems());
         Assert.Contains("problem.waypointInObstacle", (project with { Obstacles = [new("o", 12, 0, 1)] }).Problems());
         Assert.Contains("problem.environment", (project with { Environment = new(9, 0) }).Problems());
-        File.WriteAllText(file, "{\"version\":2}");
+        File.WriteAllText(file, "{\"version\":3}");
         Assert.Throws<InvalidDataException>(() => StudioProject.Load(file));
     }
 

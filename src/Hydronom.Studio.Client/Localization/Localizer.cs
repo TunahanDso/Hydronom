@@ -21,6 +21,8 @@ public sealed class Localizer : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
     public string Language { get; private set; }
     public string this[string key] => _texts.TryGetValue(key, out var text) ? text : key;
+    /// <summary>The text, or null when the key has none.</summary>
+    public string? Find(string key) => _texts.GetValueOrDefault(key);
     public string Format(string key, params object?[] args) => string.Format(CultureInfo.InvariantCulture, this[key], args);
 
     public void Use(string? language)

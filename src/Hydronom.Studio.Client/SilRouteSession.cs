@@ -7,14 +7,14 @@ namespace Hydronom.Studio.Client;
 public sealed class SilRouteSession : Simulation.ISimulationSession
 {
     private readonly Process _runtime;
-    private readonly SilRouteV1 _route;
+    private readonly SilMissionV2 _route;
     private long _sequence;
     private string? _vehicle;
     private string? _lastError;
 
-    public SilRouteSession(string runtimeDll, SilRouteV1 route)
+    public SilRouteSession(string runtimeDll, SilMissionV2 route)
     {
-        if (!route.IsValid()) throw new InvalidDataException("Invalid SIL route");
+        if (!route.IsValid()) throw new InvalidDataException("Invalid SIL mission");
         if (!File.Exists(runtimeDll)) throw new FileNotFoundException("Build the Runtime in the same configuration as Studio.");
         _route = route;
         var start = new ProcessStartInfo("dotnet")
