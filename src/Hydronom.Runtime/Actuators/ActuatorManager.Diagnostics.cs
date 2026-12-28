@@ -231,7 +231,7 @@ namespace Hydronom.Runtime.Actuators
                 {
                     _logSignal.WaitOne(100);
 
-                    while (_logQueue.TryDequeue(out var msg))
+                    while (!_cts.IsCancellationRequested && _logQueue.TryDequeue(out var msg))
                     {
                         try
                         {
@@ -290,7 +290,7 @@ namespace Hydronom.Runtime.Actuators
             NeutralizeOutputs("SHUTDOWN");
             _cts.Cancel();
             _logSignal.Set();
-            if (!_logThread.Join(TimeSpan.FromSeconds(2)))
+            if (!_logThread.Join(TimeSpan.FromSeconds(5)))
                 throw new TimeoutException("Actuator log worker did not stop; its synchronization resources remain intact.");
             _logSignal.Dispose();
             _cts.Dispose();
