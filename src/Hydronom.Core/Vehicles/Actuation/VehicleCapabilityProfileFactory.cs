@@ -37,6 +37,30 @@ namespace Hydronom.Core.Vehicles.Actuation
 
             if (!actuation.Enabled || thrusters.Count == 0)
             {
+                if (actuation.Enabled && actuation.HasSailAuthority && actuation.HasRudderAuthority)
+                {
+                    return new VehicleCapabilityProfile(
+                        HasAnyThruster: false,
+                        HasReverseAuthority: false,
+                        IsUnderactuatedSurfaceVehicle: platformKind == VehiclePlatformKind.SurfaceVessel,
+                        CanGenerateLateralForce: false,
+                        CanGenerateYawMoment: true,
+                        PositiveSurgeAuthority: 0.0,
+                        NegativeSurgeAuthority: 0.0,
+                        PositiveSwayAuthority: 0.0,
+                        NegativeSwayAuthority: 0.0,
+                        PositiveYawAuthority: 0.0,
+                        NegativeYawAuthority: 0.0,
+                        ReverseConfidence: 0.0,
+                        LateralConfidence: 0.0,
+                        YawConfidence: 0.75,
+                        Summary: BuildSummary(
+                            displayName,
+                            platformKind,
+                            "propulsion=wind_sail thrusters=0 rudder=True sail=True")
+                    ).Sanitized();
+                }
+
                 return VehicleCapabilityProfile.Unknown with
                 {
                     Summary = BuildSummary(displayName, platformKind, "NO_ACTIVE_THRUSTERS")

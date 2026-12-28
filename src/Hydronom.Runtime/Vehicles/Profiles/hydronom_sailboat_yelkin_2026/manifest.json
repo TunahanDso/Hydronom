@@ -1,0 +1,24 @@
+{
+  "schema": "hydronom.vehicle-profile.v1",
+  "profileId": "hydronom_sailboat_yelkin_2026",
+  "name": "Yelkin Autonomous Sailboat (2026)",
+  "version": "1.0.0",
+  "platformKind": "SurfaceVessel",
+  "includes": [
+    "identity.json",
+    "physical.json",
+    "actuation.json",
+    "sensors.json",
+    "simulation.json",
+    "communication.json",
+    "safety.json",
+    "fleet.json"
+  ],
+  "tags": {
+    "domain": "surface_water",
+    "platform": "autonomous_sailboat",
+    "propulsionMode": "wind_sail",
+    "role": "long_endurance_ocean_observer",
+    "package": "vehicle_profile"
+  }
+}

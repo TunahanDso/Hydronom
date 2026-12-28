@@ -1,0 +1,29 @@
+{
+  "enabled": true,
+  "requiresEmergencyStop": true,
+  "requiresLeakSensor": false,
+  "requiresDepthSensor": false,
+  "requiresBatteryMonitor": true,
+  "stopThrustersOnCommsLoss": false,
+  "surfaceOnCommsLoss": false,
+  "holdPositionOnCommsLoss": false,
+  "commsLossTimeoutSeconds": 3600.0,
+  "operationalLimits": {
+    "maxForwardSpeedMps": 4.5,
+    "maxReverseSpeedMps": 0.5,
+    "maxLateralSpeedMps": 1.2,
+    "maxVerticalSpeedMps": 0.5,
+    "maxYawRateDegps": 45.0,
+    "maxRollDeg": 45.0,
+    "maxPitchDeg": 20.0,
+    "maxDepthM": 0.0,
+    "minDepthM": 0.0,
+    "maxOperatingTimeSeconds": 604800.0,
+    "minBatteryPercent": 15.0
+  },
+  "tags": {
+    "platform": "autonomous_sailboat",
+    "failsafe": "sheet_out_and_hold_geofence",
+    "commsLossPolicy": "autonomous_geofence_loiter"
+  }
+}

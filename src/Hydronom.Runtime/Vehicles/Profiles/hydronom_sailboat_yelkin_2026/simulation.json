@@ -1,0 +1,12 @@
+{
+  "medium": "SurfaceWater",
+  "physicsModel": "surface_sailboat_wind_polar_v1",
+  "defaultTimeStepSeconds": 0.05,
+  "maxSimulationSpeedMps": 6.0,
+  "maxSimulationAngularSpeedDegps": 60.0,
+  "enableGravity": true,
+  "enableBuoyancy": true,
+  "enableHydrodynamicDrag": true,
+  "enableCollision": true,
+  "enableTetherSimulation": false
+}

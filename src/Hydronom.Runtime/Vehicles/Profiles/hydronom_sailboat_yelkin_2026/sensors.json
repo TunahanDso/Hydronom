@@ -1,0 +1,70 @@
+{
+  "enabled": true,
+  "sensors": [
+    {
+      "id": "sail_gps",
+      "name": "Sailboat Low-Power GNSS",
+      "kind": "Gps",
+      "positionM": { "x": -0.95, "y": 0.0, "z": 0.45 },
+      "rotationDeg": { "x": 0.0, "y": 0.0, "z": 0.0 },
+      "fieldOfViewDeg": 0.0,
+      "rangeM": 0.0,
+      "updateRateHz": 2.0,
+      "isPrimary": true,
+      "isRequiredForAutonomy": true,
+      "isEnabled": true,
+      "sourceName": "sail.gnss",
+      "tags": { "coordinateConvention": "FLU" }
+    },
+    {
+      "id": "sail_imu",
+      "name": "Sailboat 9-Axis Heel/Heading IMU",
+      "kind": "Imu",
+      "positionM": { "x": 0.0, "y": 0.0, "z": -0.08 },
+      "rotationDeg": { "x": 0.0, "y": 0.0, "z": 0.0 },
+      "fieldOfViewDeg": 0.0,
+      "rangeM": 0.0,
+      "updateRateHz": 25.0,
+      "isPrimary": true,
+      "isRequiredForAutonomy": true,
+      "isEnabled": true,
+      "sourceName": "sail.imu",
+      "tags": { "coordinateConvention": "FLU" }
+    },
+    {
+      "id": "sail_anemometer",
+      "name": "Masthead Ultrasonic Wind Vane & Anemometer",
+      "kind": "Custom",
+      "positionM": { "x": 0.08, "y": 0.0, "z": 2.20 },
+      "rotationDeg": { "x": 0.0, "y": 0.0, "z": 0.0 },
+      "fieldOfViewDeg": 360.0,
+      "rangeM": 40.0,
+      "updateRateHz": 5.0,
+      "isPrimary": true,
+      "isRequiredForAutonomy": true,
+      "isEnabled": true,
+      "sourceName": "sail.wind",
+      "tags": { "coordinateConvention": "FLU", "role": "anemometer_wind_vane" }
+    },
+    {
+      "id": "sail_battery",
+      "name": "Sailboat Solar/LiFePO4 Energy Monitor",
+      "kind": "BatteryMonitor",
+      "positionM": { "x": -0.10, "y": 0.0, "z": -0.15 },
+      "rotationDeg": { "x": 0.0, "y": 0.0, "z": 0.0 },
+      "fieldOfViewDeg": 0.0,
+      "rangeM": 0.0,
+      "updateRateHz": 1.0,
+      "isPrimary": true,
+      "isRequiredForAutonomy": true,
+      "isEnabled": true,
+      "sourceName": "sail.energy",
+      "tags": { "coordinateConvention": "FLU", "solarPeakW": "35.0", "capacityWh": "480.0" }
+    }
+  ],
+  "tags": {
+    "sensorSet": "autonomous_sailboat_nav",
+    "supportsWindSensing": "true",
+    "supportsSolarHarvesting": "true"
+  }
+}

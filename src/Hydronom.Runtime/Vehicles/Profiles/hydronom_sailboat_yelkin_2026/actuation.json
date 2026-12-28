@@ -1,0 +1,40 @@
+{
+  "enabled": true,
+  "hasRudder": true,
+  "hasDifferentialThrust": false,
+  "hasVectoring": false,
+  "thrusters": [
+    {
+      "id": "sail_rudder_aft",
+      "name": "Aft Hydrodynamic Rudder",
+      "kind": "Rudder",
+      "positionM": { "x": -1.12, "y": 0.0, "z": -0.22 },
+      "direction": { "x": 0.0, "y": 1.0, "z": 0.0 },
+      "maxForwardThrustN": 0.0,
+      "maxReverseThrustN": 0.0,
+      "canReverse": false,
+      "isEnabled": true,
+      "channel": "pwm_rudder",
+      "tags": { "role": "rudder", "maxDeflectionDeg": "35.0" }
+    },
+    {
+      "id": "mainsail_sheet_winch",
+      "name": "Mainsail Sheet Winch Servo",
+      "kind": "Servo",
+      "positionM": { "x": -0.15, "y": 0.0, "z": 0.12 },
+      "direction": { "x": 1.0, "y": 0.0, "z": 0.0 },
+      "maxForwardThrustN": 0.0,
+      "maxReverseThrustN": 0.0,
+      "canReverse": false,
+      "isEnabled": true,
+      "channel": "pwm_sail_winch",
+      "tags": { "role": "sail_winch", "maxTrimDeg": "85.0" }
+    }
+  ],
+  "tags": {
+    "propulsionMode": "wind_sail",
+    "hasSail": "true",
+    "auxiliaryMotor": "false",
+    "reverseAuthority": "false"
+  }
+}

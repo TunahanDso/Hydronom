@@ -1,0 +1,21 @@
+{
+  "schema": "hydronom.vehicle-communication.v1",
+  "vehicleId": "hydronom-sailboat-yelkin-01",
+  "links": [
+    {
+      "id": "sail_sat_burst",
+      "kind": "RfModem",
+      "displayName": "Low-Duty Telemetry Burst Link",
+      "isPrimary": true,
+      "supportsVideo": false,
+      "supportsTelemetry": true,
+      "supportsCommand": true,
+      "maxPayloadBytes": 160,
+      "expectedLatencyMs": 1200
+    }
+  ],
+  "routing": {
+    "canRelayChildVehicle": false,
+    "childVehicleIds": []
+  }
+}

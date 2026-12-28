@@ -1,0 +1,11 @@
+{
+  "profileId": "hydronom_sailboat_yelkin_2026",
+  "vehicleId": "hydronom-sailboat-yelkin-01",
+  "displayName": "Yelkin Autonomous Sailboat",
+  "manufacturer": "Hydronom",
+  "model": "Yelkin-ASV-2026",
+  "revision": "2026.1",
+  "platformKind": "SurfaceVessel",
+  "role": "long_endurance_sailboat",
+  "description": "Motorless autonomous wind-propelled sailboat with rigid/sheeted mainsail winch, keel lateral resistance, aft rudder, and solar endurance energy system."
+}

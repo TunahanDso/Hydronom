@@ -1,0 +1,18 @@
+{
+  "role": "surface_vessel",
+  "canLeadMission": false,
+  "canReceiveMission": true,
+  "canRelayMessages": false,
+  "canCarryChildVehicle": false,
+  "canBeCarriedByParent": false,
+  "priority": 60,
+  "supportedMissionTypes": [
+    "ocean_endurance_monitoring",
+    "upwind_tacking_transit",
+    "autonomous_geofence_loiter"
+  ],
+  "tags": {
+    "fleetRole": "endurance_sail_observer",
+    "platform": "autonomous_sailboat"
+  }
+}

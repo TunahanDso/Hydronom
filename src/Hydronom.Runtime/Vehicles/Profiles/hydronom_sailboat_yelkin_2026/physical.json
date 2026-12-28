@@ -1,0 +1,65 @@
+{
+  "lengthM": 2.40,
+  "widthM": 0.68,
+  "heightM": 2.25,
+  "collisionRadiusM": 1.35,
+  "mass": {
+    "massKg": 42.0,
+    "centerOfMassM": {
+      "x": -0.05,
+      "y": 0.0,
+      "z": -0.28
+    },
+    "inertiaKgM2": {
+      "x": 9.5,
+      "y": 16.0,
+      "z": 18.0
+    }
+  },
+  "buoyancy": {
+    "enabled": true,
+    "displacedVolumeM3": 0.041,
+    "centerOfBuoyancyM": {
+      "x": -0.02,
+      "y": 0.0,
+      "z": -0.10
+    },
+    "fluidDensityKgM3": 1025.0,
+    "neutralBuoyancyErrorKg": 0.0,
+    "isApproximatelyNeutrallyBuoyant": false
+  },
+  "hydrodynamics": {
+    "enabled": true,
+    "linearDrag": {
+      "x": 8.0,
+      "y": 65.0,
+      "z": 45.0
+    },
+    "quadraticDrag": {
+      "x": 14.0,
+      "y": 140.0,
+      "z": 60.0
+    },
+    "angularLinearDrag": {
+      "x": 12.0,
+      "y": 15.0,
+      "z": 10.0
+    },
+    "angularQuadraticDrag": {
+      "x": 4.0,
+      "y": 5.0,
+      "z": 6.0
+    },
+    "addedMassSurgeKg": 6.0,
+    "addedMassSwayKg": 28.0,
+    "addedMassHeaveKg": 18.0
+  },
+  "tags": {
+    "sizeClass": "medium_autonomous_sailboat",
+    "coordinateConvention": "FLU",
+    "sailAreaM2": "1.65",
+    "keelAreaM2": "0.24",
+    "metacentricHeightM": "0.34",
+    "noGoHalfAngleDeg": "40.0"
+  }
+}

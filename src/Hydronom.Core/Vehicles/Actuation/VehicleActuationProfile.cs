@@ -39,6 +39,29 @@ namespace Hydronom.Core.Vehicles.Actuation
 
         public bool HasAnyActiveThruster => ActiveThrusters.Count > 0;
 
+        public bool HasSailAuthority =>
+            Enabled &&
+            ((Tags is not null &&
+              ((Tags.TryGetValue("hasSail", out var hasSail) &&
+                string.Equals(hasSail?.Trim(), "true", StringComparison.OrdinalIgnoreCase)) ||
+               (Tags.TryGetValue("propulsionMode", out var mode) &&
+                string.Equals(mode?.Trim(), "wind_sail", StringComparison.OrdinalIgnoreCase)))) ||
+             (Thrusters is not null && Thrusters.Any(x =>
+                 x is not null &&
+                 x.IsEnabled &&
+                 x.Kind == VehicleActuatorKind.Servo &&
+                 x.Tags is not null &&
+                 x.Tags.TryGetValue("role", out var role) &&
+                 string.Equals(role?.Trim(), "sail_winch", StringComparison.OrdinalIgnoreCase))));
+
+        public bool HasRudderAuthority =>
+            Enabled &&
+            (HasRudder ||
+             (Thrusters is not null && Thrusters.Any(x =>
+                 x is not null &&
+                 x.IsEnabled &&
+                 x.Kind == VehicleActuatorKind.Rudder)));
+
         public bool HasReverseAuthority =>
             ActiveThrusters.Any(x => x.CanReverse && x.MaxReverseThrustN > 0.0);
 

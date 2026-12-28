@@ -305,7 +305,14 @@ public static class VehicleProfileValidator
                 addError($"{prefix}.direction", $"Thruster '{thruster.Id}' has a zero-length direction vector.");
             }
 
-            if (thruster.IsEnabled)
+            bool isNonThrustControlSurface = thruster.Kind is
+                VehicleActuatorKind.Rudder or
+                VehicleActuatorKind.Servo or
+                VehicleActuatorKind.Steering or
+                VehicleActuatorKind.LinearActuator or
+                VehicleActuatorKind.RoboticJoint;
+
+            if (thruster.IsEnabled && !isNonThrustControlSurface)
             {
                 RequirePositiveFinite(thruster.MaxForwardThrustN, $"{prefix}.maxForwardThrustN", addError);
             }
