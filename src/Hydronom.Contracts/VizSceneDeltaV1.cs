@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Hydronom.Contracts;
 
@@ -31,6 +32,28 @@ public sealed record VizVehicleNodeV1(
     bool IsSimulated,
     bool IsRefereeOverlay = false);
 
+public sealed record VizPointV1(double X, double Y, double Z);
+
+/// <summary>Static circular obstacle as known to the producer of the scene. HeightM is display only.</summary>
+public sealed record VizObstacleNodeV1(string ObstacleId, double X, double Y, double Z, double RadiusM, double HeightM = 1.0);
+
+public sealed record VizThrustV1(string Id, double ThrustN);
+
+public sealed record VizEstimateV1(VizPointV1 Position, double RollDeg, double PitchDeg, double YawDeg, double PositionStdM);
+
+/// <summary>Reported engineering quantities for optional layers. Absent members are not drawn and never inferred.</summary>
+public sealed record VizOverlayV1
+{
+    public double? GeofenceRadiusM { get; init; }
+    public double? AcceptanceRadiusM { get; init; }
+    public int? ActiveWaypoint { get; init; }
+    public bool RouteCompleted { get; init; }
+    public VizEstimateV1? Estimate { get; init; }
+    public VizPointV1? VelocityWorldMps { get; init; }
+    public VizPointV1? ForceBodyN { get; init; }
+    public IReadOnlyList<VizThrustV1>? Thrusters { get; init; }
+}
+
 /// <summary>
 /// Shared versioned C# ↔ Rust visualization scene delta contract (HYD-F09-01 / HYD-Z01).
 /// Strictly visual-only: never carries physical command authority or physics feedback.
@@ -59,6 +82,14 @@ public sealed record VizSceneDeltaV1
     public int LidarRayCount { get; init; }
     public IReadOnlyList<VizVehicleNodeV1> Vehicles { get; init; } = Array.Empty<VizVehicleNodeV1>();
 
+    // Optional additive members. They are omitted from the wire when absent.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<VizPointV1>? Route { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<VizObstacleNodeV1>? Obstacles { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public VizOverlayV1? Overlay { get; init; }
+
     public bool IsValid()
     {
         if (SchemaVersion != Version ||
@@ -83,13 +114,21 @@ public sealed record VizSceneDeltaV1
             }
         }
 
-        return true;
+        return Route?.All(p => p is not null && Finite(p.X, p.Y, p.Z)) != false &&
+            Obstacles?.All(o => o is not null && Finite(o.X, o.Y, o.Z) && double.IsFinite(o.RadiusM) && o.RadiusM > 0) != false;
     }
 
-    public string ToCanonicalJson() =>
-        JsonSerializer.Serialize(this, new JsonSerializerOptions
-        {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            WriteIndented = false
-        });
+    private static bool Finite(double x, double y, double z) =>
+        double.IsFinite(x) && double.IsFinite(y) && double.IsFinite(z);
+
+    private static readonly JsonSerializerOptions CanonicalOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+        WriteIndented = false
+    };
+
+    public byte[] ToCanonicalUtf8() => JsonSerializer.SerializeToUtf8Bytes(this, CanonicalOptions);
+
+    public string ToCanonicalJson() => JsonSerializer.Serialize(this, CanonicalOptions);
 }

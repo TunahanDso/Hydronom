@@ -16,6 +16,16 @@ public interface INativeVizBackend
     int RenderFrame(IntPtr ctx, byte[] pixels, nuint size);
     int GetStats(IntPtr ctx, out VizNativeFrameStats stats);
     void Destroy(IntPtr ctx);
+
+    // Additive ABI v1 entry points. A backend without them reports "not supported" and the scene keeps its defaults.
+    int SetView(IntPtr ctx, in VizNativeView view) => NotSupported;
+    int SetVehicleModel(IntPtr ctx, byte[] json, nuint size) => NotSupported;
+    int SetTrail(IntPtr ctx, double[] xyz, nuint count) => NotSupported;
+    int Project(IntPtr ctx, double x, double y, double z, double[] pixel) => NotSupported;
+    int Unproject(IntPtr ctx, double px, double py, double planeZ, double[] world) => NotSupported;
+    string AdapterName() => string.Empty;
+
+    public const int NotSupported = int.MinValue;
 }
 
 /// <summary>
@@ -48,6 +58,24 @@ public sealed class PInvokeNativeVizBackend : INativeVizBackend
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     private static extern void viz_destroy(IntPtr ctx);
 
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int viz_set_view(IntPtr ctx, in VizNativeView view);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int viz_set_vehicle_model(IntPtr ctx, byte[] json, nuint size);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int viz_set_trail(IntPtr ctx, double[] xyz, nuint count);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int viz_project(IntPtr ctx, double x, double y, double z, [Out] double[] pixel);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int viz_unproject(IntPtr ctx, double px, double py, double planeZ, [Out] double[] world);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern nuint viz_adapter_name([Out] byte[] utf8, nuint capacity);
+
     public uint GetAbiVersion() => viz_abi_version();
     public IntPtr Create(uint abiVersion, uint width, uint height, uint maxVramMb) => viz_create(abiVersion, width, height, maxVramMb);
     public int Resize(IntPtr ctx, uint width, uint height) => viz_resize(ctx, width, height);
@@ -55,6 +83,17 @@ public sealed class PInvokeNativeVizBackend : INativeVizBackend
     public int RenderFrame(IntPtr ctx, byte[] pixels, nuint size) => viz_render_frame(ctx, pixels, size);
     public int GetStats(IntPtr ctx, out VizNativeFrameStats stats) => viz_get_stats(ctx, out stats);
     public void Destroy(IntPtr ctx) => viz_destroy(ctx);
+    public int SetView(IntPtr ctx, in VizNativeView view) => viz_set_view(ctx, in view);
+    public int SetVehicleModel(IntPtr ctx, byte[] json, nuint size) => viz_set_vehicle_model(ctx, json, size);
+    public int SetTrail(IntPtr ctx, double[] xyz, nuint count) => viz_set_trail(ctx, xyz, count);
+    public int Project(IntPtr ctx, double x, double y, double z, double[] pixel) => viz_project(ctx, x, y, z, pixel);
+    public int Unproject(IntPtr ctx, double px, double py, double planeZ, double[] world) => viz_unproject(ctx, px, py, planeZ, world);
+
+    public string AdapterName()
+    {
+        var buffer = new byte[256];
+        return System.Text.Encoding.UTF8.GetString(buffer, 0, (int)viz_adapter_name(buffer, (nuint)buffer.Length));
+    }
 }
 
 /// <summary>
@@ -110,6 +149,70 @@ public sealed class PersistentNativeVizRenderer : IDisposable
     public VizNativeFrameStats LastStats { get { lock (_sync) return _lastStats; } }
     public bool IsGpuDiagnosticFallbackActive { get { lock (_sync) return _gpuDiagnosticFallbackActive; } }
     public string LastDiagnosticMessage { get { lock (_sync) return _lastDiagnosticMessage; } }
+
+    private VizNativeView? _view;
+    private byte[]? _modelJson;
+    private double[] _trail = [];
+    private int _trailCount;
+    private bool _modelPending, _trailPending;
+
+    /// <summary>Operator camera and visual layers. Kept across native context resets.</summary>
+    public void SetView(in VizNativeView view) { lock (_sync) _view = view; }
+
+    /// <summary>Vehicle geometry declared by the profile. Kept across native context resets.</summary>
+    public void SetVehicleModel(byte[] utf8Json)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Json);
+        lock (_sync) { _modelJson = utf8Json; _modelPending = true; }
+    }
+
+    /// <summary>Recorded path as consecutive x,y,z values. The array must not be modified afterwards.</summary>
+    public void SetTrail(double[] xyz)
+    {
+        ArgumentNullException.ThrowIfNull(xyz);
+        if (xyz.Length % 3 != 0) throw new ArgumentException("Trail needs x,y,z triples.", nameof(xyz));
+        lock (_sync) { _trail = xyz; _trailCount = xyz.Length / 3; _trailPending = true; }
+    }
+
+    /// <summary>Intersects a viewport pixel with the horizontal plane at <paramref name="planeZ"/>.</summary>
+    public bool TryUnproject(double px, double py, double planeZ, out double x, out double y) =>
+        TryMap((ctx, pair) => _backend.Unproject(ctx, px, py, planeZ, pair), out x, out y);
+
+    public bool TryProject(double worldX, double worldY, double worldZ, out double px, out double py) =>
+        TryMap((ctx, pair) => _backend.Project(ctx, worldX, worldY, worldZ, pair), out px, out py);
+
+    public string AdapterName() => _backend.AdapterName();
+
+    private bool TryMap(Func<IntPtr, double[], int> map, out double a, out double b)
+    {
+        var pair = new double[2];
+        bool ok;
+        lock (_sync) ok = _ctx != IntPtr.Zero && map(_ctx, pair) == 0;
+        (a, b) = (pair[0], pair[1]);
+        return ok && double.IsFinite(a) && double.IsFinite(b);
+    }
+
+    private int ApplyOperatorStateLocked()
+    {
+        if (_modelPending && _modelJson is { } model)
+        {
+            int code = _backend.SetVehicleModel(_ctx, model, (nuint)model.Length);
+            if (code is not (0 or INativeVizBackend.NotSupported)) return code;
+            _modelPending = false;
+        }
+        if (_trailPending)
+        {
+            int code = _backend.SetTrail(_ctx, _trail, (nuint)_trailCount);
+            if (code is not (0 or INativeVizBackend.NotSupported)) return code;
+            _trailPending = false;
+        }
+        if (_view is { } view)
+        {
+            int code = _backend.SetView(_ctx, in view);
+            if (code is not (0 or INativeVizBackend.NotSupported)) return code;
+        }
+        return 0;
+    }
 
     private long _createCount;
     private long _destroyCount;
@@ -189,7 +292,8 @@ public sealed class PersistentNativeVizRenderer : IDisposable
             int code;
             try
             {
-                code = _backend.ApplyDelta(_ctx, utf8DeltaJson, (nuint)utf8DeltaJson.Length);
+                code = ApplyOperatorStateLocked();
+                if (code == 0) code = _backend.ApplyDelta(_ctx, utf8DeltaJson, (nuint)utf8DeltaJson.Length);
                 if (code == 0)
                 {
                     code = _backend.RenderFrame(_ctx, destinationRgba, (nuint)requiredBytes);
@@ -300,6 +404,8 @@ public sealed class PersistentNativeVizRenderer : IDisposable
         }
 
         _ctx = created;
+        _modelPending = _modelJson is not null;
+        _trailPending = _trailCount > 0;
         _createCount++;
     }
 
