@@ -313,6 +313,9 @@ pub struct RenderFrameStats {
     pub active_lidar_rays: u32,
     pub allocated_vram_bytes: u64,
     pub needs_full_snapshot_count: u64,
+    pub drawn_objects: u32,
+    /// Objects of the last frame that lie completely outside the picture.
+    pub objects_out_of_view: u32,
 }
 
 /// Deterministic scene graph + offscreen RGBA renderer (visual-only, zero physics feedback).

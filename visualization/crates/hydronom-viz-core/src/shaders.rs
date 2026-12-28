@@ -5,12 +5,14 @@ const COMMON: &str = r#"
 struct Globals {
     view_proj: mat4x4<f32>,
     inv_view_proj: mat4x4<f32>,
-    light_vp: mat4x4<f32>,
+    light_near: mat4x4<f32>,  // around the vehicle
+    light_wide: mat4x4<f32>,  // around what the camera looks at
     cam_time: vec4<f32>,      // eye xyz, visual time
     sun: vec4<f32>,           // direction to sun, intensity
     env: vec4<f32>,           // domain, wave amplitude, visibility, grid switch
     viewport: vec4<f32>,      // width, height, origin offset x/y for stable patterns
     focus: vec4<f32>,         // focus xy, seabed z, surface z
+    shadow: vec4<f32>,        // texel size of both shadow maps, their depth range, in metres
 };
 @group(0) @binding(0) var<uniform> g: Globals;
 
@@ -97,20 +99,27 @@ fn finish(linear: vec3<f32>) -> vec3<f32> {
 "#;
 
 const SHADOW_LOOKUP: &str = r#"
-@group(0) @binding(1) var shadow_map: texture_depth_2d;
+@group(0) @binding(1) var shadow_map: texture_depth_2d_array;
 @group(0) @binding(2) var shadow_cmp: sampler_comparison;
-fn sun_visibility(world: vec3<f32>, n: vec3<f32>) -> f32 {
-    let p = g.light_vp * vec4<f32>(world + n * 0.012, 1.0);
+fn shadow_at(world: vec3<f32>, n: vec3<f32>, light: mat4x4<f32>, map: i32, texel_m: f32, range: f32) -> vec2<f32> {
+    // The offsets follow the texel size: enough against self shadowing, too little to detach a shadow from its object.
+    let p = light * vec4<f32>(world + n * texel_m * 1.5, 1.0);
+    let edge = max(max(abs(p.x), abs(p.y)), select(1.0, 0.0, p.z > 0.0 && p.z < 1.0));
     let uv = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
-    let inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0) * step(0.0, p.z);
-    let texel = 1.0 / 1024.0;
+    let texel = 1.0 / vec2<f32>(textureDimensions(shadow_map));
     var s = 0.0;
     for (var i = -1; i <= 1; i = i + 1) {
         for (var j = -1; j <= 1; j = j + 1) {
-            s = s + textureSampleCompareLevel(shadow_map, shadow_cmp, uv + vec2<f32>(f32(i), f32(j)) * texel, p.z + 0.0015);
+            s = s + textureSampleCompareLevel(shadow_map, shadow_cmp, uv + vec2<f32>(f32(i), f32(j)) * texel, map, p.z + texel_m * 1.5 / range);
         }
     }
-    return mix(1.0, s / 9.0, inside);
+    return vec2<f32>(s / 9.0, 1.0 - smoothstep(0.85, 0.98, edge));
+}
+fn sun_visibility(world: vec3<f32>, n: vec3<f32>) -> f32 {
+    let near = shadow_at(world, n, g.light_near, 0, g.shadow.x, g.shadow.z);
+    if (near.y >= 1.0) { return near.x; }
+    let wide = shadow_at(world, n, g.light_wide, 1, g.shadow.y, g.shadow.w);
+    return mix(mix(1.0, wide.x, wide.y), near.x, near.y);
 }
 "#;
 
@@ -275,7 +284,9 @@ fn vs_mesh(v: MeshIn) -> MeshOut {
     var o: MeshOut;
     let w = obj.model * vec4<f32>(v.pos, 1.0);
     o.world = w.xyz;
-    o.normal = (obj.model * vec4<f32>(v.normal, 0.0)).xyz;
+    // Normals of a mesh that is stretched along one axis turn the other way than its points.
+    let stretch = vec3<f32>(dot(obj.model[0].xyz, obj.model[0].xyz), dot(obj.model[1].xyz, obj.model[1].xyz), dot(obj.model[2].xyz, obj.model[2].xyz));
+    o.normal = (obj.model * vec4<f32>(v.normal / stretch, 0.0)).xyz;
     o.color = v.color;
     o.pos = g.view_proj * w;
     return o;
@@ -312,8 +323,12 @@ const SHADOW: &str = r#"
 struct Object { model: mat4x4<f32>, tint: vec4<f32>, params: vec4<f32> };
 @group(1) @binding(0) var<uniform> obj: Object;
 @vertex
-fn vs_shadow(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
-    return g.light_vp * obj.model * vec4<f32>(pos, 1.0);
+fn vs_shadow_near(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
+    return g.light_near * obj.model * vec4<f32>(pos, 1.0);
+}
+@vertex
+fn vs_shadow_far(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
+    return g.light_wide * obj.model * vec4<f32>(pos, 1.0);
 }
 @fragment
 fn fs_shadow() {}
@@ -374,7 +389,7 @@ pub fn modules() -> [ShaderModule; 5] {
         make("sky", &[COMMON, SKY], &["vs_sky", "fs_sky"]),
         make("environment", &[COMMON, SHADOW_LOOKUP, ENVIRONMENT], &["vs_env", "fs_env"]),
         make("mesh", &[COMMON, SHADOW_LOOKUP, MESH], &["vs_mesh", "fs_mesh"]),
-        make("shadow", &[COMMON, SHADOW], &["vs_shadow", "fs_shadow"]),
+        make("shadow", &[COMMON, SHADOW], &["vs_shadow_near", "vs_shadow_far", "fs_shadow"]),
         make("overlay", &[COMMON, OVERLAY], &["vs_flat", "vs_line", "fs_flat"]),
     ]
 }
