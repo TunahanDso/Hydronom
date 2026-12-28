@@ -1,15 +1,16 @@
 {
-  "version": "2.0",
-  "date": "2026-12-27",
+  "version": "2.1",
+  "date": "2026-12-28",
   "repository": "TunahanDso/Hydronom",
   "branch": "development/f01-f02-core",
   "baseline": "9f9ab0509024538491730c0a27e4d9f078dcccab",
   "guide": "HYDRONOM_MASTER_V2.md",
-  "recommendedFirst": "HYD-B01",
+  "recommendedFirst": "HYD-F13-03",
   "statusLegend": {
     "recorded": "Geçmiş kayıt",
     "planned": "Planlandı",
-    "external_pending": "Dış kabul bekliyor"
+    "external_pending": "Dış kabul bekliyor",
+    "verified_ci": "R1/R2 raporu ve son yeşil CI ile kayıtlı kabul; fiziksel saha kanıtı değil"
   },
   "softwareGate": "HYD-F15-03",
   "externalGate": "HYD-X05",
@@ -176,7 +177,7 @@
       "acceptance": "Tüm log çıktıları temiz UTF-8, `verify-local.ps1` PS 5.1 ve 7'de yeşil.",
       "tests": "`scripts/verify-local.ps1`.",
       "evidence": "Yerel tek komut doğrulaması yeşil.",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 7,
       "unlocks": [
         "HYD-B05"
@@ -312,7 +313,7 @@
       "acceptance": "Her Gateway ve Runtime uç noktası tehdit matrisinde bir yetki seviyesine ve koruma mekanizmasına eşlenmiştir.",
       "tests": "Belge ve şema inceleme kontrolü.",
       "evidence": "Tehdit modeli onaylı ve F07 uygulama görevlerine girdi hazır.",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 12,
       "unlocks": [
         "HYD-B05",
@@ -363,7 +364,7 @@
       "acceptance": "Derlenmiş bağımlılık ve çalışma zamanı çağrı iziyle fiziksel çıkışa erişen Sim yolu sayısı sıfır. İkinci yazıcıyı bilinçli ekleyen negatif örnek yakalanır.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Karar kaydı ve sahiplik testi",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 14,
       "unlocks": [
         "HYD-B02",
@@ -390,7 +391,7 @@
       "acceptance": "Önce dolu sonra kullanılamaz ve baştan boş iki ayrı deneyde yeni uygulama sıfır. Bir önceki komut tekrarlanmaz. Fizik simülatörü yalnız yeni sonucu alır.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Çağrı sayacı ve ardışık kuvvet izi",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 15,
       "unlocks": [
         "HYD-B05"
@@ -413,7 +414,7 @@
       "acceptance": "IMU ve derinliği geçerli GPS’siz araç derinlik hedefini değerlendirebilir. Küresel hedefi yalnızca toplam güven nedeniyle kabul edemez. Eski yatay ölçüm de ret alır.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Görev × ölçüm geçerlilik matrisi",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 16,
       "unlocks": [
         "HYD-B05",
@@ -438,7 +439,7 @@
       "acceptance": "Aynı kanal, belirsiz kanal etiketi ve yanlış profil sürümü reddedilir. Simülasyon hiçbir pin bilgisine ihtiyaç duymaz. Sessiz sayısal kanal türetme fiziksel yolda yasak.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Üç görünümün şeması ve fark raporu",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 17,
       "unlocks": [
         "HYD-B05",
@@ -470,7 +471,7 @@
       "acceptance": "Planlama ile uygulama arasına iptal ve dünya değişimi yerleştir. Eski hedefin uygulanması sıfır. Ret gerekçesinden hangi revizyonun değiştiği anlaşılır.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Yarış durumu testleri",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 18,
       "unlocks": [
         "HYD-F04-02",
@@ -496,7 +497,7 @@
       "acceptance": "Yazılan 10.000 çerçevelik kayıt kayıpsız geri okunur, rasgele zaman erişimi (`Seek(utc)`) `< 10 ms`, değiştirilmiş arşiv manifest doğrulamasında reddedilir.",
       "tests": "`dotnet test tests/Hydronom.Data.Tests -c Release`, `scripts/check-repository.ps1`.",
       "evidence": "Kayıt/okuma/bütünlük/dışa aktarma testleri yeşil.",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 19,
       "unlocks": [
         "HYD-F13-02",
@@ -526,7 +527,7 @@
       "acceptance": "Analitik testlerde (sabit kuvvet altında $x(t)=\\frac{1}{2}at^2$, serbest dönme, doğrusal sönümleme $v(t)=v_0 e^{-(c/m)t}$) bağıl hata `< 1e-4`, 10.000 adımda sayısal kararsızlık/NaN sıfır.",
       "tests": "`dotnet test tests/Hydronom.Simulation.Tests -c Release`, `scripts/check-repository.ps1`.",
       "evidence": "Bağımsız `Hydronom.Simulation` derlenir, analitik fizik testleri yeşil.",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 20,
       "unlocks": [
         "HYD-F06-02",
@@ -554,7 +555,7 @@
       "acceptance": "Yetkisiz veya `Observer` rolündeki istemci komut uç noktasından `401`/`403` alır, süresi dolmuş token reddedilir, tüm kabul/ret kararları denetim kaydına düşer.",
       "tests": "`tests/Hydronom.Security.Tests/` (yeni xUnit), `Hydronom.Studio.ContractSmokeTest`.",
       "evidence": "AuthN/AuthZ/Audit entegrasyon testleri yeşil.",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 21,
       "unlocks": [
         "HYD-F07-03",
@@ -582,7 +583,7 @@
       "acceptance": "Nötr kaldırmalı UUV derinlik dengesinde sürüklenmez, pozitif kaldırmalı UUV beklenen terminal yükselme hızına yakınsar, bilinen sabit akıntıda sürüklenme hızı analitik beklentiyle `< 2%` uyumludur.",
       "tests": "`dotnet test tests/Hydronom.Simulation.Tests -c Release`.",
       "evidence": "Hidrodinamik ve ortam kuvveti doğrulama testleri yeşil.",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 22,
       "unlocks": [
         "HYD-S03",
@@ -612,12 +613,13 @@
       "acceptance": "Aynı tohumla hata dizisi %100 tekrarlanabilir, enjekte edilen dropout/stuck/outlier füzyon ve güvenlik testlerinde beklenen sapma/reddi tetikler.",
       "tests": "`dotnet test tests/Hydronom.Simulation.Tests -c Release`.",
       "evidence": "Arıza enjeksiyonu ve enerji modeli birim/entegrasyon testleri yeşil.",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 23,
       "unlocks": [
         "HYD-S04",
         "HYD-F06-05",
         "HYD-P05",
+        "HYD-ADT-03",
         "HYD-F11-02"
       ],
       "verification": "T0 + T2 + T3",
@@ -639,10 +641,11 @@
       "acceptance": "Aynı model+tohum replay'inde sapma `0.0` (`< 1e-12`), kasıtlı parametre bozulmasında sapma raporu doğru ekseni ve büyüklüğü bildirir.",
       "tests": "`dotnet test tests/Hydronom.Data.Tests -c Release`.",
       "evidence": "Replay ve dijital ikiz karşılaştırma testleri yeşil.",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 24,
       "unlocks": [
         "HYD-S05",
+        "HYD-ADT-01",
         "HYD-F11-03",
         "HYD-F14-02"
       ],
@@ -665,7 +668,7 @@
       "acceptance": "Eski vektörler iki dilde değişmeden geçer. Sürüm uzlaşması başarısızsa yalnız tanı durumu oluşur. Mesajın parçalanması tanımsız kalmaz.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Sürüm matrisi ve bayt bütçesi",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 25,
       "unlocks": [
         "HYD-L02",
@@ -690,7 +693,7 @@
       "acceptance": "Yanlış araç, aynı araç eski oturum, değişmiş profil, bilinmeyen zorunlu özellikte hareket isteği reddedilir. Bağlantı tek başına izin vermez.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "İki dilde tanıtım vektörleri",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 26,
       "unlocks": [
         "HYD-L03",
@@ -716,7 +719,7 @@
       "acceptance": "Host testleri ve seçilen no_std derleme kontrolü geçer. Çekirdek UI, dinamik ağ istemcisi ve ML modeli olmadan derlenir.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Bellek haritası ve derleme raporu",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 27,
       "unlocks": [
         "HYD-H02",
@@ -742,7 +745,7 @@
       "acceptance": "`check-runtime-mode.ps1` ve `check-runtime-cognition.ps1` gerçek süreç kontrolleri geçer, `StepOnceAsync` ile gerçek döngü birebir çalışır. Bu kartın geçmesi kestirimli veya HydRust Host kabulü vermez.",
       "tests": "`scripts/check-runtime-mode.ps1`, `scripts/check-runtime-cognition.ps1`, `Hydronom.Runtime.LifecycleSmokeTest`.",
       "evidence": "`Program.cs` ve kabul testleri aynı `RuntimeAutonomyHost` motorunu çalıştırır.",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 28,
       "unlocks": [
         "HYD-F07-03",
@@ -770,7 +773,7 @@
       "acceptance": "Yarım tarama geçerli sayılmaz. Aynı ölçüm iki kere füzyona giremez. Sensör çevrimiçi fakat ölçüm bayat durumu gösterilebilir.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "IMU, GNSS, derinlik ve tarama örnekleri",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 29,
       "unlocks": [
         "HYD-H04",
@@ -795,7 +798,7 @@
       "acceptance": "Aynı kimlik ve içerik iki kez işlenmez. Aynı kimlik farklı içerikle reddedilir. ACK kaybında uygulama uydurulmaz. Yetkisiz eksen yok.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Geçiş tablosu ve komut geçmişi",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 30,
       "unlocks": [
         "HYD-L05",
@@ -821,7 +824,7 @@
       "acceptance": "Başlangıçta izin kapalı. Kimlik değişiminde eski hedef geçersiz. Yeniden bağlanmak tek başına yeniden etkinleştirmez.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Durum tablosu ve tüm geçiş testleri",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 31,
       "unlocks": [
         "HYD-H03"
@@ -846,7 +849,7 @@
       "acceptance": "Yetki, oturum, sürüm ve süre koşulları sağlanmış simülasyon isteğinde doğru ACK üretilir. Reddedilen istek yan etki oluşturmaz. Gateway yanıtı hareket kanıtına dönüşmez. Bağlantı kesildiğinde kiraya bağlı yetki zamanında geri alınır.",
       "tests": "`dotnet test tests/Hydronom.Security.Tests`, `Hydronom.Core.RuntimeCommandBridgeAckSmokeTest`, `Hydronom.Core.SecureCommandReceiverSmokeTest`.",
       "evidence": "Canlı Gateway → Runtime güvenli komut/ACK zinciri uçtan uca doğrulanmış.",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 32,
       "unlocks": [
         "HYD-F07-04",
@@ -874,7 +877,7 @@
       "acceptance": "Testte truth erişimini yasaklayan okuyucu ile görev ilerler. Karar kaydında her adım için kestirim kimliği veya açık ret vardır.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Kaynak erişim sayacı",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 33,
       "unlocks": [
         "HYD-F04-03",
@@ -901,7 +904,7 @@
       "acceptance": "Sensörlerin farklı hızlarında aynı kayıt aynı sıra ve zamanları üretir. Kayıp örnek sahte sıfıra dönüşmez.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Sanal cihaz yeniden oynatma testi",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 34,
       "unlocks": [
         "HYD-H05"
@@ -925,7 +928,7 @@
       "acceptance": "İki farklı başlangıçtan gelen eş süreli akışta aynı karar çıkar. Süresi belirsiz hedef reddedilir. Saat geri sıçramasında eski yetki uzamaz.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Sanal saat izleri",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 35,
       "unlocks": [
         "HYD-L06",
@@ -950,7 +953,7 @@
       "acceptance": "Sürüm uyumsuz veya bozuk çerçeveler düşürülür, TCP kesilip geri geldiğinde Gateway otomatik yeniden bağlanır ve tazelik göstergesi doğru geçiş yapar.",
       "tests": "`dotnet test tests/Hydronom.Security.Tests`, `Hydronom.Runtime.LifecycleSmokeTest`, `Hydronom.Core.TcpTransportSmokeTest`.",
       "evidence": "Sürümlü/TLS destekli taşıma ve kopma-kurtarma testleri yeşil.",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 36,
       "unlocks": [
         "HYD-S04",
@@ -980,7 +983,7 @@
       "acceptance": "4/4 senaryo gerçek Runtime bileşenleriyle (sıfır sahte başarı, sıfır bypass) deterministik olarak geçer. Bu kartın geçmesi kestirimli veya HydRust Host kabulü vermez.",
       "tests": "`dotnet test tests/Hydronom.Autonomy.AcceptanceTests -c Release`.",
       "evidence": "4 senaryo CI'da yeşil ve ayrıntılı doğrulama raporu üretir.",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 37,
       "unlocks": [
         "HYD-F04-04"
@@ -1003,7 +1006,7 @@
       "acceptance": "Tek baytlık parçalar, bitişik paketler, aşırı boyut, kopma ve dolu kuyrukta bellek bütçesi korunur. Eksik hedef işlenmez.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Okuyucu testleri ve düşüm sayaçları",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 38,
       "unlocks": [
         "HYD-L07"
@@ -1027,7 +1030,7 @@
       "acceptance": "Heartbeat varken hedef zaman aşımı ve tersini ayrı enjekte et. Her durumda tanımlı sürede politika tetiklenir. Host çöküşünde eski hedef yenilenmez.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Son geçerli hedef ve tepki süresi",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 39,
       "unlocks": [
         "HYD-H05",
@@ -1051,7 +1054,7 @@
       "acceptance": "8/8 kabul senaryosu yeşil, henüz desteklenmeyen (ör. fiziksel I/O) alanlar açıkça ayrılmış. Bu kartın geçmesi kestirimli veya HydRust Host kabulü vermez.",
       "tests": "`dotnet test tests/Hydronom.Autonomy.AcceptanceTests -c Release`.",
       "evidence": "Tüm 8 uçtan uca kabul kapısı yeşil.",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 40,
       "unlocks": [
         "HYD-F04-05",
@@ -1077,7 +1080,7 @@
       "acceptance": "Süresi dolan veya iptal edilen oturum, eski sıra, yanlış eş ve düz metne geri düşme reddedilir. Kayıtlarda gizli veri bulunmaz.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Oturum testleri ve yapılandırma kılavuzu",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 41,
       "unlocks": [
         "HYD-L08"
@@ -1102,7 +1105,7 @@
       "acceptance": "Basamak, tersleme ve doyum sonrası toparlanmada önceden kayıtlı aşım, kalıcı hata ve yerleşme sınırları sağlanır. Eksik geri besleme veto üretir.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Kapalı çevrim eğrileri",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 42,
       "unlocks": [
         "HYD-H06"
@@ -1125,7 +1128,7 @@
       "acceptance": "Süreçler sızıntısız kapanır, çıkış kodu 0, Gateway üzerinden pozisyon ilerlemesi ve görev tamamlama kanıtlanır. Bu kartın geçmesi kestirimli veya HydRust Host kabulü vermez.",
       "tests": "`dotnet test tests/Hydronom.Autonomy.AcceptanceTests -c Release`.",
       "evidence": "Gerçek süreçler arası E2E testi CI'da kararlı geçer.",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 43,
       "unlocks": [
         "HYD-S02",
@@ -1150,7 +1153,7 @@
       "acceptance": "Gürültülü GPS+IMU+Depth altında kapalı döngü görev tamamlanır, GPS kesildiğinde kontrol güvenli gerilemeye geçer ve fiziksel truth gizlice kontrolü devralmaz.",
       "tests": "`dotnet test tests/Hydronom.Autonomy.AcceptanceTests`, `Hydronom.Runtime.CdseDegradedSmokeTest`.",
       "evidence": "Kapalı döngü SIL modu ve sensör kaybı güvenli gerileme testleri yeşil.",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 44,
       "unlocks": [
         "HYD-S02",
@@ -1176,7 +1179,7 @@
       "acceptance": "Her geçerli paket iki yönde aynı alana ve izin verilen bayta döner. Her geçersiz örnek aynı hata sınıfına düşer. Eski istemci matrisi geçer.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "CI vektör raporu",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 45,
       "unlocks": [
         "HYD-H08",
@@ -1201,7 +1204,7 @@
       "acceptance": "Tek yönlü, eğik, simetrik ve arızalı dizilerde sınır ihlali sıfır. Elde edilen bileşke bağımsız kuvvet toplamıyla tutarlı. Artık hata saklanmaz.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "C# referans karşılaştırması",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 46,
       "unlocks": [
         "HYD-H07"
@@ -1226,7 +1229,7 @@
       "acceptance": "Beklenen yönde kestirim ve karar farkı oluşur. Ayrı aykırı ölçümde ret görülür. Hakemden hedefe ulaşıldı sinyali denetleyiciye sızmaz.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "İlk farklı adım karşılaştırması",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 47,
       "unlocks": [
         "HYD-S03"
@@ -1250,7 +1253,7 @@
       "acceptance": "Eski hedef, kapanış, yeniden başlama ve iptalde önceki çıktı yeniden yayımlanmaz. Sanal uygulama fiziksel geri bildirim diye etiketlenmez.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Çıkış denetim izi",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 48,
       "unlocks": [
         "HYD-H08"
@@ -1275,7 +1278,7 @@
       "acceptance": "C# yürütücüsü devre dışıyken yalnız Rust sonucu sanal fiziğe girer. Rust kapanınca C# tahsisine gizli geri dönüş olmaz.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Süreçler arası SIL kaydı",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 49,
       "unlocks": [
         "HYD-H09",
@@ -1300,7 +1303,7 @@
       "acceptance": "Yavaş tüketici ve zaman bütçesi aşımında sayaç ve yerel tedbir görülür. Host p99 sonucu hedef donanımın en kötü süresi diye sunulmaz.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Ölçüm dağılımları",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 50,
       "unlocks": [
         "HYD-S06",
@@ -1328,7 +1331,7 @@
       "acceptance": "Hedef, ACK, sanal uygulama, fizik, gözlem ve yeni karar aynı izde görülür. Bitişte tüm süreçler temiz kapanır. Görev başarısı bağımsız hakemle uyuşur.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Dört süreç günlüğü ve sonuç",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 51,
       "unlocks": [
         "HYD-S04",
@@ -1354,7 +1357,7 @@
       "acceptance": "Her koşunun kendi mod etiketi ve bağımsız beklenen sonucu var. Sekizinin tamamı geçmeden entegrasyon kabulü yok.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Sekiz imzalı kapsam kaydı",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 52,
       "unlocks": [
         "HYD-S06",
@@ -1380,7 +1383,7 @@
       "acceptance": "Aynı platformda karar dizisi eşleşir. Kasıtlı farklılıkta ilk sapma adımı ve kaynağı bulunur. Replay hiçbir canlı komut üretmez.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "İz karşılaştırıcı çıktısı",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 53,
       "unlocks": [
         "HYD-S06",
@@ -1407,10 +1410,11 @@
       "acceptance": "Runtime dosya özeti sabit. Desteklenen iki koşu farklı ölçülebilir dinamik üretir. Yetersiz yetenek görevi başlamadan reddeder.",
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "İkili özetleri ve görev tablosu",
-      "status": "planned",
+      "status": "verified_ci",
       "order": 54,
       "unlocks": [
         "HYD-P08",
+        "HYD-ADT-01",
         "HYD-Q01"
       ],
       "verification": "T0 + T2 + T3",
@@ -1514,7 +1518,8 @@
       "status": "planned",
       "order": 58,
       "unlocks": [
-        "HYD-P07"
+        "HYD-P07",
+        "HYD-ADT-03"
       ],
       "verification": "T0 + T2 + T3",
       "origin": "V2"
@@ -1539,6 +1544,7 @@
       "order": 59,
       "unlocks": [
         "HYD-P08",
+        "HYD-ADT-01",
         "HYD-A06"
       ],
       "verification": "T0 + T2 + T3",
@@ -1590,6 +1596,7 @@
       "order": 61,
       "unlocks": [
         "HYD-P01",
+        "HYD-ADT-02",
         "HYD-F11-02"
       ],
       "verification": "T0 + T2 + T3",
@@ -1641,6 +1648,7 @@
       "order": 63,
       "unlocks": [
         "HYD-P02",
+        "HYD-ADT-01",
         "HYD-A02"
       ],
       "verification": "T0 + T2 + T3",
@@ -1666,6 +1674,7 @@
       "order": 64,
       "unlocks": [
         "HYD-P03",
+        "HYD-ADT-01",
         "HYD-Z01"
       ],
       "verification": "T0 + T2 + T3",
@@ -1716,6 +1725,7 @@
       "order": 66,
       "unlocks": [
         "HYD-P05",
+        "HYD-ADT-02",
         "HYD-A03",
         "HYD-A05"
       ],
@@ -1743,7 +1753,9 @@
       "order": 67,
       "unlocks": [
         "HYD-P08",
-        "HYD-A09"
+        "HYD-ADT-03",
+        "HYD-A09",
+        "HYD-ADT-06"
       ],
       "verification": "T0 + T2 + T3",
       "origin": "V2"
@@ -1774,6 +1786,7 @@
         "HYD-G01",
         "HYD-V01",
         "HYD-Y01",
+        "HYD-ADT-01",
         "HYD-T01"
       ],
       "verification": "T0 + T2 + T3",
@@ -2147,6 +2160,7 @@
       "status": "planned",
       "order": 84,
       "unlocks": [
+        "HYD-ADT-04",
         "HYD-T04"
       ],
       "verification": "T0 + T2 + T3",
@@ -2170,6 +2184,7 @@
       "status": "planned",
       "order": 85,
       "unlocks": [
+        "HYD-ADT-04",
         "HYD-T04"
       ],
       "verification": "T0 + T2 + T3",
@@ -2193,6 +2208,7 @@
       "status": "planned",
       "order": 86,
       "unlocks": [
+        "HYD-ADT-04",
         "HYD-T04"
       ],
       "verification": "T0 + T2 + T3",
@@ -2216,6 +2232,7 @@
       "status": "planned",
       "order": 87,
       "unlocks": [
+        "HYD-ADT-04",
         "HYD-T04"
       ],
       "verification": "T0 + T2 + T3",
@@ -2239,10 +2256,119 @@
       "status": "planned",
       "order": 88,
       "unlocks": [
+        "HYD-ADT-04",
         "HYD-T04"
       ],
       "verification": "T0 + T2 + T3",
       "origin": "V2"
+    },
+    {
+      "id": "HYD-ADT-01",
+      "release": "R3",
+      "title": "Live Digital Twin Runtime",
+      "owner": "Active Digital Twin",
+      "modules": "Runtime, Simulation, Contracts, Data",
+      "priority": "P0",
+      "requires": [
+        "HYD-S06",
+        "HYD-F13-02",
+        "HYD-P01",
+        "HYD-P02",
+        "HYD-P07",
+        "HYD-P08"
+      ],
+      "purpose": "Live Digital Twin Runtime — mevcut bileşenleri Active Digital Twin ürün kabulüne bağla.",
+      "implementation": "Gerçek araç ve Integrated SIL için üretim RuntimeAutonomyHost'a sürümlü TwinSession/TwinSnapshot bağla; mevcut fizik ve kestirimi yeniden kullan. Araç başına izole bounded işçi, iptal ve kaynak bütçesi; UI/GPU bağımsız. Kabul edilmiş Estimate, çevre gözlemi ve HydRust onaylı/ölçülen geri bildirim; epoch, sıra, frame, birim, model/profil hash, tazelik, belirsizlik ve kaynak alanı. Tahmin ölçüm veya truth değildir. Varsayılan Shadow, Replay çıkışı kapalı, ikiz kaybında klasik çevrim.",
+      "acceptance": "Eş girdiler eş iz; eski epoch/yanlış profil/bayatlık açık ret; iki araç izole; kuyruk aşımı/işçi kaybında kritik döngü korunur. Shadow sıfır etki ve no-truth.",
+      "tests": "Runtime+HydRust Host, fake clock, iki araç, kuyruk ve işçi kaybı; kaynak bütçesi ve audit izi.",
+      "evidence": "Görev kimliği, sabit sürümler, yürütülen test çıkışları, bağımsız hakem/negatif örnek ve ölçüm raporu; ilgili üretim yolu ve commit/CI.",
+      "status": "planned",
+      "order": 89,
+      "unlocks": [
+        "HYD-ADT-02"
+      ],
+      "verification": "T0 + T1 + T2 + T3",
+      "origin": "V2.1"
+    },
+    {
+      "id": "HYD-ADT-02",
+      "release": "R3",
+      "title": "Online State & Parameter Synchronization",
+      "owner": "Active Digital Twin",
+      "modules": "Core, Runtime/StateRuntime, Simulation, Data",
+      "priority": "P0",
+      "requires": [
+        "HYD-ADT-01",
+        "HYD-P03",
+        "HYD-F05-02"
+      ],
+      "purpose": "Online State & Parameter Synchronization — mevcut bileşenleri Active Digital Twin ürün kabulüne bağla.",
+      "implementation": "Kestirim/kovaryans, HydroLink saat eşlemesi, dönüşüm geçmişi ve ölçülen uygulama geri bildirimini hizala. Komut edilen, ölçülen, tahmin edilen ayrı. Gözlenemeyen ekseni doldurma. Reset/degrade/çekimserlik kayıtlı. Anlık durum ve çevre kestirimi ayrı, kalıcı kütle/itki/sürüklenme adayları sürümlü. Tanımlanabilirlik, fizik sınırı, held-out deney, yetkili terfi ve geri alma olmadan etkin profili değiştirme.",
+      "acceptance": "Gecikme, jitter, tekrar paket, saat sıçraması, yanlış frame ve model değişiminde doğru geçerlilik. Tahmin kendi ölçümü olmaz; sınır dışı aday profili değiştirmez.",
+      "tests": "Zaman serisi, kopma, eksik eksen, yanlış profil ve aday reddi; S05 replay, hizalama ve kalıntı raporu.",
+      "evidence": "Görev kimliği, sabit sürümler, yürütülen test çıkışları, bağımsız hakem/negatif örnek ve ölçüm raporu; ilgili üretim yolu ve commit/CI.",
+      "status": "planned",
+      "order": 90,
+      "unlocks": [
+        "HYD-ADT-03"
+      ],
+      "verification": "T0 + T1 + T2 + T3",
+      "origin": "V2.1"
+    },
+    {
+      "id": "HYD-ADT-03",
+      "release": "R3",
+      "title": "Predictive Rollout Engine",
+      "owner": "Active Digital Twin",
+      "modules": "Simulation, Runtime, Contracts, Data",
+      "priority": "P0",
+      "requires": [
+        "HYD-ADT-02",
+        "HYD-P05",
+        "HYD-P06",
+        "HYD-F06-04"
+      ],
+      "purpose": "Predictive Rollout Engine — mevcut bileşenleri Active Digital Twin ürün kabulüne bağla.",
+      "implementation": "Geçerli snapshot'tan referans ve kabiliyetçe mümkün alternatiflerin izole sanal state fork'larını aynı başlangıç/çevrede hesapla. Mevcut nominal fizik, deterministik tohum/sıra. Profil bazında ölçülmüş ufuk, adım, aday sayısı, deadline ve bellek limiti; tahmin zarfı, enerji, açıklık, uygulanabilirlik, belirsizlik ve köken. Fork cihaz/HydroLink komut yetkisi almaz.",
+      "acceptance": "Analitik yakınsama, eş girdi eş sonuç, farklı profil farklı dinamik; fork ana state veya yetkiyi değiştirmez, deadline aşımı iptal/çekimserlik; geçersiz kip/eksen ret.",
+      "tests": "Analitik kıyas, alternatif sanal hipotezler, kısıt/limit, kaynak aşımı, izolasyon; rollout manifesti ve gecikme.",
+      "evidence": "Görev kimliği, sabit sürümler, yürütülen test çıkışları, bağımsız hakem/negatif örnek ve ölçüm raporu; ilgili üretim yolu ve commit/CI.",
+      "status": "planned",
+      "order": 91,
+      "unlocks": [
+        "HYD-ADT-04"
+      ],
+      "verification": "T0 + T1 + T2 + T3",
+      "origin": "V2.1"
+    },
+    {
+      "id": "HYD-ADT-04",
+      "release": "R3",
+      "title": "Residual & Fault Diagnostics",
+      "owner": "Active Digital Twin",
+      "modules": "Core, Runtime, Simulation, Data",
+      "priority": "P0",
+      "requires": [
+        "HYD-ADT-03",
+        "HYD-M04",
+        "HYD-D04",
+        "HYD-G04",
+        "HYD-V04",
+        "HYD-Y04"
+      ],
+      "purpose": "Residual & Fault Diagnostics — mevcut bileşenleri Active Digital Twin ürün kabulüne bağla.",
+      "implementation": "Zaman/frame hizalı durum, enerji ve uygulama kalıntılarını belirsizlik ve gözlem kalitesiyle değerlendir. Nominal model, çevre, sensör arızası, aktüatör bozulması ve model kapsam dışı hipotezlerini mevcut hata enjeksiyonu ile sınamaya bağla. Ayrıştırılamayan nedenlerde kesin teşhis verme. Beş aile temiz, bozucu ve belirsiz senaryo; bağımsız hakem. R5 AI anomali aynı sözleşmede.",
+      "acceptance": "Önceden kayıtlı yanlış alarm/kaçırma, tespit gecikmesi ve belirsizlik bütçesi; veri yokken kesin teşhis/sıfır hata uydurulmaz; teşhis tek başına yürütme yetkisi vermez.",
+      "tests": "Dropout/donma, itki kaybı, çevre değişimi, ayrıştırılamayan neden ve temiz karşı örnek; eski SIL regresyonu; kalıntı ve confusion matrix.",
+      "evidence": "Görev kimliği, sabit sürümler, yürütülen test çıkışları, bağımsız hakem/negatif örnek ve ölçüm raporu; ilgili üretim yolu ve commit/CI.",
+      "status": "planned",
+      "order": 92,
+      "unlocks": [
+        "HYD-ADT-07",
+        "HYD-ADT-05"
+      ],
+      "verification": "T0 + T1 + T2 + T3",
+      "origin": "V2.1"
     },
     {
       "id": "HYD-F08-01",
@@ -2261,7 +2387,7 @@
       "tests": "`dotnet test tests/Hydronom.Studio.Tests -c Release`, `Hydronom.Studio.ContractSmokeTest`.",
       "evidence": "Studio modüler kabuk ve headless UI testleri yeşil.",
       "status": "planned",
-      "order": 89,
+      "order": 93,
       "unlocks": [
         "HYD-F08-02",
         "HYD-F08-04",
@@ -2292,7 +2418,7 @@
       "tests": "`dotnet test tests/Hydronom.Studio.Tests -c Release`.",
       "evidence": "Profil editörü gidiş-dönüş (load→edit→validate→save→reload) testleri yeşil.",
       "status": "planned",
-      "order": 90,
+      "order": 94,
       "unlocks": [
         "HYD-F08-03"
       ],
@@ -2316,7 +2442,7 @@
       "tests": "`dotnet test tests/Hydronom.Studio.Tests -c Release`.",
       "evidence": "Senaryo oluşturma→kaydetme→Runtime yürütme entegrasyon testi yeşil.",
       "status": "planned",
-      "order": 91,
+      "order": 95,
       "unlocks": [
         "HYD-U03"
       ],
@@ -2340,9 +2466,10 @@
       "tests": "`dotnet test tests/Hydronom.Studio.Tests -c Release`.",
       "evidence": "Zaman serisi, replay senkronizasyonu ve dışa aktarma testleri yeşil.",
       "status": "planned",
-      "order": 92,
+      "order": 96,
       "unlocks": [
-        "HYD-U04"
+        "HYD-U04",
+        "HYD-ADT-07"
       ],
       "verification": "T0 + T1 + T4",
       "origin": "F01–F15"
@@ -2364,7 +2491,7 @@
       "tests": "`cargo test --manifest-path visualization/Cargo.toml --locked`, `dotnet test tests/Hydronom.Visualization.ContractTests`.",
       "evidence": "Rust çekirdek + ortak C#/Rust sözleşme testleri yeşil.",
       "status": "planned",
-      "order": 93,
+      "order": 97,
       "unlocks": [
         "HYD-F09-02",
         "HYD-F09-03",
@@ -2390,7 +2517,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Kurtarma senaryosu",
       "status": "planned",
-      "order": 94,
+      "order": 98,
       "unlocks": [
         "HYD-U02"
       ],
@@ -2414,7 +2541,7 @@
       "tests": "`dotnet test tests/Hydronom.Studio.Tests -c Release`.",
       "evidence": "Varlık içe aktarma ve koordinat hizalama testleri yeşil.",
       "status": "planned",
-      "order": 95,
+      "order": 99,
       "unlocks": [
         "HYD-F09-03",
         "HYD-U02"
@@ -2439,7 +2566,7 @@
       "tests": "`cargo test`, `dotnet test tests/Hydronom.Visualization.ContractTests`, `dotnet test tests/Hydronom.Studio.Tests`.",
       "evidence": "C-ABI sözleşme, bellek temizliği ve Studio viewport barındırma testleri yeşil.",
       "status": "planned",
-      "order": 96,
+      "order": 100,
       "unlocks": [
         "HYD-F09-04",
         "HYD-Z02",
@@ -2465,7 +2592,7 @@
       "tests": "`cargo test --manifest-path visualization/Cargo.toml --locked`.",
       "evidence": "Tüm WGSL boru hatları derlenir ve offscreen kare doğrulaması geçer.",
       "status": "planned",
-      "order": 97,
+      "order": 101,
       "unlocks": [
         "HYD-F09-04",
         "HYD-F09-05"
@@ -2491,7 +2618,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Profil ve dönüşüm farkı",
       "status": "planned",
-      "order": 98,
+      "order": 102,
       "unlocks": [
         "HYD-U03"
       ],
@@ -2516,7 +2643,7 @@
       "tests": "`Hydronom.Studio.ContractSmokeTest`, `dotnet test tests/Hydronom.Security.Tests`.",
       "evidence": "Paylaşılan Ops istemcisi canlı Gateway testlerinden geçer.",
       "status": "planned",
-      "order": 99,
+      "order": 103,
       "unlocks": [
         "HYD-F10-02",
         "HYD-O01"
@@ -2543,7 +2670,7 @@
       "tests": "`npm ci`, `npm test`, `npm run build` (`hydronom-ops/apps/hydronom-web`).",
       "evidence": "Web Ops ve Studio Ops aynı Gateway sözleşmesini paylaşıyor ve doğruluyor.",
       "status": "planned",
-      "order": 100,
+      "order": 104,
       "unlocks": [
         "HYD-F10-04"
       ],
@@ -2567,7 +2694,7 @@
       "tests": "`dotnet test tests/Hydronom.Studio.Tests -c Release`.",
       "evidence": "Studio Ops ekranları gerçek Gateway akışı ve headless UI testleriyle doğrulanmış.",
       "status": "planned",
-      "order": 101,
+      "order": 105,
       "unlocks": [
         "HYD-F10-04",
         "HYD-U06"
@@ -2592,7 +2719,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Eşzamanlılık testi",
       "status": "planned",
-      "order": 102,
+      "order": 106,
       "unlocks": [
         "HYD-O02"
       ],
@@ -2616,9 +2743,10 @@
       "tests": "`dotnet test tests/Hydronom.Autonomy.AcceptanceTests`.",
       "evidence": "Çoklu istemci parite testi yeşil.",
       "status": "planned",
-      "order": 103,
+      "order": 107,
       "unlocks": [
         "HYD-O02",
+        "HYD-ADT-07",
         "HYD-F15-01"
       ],
       "verification": "T0 + T1 + T4",
@@ -2641,7 +2769,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Kontrat karşılaştırması",
       "status": "planned",
-      "order": 104,
+      "order": 108,
       "unlocks": [
         "HYD-O03",
         "HYD-O04",
@@ -2668,7 +2796,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Masaüstü ve mobil test izi",
       "status": "planned",
-      "order": 105,
+      "order": 109,
       "unlocks": [
         "HYD-O05"
       ],
@@ -2691,7 +2819,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Özellik eşdeğerlik tablosu",
       "status": "planned",
-      "order": 106,
+      "order": 110,
       "unlocks": [
         "HYD-T01"
       ],
@@ -2716,7 +2844,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "İki istemci derleme çıktısı",
       "status": "planned",
-      "order": 107,
+      "order": 111,
       "unlocks": [
         "HYD-U04"
       ],
@@ -2740,7 +2868,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "C# ve Rust sahne örnekleri",
       "status": "planned",
-      "order": 108,
+      "order": 112,
       "unlocks": [
         "HYD-F09-04",
         "HYD-Z02"
@@ -2766,10 +2894,11 @@
       "tests": "`cargo test`, `dotnet test tests/Hydronom.Visualization.ContractTests`.",
       "evidence": "Çoklu araç ve sensör/rota projeksiyon testleri yeşil.",
       "status": "planned",
-      "order": 109,
+      "order": 113,
       "unlocks": [
         "HYD-F09-05",
         "HYD-Z03",
+        "HYD-ADT-07",
         "HYD-F15-01"
       ],
       "verification": "T0 + T1 + T4",
@@ -2792,7 +2921,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Kaynak ve süreç ölçümü",
       "status": "planned",
-      "order": 110,
+      "order": 114,
       "unlocks": [
         "HYD-Z03"
       ],
@@ -2817,7 +2946,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "İki koşulu karşılaştırma",
       "status": "planned",
-      "order": 111,
+      "order": 115,
       "unlocks": [
         "HYD-U05",
         "HYD-U06",
@@ -2844,7 +2973,7 @@
       "tests": "`cargo test`, `dotnet test tests/Hydronom.Studio.Tests`.",
       "evidence": "Çevrimdışı render worker ve iptal testleri yeşil.",
       "status": "planned",
-      "order": 112,
+      "order": 116,
       "unlocks": [
         "HYD-Z04"
       ],
@@ -2868,7 +2997,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Yük altında kare ve tick raporu",
       "status": "planned",
-      "order": 113,
+      "order": 117,
       "unlocks": [
         "HYD-Z04"
       ],
@@ -2891,7 +3020,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Deney manifesti",
       "status": "planned",
-      "order": 114,
+      "order": 118,
       "unlocks": [
         "HYD-A13"
       ],
@@ -2915,7 +3044,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Gerçek oturum kontrol listesi",
       "status": "planned",
-      "order": 115,
+      "order": 119,
       "unlocks": [
         "HYD-O05",
         "HYD-Q03"
@@ -2941,7 +3070,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Kare-zaman eşleme dosyası",
       "status": "planned",
-      "order": 116,
+      "order": 120,
       "unlocks": [
         "HYD-F15-01",
         "HYD-Q05"
@@ -2966,12 +3095,42 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Alarm fırtınası deneyi",
       "status": "planned",
-      "order": 117,
+      "order": 121,
       "unlocks": [
+        "HYD-ADT-07",
         "HYD-Q03"
       ],
       "verification": "T0 + T1 + T4",
       "origin": "V2"
+    },
+    {
+      "id": "HYD-ADT-07",
+      "release": "R4",
+      "title": "Active Twin Studio Workspace",
+      "owner": "Active Digital Twin",
+      "modules": "Studio (.NET/Avalonia), Ops.Client, Gateway, hydronom-web, Rust viz",
+      "priority": "P0",
+      "requires": [
+        "HYD-ADT-04",
+        "HYD-F08-05",
+        "HYD-F10-04",
+        "HYD-F09-04",
+        "HYD-O05"
+      ],
+      "purpose": "Active Twin Studio Workspace — mevcut bileşenleri Active Digital Twin ürün kabulüne bağla.",
+      "implementation": "Mevcut zaman çizelgesi ve viz sözleşmesinde gerçek/kestirim, ikiz, tahmin zarfı, kalıntı, tazelik, model/profil sürümü, güven, arıza ayrı görünsün. SIL/Replay fiziksel etiket almaz. R4 nominal ekran, R5 AI öneri/ret aynı sürümlü şemaya bağlanır ve ADT08 doğrular. Studio + Web Ops ortak olay, arşiv, rapor ve render. UI/GPU bağımsız otonomi, Gateway RBAC; UI doğrudan yazamaz.",
+      "acceptance": "Kaynaklar karışmaz; bayat/kopuk veri açık, sahte hareket yok; olay kimlikleri eş, UI/GPU kaybında Runtime çalışır, yetkisiz eylem reddedilir.",
+      "tests": "Studio VM, Gateway/Web contract, replay/live, kopma, GPU kaybı ve yetkisiz eylem; UI/servis, olay kanıtı.",
+      "evidence": "Görev kimliği, sabit sürümler, yürütülen test çıkışları, bağımsız hakem/negatif örnek ve ölçüm raporu; ilgili üretim yolu ve commit/CI.",
+      "status": "planned",
+      "order": 122,
+      "unlocks": [
+        "HYD-A14",
+        "HYD-F15-01",
+        "HYD-ADT-08"
+      ],
+      "verification": "T0 + T1 + T2 + T3 + T4",
+      "origin": "V2.1"
     },
     {
       "id": "HYD-F11-01",
@@ -2989,7 +3148,7 @@
       "tests": "`dotnet test tests/Hydronom.AI.Tests -c Release`.",
       "evidence": "`C02` kabul kapısı yeşil.",
       "status": "planned",
-      "order": 118,
+      "order": 123,
       "unlocks": [
         "HYD-A01",
         "HYD-F11-03",
@@ -3016,9 +3175,10 @@
       "tests": "`dotnet test tests/Hydronom.AI.Tests -c Release`.",
       "evidence": "Anomali tespiti ve belirsizlik kalibrasyon testleri yeşil.",
       "status": "planned",
-      "order": 119,
+      "order": 124,
       "unlocks": [
-        "HYD-A02"
+        "HYD-A02",
+        "HYD-ADT-05"
       ],
       "verification": "T0 + T1 + T4",
       "origin": "F01–F15"
@@ -3041,7 +3201,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Veri kartı ve ikili karşılaştırma",
       "status": "planned",
-      "order": 120,
+      "order": 125,
       "unlocks": [
         "HYD-F11-03",
         "HYD-F11-04",
@@ -3071,9 +3231,10 @@
       "tests": "`dotnet test tests/Hydronom.AI.Tests -c Release`.",
       "evidence": "Çevrimdışı kalibrasyon A/B testleri yeşil.",
       "status": "planned",
-      "order": 121,
+      "order": 126,
       "unlocks": [
-        "HYD-A06"
+        "HYD-A06",
+        "HYD-ADT-05"
       ],
       "verification": "T0 + T1 + T4",
       "origin": "F01–F15"
@@ -3097,9 +3258,10 @@
       "tests": "`dotnet test tests/Hydronom.AI.Tests -c Release`.",
       "evidence": "Güvenlik filtresi ve SIL politika karşılaştırma testleri yeşil.",
       "status": "planned",
-      "order": 122,
+      "order": 127,
       "unlocks": [
-        "HYD-A09"
+        "HYD-A09",
+        "HYD-ADT-06"
       ],
       "verification": "T0 + T1 + T4",
       "origin": "F01–F15"
@@ -3122,7 +3284,7 @@
       "tests": "`dotnet test tests/Hydronom.AI.Tests -c Release`, `Hydronom.AI.GroundStationSmokeTest`.",
       "evidence": "`C08`/`C09` güvenlik ve izolasyon testleri yeşil.",
       "status": "planned",
-      "order": 123,
+      "order": 128,
       "unlocks": [
         "HYD-A10",
         "HYD-A11",
@@ -3149,7 +3311,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Kalibrasyon ve hata grafiği",
       "status": "planned",
-      "order": 124,
+      "order": 129,
       "unlocks": [
         "HYD-A03",
         "HYD-A06",
@@ -3176,7 +3338,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "TR ve EN görev örnekleri",
       "status": "planned",
-      "order": 125,
+      "order": 130,
       "unlocks": [
         "HYD-A12"
       ],
@@ -3200,7 +3362,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "p50, p95, p99, tepe bellek ve düşüm",
       "status": "planned",
-      "order": 126,
+      "order": 131,
       "unlocks": [
         "HYD-A12"
       ],
@@ -3224,7 +3386,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Senaryo ve sensör kapsamı",
       "status": "planned",
-      "order": 127,
+      "order": 132,
       "unlocks": [
         "HYD-A04",
         "HYD-A05"
@@ -3250,7 +3412,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Parametre aralıkları ve klasik referans",
       "status": "planned",
-      "order": 128,
+      "order": 133,
       "unlocks": [
         "HYD-A07",
         "HYD-A08"
@@ -3276,7 +3438,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Politika kartı ve ihlal tablosu",
       "status": "planned",
-      "order": 129,
+      "order": 134,
       "unlocks": [
         "HYD-A12"
       ],
@@ -3299,7 +3461,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "C04 model kartı ve ret veya seçim kararı",
       "status": "planned",
-      "order": 130,
+      "order": 135,
       "unlocks": [
         "HYD-A12"
       ],
@@ -3323,7 +3485,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Sınıf matrisi ve iz kimliği değişimleri",
       "status": "planned",
-      "order": 131,
+      "order": 136,
       "unlocks": [
         "HYD-A12"
       ],
@@ -3346,9 +3508,10 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Ufuk başına sapma ve süre",
       "status": "planned",
-      "order": 132,
+      "order": 137,
       "unlocks": [
-        "HYD-A12"
+        "HYD-A12",
+        "HYD-ADT-05"
       ],
       "verification": "T0 + T1 + T4",
       "origin": "V2"
@@ -3369,9 +3532,10 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Hafıza sıfırlama ve maliyet raporu",
       "status": "planned",
-      "order": 133,
+      "order": 138,
       "unlocks": [
-        "HYD-A12"
+        "HYD-A12",
+        "HYD-ADT-05"
       ],
       "verification": "T0 + T1 + T4",
       "origin": "V2"
@@ -3398,9 +3562,10 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Uzman katkısı çıkarma deneyi",
       "status": "planned",
-      "order": 134,
+      "order": 139,
       "unlocks": [
-        "HYD-A13"
+        "HYD-A13",
+        "HYD-ADT-05"
       ],
       "verification": "T0 + T1 + T4",
       "origin": "V2"
@@ -3422,12 +3587,69 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Tekrarlanabilir operatör yolculuğu",
       "status": "planned",
-      "order": 135,
+      "order": 140,
       "unlocks": [
+        "HYD-ADT-06",
         "HYD-A14"
       ],
       "verification": "T0 + T1 + T4",
       "origin": "V2"
+    },
+    {
+      "id": "HYD-ADT-05",
+      "release": "R5",
+      "title": "Hybrid AI-Physics Prediction",
+      "owner": "Active Digital Twin",
+      "modules": "AI, Simulation, Runtime, Data; C01–C10",
+      "priority": "P0",
+      "requires": [
+        "HYD-ADT-04",
+        "HYD-F11-02",
+        "HYD-F11-03",
+        "HYD-A07",
+        "HYD-A08",
+        "HYD-A12"
+      ],
+      "purpose": "Hybrid AI-Physics Prediction — mevcut bileşenleri Active Digital Twin ürün kabulüne bağla.",
+      "implementation": "C03 belirsizlik, C04 JEPA/iz, C05 PINN parametre adayları, C06 Neural ODE/LNN/CfC sınırlı artıklarını mevcut sözleşmelerle bağla; model/profil özeti, zaman, kapsam, belirsizlik, maliyet. Her modelin her ailede etkin olması gerekmez. OOD, fizik sınırı, işçi kaybı, gecikme veya kapsam dışı durumda nominal fallback. Held-out kıyas, Shadow, sınırlı SIL A/B; onaysız online ağırlık veya profil mutasyonu yok.",
+      "acceptance": "Saklı veri nominal/hibrit kıyası, kararlılık, güven kapsamı, budget ve sürüm rollback; kanıtsız aday etkin olmaz. AI kapalıyken nominal ikiz çalışır; doğrudan aktüatör yetkisi yok.",
+      "tests": "C01–C10, OOD, işçi çökmesi, yanlış model hash, fizik sınırı, A/B; manifest, ret/rollback matrisi.",
+      "evidence": "Görev kimliği, sabit sürümler, yürütülen test çıkışları, bağımsız hakem/negatif örnek ve ölçüm raporu; ilgili üretim yolu ve commit/CI.",
+      "status": "planned",
+      "order": 141,
+      "unlocks": [
+        "HYD-ADT-06"
+      ],
+      "verification": "T0 + T1 + T2 + T3 + T4",
+      "origin": "V2.1"
+    },
+    {
+      "id": "HYD-ADT-06",
+      "release": "R5",
+      "title": "Predictive Decision Integration",
+      "owner": "Active Digital Twin",
+      "modules": "Core, Runtime, AI, Contracts, Data",
+      "priority": "P0",
+      "requires": [
+        "HYD-ADT-05",
+        "HYD-F11-04",
+        "HYD-P05",
+        "HYD-A13"
+      ],
+      "purpose": "Predictive Decision Integration — mevcut bileşenleri Active Digital Twin ürün kabulüne bağla.",
+      "implementation": "Mevcut görev revizyonu, yetenek, dünya, enerji, gözlem yaşı ve emniyetle aday korelasyonu. Yalnız süreli üst seviye hareket hedefi önerisi; normal Runtime tek karar zinciri ve HydroLink/HydRust yerel veto korunur. OFF/Shadow sıfır etki, Integrated SIL Predictive, onaylı öneri ayrılır; fiziksel kapsam/izin yoksa etki yok. Bayat/çelişkili aday veya model kaybında referans ya da profile uygun güvenli görev politikası. İlk farklı tahmin ve karar kanıtı.",
+      "acceptance": "Shadow referansla aynı; yalnız geçerli tahmin değişiminde SIL nedensel karar farkı; yanlış/bayat/çelişkili aday etkisiz. Veto, tek yazıcı, fallback ve replay-no-output korunur. Fiziksel X kabulü ayrı.",
+      "tests": "Üretim Runtime+HydroLink+HydRust Host, nominal A/B, görev revizyonu, no-truth, yetki, veto, model kaybı; karar audit izi.",
+      "evidence": "Görev kimliği, sabit sürümler, yürütülen test çıkışları, bağımsız hakem/negatif örnek ve ölçüm raporu; ilgili üretim yolu ve commit/CI.",
+      "status": "planned",
+      "order": 142,
+      "unlocks": [
+        "HYD-A14",
+        "HYD-F15-01",
+        "HYD-ADT-08"
+      ],
+      "verification": "T0 + T1 + T2 + T3 + T4",
+      "origin": "V2.1"
     },
     {
       "id": "HYD-A14",
@@ -3438,7 +3660,9 @@
       "priority": "P1",
       "requires": [
         "HYD-A13",
-        "HYD-S04"
+        "HYD-S04",
+        "HYD-ADT-06",
+        "HYD-ADT-07"
       ],
       "purpose": "C10 yazılım kabulü · Bilişsel otonomi ve AI Lab",
       "implementation": "Gölge ve onaylı öneri modlarını ayır. Kapsam kaybında geri çekilme, açıklama, sürüm kilidi ve yayın kararını test et.",
@@ -3446,9 +3670,10 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Uzman yayın manifesti ve açık HIL listesi",
       "status": "planned",
-      "order": 136,
+      "order": 143,
       "unlocks": [
-        "HYD-T05"
+        "HYD-T05",
+        "HYD-ADT-08"
       ],
       "verification": "T0 + T1 + T4",
       "origin": "V2"
@@ -3471,7 +3696,7 @@
       "tests": "`dotnet test tests/Hydronom.Fleet.Tests -c Release`, `Hydronom.GroundStation.SmokeTest`.",
       "evidence": "Çoklu araç kaydı ve heterojen görev tahsisi canlı entegrasyon testleri yeşil.",
       "status": "planned",
-      "order": 137,
+      "order": 144,
       "unlocks": [
         "HYD-F12-02",
         "HYD-T01"
@@ -3496,7 +3721,7 @@
       "tests": "`dotnet test tests/Hydronom.Fleet.Tests -c Release`.",
       "evidence": "Kesişen rota çarpışmadan kaçınma ve lider-takipçi kabul testleri yeşil.",
       "status": "planned",
-      "order": 138,
+      "order": 145,
       "unlocks": [
         "HYD-F12-03",
         "HYD-T02"
@@ -3521,7 +3746,7 @@
       "tests": "`dotnet test tests/Hydronom.Fleet.Tests -c Release`.",
       "evidence": "Ağ bölünmesi ve kurtarma testleri yeşil.",
       "status": "planned",
-      "order": 139,
+      "order": 146,
       "unlocks": [
         "HYD-T03",
         "HYD-F15-01"
@@ -3547,7 +3772,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Tahsis geçmişi",
       "status": "planned",
-      "order": 140,
+      "order": 147,
       "unlocks": [
         "HYD-T02"
       ],
@@ -3571,7 +3796,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Birleşme ve ayrılma örnekleri",
       "status": "planned",
-      "order": 141,
+      "order": 148,
       "unlocks": [
         "HYD-T03"
       ],
@@ -3595,7 +3820,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Hata zaman çizelgesi",
       "status": "planned",
-      "order": 142,
+      "order": 149,
       "unlocks": [
         "HYD-T04"
       ],
@@ -3623,7 +3848,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Beş araçlı SIL kaydı",
       "status": "planned",
-      "order": 143,
+      "order": 150,
       "unlocks": [
         "HYD-T05"
       ],
@@ -3647,7 +3872,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Çok ajanlı araştırma kararı",
       "status": "planned",
-      "order": 144,
+      "order": 151,
       "unlocks": [
         "HYD-F15-01",
         "HYD-Q05"
@@ -3673,7 +3898,7 @@
       "tests": "`dotnet test tests/Hydronom.Sdk.Tests -c Release`.",
       "evidence": "SDK şema, eklenti yükleme ve sürüm reddi testleri yeşil.",
       "status": "planned",
-      "order": 145,
+      "order": 152,
       "unlocks": [
         "HYD-F14-02"
       ],
@@ -3698,7 +3923,7 @@
       "tests": "`dotnet test tests/Hydronom.Sdk.Tests -c Release`.",
       "evidence": "CLI entegrasyon testleri yeşil.",
       "status": "planned",
-      "order": 146,
+      "order": 153,
       "unlocks": [
         "HYD-F14-03"
       ],
@@ -3723,7 +3948,7 @@
       "tests": "`dotnet pack -c Release`, örnek proje derleme ve testleri.",
       "evidence": "Paketleme ve örnek doğrulamaları yeşil.",
       "status": "planned",
-      "order": 147,
+      "order": 154,
       "unlocks": [
         "HYD-Q01",
         "HYD-F15-03"
@@ -3748,7 +3973,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Saklama politikası ve örnek arşiv",
       "status": "planned",
-      "order": 148,
+      "order": 155,
       "unlocks": [
         "HYD-Q03"
       ],
@@ -3772,7 +3997,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Bağımsız geliştirici günlüğü",
       "status": "planned",
-      "order": 149,
+      "order": 156,
       "unlocks": [
         "HYD-Q04"
       ],
@@ -3797,7 +4022,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Kurulum matrisi",
       "status": "planned",
-      "order": 150,
+      "order": 157,
       "unlocks": [
         "HYD-Q04"
       ],
@@ -3821,7 +4046,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "SBOM ve sürüm manifesti",
       "status": "planned",
-      "order": 151,
+      "order": 158,
       "unlocks": [
         "HYD-F15-01",
         "HYD-Q05"
@@ -3843,7 +4068,9 @@
         "HYD-F12-03",
         "HYD-T05",
         "HYD-Q04",
-        "HYD-Z04"
+        "HYD-Z04",
+        "HYD-ADT-06",
+        "HYD-ADT-07"
       ],
       "purpose": "100.000+ deterministik simülasyon tick'i ve çok dakikalık canlı akış altında bellek sızıntısı, kuyruk taşması, tick overrun oranı ve 3D render kare süresi p50/p95/p99 ölçümlerini doğrulamak.",
       "implementation": "Otomatik soak koşusu, GC/allocated-bytes bütçesi, kuyruk drop=0 (normal yükte) ve overload'da sınırlı drop doğrulaması, p95/p99 gecikme raporu.",
@@ -3851,7 +4078,7 @@
       "tests": "`dotnet test tests/Hydronom.Performance.Tests -c Release`.",
       "evidence": "Ölçümlü performans ve soak raporu arşivlenmiş.",
       "status": "planned",
-      "order": 152,
+      "order": 159,
       "unlocks": [
         "HYD-F15-02"
       ],
@@ -3874,9 +4101,10 @@
       "tests": "`dotnet test tests/Hydronom.Autonomy.AcceptanceTests -c Release`.",
       "evidence": "Bileşik arıza kampanyası 100% yeşil.",
       "status": "planned",
-      "order": 153,
+      "order": 160,
       "unlocks": [
         "HYD-Q05",
+        "HYD-ADT-08",
         "HYD-F15-03"
       ],
       "verification": "T0 + T4 + T5",
@@ -3901,12 +4129,41 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Kabul tutanağı ve bilinen kısıtlar",
       "status": "planned",
-      "order": 154,
+      "order": 161,
       "unlocks": [
+        "HYD-ADT-08",
         "HYD-F15-03"
       ],
       "verification": "T0 + T4 + T5",
       "origin": "V2"
+    },
+    {
+      "id": "HYD-ADT-08",
+      "release": "R7",
+      "title": "Closed-Loop Digital Twin Acceptance",
+      "owner": "Active Digital Twin",
+      "modules": "Autonomy.AcceptanceTests, Architecture, Runtime, Simulation, Data, Security, Studio/Web, CI",
+      "priority": "P0",
+      "requires": [
+        "HYD-ADT-06",
+        "HYD-ADT-07",
+        "HYD-A14",
+        "HYD-F15-02",
+        "HYD-Q05"
+      ],
+      "purpose": "Closed-Loop Digital Twin Acceptance — mevcut bileşenleri Active Digital Twin ürün kabulüne bağla.",
+      "implementation": "Beş ailede gerçek üretim Runtime/Gateway/HydroLink/HydRust Host, uygun fizik ve OFF/Shadow/Predictive SIL kıyası; temiz, bozucu, arıza, yanlış tahmin, gecikme, model/işçi kaybı. Bağımsız hakem, deterministik replay ve ilk sapma. Deney öncesi aile/profil/işlemci bütçesi ve model/binary özeti; p50/p95/p99, en kötü gecikme, kaçan deadline, tepe bellek, enerji, başarı, belirsizlik. R2/R3 regresyonları ve Studio/Web/AI audit. X04/X05 ayrı izinli HIL/saha; gerçek ölçüm, emniyet, yetki ve süre bütçesi olmadan fiziksel etki açık. Yazılım hiçbir X kartına bağımlı olmaz.",
+      "acceptance": "Beş ailede zorunlu SIL deneyleri; Shadow sıfır etki, predictive nedensellik, fallback, no-truth, tek yazıcı, deadline reddi, replay-no-output. Tüm eşikler/başarısız işler görünür; eski testler yeşil. HIL saha sadece ölçülen sürüm ve koşula ait.",
+      "tests": "Full Release -warnaserror, xUnit/smoke, Rust, Windows/Ubuntu/Web CI, beş aile + soak + hata; UI eşleme. HIL/Field X04/X05 ayrı. Sürüm matrisi, CI ve açık fiziksel rapor.",
+      "evidence": "Görev kimliği, sabit sürümler, yürütülen test çıkışları, bağımsız hakem/negatif örnek ve ölçüm raporu; ilgili üretim yolu ve commit/CI.",
+      "status": "planned",
+      "order": 162,
+      "unlocks": [
+        "HYD-F15-03",
+        "HYD-X04"
+      ],
+      "verification": "T0 + T1 + T2 + T3 + T4 + T5",
+      "origin": "V2.1"
     },
     {
       "id": "HYD-F15-03",
@@ -3918,15 +4175,16 @@
       "requires": [
         "HYD-F15-02",
         "HYD-F14-03",
-        "HYD-Q05"
+        "HYD-Q05",
+        "HYD-ADT-08"
       ],
       "purpose": "Tüm yazılım kabul kapılarının (`HYDRONOM_ACCEPTANCE_MATRIX.md`) kanıtlı CI çıktılarını toplamak, `dotnet`/`cargo`/`npm` bağımlılık güvenlik denetimini çalıştırmak ve fiziksel araç / HIL kabulünün ayrı olduğunu açıkça beyan eden yazılım sürüm paketini yayınlamak.",
       "implementation": "Tam CI koşusu, bağımlılık denetimi (`dotnet list package --vulnerable`, `cargo audit`, `npm audit`), imzalı yazılım sürüm notu ve açık fiziksel sınır beyanı.",
-      "acceptance": "Kritik/yüksek bilinen bağımlılık açığı 0, tüm yazılım kabul kapıları kanıtlı CI koşu bağlantılarıyla yeşil, fiziksel hazır olma iddiası yok. 155 yazılım kartı için kapsam ve kanıt denetimi yapılır. HIL ayrıca raporlanır.",
+      "acceptance": "Kritik/yüksek bilinen bağımlılık açığı 0, tüm yazılım kabul kapıları kanıtlı CI koşu bağlantılarıyla yeşil, fiziksel hazır olma iddiası yok. 163 yazılım kartı için kapsam ve kanıt denetimi yapılır. HIL ayrıca raporlanır.",
       "tests": "Tam CI matrisi (Windows + Linux .NET, Rust, Web, Acceptance, Performance).",
       "evidence": "Yazılım sürüm paketi ve kabul arşivi tamamlanmış.",
       "status": "planned",
-      "order": 155,
+      "order": 163,
       "unlocks": [
         "HYD-X05"
       ],
@@ -3951,7 +4209,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Hedef uyumluluk formu",
       "status": "external_pending",
-      "order": 156,
+      "order": 164,
       "unlocks": [
         "HYD-X02"
       ],
@@ -3974,7 +4232,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Kalibrasyon ve gecikme dağılımı",
       "status": "external_pending",
-      "order": 157,
+      "order": 165,
       "unlocks": [
         "HYD-X03"
       ],
@@ -3998,7 +4256,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Sorumlu inceleme ve karar kaydı",
       "status": "external_pending",
-      "order": 158,
+      "order": 166,
       "unlocks": [
         "HYD-X04"
       ],
@@ -4013,7 +4271,8 @@
       "modules": "HydRust hedef adaptörü, bağımsız test sorumlusu",
       "priority": "P0",
       "requires": [
-        "HYD-X03"
+        "HYD-X03",
+        "HYD-ADT-08"
       ],
       "purpose": "Kontrollü HIL · Hedef donanımda ayrı kabul",
       "implementation": "Onaylı sınırlar içinde simüle yük ve izole düzenekle sürücü eşlemesi, gerçek geri okuma ve arıza tepkisini ölç. Deneme sürümünü sabitle.",
@@ -4021,7 +4280,7 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Cihaz başına HIL raporu",
       "status": "external_pending",
-      "order": 159,
+      "order": 167,
       "unlocks": [
         "HYD-X05"
       ],
@@ -4045,10 +4304,28 @@
       "tests": "Uygun doğrulama paketinde yukarıdaki kabul deneyini otomatikleştir. Olumsuz karşı örneği de çalıştır.",
       "evidence": "Araç başına izin ve kısıt dosyası",
       "status": "external_pending",
-      "order": 160,
+      "order": 168,
       "unlocks": [],
       "verification": "TX",
       "origin": "V2"
     }
-  ]
+  ],
+  "checkpoint": {
+    "commit": "6f22d4c98ff847911baa2ccf66449b3468ad68d6",
+    "ciRun": 52237144405,
+    "ciStatus": "success",
+    "release": "R2",
+    "recorded": 11,
+    "verified_ci": 43,
+    "closedSoftwareTasks": 54,
+    "openSoftwareTasks": 109,
+    "externalPending": 5,
+    "provenance": "R1/R2 commit geçmişi, kullanıcı kapanış raporu ve GitHub Actions job durumları; tüm deneyler bağımsız olarak tekrar çalıştırılmadı.",
+    "localReported": {
+      "projects": 53,
+      "xUnit": 184,
+      "rust": 34,
+      "smoke": 32
+    }
+  }
 }

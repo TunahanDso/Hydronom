@@ -1,13 +1,13 @@
-# Hydronom • Ekosistem ana planı V2
+# Hydronom • Ekosistem ana planı V2.1
 
-27 Aralık 2026 · [Başlangıç kesiti](https://github.com/TunahanDso/Hydronom/tree/9f9ab0509024538491730c0a27e4d9f078dcccab) · 21 bölüm, 8 harita, 160 görev.
+28 Aralık 2026 · 168 görev, 384 doğrudan bağımlılık, 21 bölüm. 60 eski F kimliği ve 100 V2.0 ek kart korunmuştur; 8 HYD-ADT kartı eklenmiştir.
 
-- [Ana belge ve Gemini talimatları](HYDRONOM_MASTER_V2.md) tüm planı tek başına içerir. 18. bölüm ilk oturumu, 20. bölüm tüm görevleri kapsar.
-- [Makine tarafından okunabilir görev listesi](HYDRONOM_TASKS_V2.json) 339 doğrudan bağımlılığı, kabul koşullarını ve kanıtları içerir.
-- [Çevrimdışı rehber](HYDRONOM_MASTER_V2.html) dosyasını indirip tarayıcıda açın. Şemalar ve görev araması internet bağlantısı gerektirmez.
+- [Ana belge ve Gemini talimatları](HYDRONOM_MASTER_V2.md) — 09. bölüm Active Digital Twin, 18. bölüm güncel R3 promptu, 20. bölüm tüm kartlar.
+- [Makine tarafından okunabilir görev listesi](HYDRONOM_TASKS_V2.json) — 168 görev, topolojik sıra ve çift yönlü bağımlılık.
+- [Çevrimdışı rehber](HYDRONOM_MASTER_V2.html) — yeni kartlar ve arama dahil.
 
-İlk öneri **HYD-B01** ile güncel çalışma dalında yetki ve yürütücü sınırını kanıtlamak. 60 eski kimlik korunur. 100 ek kart V2 kapsamını tanımlar. 11 tarihsel kayıt yeni özelliklerin uygulandığı anlamına gelmez.
+## Başlangıç ve devam
 
-Hydronom üst düzey otonomiyi üstlenir. HydroLink iletişimi tanımlar. HydRust yerel yürütme ve cihaz erişiminin sahibidir. Studio .NET/Avalonia olarak kalır, Rust wgpu sahne ve videoyu üretir. Web Ops bağımsız çalışır.
+[İlk V2 kesiti](https://github.com/TunahanDso/Hydronom/tree/9f9ab0509024538491730c0a27e4d9f078dcccab). [R2 kabul commit'i](https://github.com/TunahanDso/Hydronom/commit/6f22d4c98ff847911baa2ccf66449b3468ad68d6), [CI 52237144405](https://github.com/TunahanDso/Hydronom/actions/runs/52237144405): Windows, Ubuntu, Web success. 54 kayıtlı kapalı yazılım görevi (11 tarihsel + 43 R1/R2 CI kabul kaydı), 109 açık yazılım ve 5 dış kabul. Yerel rapor 53 proje/184 xUnit/34 Rust/32 smoke; tüm deneyler bağımsız tekrar edilmedi.
 
-**Yazılım kabulü** 155 kartla F15-03’te sona erer. **Hedef ve saha kanıtı** X01–05 içinde ayrıca değerlendirilir. [Önceki plan](../HYDRONOM_MASTER_ROADMAP.md), [F listesi](../HYDRONOM_ENGINEERING_BACKLOG.md) ve [bilişsel kapılar](../COGNITION.md) korunur.
+**Sıradaki HYD-F13-03.** Git durumunu ve uzak dalı doğrula; R2'yi yeniden yazma. Yeni ADT görevleri R3/R4/R5/R7'ye bağlı, ADT-08 F15-03 sürüm kapısına bağlı zorunlu yazılım öncülüdür. Hydronom üst seviye otonomi, HydroLink ortak sözleşme, HydRust gerçek zamanlı yerel kontrol ve fiziksel cihaz I/O sahibi; Studio .NET/Avalonia, Rust wgpu görselleştirme. Shadow sıfır etki; fiziksel kabul X01–05 ile ayrı. Yeni ADT kartları planlanmıştır; uygulanmış oldukları iddia edilmez.

@@ -1,8 +1,8 @@
 # HYDRONOM • Ekosistem ana planı
 
-**V2.0 · 27 Aralık 2026 · Tunahan Delisalihoğlu için mühendislik ve ürün planı**
+**V2.1 · 28 Aralık 2026 · Tunahan Delisalihoğlu için mühendislik ve ürün planı**
 
-**160 görev • 7 yazılım teslimi • 5 araç ailesi • 5 ayrı donanım kabul adımı**
+**168 görev • 7 yazılım teslimi • 5 araç ailesi • 5 ayrı donanım kabul adımı**
 
 Bir mühendisin Mavera’yı Studio’da tanımlayıp kendi geometrisini yüklediğini düşün. Kütleyi ve sensör montajlarını doğruluyor, akıntılı bir parkur kuruyor, görüşü azaltıyor ve görevi başlatıyor. Mavera ilk iki kapıyı geçiyor. Üçüncüde konum belirsizliği artınca görevi askıya alıyor. Mühendis zaman çizelgesinden kararı açıyor, hangi ölçümün eskidiğini görüyor, anten yerleşimi ve kestirici sürümü farklı iki deneyi aynı koşullarda karşılaştırıyor. Web Ops’taki diğer operatör de aynı olay numarasını görüyor. Sonuç raporuna ham ölçüm, karar gerekçesi, hareket izi ve 3B video birlikte giriyor. Bu deney yeni bir bilgisayarda tekrar edilebiliyor.
 
@@ -10,7 +10,7 @@ Bir mühendisin Mavera’yı Studio’da tanımlayıp kendi geometrisini yükled
 
 ## 01 • Okuma ve yürütme sözleşmesi
 
-Bu dosya tek başına Gemini’ye verilebilir. İlk okumada 01–05 ile 16–18’i oku. Sonra ilgili teknik bölüm ve görev kartına git. Başlangıç için `HYD-B01` ara. Her yeni oturumda bütün depoyu tekrar özetlemekten kaçın. Bir görev kartı birden çok küçük commit gerektirebilir. Kimliği sabit tut.
+Bu dosya tek başına Gemini’ye verilebilir. İlk okumada 01–05 ile 16–18’i oku. Sonra ilgili teknik bölüm ve görev kartına git. Güncel devam için `HYD-F13-03` ara; B01 tarihsel başlangıçtır. Her yeni oturumda bütün depoyu tekrar özetlemekten kaçın. Bir görev kartı birden çok küçük commit gerektirebilir. Kimliği sabit tut.
 
 |Soru|Başvurulacak bölüm|
 |---|---|
@@ -46,9 +46,11 @@ Referans [TunahanDso/Hydronom 9f9ab050](https://github.com/TunahanDso/Hydronom/t
 |`archive/development/0043…` ve `COGNITION.md`|C01 için sınırlı gölge deney kaydı var.|C02–C10 için ayrı veri, model, hesaplama ve kabul.|
 |Eski F05-04 ve F06-03 metinleri|Demirağ kara aracı olarak anılmış.|Bu planda UGV ARAZİ, VTOL Demirağ. Eski dosya ve kimlikleri otomatik yeniden adlandırma.|
 
-**Sayım.** 60 korunan kimlik + 100 ek kart = 160. Bunların 155’i yazılım, 5’i dış kabul. 11 tarihsel kayıt, 144 planlanan yazılım işi ve 5 dış kabul bulunuyor. İşlerin büyüklükleri farklı olduğundan görev oranı ürün olgunluğu yüzdesine çevrilmez. Bu 100 yeni kartın bir kısmı ürün tasarım önerisidir. Hepsi mevcut bir kod kusuru iddiası taşımaz.
+**Sayım.** 60 korunan kimlik + 100 V2.0 kartı + 8 Active Digital Twin kartı = 168. Bunların 163’ü yazılım, 5’i dış kabul. 11 tarihsel kayıt ve 43 R1/R2 CI kabul kaydı (toplam 54); 109 açık yazılım görevi ve 5 dış kabul. İşlerin büyüklükleri farklı olduğundan görev oranı ürün olgunluğu yüzdesine çevrilmez. V2.0 ve V2.1 ek kartlarının bir kısmı ürün tasarım önerisidir. Hepsi mevcut bir kod kusuru iddiası taşımaz.
 
 **İlk oturum.** `git status --short --branch`, `git rev-parse HEAD`, `git branch -vv` ve `git diff --stat` ile çalışma alanını kaydet. İzlenmeyenlerin adlarını incele. `git fetch origin` sonrası uzak dal ile ortak ata ve iki tarafın farkını belirle. Yerel dal `development` olabilir. Uzak dalı adıyla doğrula. Geliştiricinin işini silme, otomatik stash veya rebase yapma. Yeni özelliği eski diff’le karıştırma. Başlangıç testinin bozuk olması halinde mevcut hatayı yeni hatadan ayır.
+
+V2.1 · R2 kapanış kaydı: [6f22d4c9](https://github.com/TunahanDso/Hydronom/commit/6f22d4c98ff847911baa2ccf66449b3468ad68d6), [CI 52237144405](https://github.com/TunahanDso/Hydronom/actions/runs/52237144405) (Windows, Ubuntu, Web başarılı). Kullanıcının kabul raporu 53 proje, 184 xUnit, 34 Rust, 32 smoke bildirir; tümü bağımsız yeniden çalıştırılmadı. R1/R2: 54 kayıtlı kapalı kart; R3 başlangıcı HYD-F13-03. Yazılım kabulü saha kabulü değildir.
 
 ## 03 • Ekosistemin hedef haritası
 
@@ -143,11 +145,11 @@ V2’de R harfi yeni teslim kümelerini ifade eder. Eski plandaki dört R kilome
 |---|---:|---|---|
 |R1 · Sınırlar|18|Kaynağı, yetkiyi, görev revizyonunu ve tek uygulayıcıyı gösteren denetim|Eski hedef, belirsiz kaynak, gizli sürücü veya açıklanmayan profil|
 |R2 · İlk tam çevrim|36|Gateway’den başlayan, kestirimle seyreden, Rust Host’tan dönen, kaydedilen yüzey görevi|Truth sızıntısı, atlanmış görev zinciri veya sekiz deneyden birinin eksikliği|
-|R3 · Beş araç|34|Aynı görev API’si, ayrışan yetenekler, çevre modelleri ve arıza deneyleri|Bir ailede sahte dinamik, çözümsüz görev veya eksik kalibrasyon sınırı|
-|R4 · Kullanıcı ürünü|29|Studio tasarım ve Ops, bağımsız Web Ops, 3B, video, rapor|İstemcilerde farklı yetki, eski veriyle canlı görünüm veya GPU bağımlı otonomi|
-|R5 · AI|19|Model defteri, laboratuvar, gölge karşılaştırması ve gerekçeli aktivasyon|Test verisi sızıntısı, doğrulanmamış model, ölçülmemiş maliyet veya doğrudan yetki|
+|R3 · Beş araç|38|Aynı görev API’si, ayrışan yetenekler, çevre modelleri ve arıza deneyleri|Bir ailede sahte dinamik, çözümsüz görev veya eksik kalibrasyon sınırı|
+|R4 · Kullanıcı ürünü|30|Studio tasarım ve Ops, bağımsız Web Ops, 3B, video, rapor|İstemcilerde farklı yetki, eski veriyle canlı görünüm veya GPU bağımlı otonomi|
+|R5 · AI|21|Model defteri, laboratuvar, gölge karşılaştırması ve gerekçeli aktivasyon|Test verisi sızıntısı, doğrulanmamış model, ölçülmemiş maliyet veya doğrudan yetki|
 |R6 · Filo|8|Heterojen araçların koordinasyonu, ayrışma ve yeniden birleşme|Çift sahiplik veya kopmada merkezi sunucuya bağımlı yerel güvenlik|
-|R7 · Dağıtılabilir ürün|11|Temiz kurulum, yeni profil, SDK, çevrimdışı çalışma, uzun koşu ve geri alma|Sürüm kanıtı, bağımsız kullanıcı provası veya destek sınırı eksik|
+|R7 · Dağıtılabilir ürün|12|Temiz kurulum, yeni profil, SDK, çevrimdışı çalışma, uzun koşu ve geri alma|Sürüm kanıtı, bağımsız kullanıcı provası veya destek sınırı eksik|
 |HIL · Dış kabul|5|Hedef ve araç bazlı ölçüm raporları|Gerçek ölçüm, izin, bağımsız değerlendirme veya uygun düzenek eksik|
 
 ```mermaid
@@ -349,6 +351,25 @@ Bir başarısızlıkta kayıt önce veri kaynağına, sonra seçilen durum sür�
 ## 09 • Fizik, algılama ve dijital ikiz doğruluğu
 
 **Modelin iddiasını sınırla.** Her model için koordinat kökeni, denklemlerin geçerli olduğu hız ve çevre aralığı, bilinmeyen parametreler, veri kökeni ve geçerlilik tarihi saklanır. Geometrik CAD dosyasından malzeme, kütle dağılımı veya sürüklenme otomatik doğru kabul edilmez. Ölçülmemiş parametreleri varsayım olarak işaretle.
+
+### Active Digital Twin · V2.1
+
+Active Digital Twin, Hydronom üzerinde canlı kestirimi nominal fizik ve gözlemlerle senkronize edip ileriye dönük sanal adaylar üretir; C01–C10 modelleri yalnız doğrulanmış, sürümlü ve bütçeli uzantılar olarak bağlanır. Sanal ikizin tahminleri gözlem değildir; izole rollout cihaz veya komut yetkisi edinmez. Gölge kipinde karar etkisi sıfır; Predictive SIL nedensel etkiyi ölçer; yetkili fiziksel öneri yalnız ayrı X kabulünden sonra. Klasik referans fallback'i ve tek yazıcı/yerel veto korunur. Canlı ağırlık veya kalıcı profil mutasyonu onaysız yapılamaz. Çevrim içi durum/çevre kestirimi ile offline model kalibrasyonu ayrıdır. Beş aile için ayrı model geçerliliği ve süre/hafıza bütçesi ölçülür; UI ve GPU kaybı kritik döngüyü engellemez.
+
+```mermaid
+flowchart LR
+ O["Ölçüm + HydRust geri bildirim"] --> E["Kabul edilmiş Estimate"]
+ E --> T["Active Twin · senkron"]
+ T --> P["İzole nominal/AI rollout"]
+ P --> D["Runtime karar ve güvenlik"]
+ D --> L["HydroLink"]
+ L --> H["HydRust yerel veto"]
+ H --> O
+ P --> A["Arşiv + Studio/Web Ops"]
+ E --> D
+```
+
+8 görev: R3 ADT-01–04, R4 ADT-07, R5 ADT-05–06, R7 ADT-08. ADT-08, F15-03 yazılım sürüm kabulünün ve X04/HIL provası için yazılım öncülüdür. Fiziksel X04/X05 kabulü ADT-08'in öncülü değildir. ADT-07 R4 nominal görünümü teslim eder; AI öneri/ret görünümü R5 entegrasyonundan sonra ADT-08'de doğrulanır.
 
 ### Model geliştirme sırası
 
@@ -694,7 +715,17 @@ Projeyi geliştirmemiş bir ekip üyesi temiz makinede belgelerle çalışır. G
 
 ## 18 • Gemini için kopyalanabilir çalışma talimatları
 
-### Ana talimat · ilk oturum
+### Güncel devam talimatı · R3
+
+```text
+V2.1 ana yol haritası ve HYDRONOM_TASKS_V2.json artık bağlayıcı uygulama planıdır. R1/R2 kabulü 6f22d4c98ff847911baa2ccf66449b3468ad68d6, GitHub Actions 52237144405 (Windows/Ubuntu/Web success) ile kayıtlıdır. R2'yi baştan yapma; yeni HEAD'i ve yerel çalışmayı koru.
+git status --short --branch, git fetch origin ve dal farkını kontrol et; çalışma ağacı temiz ve fast-forward ise git merge --ff-only origin/development/f01-f02-core. Ayrışma/yerel değişiklikte silme, reset/rebase/force push yapma; farkı bildir.
+HYD-F13-03 ile R3'e başla. JSON'daki requires/order ve en erken açık fazı izle. F06-03 kara/hava dinamikleri, P01–P08, beş aile (Mavera/Derun/ARAZİ/Demirağ/Yelkin) için gerçek üretim zincirini doğrula. Yeni HYD-ADT-01..08 görevleri R3/R4/R5/R7 sırasına gömülüdür; bağımlılıkları karşılanmadan ileri AI veya UI işine atlama.
+Active Digital Twin mevcut fizik, kestirim, Data, C01–C10 ve Studio'yu yeniden kullanır. Canlı ikiz gerçek ölçüm/estimate ile senkronize, rollout izole, tahmin geçerli kapsam ve süreli; Shadow sıfır karar etkisi. Predictive SIL'de nedensel karar farkını ispatla. AI doğrudan motor, cihaz, PWM veya MCU yetkisi alamaz; HydroLink ve bağımsız HydRust veto tek yürütme sınırıdır. No-truth, no-second-writer, no-output replay, nominal fallback, deadline sonrası ret ve onaysız online model mutasyonu yasağı korunur. Fiziksel HIL/saha kabulü X01–05 kapsamında ayrıdır.
+Her kartta üretim hattını ve negatif testi doğrula. Testi gevşetme; hedefli test, ilgili regresyon, her faz kapısında tam Release -warnaserror, dotnet test, 32 smoke, Rust ve Windows/Ubuntu/Web CI. İlgisiz depo taraması veya her küçük düzeltmede bütün paketi tekrarlama. Mantıksal commit ve sadece development/f01-f02-core fast-forward push; SHA/CI eşle. Sonraki hazır karta gereksiz onay beklemeden geç; mimari çelişki, çalışma çatışması, gerçek donanım yetkisi ya da başarısız kapıda dur. Her teslimde kısa ID, test, commit, CI, açık risk ve sonraki kart özeti ver.
+```
+
+### Ana talimat · ilk oturum (tarihsel)
 
 ```text
 Bu dosyayı Hydronom ekosisteminin V2 uygulama planı olarak kullan.
@@ -789,15 +820,15 @@ Aşağıdaki sıra bağımlılıkları sağlayan olası bir yürütmedir. Önced
 
 `HYDRONOM_TASKS_V2.json` aynı kartları içerir. `requires` zorunlu doğrudan öncüllerdir. `unlocks` doğrudan ardıllardır. `order` döngüsüz örnek sıradır. `owner` teknik sorumluluk alanıdır. `status` bu yayın anındaki kesittir. Güncel iş defterini commit, test ve delille ilerlet. Kayıtlı kartın kapsamı genişliyorsa yeni kanıt iste. Bu plana sonradan gelen bir kartın öncül ve ardıl listelerini birlikte güncelle ve döngü kontrolünü yinele.
 
-|Teslim|Toplam|Tarihsel kayıt|Açık ve dış|Son doğrulanacak kartlar|
+|Teslim|Toplam|Kapalı kayıt|Açık ve dış|Son doğrulanacak kartlar|
 |---|---:|---:|---:|---|
-|R1|18|11|7|`HYD-B05`|
-|R2|36|0|36|`HYD-S06`|
-|R3|34|0|34|`HYD-M04`, `HYD-D04`, `HYD-G04`, `HYD-V04`, `HYD-Y04`|
-|R4|29|0|29|`HYD-O04`, `HYD-U05`, `HYD-Z04`, `HYD-O05`|
-|R5|19|0|19|`HYD-A14`|
+|R1|18|18|0|`HYD-B05`|
+|R2|36|36|0|`HYD-S06`|
+|R3|38|0|38|`HYD-ADT-04` ve beş aile|
+|R4|30|0|30|`HYD-ADT-07`, `HYD-O04`, `HYD-U05`, `HYD-Z04`, `HYD-O05`|
+|R5|21|0|21|`HYD-A14` (`HYD-ADT-05/06`)|
 |R6|8|0|8|`HYD-T05`|
-|R7|11|0|11|`HYD-F15-03`|
+|R7|12|0|12|`HYD-ADT-08`, `HYD-F15-03`|
 |HIL|5|0|5|`HYD-X05`|
 
 ### Sıra nasıl güncellenir?
@@ -815,9 +846,9 @@ Her kartın kabulü 16. bölümdeki kanıt şablonunu gerektirir. İlk 60 kimlik
 
 #### HYD-F01-01 · Korunan Sensör Yaşam Döngüsü ve Konfigürasyon Doğrulama Değişikliklerinin Test ve Regresyon Kabulü
 
-**001 / 160 · R1 · P0 · Geçmiş kayıt · Sensör ve Runtime**
+**001 / 168 · R1 · P0 · Geçmiş kayıt · Sensör ve Runtime**
 
-- **Öncüller** — Başlangıç
+- **Öncüller** — Yok
 - **Doğrudan açar** — `HYD-F01-02`, `HYD-F01-03`, `HYD-F01-04`, `HYD-F06-04`
 - **Alan** — `src/Hydronom.Runtime/Sensors/Runtime/CSharpSensorRuntime.cs`, `SensorRuntimeOptions.cs`, `SimImu/Gps/Depth/Lidar*Options.cs`, `SimImu/Gps/Depth/Lidar*.cs`, `RuntimeTelemetryPipeline.cs`, `Program.RuntimeTelemetry.cs`, `tests/Hydronom.Runtime.SensorSmokeTest/Program.cs`, `tests/Hydronom.Runtime.TelemetryPipelineSmokeTest/Program.cs`.
 - **Amaç** — Önceki oturumda değiştirilen 12 sensör/runtime dosyasını Release (`-warnaserror`) derlemesiyle doğrulamak, atomik rollback, çalışırken `AddBackend` reddi, yinelenen `SensorId` reddi, geçersiz seçenek reddi ve `RandomSeed` determinizmi için otomatik regresyon testleri eklemek.
@@ -835,7 +866,7 @@ Her kartın kabulü 16. bölümdeki kanıt şablonunu gerektirir. İlk 60 kimlik
 
 #### HYD-F01-02 · Harici Bileşen Kanıtı ve Simülasyon Provenance Projeksiyonunun Düzeltilmesi (`Runtime → TCP → Gateway`)
 
-**002 / 160 · R1 · P0 · Geçmiş kayıt · Sensör ve Runtime**
+**002 / 168 · R1 · P0 · Geçmiş kayıt · Sensör ve Runtime**
 
 - **Öncüller** — `HYD-F01-01`
 - **Doğrudan açar** — `HYD-F01-04`, `HYD-F03-03`, `HYD-F04-03`
@@ -857,7 +888,7 @@ Her kartın kabulü 16. bölümdeki kanıt şablonunu gerektirir. İlk 60 kimlik
 
 #### HYD-F01-03 · Yapılandırma Çakışmalarının Giderilmesi ve Tekil Config Öncelik Sırası
 
-**003 / 160 · R1 · P0 · Geçmiş kayıt · Sensör ve Runtime**
+**003 / 168 · R1 · P0 · Geçmiş kayıt · Sensör ve Runtime**
 
 - **Öncüller** — `HYD-F01-01`
 - **Doğrudan açar** — `HYD-F01-04`
@@ -878,7 +909,7 @@ Her kartın kabulü 16. bölümdeki kanıt şablonunu gerektirir. İlk 60 kimlik
 
 #### HYD-F01-04 · Değişikliklerin Arşiv Raporu ile Güvenli Dalda Sabitlenmesi
 
-**004 / 160 · R1 · P0 · Geçmiş kayıt · Sensör ve Runtime**
+**004 / 168 · R1 · P0 · Geçmiş kayıt · Sensör ve Runtime**
 
 - **Öncüller** — `HYD-F01-01`, `HYD-F01-02`, `HYD-F01-03`
 - **Doğrudan açar** — `HYD-F02-01`
@@ -897,7 +928,7 @@ Her kartın kabulü 16. bölümdeki kanıt şablonunu gerektirir. İlk 60 kimlik
 
 #### HYD-F02-01 · Windows PowerShell 5.1 / PowerShell 7 / Linux Uyumlu Test ve Politika Betikleri
 
-**005 / 160 · R1 · P0 · Geçmiş kayıt · Kalite ve CI**
+**005 / 168 · R1 · P0 · Geçmiş kayıt · Kalite ve CI**
 
 - **Öncüller** — `HYD-F01-04`
 - **Doğrudan açar** — `HYD-F02-02`
@@ -917,7 +948,7 @@ Her kartın kabulü 16. bölümdeki kanıt şablonunu gerektirir. İlk 60 kimlik
 
 #### HYD-F02-02 · xUnit Test Çatısının ve Mimari Bağımlılık Regresyon Testlerinin Kurulması
 
-**006 / 160 · R1 · P0 · Geçmiş kayıt · Kalite ve CI**
+**006 / 168 · R1 · P0 · Geçmiş kayıt · Kalite ve CI**
 
 - **Öncüller** — `HYD-F02-01`
 - **Doğrudan açar** — `HYD-F02-03`, `HYD-F03-01`, `HYD-F03-02`, `HYD-F03-03`, `HYD-F03-04`
@@ -938,7 +969,7 @@ Her kartın kabulü 16. bölümdeki kanıt şablonunu gerektirir. İlk 60 kimlik
 
 #### HYD-F02-03 · CI ve Yerel Geliştirme İçin Tek Komut Doğrulama Çıktısı & UTF-8 Kodlama Temizliği
 
-**007 / 160 · R1 · P1 · Planlandı · Kalite ve CI**
+**007 / 168 · R1 · P1 · R1/R2 CI kabul kaydı · Kalite ve CI**
 
 - **Öncüller** — `HYD-F02-02`
 - **Doğrudan açar** — `HYD-B05`
@@ -957,7 +988,7 @@ Bozuk kodlamalı stringleri temiz UTF-8'e çevir, `scripts/verify-local.ps1` ile
 
 #### HYD-F03-01 · Deterministik Saat ve Zaman Kaynağı Soyutlaması (`ITimeSource` / `ISimulationClock`)
 
-**008 / 160 · R1 · P0 · Geçmiş kayıt · Core ve sözleşmeler**
+**008 / 168 · R1 · P0 · Geçmiş kayıt · Core ve sözleşmeler**
 
 - **Öncüller** — `HYD-F02-02`
 - **Doğrudan açar** — `HYD-B05`, `HYD-F13-01`, `HYD-F06-01`, `HYD-F04-02`, `HYD-F05-02`
@@ -978,7 +1009,7 @@ Bozuk kodlamalı stringleri temiz UTF-8'e çevir, `scripts/verify-local.ps1` ile
 
 #### HYD-F03-02 · Koordinat Çerçeveleri ve SI Dönüşüm Ağacı (`IFrameTransformProvider`)
 
-**009 / 160 · R1 · P0 · Geçmiş kayıt · Core ve sözleşmeler**
+**009 / 168 · R1 · P0 · Geçmiş kayıt · Core ve sözleşmeler**
 
 - **Öncüller** — `HYD-F02-02`
 - **Doğrudan açar** — `HYD-B05`, `HYD-F06-01`, `HYD-P02`, `HYD-F08-03`
@@ -997,7 +1028,7 @@ Sağ-el koordinat kuralını (`X` ileri, `Y` sağ/sol açık tanım — mevcut `
 
 #### HYD-F03-03 · `Hydronom.Contracts` Sürümlü Telemetri ve Komut Sözleşmeleri (v1)
 
-**010 / 160 · R1 · P0 · Geçmiş kayıt · Core ve sözleşmeler**
+**010 / 168 · R1 · P0 · Geçmiş kayıt · Core ve sözleşmeler**
 
 - **Öncüller** — `HYD-F01-02`, `HYD-F02-02`
 - **Doğrudan açar** — `HYD-F07-01`, `HYD-B01`, `HYD-F13-01`, `HYD-F07-03`, `HYD-F07-04`, `HYD-F08-01`, `HYD-F09-01`, `HYD-F10-01`, `HYD-F10-03`, `HYD-F14-01`
@@ -1018,7 +1049,7 @@ Sağ-el koordinat kuralını (`X` ileri, `Y` sağ/sol açık tanım — mevcut `
 
 #### HYD-F03-04 · `VehicleProfile` Katı Şema Doğrulayıcısı ve Eksik Profil Temizliği
 
-**011 / 160 · R1 · P0 · Geçmiş kayıt · Core ve sözleşmeler**
+**011 / 168 · R1 · P0 · Geçmiş kayıt · Core ve sözleşmeler**
 
 - **Öncüller** — `HYD-F02-02`
 - **Doğrudan açar** — `HYD-F04-01`, `HYD-F06-01`, `HYD-F06-03`, `HYD-F08-02`, `HYD-F14-01`
@@ -1039,7 +1070,7 @@ Sağ-el koordinat kuralını (`X` ileri, `Y` sağ/sol açık tanım — mevcut `
 
 #### HYD-F07-01 · Tehdit Modeli ve Siber Güvenlik / Otonomi Emniyeti Sınır Belgesi
 
-**012 / 160 · R1 · P0 · Planlandı · Gateway ve güvenlik**
+**012 / 168 · R1 · P0 · R1/R2 CI kabul kaydı · Gateway ve güvenlik**
 
 - **Öncüller** — `HYD-F03-03`
 - **Doğrudan açar** — `HYD-B05`, `HYD-F07-02`, `HYD-L01`
@@ -1058,7 +1089,7 @@ STRIDE tabanlı tehdit modeli, yetki matrisi (`Observer`, `Operator`, `SafetyOff
 
 #### HYD-F04-01 · Profil fiziği, itici limitleri ve sensör setinin Runtime simülasyonuna bağlanması
 
-**013 / 160 · R1 · P0 · Geçmiş kayıt · Runtime entegrasyonu**
+**013 / 168 · R1 · P0 · Geçmiş kayıt · Runtime entegrasyonu**
 
 - **Öncüller** — `HYD-F03-04`
 - **Doğrudan açar** — `HYD-B01`, `HYD-F04-02`, `HYD-F05-04`
@@ -1080,7 +1111,7 @@ STRIDE tabanlı tehdit modeli, yetki matrisi (`Observer`, `Operator`, `SafetyOff
 
 #### HYD-B01 · Yürütme sınırı kararı
 
-**014 / 160 · R1 · P0 · Planlandı · Mimari ve kontrol yetkisi**
+**014 / 168 · R1 · P0 · R1/R2 CI kabul kaydı · Mimari ve kontrol yetkisi**
 
 - **Öncüller** — `HYD-F04-01`, `HYD-F03-03`
 - **Doğrudan açar** — `HYD-B02`, `HYD-B03`, `HYD-B04`, `HYD-L01`, `HYD-H01`
@@ -1098,7 +1129,7 @@ Program.Modules, PlatformControlModule, ActuationGate ve Apply çağrılarını 
 
 #### HYD-B02 · İticisiz durumda eski kuvvet
 
-**015 / 160 · R1 · P0 · Planlandı · Mimari ve kontrol yetkisi**
+**015 / 168 · R1 · P0 · R1/R2 CI kabul kaydı · Mimari ve kontrol yetkisi**
 
 - **Öncüller** — `HYD-B01`
 - **Doğrudan açar** — `HYD-B05`
@@ -1116,7 +1147,7 @@ Program.Modules, PlatformControlModule, ActuationGate ve Apply çağrılarını 
 
 #### HYD-B03 · Kaynak ve yetenek sınırı
 
-**016 / 160 · R1 · P0 · Planlandı · Mimari ve kontrol yetkisi**
+**016 / 168 · R1 · P0 · R1/R2 CI kabul kaydı · Mimari ve kontrol yetkisi**
 
 - **Öncüller** — `HYD-B01`
 - **Doğrudan açar** — `HYD-B05`, `HYD-L03`, `HYD-P04`
@@ -1134,7 +1165,7 @@ Program.Modules, PlatformControlModule, ActuationGate ve Apply çağrılarını 
 
 #### HYD-B04 · Profil görünümleri
 
-**017 / 160 · R1 · P0 · Planlandı · Mimari ve kontrol yetkisi**
+**017 / 168 · R1 · P0 · R1/R2 CI kabul kaydı · Mimari ve kontrol yetkisi**
 
 - **Öncüller** — `HYD-B01`
 - **Doğrudan açar** — `HYD-B05`, `HYD-L02`, `HYD-H06`, `HYD-U02`
@@ -1152,7 +1183,7 @@ Profil sürümü ve özetinden yetenek, simülasyon ve cihaz bağlamalarını ay
 
 #### HYD-B05 · Tek karar zinciri
 
-**018 / 160 · R1 · P0 · Planlandı · Mimari ve kontrol yetkisi**
+**018 / 168 · R1 · P0 · R1/R2 CI kabul kaydı · Mimari ve kontrol yetkisi**
 
 - **Öncüller** — `HYD-B02`, `HYD-B03`, `HYD-B04`, `HYD-F02-03`, `HYD-F03-01`, `HYD-F03-02`, `HYD-F07-01`
 - **Doğrudan açar** — `HYD-F04-02`, `HYD-L04`, `HYD-S01`
@@ -1172,7 +1203,7 @@ Görev, plan, dünya, kestirim ve yürütme revizyonlarını aynı adımın değ
 
 #### HYD-F13-01 · `Hydronom.Data` Projesi ve Değişmez Kayıt Arşivi (`HydronomRunArchive v1`)
 
-**019 / 160 · R2 · P1 · Planlandı · Kayıt ve replay**
+**019 / 168 · R2 · P1 · R1/R2 CI kabul kaydı · Kayıt ve replay**
 
 - **Öncüller** — `HYD-F03-01`, `HYD-F03-03`
 - **Doğrudan açar** — `HYD-F13-02`, `HYD-S03`, `HYD-F13-03`, `HYD-F08-05`, `HYD-F09-05`, `HYD-F11-01`
@@ -1191,7 +1222,7 @@ Manifest (SHA-256 doğrulamalı), zaman indeksli stream yazıcı/okuyucu, bozuk 
 
 #### HYD-F06-01 · Bağımsız `Hydronom.Simulation` Projesi ve Deterministik 6-DoF Rijit Cisim Çekirdeği
 
-**020 / 160 · R2 · P0 · Planlandı · Simülasyon**
+**020 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · Simülasyon**
 
 - **Öncüller** — `HYD-F03-01`, `HYD-F03-02`, `HYD-F03-04`
 - **Doğrudan açar** — `HYD-F06-02`, `HYD-F06-04`, `HYD-F13-02`, `HYD-F06-03`, `HYD-P06`, `HYD-F14-01`
@@ -1210,7 +1241,7 @@ Manifest (SHA-256 doğrulamalı), zaman indeksli stream yazıcı/okuyucu, bozuk 
 
 #### HYD-F07-02 · `HydronomOps.Gateway` Kimlik Doğrulama, RBAC ve Denetim Günlüğü
 
-**021 / 160 · R2 · P0 · Planlandı · Gateway ve güvenlik**
+**021 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · Gateway ve güvenlik**
 
 - **Öncüller** — `HYD-F07-01`
 - **Doğrudan açar** — `HYD-F07-03`, `HYD-L07`, `HYD-F08-01`, `HYD-F10-01`, `HYD-F10-03`, `HYD-F11-05`
@@ -1231,7 +1262,7 @@ Manifest (SHA-256 doğrulamalı), zaman indeksli stream yazıcı/okuyucu, bozuk 
 
 #### HYD-F06-02 · Hidrodinamik, Kaldırma Kuvveti, Ek Kütle ve Deniz/Su Altı Ortam Modeli
 
-**022 / 160 · R2 · P0 · Planlandı · Simülasyon**
+**022 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · Simülasyon**
 
 - **Öncüller** — `HYD-F06-01`
 - **Doğrudan açar** — `HYD-S03`, `HYD-F06-05`, `HYD-M01`, `HYD-D01`, `HYD-Y01`, `HYD-F08-04`, `HYD-F11-03`
@@ -1250,10 +1281,10 @@ Arşimet kaldırma kuvveti + CoB–CoM doğrultucu momenti, eksenel ek kütle, d
 
 #### HYD-F06-04 · Aktüatör Dinamiği, Batarya/Enerji ve Sensör Hata Enjeksiyon Modelleri
 
-**023 / 160 · R2 · P1 · Planlandı · Simülasyon**
+**023 / 168 · R2 · P1 · R1/R2 CI kabul kaydı · Simülasyon**
 
 - **Öncüller** — `HYD-F06-01`, `HYD-F01-01`
-- **Doğrudan açar** — `HYD-S04`, `HYD-F06-05`, `HYD-P05`, `HYD-F11-02`
+- **Doğrudan açar** — `HYD-S04`, `HYD-F06-05`, `HYD-P05`, `HYD-ADT-03`, `HYD-F11-02`
 - **Alan** — `src/Hydronom.Simulation/Actuators/ActuatorDynamicsModel.cs`, `BatteryEnergyModel.cs`, `src/Hydronom.Simulation/Sensors/SensorFaultInjector.cs`, `tests/Hydronom.Simulation.Tests/`.
 - **Amaç** — Gerçek dünya bozucularını (ESC 1. derece gecikme, itici sıkışma/kaybı, batarya gerilim düşümü, sensör bias/random-walk/latency/dropout/stuck/outlier, su altı GPS kesintisi) deterministik olarak simüle etmek.
 
@@ -1269,10 +1300,10 @@ Tohumlu (seeded) hata profilleri, zamanlanmış arıza enjeksiyon çizelgesi ve 
 
 #### HYD-F13-02 · Dosya Tabanlı Deterministik Replay Motoru ve Dijital İkiz Karşılaştırıcısı
 
-**024 / 160 · R2 · P1 · Planlandı · Kayıt ve replay**
+**024 / 168 · R2 · P1 · R1/R2 CI kabul kaydı · Kayıt ve replay**
 
 - **Öncüller** — `HYD-F13-01`, `HYD-F06-01`
-- **Doğrudan açar** — `HYD-S05`, `HYD-F11-03`, `HYD-F14-02`
+- **Doğrudan açar** — `HYD-S05`, `HYD-ADT-01`, `HYD-F11-03`, `HYD-F14-02`
 - **Alan** — `src/Hydronom.Data/Replay/RunArchiveReplayer.cs`, `src/Hydronom.Data/DigitalTwin/TwinComparisonService.cs`, `tests/Hydronom.Data.Tests/`.
 - **Amaç** — `HydronomRunArchive` kaydını tekrar oynatarak aynı girdiler altında yeni algoritma veya kalibre edilmiş dijital ikiz modelinin eski koşuya göre konum, hız, yönelim, itki ve enerji farklarını ölçmek.
 
@@ -1288,7 +1319,7 @@ Zaman hizalı karşılaştırma (RMSE, max sapma, faz gecikmesi, enerji farkı),
 
 #### HYD-L01 · HR/1 uyumluluk kararı
 
-**025 / 160 · R2 · P0 · Planlandı · HydroLink**
+**025 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · HydroLink**
 
 - **Öncüller** — `HYD-B01`, `HYD-F07-01`
 - **Doğrudan açar** — `HYD-L02`, `HYD-H01`
@@ -1306,7 +1337,7 @@ Zaman hizalı karşılaştırma (RMSE, max sapma, faz gecikmesi, enerji farkı),
 
 #### HYD-L02 · Yetenek ve oturum tanıtımı
 
-**026 / 160 · R2 · P0 · Planlandı · HydroLink**
+**026 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · HydroLink**
 
 - **Öncüller** — `HYD-L01`, `HYD-B04`
 - **Doğrudan açar** — `HYD-L03`, `HYD-L04`, `HYD-H02`
@@ -1324,7 +1355,7 @@ Araç, yürütücü, oturum, profil özeti, desteklenen kipler, çerçeveler ve 
 
 #### HYD-H01 · Taşınabilir çekirdek
 
-**027 / 160 · R2 · P0 · Planlandı · HydRust taşınabilir yürütme**
+**027 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · HydRust taşınabilir yürütme**
 
 - **Öncüller** — `HYD-B01`, `HYD-L01`
 - **Doğrudan açar** — `HYD-H02`, `HYD-H04`
@@ -1342,7 +1373,7 @@ Saat, ölçüm, hedef ve sonuç için sınırlı Rust arayüzleri oluştur. İş
 
 #### HYD-F04-02 · Test Edilebilir `RuntimeAutonomyHost` Ayrıştırması (`Program.cs` Kompozisyonu)
 
-**028 / 160 · R2 · P0 · Planlandı · Runtime entegrasyonu**
+**028 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · Runtime entegrasyonu**
 
 - **Öncüller** — `HYD-F03-01`, `HYD-F04-01`, `HYD-B05`
 - **Doğrudan açar** — `HYD-F07-03`, `HYD-S01`, `HYD-F04-03`, `HYD-H08`, `HYD-F06-05`
@@ -1363,7 +1394,7 @@ Saat, ölçüm, hedef ve sonuç için sınırlı Rust arayüzleri oluştur. İş
 
 #### HYD-L03 · Ölçüm ve sağlık yükleri
 
-**029 / 160 · R2 · P0 · Planlandı · HydroLink**
+**029 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · HydroLink**
 
 - **Öncüller** — `HYD-L02`, `HYD-B03`
 - **Doğrudan açar** — `HYD-H04`, `HYD-L05`
@@ -1381,7 +1412,7 @@ Saat, ölçüm, hedef ve sonuç için sınırlı Rust arayüzleri oluştur. İş
 
 #### HYD-L04 · Hedef ve yanıt yaşam döngüsü
 
-**030 / 160 · R2 · P0 · Planlandı · HydroLink**
+**030 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · HydroLink**
 
 - **Öncüller** — `HYD-L02`, `HYD-B05`
 - **Doğrudan açar** — `HYD-L05`, `HYD-H05`, `HYD-O01`
@@ -1399,7 +1430,7 @@ Hedefin eksenlerini, anlamını, referansını, işlem kimliğini, kira süresin
 
 #### HYD-H02 · Oturum ve yerel veto
 
-**031 / 160 · R2 · P0 · Planlandı · HydRust taşınabilir yürütme**
+**031 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · HydRust taşınabilir yürütme**
 
 - **Öncüller** — `HYD-H01`, `HYD-L02`
 - **Doğrudan açar** — `HYD-H03`
@@ -1417,7 +1448,7 @@ Başlangıç, gözlem, hazır, etkin, bozulmuş ve kilitli hata durumlarını a�
 
 #### HYD-F07-03 · `Gateway ↔ Runtime` İmzalı Komut / ACK Köprüsü (`Core.Communication` Entegrasyonu)
 
-**032 / 160 · R2 · P0 · Planlandı · Gateway ve güvenlik**
+**032 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · Gateway ve güvenlik**
 
 - **Öncüller** — `HYD-F03-03`, `HYD-F07-02`, `HYD-F04-02`
 - **Doğrudan açar** — `HYD-F07-04`, `HYD-S03`, `HYD-F10-01`, `HYD-F10-03`, `HYD-F12-01`
@@ -1438,7 +1469,7 @@ Başlangıç, gözlem, hazır, etkin, bozulmuş ve kilitli hata durumlarını a�
 
 #### HYD-S01 · İki ayrı durum kaynağı
 
-**033 / 160 · R2 · P0 · Planlandı · Kapalı çevrim ve kayıt**
+**033 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · Kapalı çevrim ve kayıt**
 
 - **Öncüller** — `HYD-F04-02`, `HYD-B05`
 - **Doğrudan açar** — `HYD-F04-03`, `HYD-F05-01`, `HYD-S02`, `HYD-P01`
@@ -1456,7 +1487,7 @@ Truth deposu ve karar görüntüsünü ayır. Kestirimli kipte karar modülüne 
 
 #### HYD-H04 · Sanal cihaz katmanı
 
-**034 / 160 · R2 · P0 · Planlandı · HydRust taşınabilir yürütme**
+**034 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · HydRust taşınabilir yürütme**
 
 - **Öncüller** — `HYD-H01`, `HYD-L03`
 - **Doğrudan açar** — `HYD-H05`
@@ -1474,7 +1505,7 @@ Truth deposu ve karar görüntüsünü ayır. Kestirimli kipte karar modülüne 
 
 #### HYD-L05 · Saat eşleme ve sıra
 
-**035 / 160 · R2 · P0 · Planlandı · HydroLink**
+**035 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · HydroLink**
 
 - **Öncüller** — `HYD-L04`, `HYD-L03`
 - **Doğrudan açar** — `HYD-L06`, `HYD-H03`
@@ -1492,7 +1523,7 @@ Bağımsız saatler için kayma ve belirsizlik bütçesi tanımla. Sayaç sarma,
 
 #### HYD-F07-04 · Sürümlü Telemetri Akışı, TLS Taşıması ve İletişim Kalitesi Gözlemlenebilirliği
 
-**036 / 160 · R2 · P1 · Planlandı · Gateway ve güvenlik**
+**036 / 168 · R2 · P1 · R1/R2 CI kabul kaydı · Gateway ve güvenlik**
 
 - **Öncüller** — `HYD-F03-03`, `HYD-F07-03`
 - **Doğrudan açar** — `HYD-S04`, `HYD-F10-03`, `HYD-O03`, `HYD-F12-03`, `HYD-Q02`, `HYD-X01`
@@ -1511,7 +1542,7 @@ Sürüm uyumsuzluğu reddi, TLS sertifika yapılandırması (loopback düz TCP +
 
 #### HYD-F04-03 · Uçtan Uca Kabul Test Paketi — Bölüm 1 (Senaryolar 1–4)
 
-**037 / 160 · R2 · P0 · Planlandı · Runtime entegrasyonu**
+**037 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · Runtime entegrasyonu**
 
 - **Öncüller** — `HYD-F04-02`, `HYD-F01-02`, `HYD-S01`
 - **Doğrudan açar** — `HYD-F04-04`
@@ -1533,7 +1564,7 @@ Sürüm uyumsuzluğu reddi, TLS sertifika yapılandırması (loopback düz TCP +
 
 #### HYD-L06 · Sınırlı taşıma
 
-**038 / 160 · R2 · P0 · Planlandı · HydroLink**
+**038 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · HydroLink**
 
 - **Öncüller** — `HYD-L05`
 - **Doğrudan açar** — `HYD-L07`
@@ -1551,7 +1582,7 @@ Akış ve mesaj taşıyıcılarını ayır. Paket uzunluğu, kuyruk, işlem sür
 
 #### HYD-H03 · Bağlantı gözetimi
 
-**039 / 160 · R2 · P0 · Planlandı · HydRust taşınabilir yürütme**
+**039 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · HydRust taşınabilir yürütme**
 
 - **Öncüller** — `HYD-H02`, `HYD-L05`
 - **Doğrudan açar** — `HYD-H05`, `HYD-H07`
@@ -1569,7 +1600,7 @@ Geçerli hedef, heartbeat ve ölçüm tazeliğini ayrı gözet. Profil bazlı bo
 
 #### HYD-F04-04 · Uçtan Uca Kabul Test Paketi — Bölüm 2 (Senaryolar 5–8)
 
-**040 / 160 · R2 · P0 · Planlandı · Runtime entegrasyonu**
+**040 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · Runtime entegrasyonu**
 
 - **Öncüller** — `HYD-F04-03`
 - **Doğrudan açar** — `HYD-F04-05`, `HYD-F05-01`, `HYD-F05-03`
@@ -1591,7 +1622,7 @@ Geçerli hedef, heartbeat ve ölçüm tazeliğini ayrı gözet. Profil bazlı bo
 
 #### HYD-L07 · Güvenilen eş ve oturum
 
-**041 / 160 · R2 · P0 · Planlandı · HydroLink**
+**041 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · HydroLink**
 
 - **Öncüller** — `HYD-L06`, `HYD-F07-02`
 - **Doğrudan açar** — `HYD-L08`
@@ -1609,7 +1640,7 @@ Mevcut standart güvenli taşıma kütüphanesini hedef uyumuna göre seç. Kiml
 
 #### HYD-H05 · Yerel hedef izleme
 
-**042 / 160 · R2 · P0 · Planlandı · HydRust taşınabilir yürütme**
+**042 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · HydRust taşınabilir yürütme**
 
 - **Öncüller** — `HYD-H03`, `HYD-H04`, `HYD-L04`
 - **Doğrudan açar** — `HYD-H06`
@@ -1627,7 +1658,7 @@ Mevcut standart güvenli taşıma kütüphanesini hedef uyumuna göre seç. Kiml
 
 #### HYD-F04-05 · Gerçek `Hydronom.Runtime` Süreç İçi Canlı Görev Duman Testi (Process-Level E2E)
 
-**043 / 160 · R2 · P1 · Planlandı · Runtime entegrasyonu**
+**043 / 168 · R2 · P1 · R1/R2 CI kabul kaydı · Runtime entegrasyonu**
 
 - **Öncüller** — `HYD-F04-04`
 - **Doğrudan açar** — `HYD-S02`, `HYD-P04`
@@ -1646,7 +1677,7 @@ Ephemeral loopback portlarla gerçek Runtime + Gateway süreçlerini başlat, `R
 
 #### HYD-F05-01 · Kestirimli kapalı çevrimde durum kaynağı seçimi
 
-**044 / 160 · R2 · P0 · Planlandı · Kestirim ve yönlendirme**
+**044 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · Kestirim ve yönlendirme**
 
 - **Öncüller** — `HYD-F04-04`, `HYD-S01`
 - **Doğrudan açar** — `HYD-S02`, `HYD-F05-02`, `HYD-F05-03`, `HYD-F12-01`
@@ -1665,7 +1696,7 @@ Ephemeral loopback portlarla gerçek Runtime + Gateway süreçlerini başlat, `R
 
 #### HYD-L08 · Dil ve sürüm uyum paketi
 
-**045 / 160 · R2 · P0 · Planlandı · HydroLink**
+**045 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · HydroLink**
 
 - **Öncüller** — `HYD-L07`
 - **Doğrudan açar** — `HYD-H08`, `HYD-X01`
@@ -1683,7 +1714,7 @@ Rust ve C# kodlayıcılarını sabit ortak ikili vektörler, alan anlamları ve 
 
 #### HYD-H06 · Kısıtlı tahsis
 
-**046 / 160 · R2 · P0 · Planlandı · HydRust taşınabilir yürütme**
+**046 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · HydRust taşınabilir yürütme**
 
 - **Öncüller** — `HYD-H05`, `HYD-B04`
 - **Doğrudan açar** — `HYD-H07`
@@ -1701,7 +1732,7 @@ Kuvvet ve momenti etkin geometriyle dağıt. İleri/geri farklı sınırları, e
 
 #### HYD-S02 · Nedensellik deneyi
 
-**047 / 160 · R2 · P0 · Planlandı · Kapalı çevrim ve kayıt**
+**047 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · Kapalı çevrim ve kayıt**
 
 - **Öncüller** — `HYD-S01`, `HYD-F04-05`, `HYD-F05-01`
 - **Doğrudan açar** — `HYD-S03`
@@ -1719,7 +1750,7 @@ Aynı başlangıçtan iki koşu üret. İlk farklı karar anına kadar hareket g
 
 #### HYD-H07 · Son çıkış koruması
 
-**048 / 160 · R2 · P0 · Planlandı · HydRust taşınabilir yürütme**
+**048 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · HydRust taşınabilir yürütme**
 
 - **Öncüller** — `HYD-H06`, `HYD-H03`
 - **Doğrudan açar** — `HYD-H08`
@@ -1737,7 +1768,7 @@ Aynı başlangıçtan iki koşu üret. İlk farklı karar anına kadar hareket g
 
 #### HYD-H08 · HydRust Host süreci
 
-**049 / 160 · R2 · P0 · Planlandı · HydRust taşınabilir yürütme**
+**049 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · HydRust taşınabilir yürütme**
 
 - **Öncüller** — `HYD-H07`, `HYD-L08`, `HYD-F04-02`
 - **Doğrudan açar** — `HYD-H09`, `HYD-S03`, `HYD-F05-04`
@@ -1755,7 +1786,7 @@ Ayrı Rust sürecini gerçek HydroLink serileştirmesiyle başlat. Durum, yaşam
 
 #### HYD-H09 · Süre ve kaynak bütçesi
 
-**050 / 160 · R2 · P0 · Planlandı · HydRust taşınabilir yürütme**
+**050 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · HydRust taşınabilir yürütme**
 
 - **Öncüller** — `HYD-H08`
 - **Doğrudan açar** — `HYD-S06`, `HYD-X01`
@@ -1773,7 +1804,7 @@ Adım başına çalışma süresi, taşma, sıra bekleme ve bellek üst sınır�
 
 #### HYD-S03 · Birleşik süreç testi
 
-**051 / 160 · R2 · P0 · Planlandı · Kapalı çevrim ve kayıt**
+**051 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · Kapalı çevrim ve kayıt**
 
 - **Öncüller** — `HYD-S02`, `HYD-H08`, `HYD-F13-01`, `HYD-F07-03`, `HYD-F06-02`
 - **Doğrudan açar** — `HYD-S04`, `HYD-S05`
@@ -1791,7 +1822,7 @@ Runtime, Gateway, HydRust Host ve simülatörü izole portlarla çalıştır. Ge
 
 #### HYD-S04 · Sekiz senaryo tekrarı
 
-**052 / 160 · R2 · P0 · Planlandı · Kapalı çevrim ve kayıt**
+**052 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · Kapalı çevrim ve kayıt**
 
 - **Öncüller** — `HYD-S03`, `HYD-F06-04`, `HYD-F07-04`
 - **Doğrudan açar** — `HYD-S06`, `HYD-A14`, `HYD-X03`
@@ -1809,7 +1840,7 @@ ACC-E2E-01…08'i kestirim ve Rust yürütmesiyle tekrarla. Eski referans modu r
 
 #### HYD-S05 · Kayıt ve yeniden hesap
 
-**053 / 160 · R2 · P0 · Planlandı · Kapalı çevrim ve kayıt**
+**053 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · Kapalı çevrim ve kayıt**
 
 - **Öncüller** — `HYD-S03`, `HYD-F13-02`
 - **Doğrudan açar** — `HYD-S06`, `HYD-U04`, `HYD-A01`
@@ -1827,10 +1858,10 @@ Kaydedilmiş durumların gösterimi ile girdilerden yeniden hesaplamayı ayrı m
 
 #### HYD-S06 · Bağımsızlık sınavı
 
-**054 / 160 · R2 · P0 · Planlandı · Kapalı çevrim ve kayıt**
+**054 / 168 · R2 · P0 · R1/R2 CI kabul kaydı · Kapalı çevrim ve kayıt**
 
 - **Öncüller** — `HYD-S04`, `HYD-S05`, `HYD-H09`
-- **Doğrudan açar** — `HYD-P08`, `HYD-Q01`
+- **Doğrudan açar** — `HYD-P08`, `HYD-ADT-01`, `HYD-Q01`
 - **Alan** — RuntimeAutonomyHost, Simulation, Gateway, Data
 
 **Uygulama**
@@ -1847,7 +1878,7 @@ Aynı Runtime ikilisi ve aynı görev sınıfını iki farklı geçerli konfigü
 
 #### HYD-F13-03 · Araç Konfigürasyon Geçmişi ve Deney Veri Kümesi Yönetimi
 
-**055 / 160 · R3 · P2 · Planlandı · Kayıt ve replay**
+**055 / 168 · R3 · P2 · Planlandı · Kayıt ve replay**
 
 - **Öncüller** — `HYD-F13-01`
 - **Doğrudan açar** — `HYD-P07`, `HYD-U01`, `HYD-A01`, `HYD-Q02`
@@ -1866,7 +1897,7 @@ Deney grubu manifesti, profil diff izleyici, tekrarlanabilir deterministik veri 
 
 #### HYD-F06-03 · Kara Aracı (UGV — ARAZİ) ve Hava Aracı (UAV) Dinamik Modelleri + Referans Profiller
 
-**056 / 160 · R3 · P1 · Planlandı · Simülasyon**
+**056 / 168 · R3 · P1 · Planlandı · Simülasyon**
 
 - **Öncüller** — `HYD-F06-01`, `HYD-F03-04`
 - **Doğrudan açar** — `HYD-F05-04`, `HYD-G01`, `HYD-V01`
@@ -1885,7 +1916,7 @@ Deney grubu manifesti, profil diff izleyici, tekrarlanabilir deterministik veri 
 
 #### HYD-F06-05 · Çarpışma Fiziği, Monte Carlo Deney Koşucusu ve Parametre Kalibrasyon Çerçevesi
 
-**057 / 160 · R3 · P1 · Planlandı · Simülasyon**
+**057 / 168 · R3 · P1 · Planlandı · Simülasyon**
 
 - **Öncüller** — `HYD-F06-02`, `HYD-F06-04`, `HYD-F04-02`
 - **Doğrudan açar** — `HYD-P06`, `HYD-F11-04`, `HYD-F14-02`
@@ -1904,10 +1935,10 @@ Küre/kapsül/OBB çarpışma tespiti, paralel deterministik Monte Carlo koşucu
 
 #### HYD-P06 · Sayısal güvenilirlik
 
-**058 / 160 · R3 · P0 · Planlandı · Dünya, görev ve model doğrulama**
+**058 / 168 · R3 · P0 · Planlandı · Dünya, görev ve model doğrulama**
 
 - **Öncüller** — `HYD-F06-01`, `HYD-F06-05`
-- **Doğrudan açar** — `HYD-P07`
+- **Doğrudan açar** — `HYD-P07`, `HYD-ADT-03`
 - **Alan** — Core, Simulation, Runtime, senaryo hakemi
 
 **Uygulama**
@@ -1922,10 +1953,10 @@ Sabit adımı yarıya ve dörtte bire indir. Referans çözümler, enerji denges
 
 #### HYD-P07 · Parametre kimliği
 
-**059 / 160 · R3 · P0 · Planlandı · Dünya, görev ve model doğrulama**
+**059 / 168 · R3 · P0 · Planlandı · Dünya, görev ve model doğrulama**
 
 - **Öncüller** — `HYD-P06`, `HYD-F13-03`
-- **Doğrudan açar** — `HYD-P08`, `HYD-A06`
+- **Doğrudan açar** — `HYD-P08`, `HYD-ADT-01`, `HYD-A06`
 - **Alan** — Core, Simulation, Runtime, senaryo hakemi
 
 **Uygulama**
@@ -1940,7 +1971,7 @@ CAD, deney, üretici, varsayım ve kestirim kaynaklarını alan düzeyinde ayır
 
 #### HYD-P04 · Görev grafiği
 
-**060 / 160 · R3 · P0 · Planlandı · Dünya, görev ve model doğrulama**
+**060 / 168 · R3 · P0 · Planlandı · Dünya, görev ve model doğrulama**
 
 - **Öncüller** — `HYD-F04-05`, `HYD-B03`
 - **Doğrudan açar** — `HYD-P05`, `HYD-U03`, `HYD-A10`
@@ -1958,10 +1989,10 @@ Koşullu adım, öncelik, zaman bütçesi, iptal, yeniden planlama, operatör de
 
 #### HYD-F05-02 · Klasik EKF Durum Kestiricisi ve Kovaryans Belirsizlik Çıktısı
 
-**061 / 160 · R3 · P1 · Planlandı · Kestirim ve yönlendirme**
+**061 / 168 · R3 · P1 · Planlandı · Kestirim ve yönlendirme**
 
 - **Öncüller** — `HYD-F03-01`, `HYD-F05-01`
-- **Doğrudan açar** — `HYD-P01`, `HYD-F11-02`
+- **Doğrudan açar** — `HYD-P01`, `HYD-ADT-02`, `HYD-F11-02`
 - **Alan** — `src/Hydronom.Core/Fusion/Estimation/EkfStateEstimator.cs` (yeni), `src/Hydronom.Core/Fusion/Models/StateCovariance.cs` (yeni), `tests/Hydronom.Core.Tests/`.
 - **Amaç** — Sabit gürültülü sensörler altında konum/hız/yönelim belirsizliğini (kovaryans matrisi) hesaplayan, CDSE ile aynı `IStateEstimator` sözleşmesine uyan klasik bir EKF kestiricisi eklemek.
 
@@ -1977,7 +2008,7 @@ Koşullu adım, öncelik, zaman bütçesi, iptal, yeniden planlama, operatör de
 
 #### HYD-F05-03 · Algı-Beslemeli Engel Haritası ve 3D/Dinamik Planlama Entegrasyonu
 
-**062 / 160 · R3 · P1 · Planlandı · Kestirim ve yönlendirme**
+**062 / 168 · R3 · P1 · Planlandı · Kestirim ve yönlendirme**
 
 - **Öncüller** — `HYD-F04-04`, `HYD-F05-01`
 - **Doğrudan açar** — `HYD-P03`, `HYD-F11-04`, `HYD-F12-02`
@@ -1996,10 +2027,10 @@ Statik dünya nesneleriyle dinamik sensör engel katmanını (`ObservationSource
 
 #### HYD-P01 · Çok hızlı ölçüm birleştirme
 
-**063 / 160 · R3 · P0 · Planlandı · Dünya, görev ve model doğrulama**
+**063 / 168 · R3 · P0 · Planlandı · Dünya, görev ve model doğrulama**
 
 - **Öncüller** — `HYD-F05-02`, `HYD-S01`
-- **Doğrudan açar** — `HYD-P02`, `HYD-A02`
+- **Doğrudan açar** — `HYD-P02`, `HYD-ADT-01`, `HYD-A02`
 - **Alan** — Core, Simulation, Runtime, senaryo hakemi
 
 **Uygulama**
@@ -2014,10 +2045,10 @@ Statik dünya nesneleriyle dinamik sensör engel katmanını (`ObservationSource
 
 #### HYD-P02 · Dinamik dönüşüm geçmişi
 
-**064 / 160 · R3 · P0 · Planlandı · Dünya, görev ve model doğrulama**
+**064 / 168 · R3 · P0 · Planlandı · Dünya, görev ve model doğrulama**
 
 - **Öncüller** — `HYD-P01`, `HYD-F03-02`
-- **Doğrudan açar** — `HYD-P03`, `HYD-Z01`
+- **Doğrudan açar** — `HYD-P03`, `HYD-ADT-01`, `HYD-Z01`
 - **Alan** — Core, Simulation, Runtime, senaryo hakemi
 
 **Uygulama**
@@ -2032,7 +2063,7 @@ Montaj, odometri ve harita dönüşümünü yakalama anında çöz. Zaman dış�
 
 #### HYD-F05-04 · Yeteneklerden hareket hedefi seçimi ve yerel izleme
 
-**065 / 160 · R3 · P1 · Planlandı · Kestirim ve yönlendirme**
+**065 / 168 · R3 · P1 · Planlandı · Kestirim ve yönlendirme**
 
 - **Öncüller** — `HYD-F04-01`, `HYD-F06-03`, `HYD-H08`
 - **Doğrudan açar** — `HYD-P08`
@@ -2051,10 +2082,10 @@ Hydronom rota, hız ve geçerli eksen sınırlarını seçer. HydRust Host geri 
 
 #### HYD-P03 · Algı ve iz sürekliliği
 
-**066 / 160 · R3 · P0 · Planlandı · Dünya, görev ve model doğrulama**
+**066 / 168 · R3 · P0 · Planlandı · Dünya, görev ve model doğrulama**
 
 - **Öncüller** — `HYD-P02`, `HYD-F05-03`
-- **Doğrudan açar** — `HYD-P05`, `HYD-A03`, `HYD-A05`
+- **Doğrudan açar** — `HYD-P05`, `HYD-ADT-02`, `HYD-A03`, `HYD-A05`
 - **Alan** — Core, Simulation, Runtime, senaryo hakemi
 
 **Uygulama**
@@ -2069,10 +2100,10 @@ Tarama, görüş alanı, örtülme ve bilinmeyen alanı ayır. İz kimliğini ve
 
 #### HYD-P05 · Kısıtlı rota ve enerji
 
-**067 / 160 · R3 · P0 · Planlandı · Dünya, görev ve model doğrulama**
+**067 / 168 · R3 · P0 · Planlandı · Dünya, görev ve model doğrulama**
 
 - **Öncüller** — `HYD-P04`, `HYD-P03`, `HYD-F06-04`
-- **Doğrudan açar** — `HYD-P08`, `HYD-A09`
+- **Doğrudan açar** — `HYD-P08`, `HYD-ADT-03`, `HYD-A09`, `HYD-ADT-06`
 - **Alan** — Core, Simulation, Runtime, senaryo hakemi
 
 **Uygulama**
@@ -2087,10 +2118,10 @@ Geçiş maliyeti, enerji rezervi, yasak alan, gözlem yaşı ve platform hareket
 
 #### HYD-P08 · Profil aileleri
 
-**068 / 160 · R3 · P0 · Planlandı · Dünya, görev ve model doğrulama**
+**068 / 168 · R3 · P0 · Planlandı · Dünya, görev ve model doğrulama**
 
 - **Öncüller** — `HYD-P05`, `HYD-P07`, `HYD-S06`, `HYD-F05-04`
-- **Doğrudan açar** — `HYD-M01`, `HYD-D01`, `HYD-G01`, `HYD-V01`, `HYD-Y01`, `HYD-T01`
+- **Doğrudan açar** — `HYD-M01`, `HYD-D01`, `HYD-G01`, `HYD-V01`, `HYD-Y01`, `HYD-ADT-01`, `HYD-T01`
 - **Alan** — Core, Simulation, Runtime, senaryo hakemi
 
 **Uygulama**
@@ -2105,7 +2136,7 @@ Rehberliği yeteneklere göre bağla. Üst seviye rota ve yerel hedef izleme sah
 
 #### HYD-M01 · Gövde ve itki profili
 
-**069 / 160 · R3 · P0 · Planlandı · Mavera · USV**
+**069 / 168 · R3 · P0 · Planlandı · Mavera · USV**
 
 - **Öncüller** — `HYD-P08`, `HYD-F06-02`
 - **Doğrudan açar** — `HYD-M02`
@@ -2123,7 +2154,7 @@ Rehberliği yeteneklere göre bağla. Üst seviye rota ve yerel hedef izleme sah
 
 #### HYD-D01 · Denge ve yükleme
 
-**070 / 160 · R3 · P0 · Planlandı · Derun · UUV**
+**070 / 168 · R3 · P0 · Planlandı · Derun · UUV**
 
 - **Öncüller** — `HYD-P08`, `HYD-F06-02`
 - **Doğrudan açar** — `HYD-D02`
@@ -2141,7 +2172,7 @@ Kütle, hacim, yoğunluk, ağırlık ve kaldırma merkezlerini bağla. Gerçek i
 
 #### HYD-G01 · Tekerlek ve arazi
 
-**071 / 160 · R3 · P0 · Planlandı · ARAZİ · UGV**
+**071 / 168 · R3 · P0 · Planlandı · ARAZİ · UGV**
 
 - **Öncüller** — `HYD-P08`, `HYD-F06-03`
 - **Doğrudan açar** — `HYD-G02`
@@ -2159,7 +2190,7 @@ Diferansiyel veya Ackermann seçimini gerçek profile bağla. Teker yarıçapı,
 
 #### HYD-V01 · VTOL model kapsamı
 
-**072 / 160 · R3 · P0 · Planlandı · Demirağ · VTOL UAV**
+**072 / 168 · R3 · P0 · Planlandı · Demirağ · VTOL UAV**
 
 - **Öncüller** — `HYD-P08`, `HYD-F06-03`
 - **Doğrudan açar** — `HYD-V02`
@@ -2177,7 +2208,7 @@ Aracın gerçek konfigürasyonu için geometrik ve aerodinamik verilerin kaynağ
 
 #### HYD-Y01 · Yelken ve dümen modeli
 
-**073 / 160 · R3 · P1 · Planlandı · Yelkin · otonom yelkenli**
+**073 / 168 · R3 · P1 · Planlandı · Yelkin · otonom yelkenli**
 
 - **Öncüller** — `HYD-P08`, `HYD-F06-02`
 - **Doğrudan açar** — `HYD-Y02`
@@ -2195,7 +2226,7 @@ Görünen rüzgâr, polar tablo, omurga direnci, yatma ve dümen etkisini bağla
 
 #### HYD-M02 · Yüzey seyri
 
-**074 / 160 · R3 · P0 · Planlandı · Mavera · USV**
+**074 / 168 · R3 · P0 · Planlandı · Mavera · USV**
 
 - **Öncüller** — `HYD-M01`
 - **Doğrudan açar** — `HYD-M03`
@@ -2213,7 +2244,7 @@ GNSS, IMU ve uygun tarama akışını bağla. Kapı geçişlerini sıralı, yön
 
 #### HYD-D02 · Su altında gözlenebilirlik
 
-**075 / 160 · R3 · P0 · Planlandı · Derun · UUV**
+**075 / 168 · R3 · P0 · Planlandı · Derun · UUV**
 
 - **Öncüller** — `HYD-D01`
 - **Doğrudan açar** — `HYD-D03`
@@ -2231,7 +2262,7 @@ Basınç, IMU ve varsa DVL veya akustik kaynağı ayrı bağla. Yatay konum eksi
 
 #### HYD-G02 · Kayma ve odometri
 
-**076 / 160 · R3 · P0 · Planlandı · ARAZİ · UGV**
+**076 / 168 · R3 · P0 · Planlandı · ARAZİ · UGV**
 
 - **Öncüller** — `HYD-G01`
 - **Doğrudan açar** — `HYD-G03`
@@ -2249,7 +2280,7 @@ Enkoder, IMU ve dış konum tutarlılığını karşılaştır. Kaymada odometri
 
 #### HYD-V02 · Sanal uçuş kipleri
 
-**077 / 160 · R3 · P0 · Planlandı · Demirağ · VTOL UAV**
+**077 / 168 · R3 · P0 · Planlandı · Demirağ · VTOL UAV**
 
 - **Öncüller** — `HYD-V01`
 - **Doğrudan açar** — `HYD-V03`
@@ -2267,7 +2298,7 @@ Askı, hızlanma, geçiş, seyir, dönüş ve iniş evrelerinin giriş ve iptal 
 
 #### HYD-Y02 · Tramola kararı
 
-**078 / 160 · R3 · P1 · Planlandı · Yelkin · otonom yelkenli**
+**078 / 168 · R3 · P1 · Planlandı · Yelkin · otonom yelkenli**
 
 - **Öncüller** — `HYD-Y01`
 - **Doğrudan açar** — `HYD-Y03`
@@ -2285,7 +2316,7 @@ Seyredilemeyen açılar ve manevra maliyetleriyle uygun bacakları seç. Yön ge
 
 #### HYD-M03 · Slalom ve dönüş
 
-**079 / 160 · R3 · P0 · Planlandı · Mavera · USV**
+**079 / 168 · R3 · P0 · Planlandı · Mavera · USV**
 
 - **Öncüller** — `HYD-M02`
 - **Doğrudan açar** — `HYD-M04`
@@ -2303,7 +2334,7 @@ Yanal akıntı, değişken görüş ve dönüş yarıçapıyla gidiş, U dönü�
 
 #### HYD-D03 · Dalış ve tarama
 
-**080 / 160 · R3 · P0 · Planlandı · Derun · UUV**
+**080 / 168 · R3 · P0 · Planlandı · Derun · UUV**
 
 - **Öncüller** — `HYD-D02`
 - **Doğrudan açar** — `HYD-D04`
@@ -2321,7 +2352,7 @@ Derinlik tutma, yön koruma ve izinli yerel referansta gözlem hattı oluştur. 
 
 #### HYD-G03 · Koridor görevi
 
-**081 / 160 · R3 · P0 · Planlandı · ARAZİ · UGV**
+**081 / 168 · R3 · P0 · Planlandı · ARAZİ · UGV**
 
 - **Öncüller** — `HYD-G02`
 - **Doğrudan açar** — `HYD-G04`
@@ -2339,7 +2370,7 @@ Engelli tarla veya inceleme koridorunda sınır, dönüş alanı ve durma mesafe
 
 #### HYD-V03 · Sivil gözlem uçuşu
 
-**082 / 160 · R3 · P0 · Planlandı · Demirağ · VTOL UAV**
+**082 / 168 · R3 · P0 · Planlandı · Demirağ · VTOL UAV**
 
 - **Öncüller** — `HYD-V02`
 - **Doğrudan açar** — `HYD-V04`
@@ -2357,7 +2388,7 @@ Engelli tarla veya inceleme koridorunda sınır, dönüş alanı ve durma mesafe
 
 #### HYD-Y03 · Uzun süreli enerji
 
-**083 / 160 · R3 · P1 · Planlandı · Yelkin · otonom yelkenli**
+**083 / 168 · R3 · P1 · Planlandı · Yelkin · otonom yelkenli**
 
 - **Öncüller** — `HYD-Y02`
 - **Doğrudan açar** — `HYD-Y04`
@@ -2375,10 +2406,10 @@ Tüketim, varsa üretim, uyku, yeniden başlatma ve kısıtlı telemetriyi hızl
 
 #### HYD-M04 · Bozulmuş yüzey görevi
 
-**084 / 160 · R3 · P0 · Planlandı · Mavera · USV**
+**084 / 168 · R3 · P0 · Planlandı · Mavera · USV**
 
 - **Öncüller** — `HYD-M03`
-- **Doğrudan açar** — `HYD-T04`
+- **Doğrudan açar** — `HYD-ADT-04`, `HYD-T04`
 - **Alan** — Deniz modeli, yüzey profili, HydRust Host
 
 **Uygulama**
@@ -2393,10 +2424,10 @@ GNSS kesintisi ve tek itici kaybını ayrı ve birleşik senaryolarda enjekte et
 
 #### HYD-D04 · Kısıtlı iletişim
 
-**085 / 160 · R3 · P0 · Planlandı · Derun · UUV**
+**085 / 168 · R3 · P0 · Planlandı · Derun · UUV**
 
 - **Öncüller** — `HYD-D03`
-- **Doğrudan açar** — `HYD-T04`
+- **Doğrudan açar** — `HYD-ADT-04`, `HYD-T04`
 - **Alan** — Sualtı profili, sualtı modeli, HydRust Host
 
 **Uygulama**
@@ -2411,10 +2442,10 @@ Aralıklı bağlantı, derinlik hatası, sanal kaçak ve itici kaybını senaryo
 
 #### HYD-G04 · Hareket kaybı
 
-**086 / 160 · R3 · P0 · Planlandı · ARAZİ · UGV**
+**086 / 168 · R3 · P0 · Planlandı · ARAZİ · UGV**
 
 - **Öncüller** — `HYD-G03`
-- **Doğrudan açar** — `HYD-T04`
+- **Doğrudan açar** — `HYD-ADT-04`, `HYD-T04`
 - **Alan** — Arazi profili, temas modeli, yerel kontrol
 
 **Uygulama**
@@ -2429,10 +2460,10 @@ Sanal enkoder donması, tek teker arızası ve bloke geçit ekle.
 
 #### HYD-V04 · Bozuk uçuş verisi
 
-**087 / 160 · R3 · P0 · Planlandı · Demirağ · VTOL UAV**
+**087 / 168 · R3 · P0 · Planlandı · Demirağ · VTOL UAV**
 
 - **Öncüller** — `HYD-V03`
-- **Doğrudan açar** — `HYD-T04`
+- **Doğrudan açar** — `HYD-ADT-04`, `HYD-T04`
 - **Alan** — Uçuş simülatörü ve sanal uçuş yürütücüsü
 
 **Uygulama**
@@ -2447,10 +2478,10 @@ Sanal rüzgâr bozucusu, hava hızı ve konum kaybında profile özgü yerel dav
 
 #### HYD-Y04 · Değişken hava ve kopma
 
-**088 / 160 · R3 · P1 · Planlandı · Yelkin · otonom yelkenli**
+**088 / 168 · R3 · P1 · Planlandı · Yelkin · otonom yelkenli**
 
 - **Öncüller** — `HYD-Y03`
-- **Doğrudan açar** — `HYD-T04`
+- **Doğrudan açar** — `HYD-ADT-04`, `HYD-T04`
 - **Alan** — Yelken modeli, rota planlayıcı, enerji izleme
 
 **Uygulama**
@@ -2463,11 +2494,87 @@ Uzun iletişim kesintisi, rüzgâr yönü değişimi ve düşük rezervi birleş
 
 **Kapanış kanıtı** — Dayanıklılık raporu
 
+#### HYD-ADT-01 · Live Digital Twin Runtime
+
+**089 / 168 · R3 · P0 · Planlandı · Active Digital Twin**
+
+- **Öncüller** — `HYD-S06`, `HYD-F13-02`, `HYD-P01`, `HYD-P02`, `HYD-P07`, `HYD-P08`
+- **Doğrudan açar** — `HYD-ADT-02`
+- **Alan** — Runtime, Simulation, Contracts, Data
+- **Amaç** — Live Digital Twin Runtime — mevcut bileşenleri Active Digital Twin ürün kabulüne bağla.
+
+**Uygulama**
+
+Gerçek araç ve Integrated SIL için üretim RuntimeAutonomyHost'a sürümlü TwinSession/TwinSnapshot bağla; mevcut fizik ve kestirimi yeniden kullan. Araç başına izole bounded işçi, iptal ve kaynak bütçesi; UI/GPU bağımsız. Kabul edilmiş Estimate, çevre gözlemi ve HydRust onaylı/ölçülen geri bildirim; epoch, sıra, frame, birim, model/profil hash, tazelik, belirsizlik ve kaynak alanı. Tahmin ölçüm veya truth değildir. Varsayılan Shadow, Replay çıkışı kapalı, ikiz kaybında klasik çevrim.
+
+**Kabul deneyi** — Eş girdiler eş iz; eski epoch/yanlış profil/bayatlık açık ret; iki araç izole; kuyruk aşımı/işçi kaybında kritik döngü korunur. Shadow sıfır etki ve no-truth.
+
+**Doğrulama** — T0 + T1 + T2 + T3. Runtime+HydRust Host, fake clock, iki araç, kuyruk ve işçi kaybı; kaynak bütçesi ve audit izi.
+
+**Kapanış kanıtı** — Görev kimliği, sabit sürümler, yürütülen test çıkışları, bağımsız hakem/negatif örnek ve ölçüm raporu; ilgili üretim yolu ve commit/CI.
+
+#### HYD-ADT-02 · Online State & Parameter Synchronization
+
+**090 / 168 · R3 · P0 · Planlandı · Active Digital Twin**
+
+- **Öncüller** — `HYD-ADT-01`, `HYD-P03`, `HYD-F05-02`
+- **Doğrudan açar** — `HYD-ADT-03`
+- **Alan** — Core, Runtime/StateRuntime, Simulation, Data
+- **Amaç** — Online State & Parameter Synchronization — mevcut bileşenleri Active Digital Twin ürün kabulüne bağla.
+
+**Uygulama**
+
+Kestirim/kovaryans, HydroLink saat eşlemesi, dönüşüm geçmişi ve ölçülen uygulama geri bildirimini hizala. Komut edilen, ölçülen, tahmin edilen ayrı. Gözlenemeyen ekseni doldurma. Reset/degrade/çekimserlik kayıtlı. Anlık durum ve çevre kestirimi ayrı, kalıcı kütle/itki/sürüklenme adayları sürümlü. Tanımlanabilirlik, fizik sınırı, held-out deney, yetkili terfi ve geri alma olmadan etkin profili değiştirme.
+
+**Kabul deneyi** — Gecikme, jitter, tekrar paket, saat sıçraması, yanlış frame ve model değişiminde doğru geçerlilik. Tahmin kendi ölçümü olmaz; sınır dışı aday profili değiştirmez.
+
+**Doğrulama** — T0 + T1 + T2 + T3. Zaman serisi, kopma, eksik eksen, yanlış profil ve aday reddi; S05 replay, hizalama ve kalıntı raporu.
+
+**Kapanış kanıtı** — Görev kimliği, sabit sürümler, yürütülen test çıkışları, bağımsız hakem/negatif örnek ve ölçüm raporu; ilgili üretim yolu ve commit/CI.
+
+#### HYD-ADT-03 · Predictive Rollout Engine
+
+**091 / 168 · R3 · P0 · Planlandı · Active Digital Twin**
+
+- **Öncüller** — `HYD-ADT-02`, `HYD-P05`, `HYD-P06`, `HYD-F06-04`
+- **Doğrudan açar** — `HYD-ADT-04`
+- **Alan** — Simulation, Runtime, Contracts, Data
+- **Amaç** — Predictive Rollout Engine — mevcut bileşenleri Active Digital Twin ürün kabulüne bağla.
+
+**Uygulama**
+
+Geçerli snapshot'tan referans ve kabiliyetçe mümkün alternatiflerin izole sanal state fork'larını aynı başlangıç/çevrede hesapla. Mevcut nominal fizik, deterministik tohum/sıra. Profil bazında ölçülmüş ufuk, adım, aday sayısı, deadline ve bellek limiti; tahmin zarfı, enerji, açıklık, uygulanabilirlik, belirsizlik ve köken. Fork cihaz/HydroLink komut yetkisi almaz.
+
+**Kabul deneyi** — Analitik yakınsama, eş girdi eş sonuç, farklı profil farklı dinamik; fork ana state veya yetkiyi değiştirmez, deadline aşımı iptal/çekimserlik; geçersiz kip/eksen ret.
+
+**Doğrulama** — T0 + T1 + T2 + T3. Analitik kıyas, alternatif sanal hipotezler, kısıt/limit, kaynak aşımı, izolasyon; rollout manifesti ve gecikme.
+
+**Kapanış kanıtı** — Görev kimliği, sabit sürümler, yürütülen test çıkışları, bağımsız hakem/negatif örnek ve ölçüm raporu; ilgili üretim yolu ve commit/CI.
+
+#### HYD-ADT-04 · Residual & Fault Diagnostics
+
+**092 / 168 · R3 · P0 · Planlandı · Active Digital Twin**
+
+- **Öncüller** — `HYD-ADT-03`, `HYD-M04`, `HYD-D04`, `HYD-G04`, `HYD-V04`, `HYD-Y04`
+- **Doğrudan açar** — `HYD-ADT-07`, `HYD-ADT-05`
+- **Alan** — Core, Runtime, Simulation, Data
+- **Amaç** — Residual & Fault Diagnostics — mevcut bileşenleri Active Digital Twin ürün kabulüne bağla.
+
+**Uygulama**
+
+Zaman/frame hizalı durum, enerji ve uygulama kalıntılarını belirsizlik ve gözlem kalitesiyle değerlendir. Nominal model, çevre, sensör arızası, aktüatör bozulması ve model kapsam dışı hipotezlerini mevcut hata enjeksiyonu ile sınamaya bağla. Ayrıştırılamayan nedenlerde kesin teşhis verme. Beş aile temiz, bozucu ve belirsiz senaryo; bağımsız hakem. R5 AI anomali aynı sözleşmede.
+
+**Kabul deneyi** — Önceden kayıtlı yanlış alarm/kaçırma, tespit gecikmesi ve belirsizlik bütçesi; veri yokken kesin teşhis/sıfır hata uydurulmaz; teşhis tek başına yürütme yetkisi vermez.
+
+**Doğrulama** — T0 + T1 + T2 + T3. Dropout/donma, itki kaybı, çevre değişimi, ayrıştırılamayan neden ve temiz karşı örnek; eski SIL regresyonu; kalıntı ve confusion matrix.
+
+**Kapanış kanıtı** — Görev kimliği, sabit sürümler, yürütülen test çıkışları, bağımsız hakem/negatif örnek ve ölçüm raporu; ilgili üretim yolu ve commit/CI.
+
 ### R4 • Studio, görselleştirme ve Ops
 
 #### HYD-F08-01 · Studio MVVM Mimarisi, Çalışma Alanı (Workspace) ve Proje Yönetimi
 
-**089 / 160 · R4 · P1 · Planlandı · Studio**
+**093 / 168 · R4 · P1 · Planlandı · Studio**
 
 - **Öncüller** — `HYD-F07-02`, `HYD-F03-03`
 - **Doğrudan açar** — `HYD-F08-02`, `HYD-F08-04`, `HYD-F08-05`, `HYD-F09-01`, `HYD-U01`, `HYD-F09-02`, `HYD-F10-02`, `HYD-F14-03`
@@ -2487,7 +2594,7 @@ Uzun iletişim kesintisi, rüzgâr yönü değişimi ve düşük rezervi birleş
 
 #### HYD-F08-02 · Araç Profili, Fizik, Sensör ve Aktüatör Görsel Editörü + Fark Görünümü
 
-**090 / 160 · R4 · P1 · Planlandı · Studio**
+**094 / 168 · R4 · P1 · Planlandı · Studio**
 
 - **Öncüller** — `HYD-F08-01`, `HYD-F03-04`
 - **Doğrudan açar** — `HYD-F08-03`
@@ -2506,7 +2613,7 @@ Profil yükleme, şema hatası vurgulama, itici/sensör ekleme-düzenleme, deği
 
 #### HYD-F08-04 · Senaryo, Görev, Rota ve Otonomi Algoritması Yapılandırma Editörü
 
-**091 / 160 · R4 · P1 · Planlandı · Studio**
+**095 / 168 · R4 · P1 · Planlandı · Studio**
 
 - **Öncüller** — `HYD-F08-01`, `HYD-F06-02`
 - **Doğrudan açar** — `HYD-U03`
@@ -2525,10 +2632,10 @@ Profil yükleme, şema hatası vurgulama, itici/sensör ekleme-düzenleme, deği
 
 #### HYD-F08-05 · Telemetri Grafikleri, Zaman Çizelgesi Replay, Hata Ayıklama ve Raporlama
 
-**092 / 160 · R4 · P1 · Planlandı · Studio**
+**096 / 168 · R4 · P1 · Planlandı · Studio**
 
 - **Öncüller** — `HYD-F08-01`, `HYD-F13-01`
-- **Doğrudan açar** — `HYD-U04`
+- **Doğrudan açar** — `HYD-U04`, `HYD-ADT-07`
 - **Alan** — `src/Hydronom.Studio/Views/Telemetry/`, `Views/Replay/`, `ViewModels/ReplayTimelineViewModel.cs`, `src/Hydronom.Data/`.
 - **Amaç** — Canlı veya `HydronomRunArchive` kayıtlı telemetriyi, 8 bileşenli füzyon kanıtını, limiter/allocator raporlarını, olay/hata kayıtlarını zaman çizelgesi üzerinde incelemek ve rapor dışa aktarmak.
 
@@ -2544,7 +2651,7 @@ Sabit kapasiteli halka tamponlu (ring-buffer) grafikler, scrub/play/pause/step r
 
 #### HYD-F09-01 · Rust Görselleştirme Workspace ve Sürümlü Sahne Sözleşmesi (`hydronom-viz-core` + `VizSceneDeltaV1`)
 
-**093 / 160 · R4 · P1 · Planlandı · Rust görselleştirme**
+**097 / 168 · R4 · P1 · Planlandı · Rust görselleştirme**
 
 - **Öncüller** — `HYD-F03-03`, `HYD-F08-01`
 - **Doğrudan açar** — `HYD-F09-02`, `HYD-F09-03`, `HYD-Z01`
@@ -2564,7 +2671,7 @@ Sabit kapasiteli halka tamponlu (ring-buffer) grafikler, scrub/play/pause/step r
 
 #### HYD-U01 · Çalışma alanı ömrü
 
-**094 / 160 · R4 · P1 · Planlandı · Studio ve deney yönetimi**
+**098 / 168 · R4 · P1 · Planlandı · Studio ve deney yönetimi**
 
 - **Öncüller** — `HYD-F08-01`, `HYD-F13-03`
 - **Doğrudan açar** — `HYD-U02`
@@ -2582,7 +2689,7 @@ Proje oluşturma, açma, sürüm yükseltme, salt okunur açma, otomatik kayıt 
 
 #### HYD-F08-03 · CAD / 3D Model İçe Aktarma ve Koordinat / Kütle Merkezi Düzenleyici
 
-**095 / 160 · R4 · P2 · Planlandı · Studio**
+**099 / 168 · R4 · P2 · Planlandı · Studio**
 
 - **Öncüller** — `HYD-F08-02`, `HYD-F03-02`
 - **Doğrudan açar** — `HYD-F09-03`, `HYD-U02`
@@ -2601,7 +2708,7 @@ Mesh başlık/sınır kutusu doğrulaması, proje varlık manifestine içerik ha
 
 #### HYD-F09-02 · Güvenli Native C-ABI Köprüsü (`hydronom-viz-ffi`) ve Avalonia `NativeControlHost` Entegrasyonu
 
-**096 / 160 · R4 · P1 · Planlandı · Rust görselleştirme**
+**100 / 168 · R4 · P1 · Planlandı · Rust görselleştirme**
 
 - **Öncüller** — `HYD-F09-01`, `HYD-F08-01`
 - **Doğrudan açar** — `HYD-F09-04`, `HYD-Z02`, `HYD-F14-03`
@@ -2620,7 +2727,7 @@ C-ABI fonksiyon seti (`viz_create`, `viz_resize`, `viz_apply_delta`, `viz_render
 
 #### HYD-F09-03 · PBR Materyaller, Işıklandırma, Su Yüzeyi/Su Altı ve Arazi/Atmosfer Render Boru Hattı
 
-**097 / 160 · R4 · P1 · Planlandı · Rust görselleştirme**
+**101 / 168 · R4 · P1 · Planlandı · Rust görselleştirme**
 
 - **Öncüller** — `HYD-F09-01`, `HYD-F08-03`
 - **Doğrudan açar** — `HYD-F09-04`, `HYD-F09-05`
@@ -2639,7 +2746,7 @@ PBR + gölge boru hattı, su yüzeyi ve su altı hacimsel sis shader'ları (WGSL
 
 #### HYD-U02 · Araç tasarım masası
 
-**098 / 160 · R4 · P1 · Planlandı · Studio ve deney yönetimi**
+**102 / 168 · R4 · P1 · Planlandı · Studio ve deney yönetimi**
 
 - **Öncüller** — `HYD-U01`, `HYD-F08-03`, `HYD-B04`
 - **Doğrudan açar** — `HYD-U03`
@@ -2657,7 +2764,7 @@ Profil ve CAD, kütle merkezi, referans eksen, sensör konileri, aktüatör yön
 
 #### HYD-F10-01 · Ortak Operasyon İstemci Çekirdeği (`Hydronom.Ops.Client`) ve Gateway API v2 Bütünleştirmesi
 
-**099 / 160 · R4 · P1 · Planlandı · Ops**
+**103 / 168 · R4 · P1 · Planlandı · Ops**
 
 - **Öncüller** — `HYD-F03-03`, `HYD-F07-02`, `HYD-F07-03`
 - **Doğrudan açar** — `HYD-F10-02`, `HYD-O01`
@@ -2676,7 +2783,7 @@ WebSocket otomatik yeniden bağlantı, üstel geri çekilme, `Hydronom.Contracts
 
 #### HYD-F10-03 · Web Ops (`hydronom-web`) Sözleşme Hizalama, Boş Şema Temizliği ve Mock Akış İzolasyonu
 
-**100 / 160 · R4 · P1 · Planlandı · Ops**
+**104 / 168 · R4 · P1 · Planlandı · Ops**
 
 - **Öncüller** — `HYD-F03-03`, `HYD-F07-02`, `HYD-F07-03`, `HYD-F07-04`
 - **Doğrudan açar** — `HYD-F10-04`
@@ -2697,7 +2804,7 @@ WebSocket otomatik yeniden bağlantı, üstel geri çekilme, `Hydronom.Contracts
 
 #### HYD-F10-02 · Bütünleşik **Studio Ops** Ekranlarının Uygulanması (`Hydronom.Studio`)
 
-**101 / 160 · R4 · P1 · Planlandı · Ops**
+**105 / 168 · R4 · P1 · Planlandı · Ops**
 
 - **Öncüller** — `HYD-F08-01`, `HYD-F10-01`
 - **Doğrudan açar** — `HYD-F10-04`, `HYD-U06`
@@ -2716,7 +2823,7 @@ Filo özet kartları, canlı 2D harita + isteğe bağlı 3D viewport bağlantıs
 
 #### HYD-O01 · Yetki devri ve görünürlük
 
-**102 / 160 · R4 · P0 · Planlandı · Operasyon ve kullanıcı erişimi**
+**106 / 168 · R4 · P0 · Planlandı · Operasyon ve kullanıcı erişimi**
 
 - **Öncüller** — `HYD-F10-01`, `HYD-L04`
 - **Doğrudan açar** — `HYD-O02`
@@ -2734,10 +2841,10 @@ Gözlemci, operatör ve yönetici rollerini sunucu tarafında uygula. Araç bazl
 
 #### HYD-F10-04 · Studio Ops ↔ Web Ops Eşdeğerlik ve Eşzamanlı Çoklu İstemci Kabul Testi
 
-**103 / 160 · R4 · P1 · Planlandı · Ops**
+**107 / 168 · R4 · P1 · Planlandı · Ops**
 
 - **Öncüller** — `HYD-F10-02`, `HYD-F10-03`
-- **Doğrudan açar** — `HYD-O02`, `HYD-F15-01`
+- **Doğrudan açar** — `HYD-O02`, `HYD-ADT-07`, `HYD-F15-01`
 - **Alan** — `tests/Hydronom.Autonomy.AcceptanceTests/OpsParityTests.cs`.
 - **Amaç** — İki farklı istemcinin aynı anda bağlıyken aynı araç durumunu, aynı alarmı, aynı yetki reddini ve aynı görev geçmişini gördüğünü otomatik doğrulamak.
 
@@ -2753,7 +2860,7 @@ Gözlemci, operatör ve yönetici rollerini sunucu tarafında uygula. Araç bazl
 
 #### HYD-O02 · Ortak komut durumu
 
-**104 / 160 · R4 · P0 · Planlandı · Operasyon ve kullanıcı erişimi**
+**108 / 168 · R4 · P0 · Planlandı · Operasyon ve kullanıcı erişimi**
 
 - **Öncüller** — `HYD-O01`, `HYD-F10-04`
 - **Doğrudan açar** — `HYD-O03`, `HYD-O04`, `HYD-A10`, `HYD-F12-01`
@@ -2771,7 +2878,7 @@ Gözlemci, operatör ve yönetici rollerini sunucu tarafında uygula. Araç bazl
 
 #### HYD-O03 · Tarayıcıdan erişim
 
-**105 / 160 · R4 · P0 · Planlandı · Operasyon ve kullanıcı erişimi**
+**109 / 168 · R4 · P0 · Planlandı · Operasyon ve kullanıcı erişimi**
 
 - **Öncüller** — `HYD-O02`, `HYD-F07-04`
 - **Doğrudan açar** — `HYD-O05`
@@ -2789,7 +2896,7 @@ Yetkili oturum, şifreli bağlantı, uzak oturum iptali, mobil dar görünüm, �
 
 #### HYD-O04 · Eski uygulamaların geçişi
 
-**106 / 160 · R4 · P0 · Planlandı · Operasyon ve kullanıcı erişimi**
+**110 / 168 · R4 · P0 · Planlandı · Operasyon ve kullanıcı erişimi**
 
 - **Öncüller** — `HYD-O02`
 - **Doğrudan açar** — `HYD-T01`
@@ -2807,7 +2914,7 @@ GroundStation ve ControlApp içindeki her işlevi ortak servis, Studio, Web veya
 
 #### HYD-U03 · Görev derleme önizlemesi
 
-**107 / 160 · R4 · P1 · Planlandı · Studio ve deney yönetimi**
+**111 / 168 · R4 · P1 · Planlandı · Studio ve deney yönetimi**
 
 - **Öncüller** — `HYD-U02`, `HYD-F08-04`, `HYD-P04`
 - **Doğrudan açar** — `HYD-U04`
@@ -2825,7 +2932,7 @@ GroundStation ve ControlApp içindeki her işlevi ortak servis, Studio, Web veya
 
 #### HYD-Z01 · Sahne anlık görüntüsü
 
-**108 / 160 · R4 · P1 · Planlandı · Görselleştirme ve video**
+**112 / 168 · R4 · P1 · Planlandı · Görselleştirme ve video**
 
 - **Öncüller** — `HYD-F09-01`, `HYD-P02`
 - **Doğrudan açar** — `HYD-F09-04`, `HYD-Z02`
@@ -2843,10 +2950,10 @@ Araç ve varlık kimliği, referans başlangıcı, zaman, birim, yönelim ve tem
 
 #### HYD-F09-04 · Çoklu Araç Animasyonları, Sensör Görüş Alanları, Rota ve Taktik Katmanlar
 
-**109 / 160 · R4 · P1 · Planlandı · Rust görselleştirme**
+**113 / 168 · R4 · P1 · Planlandı · Rust görselleştirme**
 
 - **Öncüller** — `HYD-F09-02`, `HYD-F09-03`, `HYD-Z01`
-- **Doğrudan açar** — `HYD-F09-05`, `HYD-Z03`, `HYD-F15-01`
+- **Doğrudan açar** — `HYD-F09-05`, `HYD-Z03`, `HYD-ADT-07`, `HYD-F15-01`
 - **Alan** — `visualization/crates/hydronom-viz-core/src/scene/`, `src/Hydronom.Studio/Visualization/SceneProjectionAdapter.cs`.
 - **Amaç** — Canlı veya replay telemetrisinden çoklu araç pozları, aktüatör hızına bağlı pervane/dümen hareketi, sensör FOV konileri, LiDAR ışın/nokta bulutu, planlanan/izlenen rota ve yasak bölgeleri 3D sahnede gerçek zamanlı göstermek.
 
@@ -2862,7 +2969,7 @@ Instanced mesh + dinamik çizgi/nokta bulutu katmanları, `SceneProjectionAdapte
 
 #### HYD-Z02 · GPU yaşam döngüsü
 
-**110 / 160 · R4 · P1 · Planlandı · Görselleştirme ve video**
+**114 / 168 · R4 · P1 · Planlandı · Görselleştirme ve video**
 
 - **Öncüller** — `HYD-Z01`, `HYD-F09-02`
 - **Doğrudan açar** — `HYD-Z03`
@@ -2880,7 +2987,7 @@ Yüzey sahipliği, pencere taşıma, ölçek değişimi, cihaz kaybı ve kapanı
 
 #### HYD-U04 · Deney konsolu
 
-**111 / 160 · R4 · P1 · Planlandı · Studio ve deney yönetimi**
+**115 / 168 · R4 · P1 · Planlandı · Studio ve deney yönetimi**
 
 - **Öncüller** — `HYD-U03`, `HYD-F08-05`, `HYD-S05`
 - **Doğrudan açar** — `HYD-U05`, `HYD-U06`, `HYD-Z04`
@@ -2898,7 +3005,7 @@ Başlat, duraklat, adımla, hızlandır, iptal et ve aynı koşuyu yeni ayarla k
 
 #### HYD-F09-05 · İzole Başsız Render Worker (`hydronom-viz-worker`), Sinematik Kamera ve Video/Görüntü Çıktısı
 
-**112 / 160 · R4 · P2 · Planlandı · Rust görselleştirme**
+**116 / 168 · R4 · P2 · Planlandı · Rust görselleştirme**
 
 - **Öncüller** — `HYD-F09-03`, `HYD-F09-04`, `HYD-F13-01`
 - **Doğrudan açar** — `HYD-Z04`
@@ -2917,7 +3024,7 @@ Kamera spline anahtar kareleri, offscreen render döngüsü, kare dizisi + haric
 
 #### HYD-Z03 · Çok alanlı sahne
 
-**113 / 160 · R4 · P1 · Planlandı · Görselleştirme ve video**
+**117 / 168 · R4 · P1 · Planlandı · Görselleştirme ve video**
 
 - **Öncüller** — `HYD-Z02`, `HYD-F09-04`
 - **Doğrudan açar** — `HYD-Z04`
@@ -2935,7 +3042,7 @@ Deniz, sualtı, arazi ve hava sahnesinde fizik verisiyle görsel katmanı ayır.
 
 #### HYD-U05 · Fizik ve sensör laboratuvarı
 
-**114 / 160 · R4 · P1 · Planlandı · Studio ve deney yönetimi**
+**118 / 168 · R4 · P1 · Planlandı · Studio ve deney yönetimi**
 
 - **Öncüller** — `HYD-U04`
 - **Doğrudan açar** — `HYD-A13`
@@ -2953,7 +3060,7 @@ Parametre taraması, sensör kör bölgesi, kayıp ve kalibrasyon karşılaştı
 
 #### HYD-U06 · Masaüstü kullanılabilirliği
 
-**115 / 160 · R4 · P1 · Planlandı · Studio ve deney yönetimi**
+**119 / 168 · R4 · P1 · Planlandı · Studio ve deney yönetimi**
 
 - **Öncüller** — `HYD-U04`, `HYD-F10-02`
 - **Doğrudan açar** — `HYD-O05`, `HYD-Q03`
@@ -2971,7 +3078,7 @@ Klavye erişimi, ekran okuyucu etiketleri, yüksek DPI, çoklu monitör, Türkç
 
 #### HYD-Z04 · Sinematik dışa aktarma
 
-**116 / 160 · R4 · P1 · Planlandı · Görselleştirme ve video**
+**120 / 168 · R4 · P1 · Planlandı · Görselleştirme ve video**
 
 - **Öncüller** — `HYD-Z03`, `HYD-F09-05`, `HYD-U04`
 - **Doğrudan açar** — `HYD-F15-01`, `HYD-Q05`
@@ -2989,10 +3096,10 @@ Anahtar kare kamera, takip, sabit görüş ve çoklu kamera kesmelerini kayıt z
 
 #### HYD-O05 · Arıza inceleme ekranı
 
-**117 / 160 · R4 · P0 · Planlandı · Operasyon ve kullanıcı erişimi**
+**121 / 168 · R4 · P0 · Planlandı · Operasyon ve kullanıcı erişimi**
 
 - **Öncüller** — `HYD-O03`, `HYD-U06`
-- **Doğrudan açar** — `HYD-Q03`
+- **Doğrudan açar** — `HYD-ADT-07`, `HYD-Q03`
 - **Alan** — Gateway, Web Ops, Studio Ops, GroundStation
 
 **Uygulama**
@@ -3005,11 +3112,30 @@ Alarm önem seviyesi, başlangıç, son görülme, operatör teyidi ve gerçek �
 
 **Kapanış kanıtı** — Alarm fırtınası deneyi
 
+#### HYD-ADT-07 · Active Twin Studio Workspace
+
+**122 / 168 · R4 · P0 · Planlandı · Active Digital Twin**
+
+- **Öncüller** — `HYD-ADT-04`, `HYD-F08-05`, `HYD-F10-04`, `HYD-F09-04`, `HYD-O05`
+- **Doğrudan açar** — `HYD-A14`, `HYD-F15-01`, `HYD-ADT-08`
+- **Alan** — Studio (.NET/Avalonia), Ops.Client, Gateway, hydronom-web, Rust viz
+- **Amaç** — Active Twin Studio Workspace — mevcut bileşenleri Active Digital Twin ürün kabulüne bağla.
+
+**Uygulama**
+
+Mevcut zaman çizelgesi ve viz sözleşmesinde gerçek/kestirim, ikiz, tahmin zarfı, kalıntı, tazelik, model/profil sürümü, güven, arıza ayrı görünsün. SIL/Replay fiziksel etiket almaz. R4 nominal ekran, R5 AI öneri/ret aynı sürümlü şemaya bağlanır ve ADT08 doğrular. Studio + Web Ops ortak olay, arşiv, rapor ve render. UI/GPU bağımsız otonomi, Gateway RBAC; UI doğrudan yazamaz.
+
+**Kabul deneyi** — Kaynaklar karışmaz; bayat/kopuk veri açık, sahte hareket yok; olay kimlikleri eş, UI/GPU kaybında Runtime çalışır, yetkisiz eylem reddedilir.
+
+**Doğrulama** — T0 + T1 + T2 + T3 + T4. Studio VM, Gateway/Web contract, replay/live, kopma, GPU kaybı ve yetkisiz eylem; UI/servis, olay kanıtı.
+
+**Kapanış kanıtı** — Görev kimliği, sabit sürümler, yürütülen test çıkışları, bağımsız hakem/negatif örnek ve ölçüm raporu; ilgili üretim yolu ve commit/CI.
+
 ### R5 • AI ve bilişsel deneyler
 
 #### HYD-F11-01 · İçerik Adresli Model/Veri Kümesi Defteri ve SHA-256 Doğrulama (`C02`)
 
-**118 / 160 · R5 · P1 · Planlandı · AI ve deneyler**
+**123 / 168 · R5 · P1 · Planlandı · AI ve deneyler**
 
 - **Öncüller** — `HYD-F13-01`
 - **Doğrudan açar** — `HYD-A01`, `HYD-F11-03`, `HYD-F11-04`, `HYD-F11-05`
@@ -3028,10 +3154,10 @@ Manifest şeması, gerçek dosya SHA-256 doğrulayıcı (değiştirilmiş tek by
 
 #### HYD-F11-02 · İstatistiksel Sensör Anomali Tespiti ve Belirsizlik Kalibrasyonu (`C03`)
 
-**119 / 160 · R5 · P1 · Planlandı · AI ve deneyler**
+**124 / 168 · R5 · P1 · Planlandı · AI ve deneyler**
 
 - **Öncüller** — `HYD-F05-02`, `HYD-F06-04`
-- **Doğrudan açar** — `HYD-A02`
+- **Doğrudan açar** — `HYD-A02`, `HYD-ADT-05`
 - **Alan** — `src/Hydronom.AI/Anomaly/SensorAnomalyDetector.cs` (yeni), `src/Hydronom.Runtime/Cognition/`, `tests/Hydronom.AI.Tests/`.
 - **Amaç** — EKF/CDSE yenilik (innovation) artıkları ve fiziksel tutarlılık kullanarak sensör donması, ani sıçrama ve sapmaları zamanında işaretleyip `World`/`StateAuthority`'ye tipli uyarı sunmak.
 
@@ -3047,7 +3173,7 @@ Kayan pencere yenilik testi + donma/sıfır-varyans dedektörü + açıklanabili
 
 #### HYD-A01 · C01 ve C02 deney defteri
 
-**120 / 160 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
+**125 / 168 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
 
 - **Öncüller** — `HYD-F11-01`, `HYD-F13-03`, `HYD-S05`
 - **Doğrudan açar** — `HYD-F11-03`, `HYD-F11-04`, `HYD-F11-05`, `HYD-A02`, `HYD-A11`
@@ -3065,10 +3191,10 @@ Sabit hız ve pencere regresyonunu aynı başlangıç, ufuk ve referansla yenide
 
 #### HYD-F11-03 · Çevrimdışı Fizik Parametre Tanımlama ve Sınırlı Artık Değerlendirme (`C05`–`C06` Temeli)
 
-**121 / 160 · R5 · P2 · Planlandı · AI ve deneyler**
+**126 / 168 · R5 · P2 · Planlandı · AI ve deneyler**
 
 - **Öncüller** — `HYD-F11-01`, `HYD-F06-02`, `HYD-F13-02`, `HYD-A01`
-- **Doğrudan açar** — `HYD-A06`
+- **Doğrudan açar** — `HYD-A06`, `HYD-ADT-05`
 - **Alan** — `src/Hydronom.AI/Identification/` (yeni), `src/Hydronom.Simulation/Experiments/ParameterCalibrationEvaluator.cs`, `tests/Hydronom.AI.Tests/`.
 - **Amaç** — Canlı fiziği asla doğrudan değiştirmeden, `HydronomRunArchive` verisinden çevrimdışı sistem tanımlama (sürüklenme/itki katsayısı kalibrasyonu) yaparak aday profil yaması üretmek ve held-out senaryoda A/B hata karşılaştırması sunmak.
 
@@ -3084,10 +3210,10 @@ Fiziksel sınır kısıtlı (pozitif kütle/sürüklenme) çevrimdışı paramet
 
 #### HYD-F11-04 · Güvenlik-Filtreli Görev Optimizasyonu ve Kısıtlı RL SIL Hattı (`C07`)
 
-**122 / 160 · R5 · P2 · Planlandı · AI ve deneyler**
+**127 / 168 · R5 · P2 · Planlandı · AI ve deneyler**
 
 - **Öncüller** — `HYD-F11-01`, `HYD-F06-05`, `HYD-F05-03`, `HYD-A01`
-- **Doğrudan açar** — `HYD-A09`
+- **Doğrudan açar** — `HYD-A09`, `HYD-ADT-06`
 - **Alan** — `src/Hydronom.AI/Optimization/` (yeni), `src/Hydronom.Core/Cognition/Policy/`, `tests/Hydronom.AI.Tests/`.
 - **Amaç** — Çok hedefli görevlerde enerji/risk/süre maliyetini optimize eden klasik + öğrenilmiş politika arayüzünü (`IMissionPolicyAdvisor`) kurmak, her politika önerisinin `SafetyLimiter` ve deterministik uygulanabilirlik kapısından geçmesini zorunlu kılmak.
 
@@ -3103,7 +3229,7 @@ Kısıtlı görev sıralayıcı (referans klasik çözücü), güvenlik aksiyon 
 
 #### HYD-F11-05 · Şema ve Kısıt Doğrulamalı SLM Görev Taslağı + İzole Çıkarım İşçisi (`C08`–`C09`)
 
-**123 / 160 · R5 · P1 · Planlandı · AI ve deneyler**
+**128 / 168 · R5 · P1 · Planlandı · AI ve deneyler**
 
 - **Öncüller** — `HYD-F11-01`, `HYD-F07-02`, `HYD-A01`
 - **Doğrudan açar** — `HYD-A10`, `HYD-A11`, `HYD-F15-01`
@@ -3122,7 +3248,7 @@ Tipli görev taslağı JSON şeması, dünya/görev revizyonu değiştiğinde ta
 
 #### HYD-A02 · C03 belirsizlik
 
-**124 / 160 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
+**129 / 168 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
 
 - **Öncüller** — `HYD-A01`, `HYD-F11-02`, `HYD-P01`
 - **Doğrudan açar** — `HYD-A03`, `HYD-A06`, `HYD-A09`
@@ -3140,7 +3266,7 @@ Sensör ve görev alanı başına hata, kalibrasyon, kapsama, veri kaybı ve ala
 
 #### HYD-A10 · C08 görev dili
 
-**125 / 160 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
+**130 / 168 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
 
 - **Öncüller** — `HYD-F11-05`, `HYD-P04`, `HYD-O02`
 - **Doğrudan açar** — `HYD-A12`
@@ -3158,7 +3284,7 @@ Doğal dil taslağını tipli göreve dönüştür. Şema, geometri, yetenek, re
 
 #### HYD-A11 · C09 çıkarım süreci
 
-**126 / 160 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
+**131 / 168 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
 
 - **Öncüller** — `HYD-A01`, `HYD-F11-05`
 - **Doğrudan açar** — `HYD-A12`
@@ -3176,7 +3302,7 @@ Girdi bütçesi, süre, bellek, iptal, işçi yeniden başlatma ve işlemciye d�
 
 #### HYD-A03 · Çok kipli gözlem seti
 
-**127 / 160 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
+**132 / 168 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
 
 - **Öncüller** — `HYD-A02`, `HYD-P03`
 - **Doğrudan açar** — `HYD-A04`, `HYD-A05`
@@ -3194,7 +3320,7 @@ Kamera, sonar ve LiDAR için ortak zaman, kalibrasyon ve görüş alanı ilişki
 
 #### HYD-A06 · C05 PINN kalibrasyonu
 
-**128 / 160 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
+**133 / 168 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
 
 - **Öncüller** — `HYD-A02`, `HYD-F11-03`, `HYD-P07`
 - **Doğrudan açar** — `HYD-A07`, `HYD-A08`
@@ -3212,7 +3338,7 @@ Fizik kalıntısı ile gözlem kaybını ayrı izle. Önce parametrenin veriyle 
 
 #### HYD-A09 · C07 kısıtlı RL
 
-**129 / 160 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
+**134 / 168 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
 
 - **Öncüller** — `HYD-F11-04`, `HYD-A02`, `HYD-P05`
 - **Doğrudan açar** — `HYD-A12`
@@ -3230,7 +3356,7 @@ Eylem uzayını uygulanabilir görev seçenekleriyle sınırla. Başarı, enerji
 
 #### HYD-A04 · C04 JEPA deneyi
 
-**130 / 160 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
+**135 / 168 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
 
 - **Öncüller** — `HYD-A03`
 - **Doğrudan açar** — `HYD-A12`
@@ -3248,7 +3374,7 @@ Geçmişten maskelenmiş gelecek temsili tahmin eden adayı, sabit hareket ve kl
 
 #### HYD-A05 · Semantik izler
 
-**131 / 160 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
+**136 / 168 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
 
 - **Öncüller** — `HYD-A03`, `HYD-P03`
 - **Doğrudan açar** — `HYD-A12`
@@ -3266,10 +3392,10 @@ Sınıf olasılığı, kaynak, ölçüm geometrisi, iz yaşı ve belirsizliği b
 
 #### HYD-A07 · C06 Neural ODE
 
-**132 / 160 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
+**137 / 168 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
 
 - **Öncüller** — `HYD-A06`
-- **Doğrudan açar** — `HYD-A12`
+- **Doğrudan açar** — `HYD-A12`, `HYD-ADT-05`
 - **Alan** — Core.Cognition, AI, Runtime, Studio, Data
 
 **Uygulama**
@@ -3284,10 +3410,10 @@ Sadece doğrulanmış nominal modelin sınırlı artıklarını incele. Ölçül
 
 #### HYD-A08 · C06 LNN ve CfC
 
-**133 / 160 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
+**138 / 168 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
 
 - **Öncüller** — `HYD-A06`
-- **Doğrudan açar** — `HYD-A12`
+- **Doğrudan açar** — `HYD-A12`, `HYD-ADT-05`
 - **Alan** — Core.Cognition, AI, Runtime, Studio, Data
 
 **Uygulama**
@@ -3302,10 +3428,10 @@ Düzensiz örneklemli seri üzerinde hafızalı iki adayla basit filtreyi karş�
 
 #### HYD-A12 · Uzman birleştirme
 
-**134 / 160 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
+**139 / 168 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
 
 - **Öncüller** — `HYD-A04`, `HYD-A05`, `HYD-A07`, `HYD-A08`, `HYD-A09`, `HYD-A10`, `HYD-A11`
-- **Doğrudan açar** — `HYD-A13`
+- **Doğrudan açar** — `HYD-A13`, `HYD-ADT-05`
 - **Alan** — Core.Cognition, AI, Runtime, Studio, Data
 
 **Uygulama**
@@ -3320,10 +3446,10 @@ Her uzmanı zaman, görev, profil, dünya ve model sürümüne bağla. Kanıtı 
 
 #### HYD-A13 · AI Lab
 
-**135 / 160 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
+**140 / 168 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
 
 - **Öncüller** — `HYD-A12`, `HYD-U05`
-- **Doğrudan açar** — `HYD-A14`
+- **Doğrudan açar** — `HYD-ADT-06`, `HYD-A14`
 - **Alan** — Core.Cognition, AI, Runtime, Studio, Data
 
 **Uygulama**
@@ -3336,12 +3462,50 @@ Veri seçimi, eğitim işi, kaynak sınırı, iki model kıyası, hata örneğin
 
 **Kapanış kanıtı** — Tekrarlanabilir operatör yolculuğu
 
+#### HYD-ADT-05 · Hybrid AI-Physics Prediction
+
+**141 / 168 · R5 · P0 · Planlandı · Active Digital Twin**
+
+- **Öncüller** — `HYD-ADT-04`, `HYD-F11-02`, `HYD-F11-03`, `HYD-A07`, `HYD-A08`, `HYD-A12`
+- **Doğrudan açar** — `HYD-ADT-06`
+- **Alan** — AI, Simulation, Runtime, Data; C01–C10
+- **Amaç** — Hybrid AI-Physics Prediction — mevcut bileşenleri Active Digital Twin ürün kabulüne bağla.
+
+**Uygulama**
+
+C03 belirsizlik, C04 JEPA/iz, C05 PINN parametre adayları, C06 Neural ODE/LNN/CfC sınırlı artıklarını mevcut sözleşmelerle bağla; model/profil özeti, zaman, kapsam, belirsizlik, maliyet. Her modelin her ailede etkin olması gerekmez. OOD, fizik sınırı, işçi kaybı, gecikme veya kapsam dışı durumda nominal fallback. Held-out kıyas, Shadow, sınırlı SIL A/B; onaysız online ağırlık veya profil mutasyonu yok.
+
+**Kabul deneyi** — Saklı veri nominal/hibrit kıyası, kararlılık, güven kapsamı, budget ve sürüm rollback; kanıtsız aday etkin olmaz. AI kapalıyken nominal ikiz çalışır; doğrudan aktüatör yetkisi yok.
+
+**Doğrulama** — T0 + T1 + T2 + T3 + T4. C01–C10, OOD, işçi çökmesi, yanlış model hash, fizik sınırı, A/B; manifest, ret/rollback matrisi.
+
+**Kapanış kanıtı** — Görev kimliği, sabit sürümler, yürütülen test çıkışları, bağımsız hakem/negatif örnek ve ölçüm raporu; ilgili üretim yolu ve commit/CI.
+
+#### HYD-ADT-06 · Predictive Decision Integration
+
+**142 / 168 · R5 · P0 · Planlandı · Active Digital Twin**
+
+- **Öncüller** — `HYD-ADT-05`, `HYD-F11-04`, `HYD-P05`, `HYD-A13`
+- **Doğrudan açar** — `HYD-A14`, `HYD-F15-01`, `HYD-ADT-08`
+- **Alan** — Core, Runtime, AI, Contracts, Data
+- **Amaç** — Predictive Decision Integration — mevcut bileşenleri Active Digital Twin ürün kabulüne bağla.
+
+**Uygulama**
+
+Mevcut görev revizyonu, yetenek, dünya, enerji, gözlem yaşı ve emniyetle aday korelasyonu. Yalnız süreli üst seviye hareket hedefi önerisi; normal Runtime tek karar zinciri ve HydroLink/HydRust yerel veto korunur. OFF/Shadow sıfır etki, Integrated SIL Predictive, onaylı öneri ayrılır; fiziksel kapsam/izin yoksa etki yok. Bayat/çelişkili aday veya model kaybında referans ya da profile uygun güvenli görev politikası. İlk farklı tahmin ve karar kanıtı.
+
+**Kabul deneyi** — Shadow referansla aynı; yalnız geçerli tahmin değişiminde SIL nedensel karar farkı; yanlış/bayat/çelişkili aday etkisiz. Veto, tek yazıcı, fallback ve replay-no-output korunur. Fiziksel X kabulü ayrı.
+
+**Doğrulama** — T0 + T1 + T2 + T3 + T4. Üretim Runtime+HydroLink+HydRust Host, nominal A/B, görev revizyonu, no-truth, yetki, veto, model kaybı; karar audit izi.
+
+**Kapanış kanıtı** — Görev kimliği, sabit sürümler, yürütülen test çıkışları, bağımsız hakem/negatif örnek ve ölçüm raporu; ilgili üretim yolu ve commit/CI.
+
 #### HYD-A14 · C10 yazılım kabulü
 
-**136 / 160 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
+**143 / 168 · R5 · P1 · Planlandı · Bilişsel otonomi ve AI Lab**
 
-- **Öncüller** — `HYD-A13`, `HYD-S04`
-- **Doğrudan açar** — `HYD-T05`
+- **Öncüller** — `HYD-A13`, `HYD-S04`, `HYD-ADT-06`, `HYD-ADT-07`
+- **Doğrudan açar** — `HYD-T05`, `HYD-ADT-08`
 - **Alan** — Core.Cognition, AI, Runtime, Studio, Data
 
 **Uygulama**
@@ -3358,7 +3522,7 @@ Gölge ve onaylı öneri modlarını ayır. Kapsam kaybında geri çekilme, aç�
 
 #### HYD-F12-01 · Canlı Çoklu Araç Kaydı, Gateway Filo Durumu ve Heterojen Görev Tahsisi
 
-**137 / 160 · R6 · P2 · Planlandı · Filo**
+**144 / 168 · R6 · P2 · Planlandı · Filo**
 
 - **Öncüller** — `HYD-F05-01`, `HYD-F07-03`, `HYD-O02`
 - **Doğrudan açar** — `HYD-F12-02`, `HYD-T01`
@@ -3377,7 +3541,7 @@ Gölge ve onaylı öneri modlarını ayır. Kapsam kaybında geri çekilme, aç�
 
 #### HYD-F12-02 · Araçlar Arası (V2V) Durum Paylaşımı, Lider-Takipçi ve Çarpışmadan Kaçınma
 
-**138 / 160 · R6 · P2 · Planlandı · Filo**
+**145 / 168 · R6 · P2 · Planlandı · Filo**
 
 - **Öncüller** — `HYD-F12-01`, `HYD-F05-03`
 - **Doğrudan açar** — `HYD-F12-03`, `HYD-T02`
@@ -3396,7 +3560,7 @@ V2V durum zarfı, eşler arası güvenlik yarıçapı (mutually-aware avoidance)
 
 #### HYD-F12-03 · Filo Bağlantı Kaybı, Çelişki Çözümü ve Yerel Otonom Gerileme
 
-**139 / 160 · R6 · P2 · Planlandı · Filo**
+**146 / 168 · R6 · P2 · Planlandı · Filo**
 
 - **Öncüller** — `HYD-F12-02`, `HYD-F07-04`
 - **Doğrudan açar** — `HYD-T03`, `HYD-F15-01`
@@ -3415,7 +3579,7 @@ Bağlantı kaybı politikası, revizyon bazlı çelişki çözümü (eski yer is
 
 #### HYD-T01 · Yetenek tabanlı tahsis
 
-**140 / 160 · R6 · P1 · Planlandı · Filo ve ortak dünya**
+**147 / 168 · R6 · P1 · Planlandı · Filo ve ortak dünya**
 
 - **Öncüller** — `HYD-F12-01`, `HYD-O04`, `HYD-P08`
 - **Doğrudan açar** — `HYD-T02`
@@ -3433,7 +3597,7 @@ Yetenek, erişilebilir bölge, görev maliyeti ve rezervle araç seç. Görev ki
 
 #### HYD-T02 · Paylaşılan dünya
 
-**141 / 160 · R6 · P1 · Planlandı · Filo ve ortak dünya**
+**148 / 168 · R6 · P1 · Planlandı · Filo ve ortak dünya**
 
 - **Öncüller** — `HYD-T01`, `HYD-F12-02`
 - **Doğrudan açar** — `HYD-T03`
@@ -3451,7 +3615,7 @@ Komşu izini kaynağı, saati, dönüşümü ve belirsizliğiyle taşı. Tekrar 
 
 #### HYD-T03 · Bölünmüş filo
 
-**142 / 160 · R6 · P1 · Planlandı · Filo ve ortak dünya**
+**149 / 168 · R6 · P1 · Planlandı · Filo ve ortak dünya**
 
 - **Öncüller** — `HYD-T02`, `HYD-F12-03`
 - **Doğrudan açar** — `HYD-T04`
@@ -3469,7 +3633,7 @@ Bağlantı bölünmesi, lider kaybı, gecikmiş iptal, yeniden katılma ve çak�
 
 #### HYD-T04 · Ortak sivil görev
 
-**143 / 160 · R6 · P1 · Planlandı · Filo ve ortak dünya**
+**150 / 168 · R6 · P1 · Planlandı · Filo ve ortak dünya**
 
 - **Öncüller** — `HYD-T03`, `HYD-M04`, `HYD-D04`, `HYD-G04`, `HYD-V04`, `HYD-Y04`
 - **Doğrudan açar** — `HYD-T05`
@@ -3487,7 +3651,7 @@ Yüzey haritalama, sualtı gözlem, kıyı inceleme, hava gözlemi ve yelkenli v
 
 #### HYD-T05 · Çok ajanlı öğrenme
 
-**144 / 160 · R6 · P1 · Planlandı · Filo ve ortak dünya**
+**151 / 168 · R6 · P1 · Planlandı · Filo ve ortak dünya**
 
 - **Öncüller** — `HYD-T04`, `HYD-A14`
 - **Doğrudan açar** — `HYD-F15-01`, `HYD-Q05`
@@ -3507,7 +3671,7 @@ Yüzey haritalama, sualtı gözlem, kıyı inceleme, hava gözlemi ve yelkenli v
 
 #### HYD-F14-01 · Araç Profili JSON Schema ve Genişletilebilirlik SDK Arayüzleri
 
-**145 / 160 · R7 · P2 · Planlandı · SDK ve araçlar**
+**152 / 168 · R7 · P2 · Planlandı · SDK ve araçlar**
 
 - **Öncüller** — `HYD-F03-03`, `HYD-F03-04`, `HYD-F06-01`
 - **Doğrudan açar** — `HYD-F14-02`
@@ -3526,7 +3690,7 @@ JSON Schema dosyaları, `IHydronomPlugin` + sürüm uyumluluk kontrolü, emniyet
 
 #### HYD-F14-02 · Birleşik Geliştirici CLI Aracı (`hydronom-cli`)
 
-**146 / 160 · R7 · P2 · Planlandı · SDK ve araçlar**
+**153 / 168 · R7 · P2 · Planlandı · SDK ve araçlar**
 
 - **Öncüller** — `HYD-F14-01`, `HYD-F13-02`, `HYD-F06-05`
 - **Doğrudan açar** — `HYD-F14-03`
@@ -3545,7 +3709,7 @@ Komut ayrıştırıcı, makine okunabilir JSON + insan okunabilir tablo çıktı
 
 #### HYD-F14-03 · API Belgeleri, Örnek Projeler ve SemVer Paketleme
 
-**147 / 160 · R7 · P2 · Planlandı · SDK ve araçlar**
+**154 / 168 · R7 · P2 · Planlandı · SDK ve araçlar**
 
 - **Öncüller** — `HYD-F14-02`, `HYD-F08-01`, `HYD-F09-02`
 - **Doğrudan açar** — `HYD-Q01`, `HYD-F15-03`
@@ -3564,7 +3728,7 @@ Komut ayrıştırıcı, makine okunabilir JSON + insan okunabilir tablo çıktı
 
 #### HYD-Q02 · Veri ömrü
 
-**148 / 160 · R7 · P0 · Planlandı · Ürün, dağıtım ve destek**
+**155 / 168 · R7 · P0 · Planlandı · Ürün, dağıtım ve destek**
 
 - **Öncüller** — `HYD-F13-03`, `HYD-F07-04`
 - **Doğrudan açar** — `HYD-Q03`
@@ -3582,7 +3746,7 @@ Kayıt kotası, kişisel alan minimizasyonu, izinli dışa aktarma, redaksiyon v
 
 #### HYD-Q01 · Harici adaptör sınavı
 
-**149 / 160 · R7 · P0 · Planlandı · Ürün, dağıtım ve destek**
+**156 / 168 · R7 · P0 · Planlandı · Ürün, dağıtım ve destek**
 
 - **Öncüller** — `HYD-F14-03`, `HYD-S06`
 - **Doğrudan açar** — `HYD-Q04`
@@ -3600,7 +3764,7 @@ Temiz tüketici projesinde yalnız yayımlanmış paketlerle yeni sivil araç ye
 
 #### HYD-Q03 · Kurulum ve geçiş
 
-**150 / 160 · R7 · P0 · Planlandı · Ürün, dağıtım ve destek**
+**157 / 168 · R7 · P0 · Planlandı · Ürün, dağıtım ve destek**
 
 - **Öncüller** — `HYD-Q02`, `HYD-U06`, `HYD-O05`
 - **Doğrudan açar** — `HYD-Q04`
@@ -3618,7 +3782,7 @@ Windows ve Linux temiz kurulum, ilk açılış, temel demo, sürüm yükseltme, 
 
 #### HYD-Q04 · Tedarik ve yayın
 
-**151 / 160 · R7 · P0 · Planlandı · Ürün, dağıtım ve destek**
+**158 / 168 · R7 · P0 · Planlandı · Ürün, dağıtım ve destek**
 
 - **Öncüller** — `HYD-Q03`, `HYD-Q01`
 - **Doğrudan açar** — `HYD-F15-01`, `HYD-Q05`
@@ -3636,9 +3800,9 @@ Bağımlılık envanteri, lisanslar, kaynak özeti, paket imzası, erişim yetki
 
 #### HYD-F15-01 · Uzun Süreli Kararlılık (Soak), Bellek/GC ve Tick Jitter Performans Paketi
 
-**152 / 160 · R7 · P1 · Planlandı · Sürüm kabulü**
+**159 / 168 · R7 · P1 · Planlandı · Sürüm kabulü**
 
-- **Öncüller** — `HYD-F09-04`, `HYD-F10-04`, `HYD-F11-05`, `HYD-F12-03`, `HYD-T05`, `HYD-Q04`, `HYD-Z04`
+- **Öncüller** — `HYD-F09-04`, `HYD-F10-04`, `HYD-F11-05`, `HYD-F12-03`, `HYD-T05`, `HYD-Q04`, `HYD-Z04`, `HYD-ADT-06`, `HYD-ADT-07`
 - **Doğrudan açar** — `HYD-F15-02`
 - **Alan** — `tests/Hydronom.Performance.Tests/` (yeni), `docs/architecture/HYDRONOM_ACCEPTANCE_MATRIX.md`.
 - **Amaç** — 100.000+ deterministik simülasyon tick'i ve çok dakikalık canlı akış altında bellek sızıntısı, kuyruk taşması, tick overrun oranı ve 3D render kare süresi p50/p95/p99 ölçümlerini doğrulamak.
@@ -3655,10 +3819,10 @@ Otomatik soak koşusu, GC/allocated-bytes bütçesi, kuyruk drop=0 (normal yükt
 
 #### HYD-F15-02 · Sistem Çapında Hata Enjeksiyonu ve Siber/Emniyet Dayanıklılık Kampanyası
 
-**153 / 160 · R7 · P1 · Planlandı · Sürüm kabulü**
+**160 / 168 · R7 · P1 · Planlandı · Sürüm kabulü**
 
 - **Öncüller** — `HYD-F15-01`
-- **Doğrudan açar** — `HYD-Q05`, `HYD-F15-03`
+- **Doğrudan açar** — `HYD-Q05`, `HYD-ADT-08`, `HYD-F15-03`
 - **Alan** — `tests/Hydronom.Autonomy.AcceptanceTests/CombinedFaultCampaignTests.cs`.
 - **Amaç** — Eşzamanlı arızalar altında (ör. GPS kaybı + itici arızası + Gateway kopması + yetkisiz komut + bozuk LLM çıktısı + 3D render hatası) sistemin tüm güvenlik ve bütünlük garantilerini koruduğunu kanıtlamak.
 
@@ -3674,10 +3838,10 @@ Otomatik soak koşusu, GC/allocated-bytes bütçesi, kuyruk drop=0 (normal yükt
 
 #### HYD-Q05 · Bağımsız ürün provası
 
-**154 / 160 · R7 · P0 · Planlandı · Ürün, dağıtım ve destek**
+**161 / 168 · R7 · P0 · Planlandı · Ürün, dağıtım ve destek**
 
 - **Öncüller** — `HYD-T05`, `HYD-Q04`, `HYD-Z04`, `HYD-F15-02`
-- **Doğrudan açar** — `HYD-F15-03`
+- **Doğrudan açar** — `HYD-ADT-08`, `HYD-F15-03`
 - **Alan** — CLI, SDK, Data, CI, sürüm ekibi
 
 **Uygulama**
@@ -3690,11 +3854,30 @@ Temiz makinede yeni kullanıcı proje oluşturur, profil aktarır, görevi çal�
 
 **Kapanış kanıtı** — Kabul tutanağı ve bilinen kısıtlar
 
+#### HYD-ADT-08 · Closed-Loop Digital Twin Acceptance
+
+**162 / 168 · R7 · P0 · Planlandı · Active Digital Twin**
+
+- **Öncüller** — `HYD-ADT-06`, `HYD-ADT-07`, `HYD-A14`, `HYD-F15-02`, `HYD-Q05`
+- **Doğrudan açar** — `HYD-F15-03`, `HYD-X04`
+- **Alan** — Autonomy.AcceptanceTests, Architecture, Runtime, Simulation, Data, Security, Studio/Web, CI
+- **Amaç** — Closed-Loop Digital Twin Acceptance — mevcut bileşenleri Active Digital Twin ürün kabulüne bağla.
+
+**Uygulama**
+
+Beş ailede gerçek üretim Runtime/Gateway/HydroLink/HydRust Host, uygun fizik ve OFF/Shadow/Predictive SIL kıyası; temiz, bozucu, arıza, yanlış tahmin, gecikme, model/işçi kaybı. Bağımsız hakem, deterministik replay ve ilk sapma. Deney öncesi aile/profil/işlemci bütçesi ve model/binary özeti; p50/p95/p99, en kötü gecikme, kaçan deadline, tepe bellek, enerji, başarı, belirsizlik. R2/R3 regresyonları ve Studio/Web/AI audit. X04/X05 ayrı izinli HIL/saha; gerçek ölçüm, emniyet, yetki ve süre bütçesi olmadan fiziksel etki açık. Yazılım hiçbir X kartına bağımlı olmaz.
+
+**Kabul deneyi** — Beş ailede zorunlu SIL deneyleri; Shadow sıfır etki, predictive nedensellik, fallback, no-truth, tek yazıcı, deadline reddi, replay-no-output. Tüm eşikler/başarısız işler görünür; eski testler yeşil. HIL saha sadece ölçülen sürüm ve koşula ait.
+
+**Doğrulama** — T0 + T1 + T2 + T3 + T4 + T5. Full Release -warnaserror, xUnit/smoke, Rust, Windows/Ubuntu/Web CI, beş aile + soak + hata; UI eşleme. HIL/Field X04/X05 ayrı. Sürüm matrisi, CI ve açık fiziksel rapor.
+
+**Kapanış kanıtı** — Görev kimliği, sabit sürümler, yürütülen test çıkışları, bağımsız hakem/negatif örnek ve ölçüm raporu; ilgili üretim yolu ve commit/CI.
+
 #### HYD-F15-03 · Yazılım Sürüm Kabul Raporu ve Açık Kısıtlar Beyanı
 
-**155 / 160 · R7 · P1 · Planlandı · Sürüm kabulü**
+**163 / 168 · R7 · P1 · Planlandı · Sürüm kabulü**
 
-- **Öncüller** — `HYD-F15-02`, `HYD-F14-03`, `HYD-Q05`
+- **Öncüller** — `HYD-F15-02`, `HYD-F14-03`, `HYD-Q05`, `HYD-ADT-08`
 - **Doğrudan açar** — `HYD-X05`
 - **Alan** — `archive/development/`, `README.md`, `docs/architecture/HYDRONOM_ACCEPTANCE_MATRIX.md`, `.github/workflows/`.
 - **Amaç** — Tüm yazılım kabul kapılarının (`HYDRONOM_ACCEPTANCE_MATRIX.md`) kanıtlı CI çıktılarını toplamak, `dotnet`/`cargo`/`npm` bağımlılık güvenlik denetimini çalıştırmak ve fiziksel araç / HIL kabulünün ayrı olduğunu açıkça beyan eden yazılım sürüm paketini yayınlamak.
@@ -3703,7 +3886,7 @@ Temiz makinede yeni kullanıcı proje oluşturur, profil aktarır, görevi çal�
 
 Tam CI koşusu, bağımlılık denetimi (`dotnet list package --vulnerable`, `cargo audit`, `npm audit`), imzalı yazılım sürüm notu ve açık fiziksel sınır beyanı.
 
-**Kabul deneyi** — Kritik/yüksek bilinen bağımlılık açığı 0, tüm yazılım kabul kapıları kanıtlı CI koşu bağlantılarıyla yeşil, fiziksel hazır olma iddiası yok. 155 yazılım kartı için kapsam ve kanıt denetimi yapılır. HIL ayrıca raporlanır.
+**Kabul deneyi** — Kritik/yüksek bilinen bağımlılık açığı 0, tüm yazılım kabul kapıları kanıtlı CI koşu bağlantılarıyla yeşil, fiziksel hazır olma iddiası yok. 163 yazılım kartı için kapsam ve kanıt denetimi yapılır. HIL ayrıca raporlanır.
 
 **Doğrulama** — T0 + T4 + T5. Tam CI matrisi (Windows + Linux .NET, Rust, Web, Acceptance, Performance).
 
@@ -3713,7 +3896,7 @@ Tam CI koşusu, bağımlılık denetimi (`dotnet list package --vulnerable`, `ca
 
 #### HYD-X01 · Hedef uygunluğu
 
-**156 / 160 · HIL · P0 · Dış kabul bekliyor · Hedef donanımda ayrı kabul**
+**164 / 168 · HIL · P0 · Dış kabul bekliyor · Hedef donanımda ayrı kabul**
 
 - **Öncüller** — `HYD-H09`, `HYD-L08`, `HYD-F07-04`
 - **Doğrudan açar** — `HYD-X02`
@@ -3731,7 +3914,7 @@ Seçilen kart, işletim alanı, araç sürümü, çevre birimleri, bellek ve saa
 
 #### HYD-X02 · Salt okunur ölçüm kabulü
 
-**157 / 160 · HIL · P0 · Dış kabul bekliyor · Hedef donanımda ayrı kabul**
+**165 / 168 · HIL · P0 · Dış kabul bekliyor · Hedef donanımda ayrı kabul**
 
 - **Öncüller** — `HYD-X01`
 - **Doğrudan açar** — `HYD-X03`
@@ -3749,7 +3932,7 @@ Seçilen kart, işletim alanı, araç sürümü, çevre birimleri, bellek ve saa
 
 #### HYD-X03 · Bağımsız emniyet incelemesi
 
-**158 / 160 · HIL · P0 · Dış kabul bekliyor · Hedef donanımda ayrı kabul**
+**166 / 168 · HIL · P0 · Dış kabul bekliyor · Hedef donanımda ayrı kabul**
 
 - **Öncüller** — `HYD-X02`, `HYD-S04`
 - **Doğrudan açar** — `HYD-X04`
@@ -3767,9 +3950,9 @@ Araç başına tehlike, güvenli durum, durdurma, yetki, bağımsız kesme, bağ
 
 #### HYD-X04 · Kontrollü HIL
 
-**159 / 160 · HIL · P0 · Dış kabul bekliyor · Hedef donanımda ayrı kabul**
+**167 / 168 · HIL · P0 · Dış kabul bekliyor · Hedef donanımda ayrı kabul**
 
-- **Öncüller** — `HYD-X03`
+- **Öncüller** — `HYD-X03`, `HYD-ADT-08`
 - **Doğrudan açar** — `HYD-X05`
 - **Alan** — HydRust hedef adaptörü, bağımsız test sorumlusu
 
@@ -3785,7 +3968,7 @@ Onaylı sınırlar içinde simüle yük ve izole düzenekle sürücü eşlemesi,
 
 #### HYD-X05 · Araç bazında saha kararı
 
-**160 / 160 · HIL · P0 · Dış kabul bekliyor · Hedef donanımda ayrı kabul**
+**168 / 168 · HIL · P0 · Dış kabul bekliyor · Hedef donanımda ayrı kabul**
 
 - **Öncüller** — `HYD-X04`, `HYD-F15-03`
 - **Doğrudan açar** — Dış kabul dosyası
