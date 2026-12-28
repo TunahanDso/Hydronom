@@ -44,6 +44,7 @@ public static class Program
                 "timeline" => await HandleTimelineAsync(rest),
                 "coverage" => HandleCoverage(rest),
                 "regression" => await HandleRegressionAsync(rest),
+                "_host-worker" => await HandleHostWorkerAsync(rest),
                 _ => UnknownCommand(cmd)
             };
         }
@@ -313,9 +314,18 @@ public static class Program
         {
             cmp.ScenarioId,
             cmp.VehicleFamily,
+            cmp.ExecutionMode,
             cmp.Seed,
+            cmp.ScenarioDigestSha256,
             cmp.BaselineCommitSha,
             cmp.CandidateCommitSha,
+            cmp.BaselineRuntimeAssemblySha256,
+            cmp.CandidateRuntimeAssemblySha256,
+            cmp.BaselineHydRustBinarySha256,
+            cmp.CandidateHydRustBinarySha256,
+            cmp.BaselineVehicleProfileDigest,
+            cmp.CandidateVehicleProfileDigest,
+            cmp.RuntimeIsolationVerified,
             BaselineClassification = cmp.BaselineClassification.ToString(),
             CandidateClassification = cmp.CandidateClassification.ToString(),
             Verdict = cmp.Verdict.ToString(),
@@ -325,7 +335,9 @@ public static class Program
             cmp.BaselineSubRuns,
             cmp.CandidateSubRuns,
             cmp.TotalOsProcessLaunches,
-            cmp.Dimensions
+            cmp.Dimensions,
+            cmp.BaselineEvidence,
+            cmp.CandidateEvidence
         };
         string json = JsonSerializer.Serialize(summaryObj, ResilienceJson.Pretty);
         if (!string.IsNullOrWhiteSpace(outDir))
@@ -548,25 +560,29 @@ public static class Program
         string scenariosDir = DefaultScenariosDir();
         string? resultsDir = null;
         string? outDir = null;
+        string? targetCommitSha = null;
 
         for (int i = 0; i < args.Length; i++)
         {
-            if (args[i] == "--results" && i + 1 < args.Length) resultsDir = args[++i];
+            if (args[i] == "--scenarios" && i + 1 < args.Length) scenariosDir = args[++i];
+            else if (args[i] == "--results" && i + 1 < args.Length) resultsDir = args[++i];
             else if (args[i] == "--out" && i + 1 < args.Length) outDir = args[++i];
+            else if (args[i] == "--commit" && i + 1 < args.Length) targetCommitSha = args[++i];
             else if (!args[i].StartsWith('-')) scenariosDir = args[i];
         }
 
         var paths = RepoLocator.Resolve();
+        string effectiveCommit = string.IsNullOrWhiteSpace(targetCommitSha) ? paths.GitCommitSha : targetCommitSha;
         resultsDir ??= Path.Combine(paths.ResilienceLabRoot, "docs", "pilot-results");
-        var report = FaultCoverageMatrixBuilder.Build(scenariosDir, paths.GitCommitSha, resultsDir);
+        var report = FaultCoverageMatrixBuilder.Build(scenariosDir, effectiveCommit, resultsDir);
 
         if (!string.IsNullOrWhiteSpace(outDir))
-            FaultCoverageMatrixBuilder.WriteOutputs(report, outDir);
+            FaultCoverageMatrixBuilder.WriteReports(outDir, report);
 
         Console.WriteLine(JsonSerializer.Serialize(new
         {
             report.GeneratedUtc,
-            report.GitCommitSha,
+            report.TargetCommitSha,
             report.TotalDefinedRows,
             report.SupportedRows,
             report.UnsupportedRows,
@@ -574,6 +590,8 @@ public static class Program
             report.InjectionVerifiedRows,
             report.ResponseVerifiedRows,
             report.RecoveryVerifiedRows,
+            report.NotApplicableEvidenceRows,
+            report.InconclusiveOrConflictingRows,
             report.RegressionProtectedRows,
             report.OverallVerifiedCoverageOfAllDefinedPercent,
             report.SupportedVerifiedCoveragePercent
@@ -587,6 +605,7 @@ public static class Program
         string? baselineRepo = null;
         string? candidateRepo = null;
         string stage = "A";
+        bool requirePinnedCandidate = false;
         string outDir = Path.Combine(Directory.GetCurrentDirectory(), $"regression_out_{DateTime.UtcNow:yyyyMMdd_HHmmss}");
 
         for (int i = 0; i < args.Length; i++)
@@ -595,11 +614,12 @@ public static class Program
             else if (args[i] == "--candidate-repo" && i + 1 < args.Length) candidateRepo = args[++i];
             else if (args[i] == "--stage" && i + 1 < args.Length) stage = args[++i];
             else if (args[i] == "--out" && i + 1 < args.Length) outDir = args[++i];
+            else if (args[i] == "--require-pinned-candidate") requirePinnedCandidate = true;
         }
 
         if (string.IsNullOrWhiteSpace(baselineRepo) || string.IsNullOrWhiteSpace(candidateRepo))
         {
-            Console.Error.WriteLine("Usage: hydronom-resilience regression --baseline-repo <dir> --candidate-repo <dir> [--stage A|B|all] [--out <dir>]");
+            Console.Error.WriteLine("Usage: hydronom-resilience regression --baseline-repo <dir> --candidate-repo <dir> [--stage A|B|all] [--require-pinned-candidate] [--out <dir>]");
             return 2;
         }
 
@@ -614,6 +634,8 @@ public static class Program
             JsonSerializer.Serialize(inventory, ResilienceJson.Pretty), new UTF8Encoding(false));
 
         int exitCode = 0;
+        var threeSeeds = new[] { 1337, 2026, 4096 };
+
         if (stage.Equals("A", StringComparison.OrdinalIgnoreCase) || stage.Equals("all", StringComparison.OrdinalIgnoreCase))
         {
             var stageAScenarios = new[]
@@ -627,10 +649,11 @@ public static class Program
                 "mavera/mavera_pilot_07_shutdown_restart.json"
             }.Select(r => Path.Combine(scRoot, r)).ToArray();
 
-            var sumA = await regRunner.RunStageAsync("stage_a_mavera_42", stageAScenarios, new[] { 1337, 2026, 4096 },
-                baselineRepo, candidateRepo, outDir, msg => Console.WriteLine(msg));
+            var sumA = await regRunner.RunStageAsync("stage_a_mavera_42", stageAScenarios, threeSeeds,
+                baselineRepo, candidateRepo, outDir, requirePinnedCandidate, msg => Console.WriteLine(msg));
             Console.WriteLine($"[Stage A] executions={sumA.CompletedScenarioExecutions}/{sumA.PlannedScenarioExecutions} baseSub={sumA.TotalBaselineSubRuns} faultSub={sumA.TotalFaultSubRuns} osProcs={sumA.TotalOsProcessLaunches} verdicts={JsonSerializer.Serialize(sumA.VerdictCounts)}");
             if (sumA.VerdictCounts.TryGetValue("REGRESSED", out int regA) && regA > 0) exitCode = 1;
+            if (sumA.VerdictCounts.TryGetValue("INVALID_COMPARISON", out int invA) && invA > 0) exitCode = 1;
         }
 
         if (stage.Equals("B", StringComparison.OrdinalIgnoreCase) || stage.Equals("all", StringComparison.OrdinalIgnoreCase))
@@ -644,13 +667,53 @@ public static class Program
                 "yelkin/yelkin_reduced_and_oscillating_wind.json"
             }.Select(r => Path.Combine(scRoot, r)).ToArray();
 
-            var sumB = await regRunner.RunStageAsync("stage_b_five_family", stageBScenarios, new[] { 1337 },
-                baselineRepo, candidateRepo, outDir, msg => Console.WriteLine(msg));
+            var sumB = await regRunner.RunStageAsync("stage_b_five_family_3seed", stageBScenarios, threeSeeds,
+                baselineRepo, candidateRepo, outDir, requirePinnedCandidate, msg => Console.WriteLine(msg));
             Console.WriteLine($"[Stage B] executions={sumB.CompletedScenarioExecutions}/{sumB.PlannedScenarioExecutions} baseSub={sumB.TotalBaselineSubRuns} faultSub={sumB.TotalFaultSubRuns} osProcs={sumB.TotalOsProcessLaunches} verdicts={JsonSerializer.Serialize(sumB.VerdictCounts)}");
+            foreach (var f in sumB.FamilySummaries)
+            {
+                Console.WriteLine($"  [Family:{f.VehicleFamily}] seeds=[{string.Join(",", f.Seeds)}] executions={f.ScenarioExecutions} baseSub={f.BaselineSubRuns} faultSub={f.FaultSubRuns} osProcs={f.OsProcessLaunches} verdicts={JsonSerializer.Serialize(f.VerdictCounts)}");
+            }
             if (sumB.VerdictCounts.TryGetValue("REGRESSED", out int regB) && regB > 0) exitCode = 1;
+            if (sumB.VerdictCounts.TryGetValue("INVALID_COMPARISON", out int invB) && invB > 0) exitCode = 1;
         }
 
         return exitCode;
+    }
+
+    private static async Task<int> HandleHostWorkerAsync(string[] args)
+    {
+        string? repoRoot = null;
+        string? scenarioFile = null;
+        string role = "baseline";
+        string runId = "worker_run";
+        bool applyFaults = false;
+        string? outFile = null;
+
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--repo-root" && i + 1 < args.Length) repoRoot = args[++i];
+            else if (args[i] == "--scenario" && i + 1 < args.Length) scenarioFile = args[++i];
+            else if (args[i] == "--role" && i + 1 < args.Length) role = args[++i];
+            else if (args[i] == "--run-id" && i + 1 < args.Length) runId = args[++i];
+            else if (args[i] == "--apply-faults" && i + 1 < args.Length) applyFaults = bool.TryParse(args[++i], out var b) && b;
+            else if (args[i] == "--out" && i + 1 < args.Length) outFile = args[++i];
+        }
+
+        if (string.IsNullOrWhiteSpace(repoRoot) || string.IsNullOrWhiteSpace(scenarioFile) || string.IsNullOrWhiteSpace(outFile))
+        {
+            Console.Error.WriteLine("Missing required _host-worker arguments.");
+            return 2;
+        }
+
+        var paths = RepoLocator.Resolve(repoRoot);
+        var scenario = LoadScenarioFile(scenarioFile);
+        var profile = RepoLocator.LoadVehicleProfile(paths.ProfilesRoot, scenario.VehicleProfile);
+        var runner = new RuntimeHostHydRustRunner(paths);
+        var record = await runner.RunSingleHostAsync(scenario, profile, applyFaults, role, runId, CancellationToken.None);
+
+        File.WriteAllText(outFile, JsonSerializer.Serialize(record, ResilienceJson.Pretty), new UTF8Encoding(false));
+        return record.RuntimeIsolationVerified && record.RealRuntimeOutputObserved ? 0 : 1;
     }
 
     private static ScenarioDefinition LoadScenarioFile(string path) =>

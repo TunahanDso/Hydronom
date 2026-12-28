@@ -272,6 +272,11 @@ public sealed class RuntimeHostHydRustRunner
                 _ => MissionOutcomeKind.FixedTicksComplete
             };
 
+            string loadedRuntimeSha = RepoLocator.ComputeFileSha256(typeof(RuntimeAutonomyHost).Assembly.Location);
+            bool isoVerified = !string.IsNullOrWhiteSpace(loadedRuntimeSha) &&
+                               (string.IsNullOrWhiteSpace(_paths.RuntimeDllSha256) ||
+                                string.Equals(loadedRuntimeSha, _paths.RuntimeDllSha256, StringComparison.OrdinalIgnoreCase));
+
             return new RunExecutionRecord
             {
                 RunId = runId,
@@ -284,6 +289,9 @@ public sealed class RuntimeHostHydRustRunner
                 ConfigDigestSha256 = built.ConfigDigestSha256,
                 ScenarioDigestSha256 = scenario.ComputeCanonicalDigest(),
                 GitCommitSha = _paths.GitCommitSha,
+                RuntimeAssemblySha256 = loadedRuntimeSha,
+                HydRustBinarySha256 = _paths.HydRustExeSha256,
+                RuntimeIsolationVerified = isoVerified,
                 Seed = scenario.Seed,
                 StartedUtc = startedUtc,
                 FinishedUtc = DateTime.UtcNow,

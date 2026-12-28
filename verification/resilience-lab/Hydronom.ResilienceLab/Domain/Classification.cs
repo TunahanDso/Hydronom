@@ -126,3 +126,16 @@ public enum ScenarioInventoryCategory
     Unsupported,
     Blocked
 }
+
+/// <summary>
+/// HYD-RL-21 — Independent per-dimension evidence verification state.
+/// Never derived automatically from an overall PASS verdict.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum CoverageEvidenceState
+{
+    VERIFIED,
+    NOT_VERIFIED,
+    NOT_APPLICABLE,
+    INCONCLUSIVE
+}

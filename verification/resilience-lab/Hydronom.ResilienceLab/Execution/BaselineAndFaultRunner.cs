@@ -89,8 +89,7 @@ public sealed class BaselineAndFaultRunner
         }
 
         // 4. Verify real production binaries exist -> BLOCKED_BY_RUNTIME if missing (never fake success!)
-        bool needsRuntimeDll = !effectiveScenario.ExecutionMode.Equals("runtime_host_hydrust", StringComparison.OrdinalIgnoreCase);
-        if (needsRuntimeDll && !File.Exists(_paths.RuntimeDllPath))
+        if (!File.Exists(_paths.RuntimeDllPath))
         {
             return FinalizeWithArchive(BlockedResult(effectiveScenario, experimentRunId, support.ExecutionScope,
                 $"Production Hydronom.Runtime.dll not found at '{_paths.RuntimeDllPath}'. Build Hydronom.Runtime first."),
@@ -143,15 +142,21 @@ public sealed class BaselineAndFaultRunner
 
         if (effectiveScenario.ExecutionMode.Equals("runtime_host_hydrust", StringComparison.OrdinalIgnoreCase))
         {
-            var hostRunner = new RuntimeHostHydRustRunner(_paths);
-            baselineRun = await hostRunner.RunSingleHostAsync(
-                effectiveScenario, profile, applyFaults: false, role: "baseline",
+            baselineRun = await IsolatedRuntimeHostWorker.RunWithIsolationAsync(
+                _paths, effectiveScenario, profile, applyFaults: false, role: "baseline",
                 runId: $"{experimentRunId}_baseline", ct: ct);
+
+            if (!baselineRun.RealRuntimeOutputObserved)
+            {
+                return FinalizeWithArchive(BlockedResult(effectiveScenario, experimentRunId, support.ExecutionScope,
+                    $"Baseline isolated RuntimeHost did not emit real output (isolationVerified={baselineRun.RuntimeIsolationVerified}, exit={baselineRun.ProcessExitCode})."),
+                    effectiveScenario, evidenceRootDir, baselineRun: baselineRun);
+            }
 
             if (!effectiveScenario.IsBaselineOnly)
             {
-                faultRun = await hostRunner.RunSingleHostAsync(
-                    effectiveScenario, profile, applyFaults: true, role: "fault",
+                faultRun = await IsolatedRuntimeHostWorker.RunWithIsolationAsync(
+                    _paths, effectiveScenario, profile, applyFaults: true, role: "fault",
                     runId: $"{experimentRunId}_fault", ct: ct);
             }
         }
@@ -482,6 +487,9 @@ public sealed class BaselineAndFaultRunner
             ConfigDigestSha256 = builtCfg.ConfigDigestSha256,
             ScenarioDigestSha256 = scenario.ComputeCanonicalDigest(),
             GitCommitSha = _paths.GitCommitSha,
+            RuntimeAssemblySha256 = _paths.RuntimeDllSha256,
+            HydRustBinarySha256 = _paths.HydRustExeSha256,
+            RuntimeIsolationVerified = !string.IsNullOrWhiteSpace(_paths.RuntimeDllSha256),
             Seed = scenario.Seed,
             StartedUtc = startedUtc,
             FinishedUtc = finishedUtc,

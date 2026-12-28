@@ -1,13 +1,15 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Hydronom.ResilienceLab.Analysis;
 using Hydronom.ResilienceLab.Domain;
 
 namespace Hydronom.ResilienceLab.Execution;
 
 /// <summary>
 /// HYD-RL-10 — Resume-capable automated campaign runner supporting multi-vehicle, multi-fault,
-/// multi-seed execution with checkpoint persistence and structured CSV/JSON reporting.
+/// multi-seed execution with checkpoint persistence, independent per-dimension evidence states,
+/// full commit/binary provenance, and structured CSV/JSON reporting.
 /// </summary>
 public sealed class CampaignOrchestrator
 {
@@ -73,6 +75,8 @@ public sealed class CampaignOrchestrator
 
                 onProgress?.Invoke($"[RUN] {scenario.ScenarioId} ({scenario.VehicleFamily}, seed={seed}) ...");
                 var eval = await runner.ExecuteScenarioAsync(scenario, evidenceRootDir: runsRoot, seedOverride: seed, ct: ct);
+                var indEv = FaultCoverageMatrixBuilder.EvaluateIndependentEvidence(scenario, eval);
+                var primary = eval.FaultRun ?? eval.BaselineRun;
 
                 var entry = new CampaignRunSummaryEntry(
                     EntryKey: entryKey,
@@ -87,14 +91,23 @@ public sealed class CampaignOrchestrator
                     SummaryReason: eval.SummaryReason,
                     EvidenceDirectory: eval.EvidenceDirectory is not null
                         ? Path.GetRelativePath(outputDirectory, eval.EvidenceDirectory).Replace('\\', '/')
-                        : null);
+                        : null,
+                    SourceCommitSha: primary?.GitCommitSha ?? _paths.GitCommitSha,
+                    ExecutionMode: scenario.ExecutionMode,
+                    RunId: eval.ExperimentRunId,
+                    TimestampUtc: primary?.FinishedUtc ?? DateTime.UtcNow,
+                    InjectionEvidence: indEv.InjectionEvidence,
+                    ResponseEvidence: indEv.ResponseEvidence,
+                    RecoveryEvidence: indEv.RecoveryEvidence,
+                    RuntimeAssemblySha256: primary?.RuntimeAssemblySha256 ?? _paths.RuntimeDllSha256,
+                    HydRustBinarySha256: primary?.HydRustBinarySha256 ?? _paths.HydRustExeSha256);
 
                 checkpoint.CompletedRuns.Add(entry);
                 doneKeys.Add(entryKey);
                 checkpoint = checkpoint with { UpdatedUtc = DateTime.UtcNow };
                 SaveCheckpointAndSummary(outputDirectory, checkpointPath, checkpoint);
 
-                onProgress?.Invoke($"[DONE] {entryKey} => {eval.Classification} | mission={eval.MissionOutcome} | handling={eval.FaultHandlingOutcome}");
+                onProgress?.Invoke($"[DONE] {entryKey} => {eval.Classification} | mission={eval.MissionOutcome} | handling={eval.FaultHandlingOutcome} | inj={indEv.InjectionEvidence} resp={indEv.ResponseEvidence} rec={indEv.RecoveryEvidence}");
             }
         }
 
@@ -135,14 +148,14 @@ public sealed class CampaignOrchestrator
             JsonSerializer.Serialize(summary, ResilienceJson.Pretty), new UTF8Encoding(false));
 
         var csv = new StringBuilder();
-        csv.AppendLine("scenario_id,vehicle_family,seed,classification,mission_outcome,fault_handling,execution_scope,three_stage_proof,summary_reason");
+        csv.AppendLine("scenario_id,vehicle_family,seed,classification,mission_outcome,fault_handling,execution_scope,three_stage_proof,injection_evidence,response_evidence,recovery_evidence,source_commit_sha,execution_mode,run_id,timestamp_utc,runtime_assembly_sha256,hydrust_binary_sha256,summary_reason");
         foreach (var r in checkpoint.CompletedRuns)
         {
             string reasonEsc = r.SummaryReason.Contains(',') || r.SummaryReason.Contains('"')
                 ? $"\"{r.SummaryReason.Replace("\"", "\"\"")}\""
                 : r.SummaryReason;
             csv.AppendLine(string.Create(CultureInfo.InvariantCulture,
-                $"{r.ScenarioId},{r.VehicleFamily},{r.Seed},{r.Classification},{r.MissionOutcome},{r.FaultHandlingOutcome},{r.ExecutionScope},{r.AllFaultProofsProven},{reasonEsc}"));
+                $"{r.ScenarioId},{r.VehicleFamily},{r.Seed},{r.Classification},{r.MissionOutcome},{r.FaultHandlingOutcome},{r.ExecutionScope},{r.AllFaultProofsProven},{r.InjectionEvidence},{r.ResponseEvidence},{r.RecoveryEvidence},{r.SourceCommitSha},{r.ExecutionMode},{r.RunId},{r.TimestampUtc?.ToString("O") ?? ""},{r.RuntimeAssemblySha256},{r.HydRustBinarySha256},{reasonEsc}"));
         }
         File.WriteAllText(Path.Combine(outputDir, "campaign_runs.csv"), csv.ToString(), new UTF8Encoding(false));
     }

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using Hydronom.Core.Vehicles;
 
 namespace Hydronom.ResilienceLab.Execution;
@@ -11,11 +12,15 @@ public sealed record ResolvedRepoPaths(
     string HydRustHostExePath,
     string ProfilesRoot,
     string LinkProxyDllPath,
-    string GitCommitSha);
+    string GitCommitSha,
+    string RuntimeDllSha256 = "",
+    string HydRustExeSha256 = "",
+    bool IsDetachedHead = false,
+    string HeadRefDescription = "unknown");
 
 /// <summary>
-/// Resolves real production Hydronom artifacts (Hydronom.Runtime.dll, hydrust-host, vehicle profiles, Git SHA)
-/// without modifying any production files.
+/// Resolves real production Hydronom artifacts (Hydronom.Runtime.dll, hydrust-host, vehicle profiles, Git SHA,
+/// binary SHA-256 digests, and pinned vs moving branch HEAD state) without modifying any production files.
 /// </summary>
 public static class RepoLocator
 {
@@ -69,7 +74,9 @@ public static class RepoLocator
             : File.Exists(linkProxyRelease) ? linkProxyRelease
             : linkProxyDebug;
 
-        string gitSha = TryReadGitHeadSha(repoRoot);
+        var (gitSha, isDetached, headRef) = ReadGitHeadInfo(repoRoot);
+        string runtimeSha = ComputeFileSha256(runtimeDllPath);
+        string hydRustSha = ComputeFileSha256(hydRustPath);
 
         return new ResolvedRepoPaths(
             RepoRoot: repoRoot,
@@ -79,7 +86,26 @@ public static class RepoLocator
             HydRustHostExePath: hydRustPath,
             ProfilesRoot: profilesRoot,
             LinkProxyDllPath: linkProxyDll,
-            GitCommitSha: gitSha);
+            GitCommitSha: gitSha,
+            RuntimeDllSha256: runtimeSha,
+            HydRustExeSha256: hydRustSha,
+            IsDetachedHead: isDetached,
+            HeadRefDescription: headRef);
+    }
+
+    public static string ComputeFileSha256(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            return string.Empty;
+        try
+        {
+            using var fs = File.OpenRead(path);
+            return Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
+        }
+        catch
+        {
+            return string.Empty;
+        }
     }
 
     public static VehicleProfile LoadVehicleProfile(string profilesRoot, string profileId)
@@ -92,7 +118,9 @@ public static class RepoLocator
         return match;
     }
 
-    public static string TryReadGitHeadSha(string repoRoot)
+    public static string TryReadGitHeadSha(string repoRoot) => ReadGitHeadInfo(repoRoot).Sha;
+
+    public static (string Sha, bool IsDetached, string RefDescription) ReadGitHeadInfo(string repoRoot)
     {
         try
         {
@@ -108,27 +136,30 @@ public static class RepoLocator
             }
 
             string headFile = Path.Combine(gitDir, "HEAD");
-            if (!File.Exists(headFile)) return "unknown";
-            string head = File.ReadAllText(headFile).Trim();
-            if (head.StartsWith("ref:", StringComparison.OrdinalIgnoreCase))
+            if (File.Exists(headFile))
             {
-                string refRel = head["ref:".Length..].Trim().Replace('/', Path.DirectorySeparatorChar);
-                string refPath = Path.Combine(gitDir, refRel);
-                if (File.Exists(refPath))
-                    return File.ReadAllText(refPath).Trim();
-
-                string commonDirFile = Path.Combine(gitDir, "commondir");
-                if (File.Exists(commonDirFile))
+                string head = File.ReadAllText(headFile).Trim();
+                if (head.StartsWith("ref:", StringComparison.OrdinalIgnoreCase))
                 {
-                    string commonDir = Path.GetFullPath(Path.Combine(gitDir, File.ReadAllText(commonDirFile).Trim()));
-                    string commonRefPath = Path.Combine(commonDir, refRel);
-                    if (File.Exists(commonRefPath))
-                        return File.ReadAllText(commonRefPath).Trim();
+                    string refName = head["ref:".Length..].Trim();
+                    string refRel = refName.Replace('/', Path.DirectorySeparatorChar);
+                    string refPath = Path.Combine(gitDir, refRel);
+                    if (File.Exists(refPath))
+                        return (File.ReadAllText(refPath).Trim(), false, refName);
+
+                    string commonDirFile = Path.Combine(gitDir, "commondir");
+                    if (File.Exists(commonDirFile))
+                    {
+                        string commonDir = Path.GetFullPath(Path.Combine(gitDir, File.ReadAllText(commonDirFile).Trim()));
+                        string commonRefPath = Path.Combine(commonDir, refRel);
+                        if (File.Exists(commonRefPath))
+                            return (File.ReadAllText(commonRefPath).Trim(), false, refName);
+                    }
                 }
-            }
-            else if (head.Length >= 7)
-            {
-                return head;
+                else if (head.Length >= 7)
+                {
+                    return (head, true, $"detached@{head[..Math.Min(8, head.Length)]}");
+                }
             }
         }
         catch
@@ -152,7 +183,7 @@ public static class RepoLocator
                 string sha = proc.StandardOutput.ReadToEnd().Trim();
                 proc.WaitForExit(3000);
                 if (proc.ExitCode == 0 && sha.Length >= 7)
-                    return sha;
+                    return (sha, false, "git-rev-parse");
             }
         }
         catch
@@ -160,6 +191,6 @@ public static class RepoLocator
             // Ignore when git is not on PATH.
         }
 
-        return "unknown";
+        return ("unknown", false, "unknown");
     }
 }

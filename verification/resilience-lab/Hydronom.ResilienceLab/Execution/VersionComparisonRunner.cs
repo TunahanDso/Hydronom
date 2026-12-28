@@ -1,7 +1,19 @@
+using Hydronom.ResilienceLab.Analysis;
 using Hydronom.ResilienceLab.Domain;
 using Hydronom.ResilienceLab.Metrics;
 
 namespace Hydronom.ResilienceLab.Execution;
+
+public sealed record VersionSideEvidence(
+    string Classification,
+    string RunId,
+    DateTime TimestampUtc,
+    CoverageEvidenceState InjectionEvidence,
+    CoverageEvidenceState ResponseEvidence,
+    CoverageEvidenceState RecoveryEvidence,
+    string RuntimeAssemblySha256,
+    string HydRustBinarySha256,
+    bool RuntimeIsolationVerified);
 
 public sealed record VersionComparisonDimensionDelta(
     string BaselineMissionOutcome,
@@ -29,9 +41,19 @@ public sealed record VersionComparisonResult(
     string ScenarioId,
     string VehicleFamily,
     string VehicleProfile,
+    string ExecutionMode,
     int Seed,
+    DateTime TimestampUtc,
+    string ScenarioDigestSha256,
     string BaselineCommitSha,
     string CandidateCommitSha,
+    string BaselineRuntimeAssemblySha256,
+    string CandidateRuntimeAssemblySha256,
+    string BaselineHydRustBinarySha256,
+    string CandidateHydRustBinarySha256,
+    string BaselineVehicleProfileDigest,
+    string CandidateVehicleProfileDigest,
+    bool RuntimeIsolationVerified,
     TestClassification BaselineClassification,
     TestClassification CandidateClassification,
     VersionComparisonVerdict Verdict,
@@ -39,17 +61,19 @@ public sealed record VersionComparisonResult(
     bool ProfileDigestChanged,
     IReadOnlyList<string> ComparisonLimitations,
     VersionComparisonDimensionDelta Dimensions,
+    VersionSideEvidence BaselineEvidence,
+    VersionSideEvidence CandidateEvidence,
     int BaselineSubRuns,
     int CandidateSubRuns,
     int TotalOsProcessLaunches,
-    ExperimentEvaluationResult BaselineEvaluation,
-    ExperimentEvaluationResult CandidateEvaluation);
+    ExperimentEvaluationResult? BaselineEvaluation,
+    ExperimentEvaluationResult? CandidateEvaluation);
 
 /// <summary>
-/// HYD-RL-15 — Independent cross-version Hydronom commit comparator.
-/// Executes the exact same scenario, profile ID, seed, environment, faults, and time budget across
-/// two isolated repository worktrees/builds (e.g. main @ 503438b6 vs development/autonomy-integration)
-/// and classifies the delta as IMPROVED, REGRESSED, UNCHANGED, INCONCLUSIVE, UNSUPPORTED, or INVALID_COMPARISON.
+/// HYD-RL-15 — Independent cross-version Hydronom commit comparator with strict per-commit
+/// Runtime &amp; HydRust binary hash verification and process isolation enforcement.
+/// If candidate/baseline binaries are missing or runtime isolation cannot be verified,
+/// classifies the comparison as INVALID_COMPARISON (never silently falls back to shared assemblies).
 /// </summary>
 public sealed class VersionComparisonRunner
 {
@@ -71,6 +95,29 @@ public sealed class VersionComparisonRunner
         if (!File.Exists(candPaths.LinkProxyDllPath) && File.Exists(labPaths.LinkProxyDllPath))
             candPaths = candPaths with { LinkProxyDllPath = labPaths.LinkProxyDllPath };
 
+        int effectiveSeed = seedOverride ?? scenario.Seed;
+
+        // Pre-flight binary existence validation: missing baseline or candidate binary => INVALID_COMPARISON
+        if (!scenario.ExecutionMode.Equals("subsystem_simulation", StringComparison.OrdinalIgnoreCase))
+        {
+            var missing = new List<string>();
+            if (!File.Exists(basePaths.RuntimeDllPath))
+                missing.Add("baseline Hydronom.Runtime.dll is missing");
+            if (!File.Exists(candPaths.RuntimeDllPath))
+                missing.Add("candidate Hydronom.Runtime.dll is missing");
+            if (scenario.Mission.RequireHydRustHost && !File.Exists(basePaths.HydRustHostExePath))
+                missing.Add("baseline hydrust-host binary is missing");
+            if (scenario.Mission.RequireHydRustHost && !File.Exists(candPaths.HydRustHostExePath))
+                missing.Add("candidate hydrust-host binary is missing");
+
+            if (missing.Count > 0)
+            {
+                return BuildInvalidComparison(
+                    scenario, effectiveSeed, basePaths, candPaths,
+                    $"Missing required production binary: {string.Join("; ", missing)}.");
+            }
+        }
+
         var baseRunner = new BaselineAndFaultRunner(basePaths);
         var candRunner = new BaselineAndFaultRunner(candPaths);
 
@@ -80,7 +127,12 @@ public sealed class VersionComparisonRunner
         var baseEval = await baseRunner.ExecuteScenarioAsync(scenario, baseEv, seedOverride, ct);
         var candEval = await candRunner.ExecuteScenarioAsync(scenario, candEv, seedOverride, ct);
 
-        return EvaluateComparison(scenario, basePaths.GitCommitSha, candPaths.GitCommitSha, baseEval, candEval);
+        return EvaluateComparison(
+            scenario, basePaths.GitCommitSha, candPaths.GitCommitSha, baseEval, candEval,
+            expectedBaselineRuntimeSha: basePaths.RuntimeDllSha256,
+            expectedCandidateRuntimeSha: candPaths.RuntimeDllSha256,
+            expectedBaselineHydRustSha: basePaths.HydRustExeSha256,
+            expectedCandidateHydRustSha: candPaths.HydRustExeSha256);
     }
 
     public static VersionComparisonResult EvaluateComparison(
@@ -88,22 +140,42 @@ public sealed class VersionComparisonRunner
         string baselineSha,
         string candidateSha,
         ExperimentEvaluationResult baseEval,
-        ExperimentEvaluationResult candEval)
+        ExperimentEvaluationResult candEval,
+        string? expectedBaselineRuntimeSha = null,
+        string? expectedCandidateRuntimeSha = null,
+        string? expectedBaselineHydRustSha = null,
+        string? expectedCandidateHydRustSha = null)
     {
         var limitations = new List<string>();
         var basePrimary = baseEval.FaultRun ?? baseEval.BaselineRun;
         var candPrimary = candEval.FaultRun ?? candEval.BaselineRun;
 
+        string baseRtSha = !string.IsNullOrWhiteSpace(basePrimary?.RuntimeAssemblySha256)
+            ? basePrimary!.RuntimeAssemblySha256
+            : (expectedBaselineRuntimeSha ?? string.Empty);
+        string candRtSha = !string.IsNullOrWhiteSpace(candPrimary?.RuntimeAssemblySha256)
+            ? candPrimary!.RuntimeAssemblySha256
+            : (expectedCandidateRuntimeSha ?? string.Empty);
+        string baseHrSha = !string.IsNullOrWhiteSpace(basePrimary?.HydRustBinarySha256)
+            ? basePrimary!.HydRustBinarySha256
+            : (expectedBaselineHydRustSha ?? string.Empty);
+        string candHrSha = !string.IsNullOrWhiteSpace(candPrimary?.HydRustBinarySha256)
+            ? candPrimary!.HydRustBinarySha256
+            : (expectedCandidateHydRustSha ?? string.Empty);
+
+        string baseProfDigest = basePrimary?.VehicleProfileDigest ?? "unknown";
+        string candProfDigest = candPrimary?.VehicleProfileDigest ?? "unknown";
+        string scenarioDigest = scenario.ComputeCanonicalDigest();
+
         bool profileDigestChanged =
-            basePrimary is not null && candPrimary is not null &&
-            !string.IsNullOrWhiteSpace(basePrimary.VehicleProfileDigest) &&
-            !string.IsNullOrWhiteSpace(candPrimary.VehicleProfileDigest) &&
-            !string.Equals(basePrimary.VehicleProfileDigest, candPrimary.VehicleProfileDigest, StringComparison.OrdinalIgnoreCase);
+            !string.Equals(baseProfDigest, "unknown", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(candProfDigest, "unknown", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(baseProfDigest, candProfDigest, StringComparison.OrdinalIgnoreCase);
 
         if (profileDigestChanged)
         {
             limitations.Add(
-                $"Vehicle profile digest changed between commits (baseline={basePrimary!.VehicleProfileDigest[..Math.Min(12, basePrimary.VehicleProfileDigest.Length)]}, candidate={candPrimary!.VehicleProfileDigest[..Math.Min(12, candPrimary.VehicleProfileDigest.Length)]}).");
+                $"Vehicle profile digest changed between commits (baseline={baseProfDigest[..Math.Min(12, baseProfDigest.Length)]}, candidate={candProfDigest[..Math.Min(12, candProfDigest.Length)]}).");
         }
 
         if (baseEval.ExecutionScope != candEval.ExecutionScope)
@@ -111,11 +183,48 @@ public sealed class VersionComparisonRunner
             limitations.Add($"Execution scope differed: baseline={baseEval.ExecutionScope} vs candidate={candEval.ExecutionScope}.");
         }
 
-        if (string.Equals(scenario.ExecutionMode, "runtime_host_hydrust", StringComparison.OrdinalIgnoreCase))
+        // Strict runtime isolation verification across commits
+        bool isolationVerified = true;
+        string? isolationViolation = null;
+
+        bool baseIsoFlag = basePrimary?.RuntimeIsolationVerified ?? true;
+        bool candIsoFlag = candPrimary?.RuntimeIsolationVerified ?? true;
+        if (!baseIsoFlag || !candIsoFlag)
         {
-            limitations.Add(
-                "Execution mode 'runtime_host_hydrust' spawns each commit's native hydrust-host.exe process while hosting RuntimeAutonomyHost from the Resilience Lab CLI's linked Hydronom.Runtime assembly (see GAP-05); cross-commit managed C# runtime differences are only isolated in '--sil-session' / 'sil_link_proxy' / 'live_process_supervision' modes.");
+            isolationVerified = false;
+            isolationViolation = $"Runtime assembly isolation failed (baselineIsolated={baseIsoFlag}, candidateIsolated={candIsoFlag}).";
         }
+
+        if (isolationVerified &&
+            !string.IsNullOrWhiteSpace(expectedBaselineRuntimeSha) &&
+            !string.IsNullOrWhiteSpace(baseRtSha) &&
+            !string.Equals(baseRtSha, expectedBaselineRuntimeSha, StringComparison.OrdinalIgnoreCase))
+        {
+            isolationVerified = false;
+            isolationViolation = $"Baseline executed RuntimeAssemblySha256 ({Short(baseRtSha)}) did not match expected target binary ({Short(expectedBaselineRuntimeSha)}).";
+        }
+
+        if (isolationVerified &&
+            !string.IsNullOrWhiteSpace(expectedCandidateRuntimeSha) &&
+            !string.IsNullOrWhiteSpace(candRtSha) &&
+            !string.Equals(candRtSha, expectedCandidateRuntimeSha, StringComparison.OrdinalIgnoreCase))
+        {
+            isolationVerified = false;
+            isolationViolation = $"Candidate executed RuntimeAssemblySha256 ({Short(candRtSha)}) did not match expected target binary ({Short(expectedCandidateRuntimeSha)}).";
+        }
+
+        if (isolationVerified &&
+            !string.IsNullOrWhiteSpace(expectedBaselineRuntimeSha) &&
+            !string.IsNullOrWhiteSpace(expectedCandidateRuntimeSha) &&
+            !string.Equals(expectedBaselineRuntimeSha, expectedCandidateRuntimeSha, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(baseRtSha, candRtSha, StringComparison.OrdinalIgnoreCase))
+        {
+            isolationVerified = false;
+            isolationViolation = $"Cross-version isolation violation: baseline and candidate executed with identical RuntimeAssemblySha256 ({Short(baseRtSha)}) despite distinct compiled binaries.";
+        }
+
+        if (isolationViolation is not null)
+            limitations.Add(isolationViolation);
 
         double posDev = 0.0;
         if (basePrimary is not null && candPrimary is not null && basePrimary.Trace.Count > 0 && candPrimary.Trace.Count > 0)
@@ -155,7 +264,35 @@ public sealed class VersionComparisonRunner
             BaselineInvalidStateAccepted: baseInvalidState,
             CandidateInvalidStateAccepted: candInvalidState);
 
-        var (verdict, reason) = ClassifyVerdict(baseEval, candEval, dims, limitations);
+        var baseInd = FaultCoverageMatrixBuilder.EvaluateIndependentEvidence(scenario, baseEval);
+        var candInd = FaultCoverageMatrixBuilder.EvaluateIndependentEvidence(scenario, candEval);
+        DateTime nowUtc = DateTime.UtcNow;
+
+        var baseSideEv = new VersionSideEvidence(
+            Classification: baseEval.Classification.ToString(),
+            RunId: baseEval.ExperimentRunId,
+            TimestampUtc: basePrimary?.FinishedUtc ?? nowUtc,
+            InjectionEvidence: baseInd.InjectionEvidence,
+            ResponseEvidence: baseInd.ResponseEvidence,
+            RecoveryEvidence: baseInd.RecoveryEvidence,
+            RuntimeAssemblySha256: baseRtSha,
+            HydRustBinarySha256: baseHrSha,
+            RuntimeIsolationVerified: baseIsoFlag);
+
+        var candSideEv = new VersionSideEvidence(
+            Classification: candEval.Classification.ToString(),
+            RunId: candEval.ExperimentRunId,
+            TimestampUtc: candPrimary?.FinishedUtc ?? nowUtc,
+            InjectionEvidence: candInd.InjectionEvidence,
+            ResponseEvidence: candInd.ResponseEvidence,
+            RecoveryEvidence: candInd.RecoveryEvidence,
+            RuntimeAssemblySha256: candRtSha,
+            HydRustBinarySha256: candHrSha,
+            RuntimeIsolationVerified: candIsoFlag);
+
+        var (verdict, reason) = !isolationVerified
+            ? (VersionComparisonVerdict.INVALID_COMPARISON, isolationViolation ?? "Cross-version runtime isolation could not be verified.")
+            : ClassifyVerdict(baseEval, candEval, dims, limitations);
 
         int baseSubRuns = (baseEval.BaselineRun is not null ? 1 : 0) + (baseEval.FaultRun is not null ? 1 : 0);
         int candSubRuns = (candEval.BaselineRun is not null ? 1 : 0) + (candEval.FaultRun is not null ? 1 : 0);
@@ -168,9 +305,19 @@ public sealed class VersionComparisonRunner
             ScenarioId: scenario.ScenarioId,
             VehicleFamily: scenario.VehicleFamily,
             VehicleProfile: scenario.VehicleProfile,
+            ExecutionMode: scenario.ExecutionMode,
             Seed: baseEval.Seed,
+            TimestampUtc: nowUtc,
+            ScenarioDigestSha256: scenarioDigest,
             BaselineCommitSha: baselineSha,
             CandidateCommitSha: candidateSha,
+            BaselineRuntimeAssemblySha256: baseRtSha,
+            CandidateRuntimeAssemblySha256: candRtSha,
+            BaselineHydRustBinarySha256: baseHrSha,
+            CandidateHydRustBinarySha256: candHrSha,
+            BaselineVehicleProfileDigest: baseProfDigest,
+            CandidateVehicleProfileDigest: candProfDigest,
+            RuntimeIsolationVerified: isolationVerified,
             BaselineClassification: baseEval.Classification,
             CandidateClassification: candEval.Classification,
             Verdict: verdict,
@@ -178,11 +325,70 @@ public sealed class VersionComparisonRunner
             ProfileDigestChanged: profileDigestChanged,
             ComparisonLimitations: limitations,
             Dimensions: dims,
+            BaselineEvidence: baseSideEv,
+            CandidateEvidence: candSideEv,
             BaselineSubRuns: baseSubRuns,
             CandidateSubRuns: candSubRuns,
             TotalOsProcessLaunches: totalProcs,
             BaselineEvaluation: baseEval,
             CandidateEvaluation: candEval);
+    }
+
+    private static VersionComparisonResult BuildInvalidComparison(
+        ScenarioDefinition scenario,
+        int seed,
+        ResolvedRepoPaths basePaths,
+        ResolvedRepoPaths candPaths,
+        string reason)
+    {
+        DateTime nowUtc = DateTime.UtcNow;
+        var naOrNv = scenario.IsBaselineOnly || scenario.Faults.Count == 0
+            ? CoverageEvidenceState.NOT_APPLICABLE
+            : CoverageEvidenceState.NOT_VERIFIED;
+
+        var emptyDims = new VersionComparisonDimensionDelta(
+            "NotExecuted", "NotExecuted", "NotEvaluated", "NotEvaluated",
+            null, null, null, null, 0, 0, 0, 0, 0, 0, 0, 0, false, false, false, false);
+
+        var baseSide = new VersionSideEvidence(
+            TestClassification.BLOCKED_BY_RUNTIME.ToString(), $"blocked_base_{scenario.ScenarioId}_s{seed}", nowUtc,
+            naOrNv, naOrNv, naOrNv, basePaths.RuntimeDllSha256, basePaths.HydRustExeSha256, false);
+
+        var candSide = new VersionSideEvidence(
+            TestClassification.BLOCKED_BY_RUNTIME.ToString(), $"blocked_cand_{scenario.ScenarioId}_s{seed}", nowUtc,
+            naOrNv, naOrNv, naOrNv, candPaths.RuntimeDllSha256, candPaths.HydRustExeSha256, false);
+
+        return new VersionComparisonResult(
+            ScenarioId: scenario.ScenarioId,
+            VehicleFamily: scenario.VehicleFamily,
+            VehicleProfile: scenario.VehicleProfile,
+            ExecutionMode: scenario.ExecutionMode,
+            Seed: seed,
+            TimestampUtc: nowUtc,
+            ScenarioDigestSha256: scenario.ComputeCanonicalDigest(),
+            BaselineCommitSha: basePaths.GitCommitSha,
+            CandidateCommitSha: candPaths.GitCommitSha,
+            BaselineRuntimeAssemblySha256: basePaths.RuntimeDllSha256,
+            CandidateRuntimeAssemblySha256: candPaths.RuntimeDllSha256,
+            BaselineHydRustBinarySha256: basePaths.HydRustExeSha256,
+            CandidateHydRustBinarySha256: candPaths.HydRustExeSha256,
+            BaselineVehicleProfileDigest: "unknown",
+            CandidateVehicleProfileDigest: "unknown",
+            RuntimeIsolationVerified: false,
+            BaselineClassification: File.Exists(basePaths.RuntimeDllPath) ? TestClassification.NOT_EXECUTED : TestClassification.BLOCKED_BY_RUNTIME,
+            CandidateClassification: File.Exists(candPaths.RuntimeDllPath) ? TestClassification.NOT_EXECUTED : TestClassification.BLOCKED_BY_RUNTIME,
+            Verdict: VersionComparisonVerdict.INVALID_COMPARISON,
+            VerdictReason: reason,
+            ProfileDigestChanged: false,
+            ComparisonLimitations: new[] { reason },
+            Dimensions: emptyDims,
+            BaselineEvidence: baseSide,
+            CandidateEvidence: candSide,
+            BaselineSubRuns: 0,
+            CandidateSubRuns: 0,
+            TotalOsProcessLaunches: 0,
+            BaselineEvaluation: null,
+            CandidateEvaluation: null);
     }
 
     private static (VersionComparisonVerdict Verdict, string Reason) ClassifyVerdict(
@@ -254,4 +460,6 @@ public sealed class VersionComparisonRunner
         TestClassification.BLOCKED_BY_RUNTIME => -1,
         _ => -2
     };
+
+    private static string Short(string sha) => sha.Length > 12 ? sha[..12] : sha;
 }

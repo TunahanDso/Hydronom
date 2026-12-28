@@ -230,7 +230,8 @@ public static class EvidenceArchiveWriter
             sumSb.AppendLine($"{c.Sha256Hex}  {c.RelativePath}");
         WriteTextArtifact("SHA256SUMS.txt", sumSb.ToString());
 
-        // 8. Sealed manifest.json
+        // 8. Sealed manifest.json (with independent evidence states & binary hashes)
+        var independentEv = FaultCoverageMatrixBuilder.EvaluateIndependentEvidence(scenario, result);
         var unsignedManifest = new EvidenceManifestV1
         {
             SchemaId = EvidenceManifestV1.CurrentSchemaId,
@@ -242,13 +243,22 @@ public static class EvidenceArchiveWriter
             VehicleProfile = result.VehicleProfile,
             VehicleProfileDigest = primaryRun?.VehicleProfileDigest ?? "unknown",
             GitCommitSha = primaryRun?.GitCommitSha ?? "unknown",
+            RuntimeAssemblySha256 = primaryRun?.RuntimeAssemblySha256 ?? string.Empty,
+            HydRustBinarySha256 = primaryRun?.HydRustBinarySha256 ?? string.Empty,
+            RuntimeIsolationVerified = primaryRun?.RuntimeIsolationVerified ?? true,
             Seed = result.Seed,
             CreatedUtc = DateTime.UtcNow,
             ExecutionScope = result.ExecutionScope,
+            ExecutionMode = scenario.ExecutionMode,
             Classification = result.Classification,
             MissionOutcome = result.MissionOutcome,
             FaultHandlingOutcome = result.FaultHandlingOutcome,
             SummaryReason = RedactSensitiveText(result.SummaryReason),
+            RecoveryEvidenceObserved = independentEv.RecoveryEvidenceObserved,
+            RecoveryEvidenceDetail = independentEv.RecoveryEvidenceDetail,
+            InjectionEvidenceState = independentEv.InjectionEvidence,
+            ResponseEvidenceState = independentEv.ResponseEvidence,
+            RecoveryEvidenceState = independentEv.RecoveryEvidence,
             ProfileConfigMode = result.ProfileConfigMode,
             ProfileModifiedFromOriginal = result.ProfileModifiedFromOriginal,
             AddedAuxiliarySensors = result.AddedAuxiliarySensors,
