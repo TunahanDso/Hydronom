@@ -9,3 +9,18 @@ public interface IRuntimeTelemetryPublisher
 {
     Task PublishAsync(RuntimeTelemetrySummary summary, CancellationToken cancellationToken = default);
 }
+
+/// <summary>
+/// No-op telemetry summary sink used when Runtime operates with SensorSource:Type=None
+/// (no TCP broadcast server) so the Sensor -> Fusion -> VehicleStateStore -> ObservabilityGate
+/// pipeline still executes normally.
+/// </summary>
+public sealed class NullRuntimeTelemetryPublisher : IRuntimeTelemetryPublisher
+{
+    public static readonly NullRuntimeTelemetryPublisher Instance = new();
+
+    private NullRuntimeTelemetryPublisher() { }
+
+    public Task PublishAsync(RuntimeTelemetrySummary summary, CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
+}

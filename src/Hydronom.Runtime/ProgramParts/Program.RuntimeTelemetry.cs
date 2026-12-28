@@ -98,8 +98,6 @@ partial class Program
         IRuntimeTelemetryPublisher? publisherOverride = null)
     {
         ArgumentNullException.ThrowIfNull(config);
-        if (tcpJsonServer is null && publisherOverride is null)
-            throw new ArgumentNullException(nameof(tcpJsonServer), "Either tcpJsonServer or publisherOverride must be provided.");
 
         var resolvedTimeSource = timeSource ?? SystemTimeSource.Shared;
 
@@ -124,6 +122,9 @@ partial class Program
             throw new InvalidOperationException($"Runtime:TelemetrySummary:MaxInterSampleSkewMs must be finite and non-negative (got {maxInterSampleSkewMs}).");
 
         var truthProvider = new PhysicsTruthProvider("RuntimeTelemetryTruthProvider");
+        var sensorRandomSeed =
+            ReadStrictNullableInt(config, "Runtime:TelemetrySummary:RandomSeed") ??
+            ReadStrictNullableInt(config, "Sensors:RandomSeed");
 
         SensorRuntimeOptions sensorOptions;
         ISensorRuntime sensorRuntime;
@@ -139,6 +140,7 @@ partial class Program
             var sensorBinding = VehicleProfileSensorMapper.Resolve(
                 profile: profile,
                 staleSampleMs: maxSampleAgeMs,
+                randomSeedBase: sensorRandomSeed,
                 forceEnableLidar: forceLidar);
             sensorOptions = sensorBinding.Options;
             sensorRuntime = VehicleProfileSensorMapper.BuildSensorRuntime(
@@ -159,6 +161,18 @@ partial class Program
             sensorOptions.EnableLidar = ReadBool(config, "Runtime:TelemetrySummary:EnableLidar", true);
             sensorOptions.EnableCamera = ReadBool(config, "Runtime:TelemetrySummary:EnableCamera", false);
 
+            var imuOptions = SimImuSensorOptions.Default();
+            imuOptions.RandomSeed = sensorRandomSeed.HasValue ? sensorRandomSeed.Value + 1 : null;
+            imuOptions = imuOptions.CloneValidated();
+
+            var gpsOptions = SimGpsSensorOptions.Default();
+            gpsOptions.RandomSeed = sensorRandomSeed.HasValue ? sensorRandomSeed.Value + 2 : null;
+            gpsOptions = gpsOptions.CloneValidated();
+
+            var depthOptions = SimDepthSensorOptions.Default();
+            depthOptions.RandomSeed = sensorRandomSeed.HasValue ? sensorRandomSeed.Value + 3 : null;
+            depthOptions = depthOptions.CloneValidated();
+
             var lidarOptions = SimLidarBackendOptions.Default();
             lidarOptions.SensorId = ReadString(config, "Runtime:TelemetrySummary:Lidar:SensorId", "lidar0");
             lidarOptions.Source = ReadString(config, "Runtime:TelemetrySummary:Lidar:Source", "sim_lidar");
@@ -170,6 +184,7 @@ partial class Program
             lidarOptions.RangeMaxMeters = ReadDouble(config, "Runtime:TelemetrySummary:Lidar:RangeMaxMeters", 30.0);
             lidarOptions.NoiseMeters = ReadDouble(config, "Runtime:TelemetrySummary:Lidar:NoiseMeters", 0.01);
             lidarOptions.CalibrationId = ReadString(config, "Runtime:TelemetrySummary:Lidar:CalibrationId", "sim-lidar-default");
+            lidarOptions.RandomSeed = sensorRandomSeed.HasValue ? sensorRandomSeed.Value + 4 : null;
 
             lidarOptions = lidarOptions.CloneValidated();
 
@@ -177,18 +192,21 @@ partial class Program
                 .Register(
                     key: "sim_imu",
                     factory: _ => new Hydronom.Runtime.Sensors.Backends.Sim.SimImuSensor(
+                        options: imuOptions,
                         clock: new Hydronom.Runtime.Sensors.Sim.SimSensorClock(resolvedTimeSource),
                         truthProvider: truthProvider)
                 )
                 .Register(
                     key: "sim_gps",
                     factory: _ => new Hydronom.Runtime.Sensors.Backends.Sim.SimGpsSensor(
+                        options: gpsOptions,
                         clock: new Hydronom.Runtime.Sensors.Sim.SimSensorClock(resolvedTimeSource),
                         truthProvider: truthProvider)
                 )
                 .Register(
                     key: "sim_depth",
                     factory: _ => new Hydronom.Runtime.Sensors.Backends.Sim.SimDepthSensor(
+                        options: depthOptions,
                         clock: new Hydronom.Runtime.Sensors.Sim.SimSensorClock(resolvedTimeSource),
                         truthProvider: truthProvider)
                 )
@@ -261,7 +279,10 @@ partial class Program
             ? activeVehicleContext.ProfileId
             : null;
 
-        var publisher = publisherOverride ?? new TcpRuntimeTelemetryPublisher(tcpJsonServer!);
+        IRuntimeTelemetryPublisher publisher = publisherOverride
+            ?? (tcpJsonServer is not null
+                ? new TcpRuntimeTelemetryPublisher(tcpJsonServer)
+                : NullRuntimeTelemetryPublisher.Instance);
         var telemetryHost = new RuntimeTelemetryHost(
             snapshotBuilder: new RuntimeOperationSnapshotBuilder(runtimeId),
             telemetryBridge: new TelemetryBridge(),

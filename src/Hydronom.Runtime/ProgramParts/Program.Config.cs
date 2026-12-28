@@ -223,4 +223,22 @@ partial class Program
 
         throw new InvalidOperationException($"Invalid integer configuration '{key}'='{value}'.");
     }
+
+    /// <summary>
+    /// Anahtar yoksa veya boşsa null döner; açıkça verilmiş ancak geçerli tam sayı değilse reddeder.
+    /// </summary>
+    private static int? ReadStrictNullableInt(IConfiguration config, string key)
+    {
+        var value = config[key];
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+
+        if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ||
+            int.TryParse(value, NumberStyles.Integer, CultureInfo.CurrentCulture, out parsed))
+        {
+            return parsed;
+        }
+
+        throw new InvalidOperationException($"Invalid integer configuration '{key}'='{value}'.");
+    }
 }

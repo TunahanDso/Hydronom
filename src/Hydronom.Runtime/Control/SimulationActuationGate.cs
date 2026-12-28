@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Hydronom.Core.Domain;
 using Hydronom.Core.Modules;
 using Hydronom.Runtime.Actuators;
+using Hydronom.Runtime.Execution;
 using Hydronom.Runtime.StateRuntime;
 
 namespace Hydronom.Runtime.Control;
@@ -27,6 +28,7 @@ public sealed class SimulationActuationGate
     public const double MaxControlAgeMs = 500;
     private readonly SafetyLimiter _limiter;
     private readonly ActuatorManager _manager;
+    private readonly HydRustHostProcessExecutor? _externalHydRustExecutor;
     private readonly int _heartbeatTimeoutMs;
     private readonly int _manualTimeoutMs;
     private long? _appliedEpoch;
@@ -34,18 +36,31 @@ public sealed class SimulationActuationGate
     private long? _appliedWorldRevision;
     private SafetyLimitReport _lastLimit;
     private DecisionCommand _lastDesired = DecisionCommand.Zero;
+    private long _csharpAllocatorCallCount;
+    private long _externalHydRustCommandCount;
+    private ulong _nextExternalCommandId;
+    private HydRustHostExecutionResult? _lastExternalResult;
+    private VehicleState _lastExternalWrenchState = VehicleState.Zero;
+    private ActuatorAllocationReport _lastExternalAllocationReport = ActuatorAllocationReport.Empty;
 
     public SimulationActuationGate(SafetyLimiter limiter, ActuatorManager manager,
-        int heartbeatTimeoutMs, int manualTimeoutMs)
+        int heartbeatTimeoutMs, int manualTimeoutMs,
+        HydRustHostProcessExecutor? externalHydRustExecutor = null)
     {
         _limiter = limiter ?? throw new ArgumentNullException(nameof(limiter));
         _manager = manager ?? throw new ArgumentNullException(nameof(manager));
+        _externalHydRustExecutor = externalHydRustExecutor;
         if (heartbeatTimeoutMs <= 0 || manualTimeoutMs <= 0)
             throw new ArgumentOutOfRangeException(nameof(heartbeatTimeoutMs), "Control timeouts must be positive.");
         _heartbeatTimeoutMs = heartbeatTimeoutMs;
         _manualTimeoutMs = manualTimeoutMs;
         _lastLimit = SafetyLimitReport.Empty;
     }
+
+    public long CSharpAllocatorCallCount => Interlocked.Read(ref _csharpAllocatorCallCount);
+    public long ExternalHydRustCommandCount => Interlocked.Read(ref _externalHydRustCommandCount);
+    public HydRustHostExecutionResult? LastExternalHydRustResult => _lastExternalResult;
+    public bool UsesExternalHydRustHost => _externalHydRustExecutor is not null;
 
     public static bool Fresh(long sampleTick, long nowTick, double maxAgeMs) =>
         sampleTick > 0 && nowTick >= sampleTick &&
@@ -106,13 +121,55 @@ public sealed class SimulationActuationGate
             {
                 _limiter.Reset();
                 _limiter.LimitAdvanced(DecisionCommand.Zero, dt);
-                _manager.Neutralize("AUTHORITY_TRANSITION");
+                if (_externalHydRustExecutor is null)
+                    _manager.Neutralize("AUTHORITY_TRANSITION");
+                else
+                    ResetExternalCachedOutput("AUTHORITY_TRANSITION");
             }
             var limited = _limiter.LimitAdvanced(desired, dt);
             if (!Finite(limited.Output))
                 return Neutral(mode, "INVALID_LIMITED_WRENCH");
+
+            if (_externalHydRustExecutor is not null)
+            {
+                // HYD-H08 / HYD-S03: External HydRust Host owns allocation exclusively.
+                // C# ActuatorManager.Apply is NEVER called, and failure/crash NEVER falls back to C#.
+                ulong cmdId = ++_nextExternalCommandId;
+                var rustRes = _externalHydRustExecutor.ExecuteBodyWrenchOrFailClosed(
+                    commandId: cmdId,
+                    desiredForceBody: new Vec3(limited.Output.Fx, limited.Output.Fy, limited.Output.Fz),
+                    desiredTorqueBody: new Vec3(limited.Output.Tx, limited.Output.Ty, limited.Output.Tz),
+                    leaseMs: 500);
+                Interlocked.Increment(ref _externalHydRustCommandCount);
+                _lastExternalResult = rustRes;
+
+                if (!rustRes.Succeeded || rustRes.FaultLatched)
+                    return Neutral(mode, rustRes.DiagnosticReason);
+
+                _lastLimit = limited;
+                _lastDesired = desired;
+                _appliedEpoch = authority.Epoch;
+                _appliedTaskRevision = taskRevision;
+                _appliedWorldRevision = world;
+
+                _lastExternalWrenchState = VehicleState.Zero with
+                {
+                    LinearForce = rustRes.AchievedForceBody,
+                    AngularTorque = rustRes.AchievedTorqueBody
+                };
+                _lastExternalAllocationReport = BuildExternalAllocationReport(limited.Output, rustRes);
+                return new(
+                    mode,
+                    rustRes.Neutralized ? "HYDRUST_HOST_NEUTRALIZED" : "HYDRUST_HOST_APPLIED",
+                    _lastDesired,
+                    _lastLimit,
+                    _lastExternalWrenchState,
+                    _lastExternalAllocationReport);
+            }
+
             try
             {
+                Interlocked.Increment(ref _csharpAllocatorCallCount);
                 _manager.Apply(limited.Output);
                 _lastLimit = limited;
                 _lastDesired = desired;
@@ -127,6 +184,20 @@ public sealed class SimulationActuationGate
             }
         }
 
+        if (_externalHydRustExecutor is not null)
+        {
+            if (!_externalHydRustExecutor.IsRunning || _externalHydRustExecutor.FaultLatched)
+                return Neutral(mode, _externalHydRustExecutor.LastFaultReason);
+
+            return new(
+                mode,
+                "HYDRUST_OUTPUT_HELD",
+                _lastDesired,
+                _lastLimit,
+                _lastExternalWrenchState,
+                _lastExternalAllocationReport);
+        }
+
         var (actual, report) = _manager.ReadHostOutput();
         if (!actual.IsFinite)
             return Neutral(mode, "INVALID_ALLOCATED_WRENCH");
@@ -134,6 +205,54 @@ public sealed class SimulationActuationGate
             return Neutral(mode, "WATCHDOG");
         return new(mode, applyDue ? "ACTUATOR_COMMAND_APPLIED" : "ACTUATOR_OUTPUT_HELD",
             _lastDesired, _lastLimit, actual, report);
+    }
+
+    private void ResetExternalCachedOutput(string reason)
+    {
+        _lastExternalWrenchState = VehicleState.Zero;
+        _lastExternalAllocationReport = ActuatorAllocationReport.Empty with { Reason = reason };
+    }
+
+    private static ActuatorAllocationReport BuildExternalAllocationReport(
+        DecisionCommand requested,
+        HydRustHostExecutionResult rustRes)
+    {
+        var reqF = new Vec3(requested.Fx, requested.Fy, requested.Fz);
+        var reqT = new Vec3(requested.Tx, requested.Ty, requested.Tz);
+        var gotF = rustRes.AchievedForceBody;
+        var gotT = rustRes.AchievedTorqueBody;
+        double reqNorm = Math.Sqrt(reqF.X * reqF.X + reqF.Y * reqF.Y + reqF.Z * reqF.Z +
+                                   reqT.X * reqT.X + reqT.Y * reqT.Y + reqT.Z * reqT.Z);
+        double errNorm = Math.Sqrt(
+            Math.Pow(reqF.X - gotF.X, 2) + Math.Pow(reqF.Y - gotF.Y, 2) + Math.Pow(reqF.Z - gotF.Z, 2) +
+            Math.Pow(reqT.X - gotT.X, 2) + Math.Pow(reqT.Y - gotT.Y, 2) + Math.Pow(reqT.Z - gotT.Z, 2));
+        double relErr = reqNorm > 1e-6 ? errNorm / reqNorm : 0.0;
+        int revClamps = System.Numerics.BitOperations.PopCount(rustRes.ReverseClampedMask);
+        int satCount = System.Numerics.BitOperations.PopCount(rustRes.SaturatedMask);
+        double satRatio = rustRes.ChannelCount > 0 ? (double)satCount / rustRes.ChannelCount : 0.0;
+
+        var forceErr = new Vec3(reqF.X - gotF.X, reqF.Y - gotF.Y, reqF.Z - gotF.Z);
+        var torqueErr = new Vec3(reqT.X - gotT.X, reqT.Y - gotT.Y, reqT.Z - gotT.Z);
+        bool hadSat = rustRes.SaturatedMask != 0;
+        bool limited = hadSat || rustRes.ReverseClampedMask != 0 || rustRes.Neutralized;
+
+        return new ActuatorAllocationReport(
+            Success: rustRes.Succeeded && !rustRes.FaultLatched,
+            Reason: rustRes.DiagnosticReason,
+            RequestedForceBody: reqF,
+            RequestedTorqueBody: reqT,
+            AchievedForceBody: gotF,
+            AchievedTorqueBody: gotT,
+            ForceErrorBody: forceErr,
+            TorqueErrorBody: torqueErr,
+            NormalizedError: relErr,
+            SaturationRatio: satRatio,
+            ActiveThrusterCount: rustRes.ChannelCount,
+            HealthyThrusterCount: rustRes.ChannelCount,
+            HadSaturation: hadSat,
+            HadUnhealthyThruster: false,
+            AuthorityLimited: limited,
+            ReverseClampCount: revClamps);
     }
 
     private SimulationActuationResult Neutral(string mode, string reason)
@@ -144,6 +263,13 @@ public sealed class SimulationActuationGate
         _lastDesired = DecisionCommand.Zero;
         _limiter.Reset();
         _lastLimit = SafetyLimitReport.Empty;
+
+        if (_externalHydRustExecutor is not null)
+        {
+            ResetExternalCachedOutput(reason);
+            return new(mode, reason, _lastDesired, _lastLimit, _lastExternalWrenchState, _lastExternalAllocationReport);
+        }
+
         _manager.Neutralize(reason);
         var (actual, report) = _manager.ReadHostOutput();
         if (!actual.IsFinite || actual.LinearForce != Vec3.Zero || actual.AngularTorque != Vec3.Zero)

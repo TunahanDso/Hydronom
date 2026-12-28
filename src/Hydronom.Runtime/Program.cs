@@ -56,6 +56,8 @@ partial class Program
         private readonly bool _ownsLifetime;
         private readonly RuntimeLifetime _lifetime;
         private readonly IRuntimeTelemetryPublisher? _telemetryPublisherOverride;
+        private readonly Hydronom.Runtime.Execution.HydRustHostProcessExecutor? _externalHydRustExecutor;
+        private VehicleState? _lastDecisionState;
         private readonly long _deterministicBaseTick = Stopwatch.Frequency;
 
         private bool _initialized;
@@ -145,7 +147,8 @@ partial class Program
             string baseDirectory,
             bool startNetworkServers,
             RuntimeLifetime? externalLifetime,
-            IRuntimeTelemetryPublisher? telemetryPublisherOverride)
+            IRuntimeTelemetryPublisher? telemetryPublisherOverride,
+            Hydronom.Runtime.Execution.HydRustHostProcessExecutor? externalHydRustExecutor = null)
         {
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _timeSource = timeSource ?? SystemTimeSource.Shared;
@@ -154,6 +157,7 @@ partial class Program
             _ownsLifetime = externalLifetime is null;
             _lifetime = externalLifetime ?? new RuntimeLifetime();
             _telemetryPublisherOverride = telemetryPublisherOverride;
+            _externalHydRustExecutor = externalHydRustExecutor;
         }
 
         public bool IsInitialized => _initialized;
@@ -174,6 +178,9 @@ partial class Program
         public MissionObservabilityDecision? LastObservabilityDecision => _lastObservabilityDecision;
         public DecisionStateProvenanceRecord? LastDecisionStateProvenance => _lastDecisionStateProvenance;
         public RuntimeAutonomyStepResult? LastStepResult => _lastStepResult;
+        public long CSharpAllocatorCallCount => _actuationGate?.CSharpAllocatorCallCount ?? 0;
+        public long ExternalHydRustCommandCount => _actuationGate?.ExternalHydRustCommandCount ?? 0;
+        public Hydronom.Runtime.Execution.HydRustHostExecutionResult? LastExternalHydRustResult => _actuationGate?.LastExternalHydRustResult;
 
         private DateTime NowUtc() => _timeSource.UtcNow;
 
@@ -273,7 +280,7 @@ partial class Program
                 _frameSource = new NullFrameSource();
                 Console.WriteLine("[SRC] NullFrameSource aktif.");
 
-                if (IsRuntimeTelemetryEnabled(_config) && _telemetryPublisherOverride is not null)
+                if (IsRuntimeTelemetryEnabled(_config))
                 {
                     _runtimeTelemetryRuntime = CreateRuntimeTelemetryRuntime(
                         _config,
@@ -371,7 +378,12 @@ partial class Program
             _manualLimits = ReadManualControlLimits(_config);
             _enforceMissionObservability = ReadBool(_config, "Runtime:EnforceMissionObservability", false);
 
-            _actuationGate = new SimulationActuationGate(_limiter, _actuatorManager, _heartbeatTimeoutMs, _manualCommandTimeoutMs);
+            _actuationGate = new SimulationActuationGate(
+                _limiter,
+                _actuatorManager,
+                _heartbeatTimeoutMs,
+                _manualCommandTimeoutMs,
+                _externalHydRustExecutor);
             _loopState = LoopRuntimeState.Create(_tickMs);
             _loopState.NextLoopTicks = NowMonotonicTicks();
 
@@ -650,12 +662,14 @@ partial class Program
                                 out var stateProvenance))
                         {
                             _lastDecisionStateProvenance = stateProvenance;
+                        _lastDecisionState = decisionState;
                             _lastDecisionReport = AdvancedDecisionReport.Empty with { Reason = stateProvenance.ReasonCode };
                             _intentCache.Update(ControlIntent.Idle, _lastDecisionReport, nowUtc);
                             _lastControlMode = "ESTIMATE_UNAVAILABLE";
                             return RuntimeModuleTickResult.Warn(stateProvenance.ReasonCode);
                         }
                         _lastDecisionStateProvenance = stateProvenance;
+                        _lastDecisionState = decisionState;
 
                         var intent = advancedDecision.DecideIntent(insights, taskForDecision, decisionState, _currentDtSeconds);
 
@@ -763,7 +777,11 @@ partial class Program
                         return RuntimeModuleTickResult.Warn("CONTROL_INTENT_UNAVAILABLE");
 
                     _controlModule.SetCapabilityProfile(_controlCapability);
-                    var controlOutput = _controlModule.Update(intentSnapshot.Intent, _state, context.DtSeconds);
+                    var controlStateInput = _dualStateSources.Policy == DecisionStateSourcePolicy.EstimatedOnly &&
+                        _lastDecisionState is { } estimatedForControl
+                        ? estimatedForControl
+                        : _state;
+                    var controlOutput = _controlModule.Update(intentSnapshot.Intent, controlStateInput, context.DtSeconds);
                     _automaticCandidate = new AutomaticControlCandidate(
                         controlOutput.Command, authority.Epoch, _autoIntentTick, nowTick, evidence.TaskRevision, evidence.WorldRevision);
                     _automaticEvidence = evidence;
@@ -864,7 +882,14 @@ partial class Program
                 return gated;
             }))));
 
-            _lastControlMode = result.Mode;
+            var keepGateBlockedMode =
+                string.Equals(result.Mode, "AUTO", StringComparison.Ordinal) &&
+                result.Desired == DecisionCommand.Zero &&
+                _tasks.Snapshot().HasActiveTask &&
+                (string.Equals(_lastControlMode, "OBSERVABILITY_BLOCKED", StringComparison.Ordinal) ||
+                 string.Equals(_lastControlMode, "ESTIMATE_UNAVAILABLE", StringComparison.Ordinal));
+            if (!keepGateBlockedMode)
+                _lastControlMode = result.Mode;
             _lastDesiredCommand = result.Desired;
             _lastLimitReport = result.LimitReport;
             _lastLimitedCommand = result.LimitReport.Output;
@@ -1076,7 +1101,8 @@ partial class Program
                 LastDecisionStateProvenance: _lastDecisionStateProvenance,
                 TelemetryTickResult: telemetryResult,
                 SyntheticIntegrated: syntheticIntegrated,
-                ExternalApplied: externalApplied);
+                ExternalApplied: externalApplied,
+                ExternalHydRustResult: _actuationGate.LastExternalHydRustResult);
 
             _lastStepResult = stepResult;
             return stepResult;
@@ -1117,6 +1143,9 @@ partial class Program
                 return MissionObjectiveKind.DepthHold;
             if (name.Contains("heading", StringComparison.OrdinalIgnoreCase))
                 return MissionObjectiveKind.HeadingHold;
+            if (name.Contains("3d", StringComparison.OrdinalIgnoreCase) ||
+                (task?.Spatial?.DesiredDepthM is { } desiredDepth && Math.Abs(desiredDepth) > 1e-3))
+                return MissionObjectiveKind.ThreeDimensionalWaypoint;
             return MissionObjectiveKind.GlobalWaypoint;
         }
 

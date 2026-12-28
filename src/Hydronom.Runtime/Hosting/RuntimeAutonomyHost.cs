@@ -5,6 +5,7 @@ using Hydronom.Core.State;
 using Hydronom.Core.Time;
 using Hydronom.Runtime.Actuators;
 using Hydronom.Runtime.Control;
+using Hydronom.Runtime.Execution;
 using Hydronom.Runtime.Lifecycle;
 using Hydronom.Runtime.Scenarios.Runtime;
 using Hydronom.Runtime.StateRuntime;
@@ -38,7 +39,8 @@ public sealed record RuntimeAutonomyStepResult(
     DecisionStateProvenanceRecord? LastDecisionStateProvenance,
     RuntimeTelemetryPipelineTickResult? TelemetryTickResult,
     bool SyntheticIntegrated,
-    bool ExternalApplied);
+    bool ExternalApplied,
+    HydRustHostExecutionResult? ExternalHydRustResult = null);
 
 /// <summary>
 /// Production-grade, steppable Hydronom autonomy execution host (HYD-F04-02).
@@ -62,7 +64,8 @@ public sealed class RuntimeAutonomyHost : IAsyncDisposable
         string? baseDirectory = null,
         bool startNetworkServers = true,
         RuntimeLifetime? externalLifetime = null,
-        IRuntimeTelemetryPublisher? telemetryPublisherOverride = null)
+        IRuntimeTelemetryPublisher? telemetryPublisherOverride = null,
+        HydRustHostProcessExecutor? externalHydRustExecutor = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         _engine = new Program.RuntimeHostEngine(
@@ -71,7 +74,8 @@ public sealed class RuntimeAutonomyHost : IAsyncDisposable
             baseDirectory: baseDirectory ?? AppContext.BaseDirectory,
             startNetworkServers: startNetworkServers,
             externalLifetime: externalLifetime,
-            telemetryPublisherOverride: telemetryPublisherOverride);
+            telemetryPublisherOverride: telemetryPublisherOverride,
+            externalHydRustExecutor: externalHydRustExecutor);
     }
 
     public bool IsInitialized => _engine.IsInitialized;
@@ -92,6 +96,9 @@ public sealed class RuntimeAutonomyHost : IAsyncDisposable
     public MissionObservabilityDecision? LastObservabilityDecision => _engine.LastObservabilityDecision;
     public DecisionStateProvenanceRecord? LastDecisionStateProvenance => _engine.LastDecisionStateProvenance;
     public RuntimeAutonomyStepResult? LastStepResult => _engine.LastStepResult;
+    public long CSharpAllocatorCallCount => _engine.CSharpAllocatorCallCount;
+    public long ExternalHydRustCommandCount => _engine.ExternalHydRustCommandCount;
+    public HydRustHostExecutionResult? LastExternalHydRustResult => _engine.LastExternalHydRustResult;
 
     public ValueTask InitializeAsync(CancellationToken ct = default) =>
         _engine.InitializeAsync(ct);
