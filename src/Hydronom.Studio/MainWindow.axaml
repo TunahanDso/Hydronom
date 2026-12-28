@@ -60,6 +60,16 @@
               <Border Classes="panel" Grid.Row="2"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Last runtime message (UTC)"/><TextBlock x:Name="Ingress" Classes="value" Text="{Binding LastIngressUtc}"/></StackPanel></Border>
               <Border Classes="panel" Grid.Row="2" Grid.Column="1"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Last vehicle telemetry (UTC)"/><TextBlock x:Name="Telemetry" Classes="value" Text="{Binding LastVehicleTelemetryUtc}"/></StackPanel></Border>
             </Grid>
+            <Border Classes="panel">
+              <StackPanel Spacing="8">
+                <TextBlock Text="Gateway command history · SafetyOfficer" FontSize="18"/>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <TextBox Name="AuditToken" Width="290" PasswordChar="●" Watermark="One-use input · bearer token"/>
+                  <Button Name="AuditButton" Content="Read decisions" Click="ReadAudit"/>
+                </StackPanel>
+                <TextBlock Name="AuditStatus" TextWrapping="Wrap"/>
+              </StackPanel>
+            </Border>
             <TextBlock x:Name="Observed" Classes="label" Text="{Binding ObservedSummary}"/>
             <TextBlock Classes="label" TextWrapping="Wrap" Text="Observations older than 5 seconds are stale. This screen does not authorize physical outputs or establish hardware safety."/>
           </StackPanel>
@@ -87,6 +97,11 @@
           <TextBox Name="Route" AcceptsReturn="True" Height="150"/>
           <TextBox Name="Fence" Watermark="Geofence radius (m)"/>
           <Button Content="Validate planar route · preview only" Click="Compile"/>
+          <Viewbox Height="135" Stretch="Uniform">
+            <Canvas Width="600" Height="180" Background="#102432">
+              <Polyline Name="PlanPath" Stroke="#52D8C4" StrokeThickness="2"/>
+            </Canvas>
+          </Viewbox>
           <TextBlock Name="PreviewResult" TextWrapping="Wrap"/>
         </StackPanel>
       </TabItem>
@@ -116,7 +131,15 @@
       <TabItem Header="3D Viewport">
         <Grid RowDefinitions="*,Auto" Margin="12">
           <Image Name="Viewport" Stretch="Uniform"/>
-          <TextBlock Grid.Row="1" Name="RenderStatus" Text="Connect a SIL Gateway or load a replay." TextWrapping="Wrap"/>
+          <StackPanel Grid.Row="1" Spacing="6">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Content="Play" Click="Play"/>
+              <Button Content="Pause" Click="Pause"/>
+              <Button Content="Step" Click="Next"/>
+              <Button Content="Live SIL" Click="Live"/>
+            </StackPanel>
+            <TextBlock Name="RenderStatus" Text="Connect a SIL Gateway or load a replay." TextWrapping="Wrap"/>
+          </StackPanel>
         </Grid>
       </TabItem>
       <TabItem Header="Settings">

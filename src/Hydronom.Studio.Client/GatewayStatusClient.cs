@@ -118,4 +118,20 @@ public sealed class GatewayStatusClient(HttpClient http)
 
         return ack;
     }
+
+    public async Task<string> ReadRecentDecisionsAsync(string address, string bearerToken)
+    {
+        if (string.IsNullOrWhiteSpace(bearerToken) || bearerToken.Any(char.IsControl))
+            throw new ArgumentException("A valid bearer token is required");
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(BuildStatusUri(address), "/api/v1/audit?maxCount=20"));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        response.EnsureSuccessStatusCode();
+        await response.Content.LoadIntoBufferAsync(MaxBodyBytes).WaitAsync(timeout.Token);
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(timeout.Token));
+        var lines = doc.RootElement.EnumerateArray().Select(r =>
+            $"{r.GetProperty("timestampUtc")} · {r.GetProperty("vehicleId")} · {r.GetProperty("commandKind")} · {r.GetProperty("decision")} · {r.GetProperty("reasonCode")} · {r.GetProperty("correlationId")}");
+        return string.Join(Environment.NewLine, lines.DefaultIfEmpty("No recent decisions"));
+    }
 }

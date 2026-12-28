@@ -34,7 +34,15 @@ public sealed partial class MainWindow
     });
 
     private void Compile(object? sender, RoutedEventArgs e) => Show(PreviewResult, () =>
-        JsonSerializer.Serialize(ViewModel.PreviewRoute(Route.Text ?? "", Fence.Text ?? "")));
+    {
+        PlanPath.Points = [];
+        var preview = ViewModel.PreviewRoute(Route.Text ?? "", Fence.Text ?? "");
+        var points = ViewModel.PreviewPoints;
+        var extent = points.Select(p => Math.Max(Math.Abs(p.X), Math.Abs(p.Y))).DefaultIfEmpty(1).Max();
+        double scale = 85 / Math.Max(1, extent);
+        PlanPath.Points = points.Select(p => new Point(300 + scale*p.X, 90 - scale*p.Y)).Prepend(new Point(300,90)).ToList();
+        return JsonSerializer.Serialize(preview);
+    });
 
     private void Workspace(object? sender, RoutedEventArgs e) =>
         Show(ReplayStatus, () => ViewModel.OpenWorkspace(WorkspaceFile.Text ?? "", true).ToString());
@@ -49,6 +57,7 @@ public sealed partial class MainWindow
 
     private void LoadScene(object? sender, RoutedEventArgs e) => Show(ReplayStatus, () =>
     {
+        _playback?.Cancel();
         ViewModel.LoadReplay(SceneFile.Text!);
         _replay = true;
         ReplayCursor.Maximum = ViewModel.Replay.Count - 1;
@@ -67,9 +76,58 @@ public sealed partial class MainWindow
 
     private void Live(object? sender, RoutedEventArgs e)
     {
+        _playback?.Cancel();
         _replay = false;
         ClearScene("Waiting for SIL Gateway");
         ReplayStatus.Text = "Replay stopped";
+    }
+
+    private CancellationTokenSource? _playback;
+
+    private async void Play(object? sender, RoutedEventArgs e)
+    {
+        if (!_replay || _playback != null) return;
+        using var stop = new CancellationTokenSource();
+        _playback = stop;
+        try
+        {
+            if (ReplayCursor.Value >= ReplayCursor.Maximum) ReplayCursor.Value = 0;
+            while (ReplayCursor.Value < ReplayCursor.Maximum)
+            {
+                var i = (int)ReplayCursor.Value;
+                var frames = ViewModel.Replay;
+                double seconds = frames[i+1].SimTimeSeconds - frames[i].SimTimeSeconds;
+                if (seconds > 86400) throw new InvalidDataException("Gap exceeds one day");
+                await Task.Delay(TimeSpan.FromSeconds(Math.Max(.001, seconds)), stop.Token);
+                stop.Token.ThrowIfCancellationRequested();
+                if (ReplayCursor.Value == i) ReplayCursor.Value = i+1;
+            }
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        catch (Exception ex) { RenderStatus.Text = ex.Message; }
+        finally { _playback = null; }
+    }
+
+    private void Pause(object? sender, RoutedEventArgs e) => _playback?.Cancel();
+
+    private void Next(object? sender, RoutedEventArgs e)
+    {
+        _playback?.Cancel();
+        if (_replay && ReplayCursor.Value < ReplayCursor.Maximum) ReplayCursor.Value++;
+    }
+
+    private async void ReadAudit(object? sender, RoutedEventArgs e)
+    {
+        AuditButton.IsEnabled = false;
+        AuditStatus.Text = "";
+        try
+        {
+            string token = AuditToken.Text?.Trim() ?? "";
+            AuditToken.Text = "";
+            AuditStatus.Text = await _gateway.ReadRecentDecisionsAsync(ViewModel.GatewayAddress, token);
+        }
+        catch (Exception ex) { AuditStatus.Text = ex.Message; }
+        finally { AuditButton.IsEnabled = true; }
     }
 
     private async void Export(object? sender, RoutedEventArgs e)

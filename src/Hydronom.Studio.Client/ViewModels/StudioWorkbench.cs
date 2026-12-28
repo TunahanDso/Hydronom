@@ -31,6 +31,8 @@ public sealed partial class StudioShellViewModel
         return JsonSerializer.Serialize(new { editor.PackageDirectory, Changes = editor.ComputeDiffFromBaseline(), Errors = editor.ValidateCurrent() });
     }
 
+    public IReadOnlyList<ScenarioWaypointDraft> PreviewPoints { get; private set; } = [];
+
     public CompiledMissionPreview PreviewRoute(string input, string radius)
     {
         var points = input.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select((line, index) =>
@@ -39,6 +41,7 @@ public sealed partial class StudioShellViewModel
             if (xyz.Length != 3 || !xyz.All(double.IsFinite)) throw new FormatException("Expected x,y,z in metres");
             return new ScenarioWaypointDraft($"wp-{index}", MissionWaypointKind.LocalRelativeWaypoint, xyz[0], xyz[1], xyz[2]);
         }).ToArray();
+        PreviewPoints = points;
         return MissionScenarioPreviewCompiler.CompilePreview(
             new ScenarioMissionDraft("preview", "Studio", "classic", double.Parse(radius, CultureInfo.InvariantCulture), points, []),
             new VehicleMissionCapabilitiesSummary("local-planar-preview", false, false, false, false));

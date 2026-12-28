@@ -244,6 +244,10 @@ public sealed class ProcessEndToEndTests
                         if (x > maxObservedX) maxObservedX = x;
                         if (x >= 1.8)
                         {
+                            var vm = new Hydronom.Studio.Client.ViewModels.StudioShellViewModel();
+                            var scene = vm.ObserveSimulation(doc.RootElement, DateTimeOffset.UtcNow, VizSceneDomainV1.SurfaceSea);
+                            Assert.Equal(x, Assert.Single(scene.Vehicles).X);
+                            Assert.True(scene.IsValid());
                             arrived = true;
                             break;
                         }
