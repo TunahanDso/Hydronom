@@ -1,0 +1,36 @@
+{
+  "ModelId": "Demirag_VTOL_Active_s9375",
+  "ModelVersion": "Active_v22",
+  "VehicleId": "hydronom-vtol-demirag-01",
+  "VehicleFamily": "Demirag_VTOL",
+  "ModelHashSha256": "2512a801c0f073afab682889cf8a4bf12535bc0055737748950c9e718c3d975b",
+  "ProfileHashSha256": "5b116f093b8458ffa90699f1e6e6d6c36ffd82c9777ee195307a0d7b3bc169a5",
+  "Parameters": {
+    "mass_kg": 9.633669673077197,
+    "inertia_zz_kgm2": 0.88,
+    "linear_drag_x_ns_m": 0,
+    "linear_drag_z_ns_m": 0,
+    "angular_linear_drag_z_nms_rad": 0,
+    "sail_drive_efficiency_scale": 1,
+    "rudder_yaw_effectiveness_scale": 1
+  },
+  "ParameterUnits": {
+    "mass_kg": "kg",
+    "inertia_zz_kgm2": "kg*m^2",
+    "linear_drag_x_ns_m": "N*s/m",
+    "linear_drag_z_ns_m": "N*s/m",
+    "angular_linear_drag_z_nms_rad": "N*m*s/rad",
+    "sail_drive_efficiency_scale": "ratio",
+    "rudder_yaw_effectiveness_scale": "ratio"
+  },
+  "ParameterUncertainty": {
+    "mass_kg": 0.12130842791668144,
+    "inertia_zz_kgm2": 0.44
+  },
+  "TrainingSessionId": "train_Demirag_VTOL_Active_s9375",
+  "DatasetId": "hyd_pkg03_stage_b_135_Demirag_VTOL_s9375",
+  "ParentModelHashSha256": "343ff11aeaf0925b3c812860ac076b6dd4fae5440d2620e1be50cdf6e67c8e0c",
+  "TrainingDurationSec": 3,
+  "LearningCostWh": 0.3547554248136052,
+  "SourceCommitSha": "bc49c9b650a93cb827d64d924f0e8324c1e7307c"
+}

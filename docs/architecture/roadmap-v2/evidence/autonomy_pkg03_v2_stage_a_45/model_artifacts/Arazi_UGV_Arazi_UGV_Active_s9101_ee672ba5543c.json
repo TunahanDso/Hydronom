@@ -1,0 +1,36 @@
+{
+  "ModelId": "Arazi_UGV_Active_s9101",
+  "ModelVersion": "Active_v22",
+  "VehicleId": "hydronom-ugv-arazi-ref",
+  "VehicleFamily": "Arazi_UGV",
+  "ModelHashSha256": "ee672ba5543c618702cfcde7998f3aaa1b14588688c577c2f21a1511ff1111fb",
+  "ProfileHashSha256": "3415c93371f73f44980bf9fa4f7759fec84422fd8ba90117680339f1490aef4d",
+  "Parameters": {
+    "mass_kg": 56.13387384364903,
+    "inertia_zz_kgm2": 6.0892727161070095,
+    "linear_drag_x_ns_m": 0,
+    "linear_drag_z_ns_m": 0,
+    "angular_linear_drag_z_nms_rad": 0,
+    "sail_drive_efficiency_scale": 1,
+    "rudder_yaw_effectiveness_scale": 1
+  },
+  "ParameterUnits": {
+    "mass_kg": "kg",
+    "inertia_zz_kgm2": "kg*m^2",
+    "linear_drag_x_ns_m": "N*s/m",
+    "linear_drag_z_ns_m": "N*s/m",
+    "angular_linear_drag_z_nms_rad": "N*m*s/rad",
+    "sail_drive_efficiency_scale": "ratio",
+    "rudder_yaw_effectiveness_scale": "ratio"
+  },
+  "ParameterUncertainty": {
+    "mass_kg": 1.958022563895623,
+    "inertia_zz_kgm2": 0.07191418768333303
+  },
+  "TrainingSessionId": "train_Arazi_UGV_Active_s9101",
+  "DatasetId": "hyd_pkg03_stage_a_45_Arazi_UGV_s9101",
+  "ParentModelHashSha256": "3ba92d5d8653e7385a81a3e68a78bbbd21c0291f07ad402760f5b469f76a8301",
+  "TrainingDurationSec": 3,
+  "LearningCostWh": 0.07446559665009701,
+  "SourceCommitSha": "bc49c9b650a93cb827d64d924f0e8324c1e7307c"
+}
