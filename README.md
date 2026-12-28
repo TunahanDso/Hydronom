@@ -109,7 +109,7 @@ Render kanıtı Mesa yazılım adaptörü ile elde edildi. Fiziksel ekran kartı
 - .NET 8 SDK, Rust stable ve Cargo.
 - PowerShell 7, depo ve smoke testleri için.
 - Studio için Windows/Linux desteklenen grafik oturumu ve wgpu uyumlu grafik adaptörü.
-- Video kodlama için FFmpeg/libx264, Linux bağımsız video doğrulaması için GStreamer/OpenH264.
+- MP4 için FFmpeg (libx264 önerilir; PNG kareler onsuz da çıkar), Linux bağımsız video doğrulaması için GStreamer/OpenH264.
 - Web Ops için Node.js 22 ve npm.
 
 ### Studio ve yerel simülasyon (SIL)
@@ -122,10 +122,12 @@ dotnet build src/Hydronom.Studio -c Release -p:BuildViz=true
 dotnet run --project src/Hydronom.Studio -c Release --no-build
 ```
 
-1. **Scenario & Mission** sekmesinde varsayılan Mavera profiliyle rota alanına `8,1,0`, geofence yarıçapı alanına `20` yazın.
-2. **Preview**, ardından **Run local SIL** seçin.
-3. **3D Viewport** içinde Play, Pause ve Step kullanın. **End local SIL** ile bitirin.
-4. **Simulation & Replay** içinde geçmişi bir NDJSON dosyasına kaydedin. Kaydı yeniden açabilir veya yeni bir klasöre MP4 olarak dışa aktarabilirsiniz.
+1. **Başlangıç** sekmesinde MAVERA örneğini, bir örnek projeyi veya başka bir aracı açın.
+2. Görevi ve dünyayı **Görev** panelinde ya da **Dünyayı düzenle** ile 3B görünümde kurun.
+3. **F5** başlatır, **F6** duraklatır, **F10** tek adım ilerletir, **Shift+F5** durdurur.
+4. Biten her çalışma kaydedilir. Kaydı yeniden oynatın veya CSV, PNG ya da MP4 olarak dışa aktarın.
+
+Kurulum gerektirmeyen Windows x64 paketi için `./scripts/package-studio.ps1 -Zip` çalıştırın. Hangi araç ailesinin görevini gerçekten tamamladığı [Studio belgesinde](src/Hydronom.Studio/README.md#what-each-vehicle-family-can-do) yazılıdır.
 
 Bu akış izole simülasyon içindir. Fiziksel çıkış kullanmaz. [Studio ve replay ayrıntıları](docs/architecture/roadmap-v2/R3_R7_AUDIT.md#doğrulanabilir-girişler).
 
