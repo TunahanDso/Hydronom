@@ -5,6 +5,12 @@ from hydronom_intelligence.validation import *
 
 
 class Predictive(unittest.TestCase):
+    def test_ekf(self):
+        m=train(reference(),'ekf')
+        np.testing.assert_allclose(m.serialize()['physical'],[10,2,.7],atol=.05)
+        q=replay(reference(case='mass25'),'ekf',200)
+        self.assertIsNotNone(q['old_mae_increase'])
+
     def test_horizons(self):
         d=reference()
         m=train(d)

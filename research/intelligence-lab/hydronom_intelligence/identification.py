@@ -2,7 +2,7 @@
 import numpy as np
 from .observations import prepare,interval
 
-METHODS = ('ols','wls','ridge','rls','forgetting','huber','fixed')
+METHODS = ('ols','wls','ridge','rls','forgetting','huber','ekf','fixed')
 
 
 def diagnose(x):
@@ -40,11 +40,33 @@ class Estimator:
         self.beta=np.array([1/12,.15,.04]) if self.method=='fixed' else np.zeros(3)
         self.P=np.eye(3)*1e5
         self.diagnostics={}
+        if self.method=='ekf':
+            self.theta=np.log([12.,1.8,.48])
+            self.P=np.eye(3)*.25
+            self.beta=self.transform(self.theta)
+
+    @staticmethod
+    def transform(theta):
+        m,d,q=np.exp(theta)
+        return np.array([1/m,d/m,q/m])
 
     def predict(self,x):
         return np.asarray(x)@self.beta
 
     def update(self,x,y):
+        if self.method=='ekf':
+            # Nonlinear scalar measurement h=(F-d*v-q*|v|v)/m, log parameters.
+            prior=float(self.predict(x))
+            h=np.array([-prior,x[1]*self.beta[1],x[2]*self.beta[2]])
+            cov=self.P+np.eye(3)*1e-6
+            gain=cov@h/(h@cov@h+.01)
+            self.theta+=gain*(y-prior)
+            if not np.isfinite(self.theta).all() or max(abs(self.theta))>25:
+                raise ValueError('divergent EKF')
+            a=np.eye(3)-np.outer(gain,h)
+            self.P=a@cov@a.T+.01*np.outer(gain,gain)
+            self.beta=self.transform(self.theta)
+            return prior,float(self.predict(x))
         if self.method not in ('rls','forgetting'):
             raise ValueError('batch method')
         lam=self.forget if self.method=='forgetting' else 1.
@@ -59,7 +81,7 @@ class Estimator:
     def fit(self,x,y,sd=None):
         self.reset()
         self.diagnostics=diagnose(x)
-        if self.method in ('rls','forgetting'):
+        if self.method in ('rls','forgetting','ekf'):
             for row,target in zip(x,y,strict=True):
                 self.update(row,target)
         elif self.method=='ridge':
@@ -89,7 +111,7 @@ class Estimator:
         values=[1/a,max(0.,b/a),max(0.,c/a)] if ok and valid and self.method!='fixed' else None
         return dict(method=self.method,coefficients=self.beta.tolist() if ok else None,
                     physical=list(map(float,values)) if values else None,bounds_ok=valid,diagnostics=self.diagnostics,
-                    hyperparameters=dict(ridge=self.ridge,forget=self.forget))
+                    hyperparameters=dict(ridge=self.ridge,forget=self.forget,ekf_q=1e-6,ekf_r=.01))
 
 
 def train(data,method='ols',axis='surge'):

@@ -20,4 +20,4 @@ class LearningCLI(unittest.TestCase):
                             'identify evaluate','identify observability','learning replay','learning export'):
                 result=cli(*command.split(),'--input',a,'--test',b,'--db',root/'r.db','--session','fixture')
                 self.assertTrue(json.loads(result))
-            self.assertEqual(len(json.loads(cli('learning','benchmark','--seeds','1'))['runs']),182)
+            self.assertEqual(len(json.loads(cli('learning','benchmark','--seeds','1'))['runs']),208)

@@ -89,7 +89,21 @@ def replay(data,method='forgetting',onset=None):
     cut=min(50,len(errors)//3)
     if cut<2 or onset is not None and not cut<onset<len(errors):
         raise ValueError('insufficient warmup or invalid change point')
-    return dict(curve=curve,prequential_rmse=float(np.sqrt(np.mean(np.square(errors)))),
+    recovery=None
+    retention=None
+    if onset is not None:
+        threshold=max(.01,2*float(np.mean(errors[cut:onset])))
+        for i in range(onset,len(errors)-9):
+            if max(errors[i:i+10])<=threshold:
+                recovery=(i+9-onset)*data['dt']
+                break
+        # Frozen early interval, diagnostic only; no update with old data.
+        old=x[:cut]
+        retention=float(np.mean(abs(old@m.beta-y[:cut]))-
+                        np.mean(abs(old@curve[onset-1]['beta']-y[:cut])))
+    return dict(recovery_s=recovery,old_mae_increase=retention,
+                parameter_sd=np.std([r['beta'] for r in curve[cut:]],axis=0).tolist(),
+                curve=curve,prequential_rmse=float(np.sqrt(np.mean(np.square(errors)))),
                 change=detect(errors[cut:],errors[cut//2:cut],data['dt'],onset=None if onset is None else onset-cut))
 
 
@@ -150,7 +164,7 @@ def benchmark(seeds=10):
                     start=time.perf_counter()
                     m=train(a,method)
                     performance.append(dict(index=len(results),fit_ms=(time.perf_counter()-start)*1000,
-                                            state_bytes=m.P.nbytes+m.beta.nbytes))
+                                            state_bytes=m.P.nbytes+m.beta.nbytes+getattr(getattr(m,'theta',None),'nbytes',0)))
                     info=m.serialize()
                     valid=info['coefficients'] is not None
                     predicted=m.predict(x) if valid else None
@@ -160,7 +174,7 @@ def benchmark(seeds=10):
                              validation=m.evaluate(x,y) if valid else None,
                              mass_error_kg=physical[0]-(12.5 if case=='mass25' else 11 if case=='mass10' else 10) if physical else None,
                              errors_every_20=(predicted-y)[::20].tolist() if valid else [])
-                    if method in ('rls','forgetting') and valid:
+                    if method in ('rls','forgetting','ekf') and valid:
                         online=Estimator(method)
                         _,v0,u0,_=prepare(a)
                         xx,yy=interval(v0,u0,a['dt'])

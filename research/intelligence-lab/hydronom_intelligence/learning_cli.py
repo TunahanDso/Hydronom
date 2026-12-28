@@ -33,15 +33,18 @@ def run(argv):
     p.add_argument('--input',type=Path)
     p.add_argument('--test',type=Path)
     p.add_argument('--output',type=Path)
-    p.add_argument('--method',choices=METHODS,default='ols')
+    p.add_argument('--method',choices=METHODS)
     p.add_argument('--axis',choices=['surge','yaw','actuator'],default='surge')
     p.add_argument('--db',type=Path)
     p.add_argument('--session')
     p.add_argument('--seeds',type=int,default=10)
+    p.add_argument('--onset',type=int)
     p.add_argument('--seed',type=int,default=0)
     p.add_argument('--split',choices=['train','test'],default='train')
     args=p.parse_args(argv[1:])
     action=args.action
+    if args.method is None:
+        args.method='forgetting' if action=='replay' else 'ols'
     if action=='reference':
         return args,reference(args.seed,split=args.split)
     if action=='benchmark':
@@ -70,7 +73,7 @@ def run(argv):
     if action=='replay':
         if axis!='surge':
             p.error('surge replay only')
-        return args,replay(d,args.method if args.method!='ols' else 'forgetting')
+        return args,replay(d,args.method,args.onset)
     if not args.test:
         p.error('independent test required')
     b=json.loads(args.test.read_text(encoding='utf-8-sig'))
