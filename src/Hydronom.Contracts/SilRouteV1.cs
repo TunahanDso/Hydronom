@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Hydronom.Contracts;
 
 // Local pipe protocol. No socket addresses, controller overrides or physical output fields.
@@ -41,10 +43,25 @@ public sealed record SilObservationV1(int Version, string ProfileId, string Vehi
     SilDetailV1? Detail = null);
 
 public sealed record SilDetailV1(
-    Vector3SiV1 VelocityWorldMps, Vector3SiV1 AngularVelocityDegSec, Vector3SiV1 ForceBodyN, Vector3SiV1 TorqueBodyNm,
+    Vector3SiV1 VelocityWorldMps, Vector3SiV1? AngularVelocityDegSec, Vector3SiV1 ForceBodyN, Vector3SiV1 TorqueBodyNm,
     SilEstimateV1? Estimate, SilTaskProgressV1 Task, SilThrusterV1[] Thrusters, SilTwinStateV1? Twin,
-    string IntentKind, string IntentReason, double SaturationRatio, double StepComputeMs,
-    SilGateV1? Gate = null, SilSailV1? Sail = null, SilEnergyV1? Energy = null);
+    string IntentKind, string IntentReason, double? SaturationRatio, double? StepComputeMs,
+    SilGateV1? Gate = null, SilSailV1? Sail = null, SilEnergyV1? Energy = null)
+{
+    /// <summary>Wrench that the limiter passed on for allocation. An axis that the producer did not report is null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilWrenchV1? Requested { get; init; }
+    /// <summary>Only from a session with a separate hydrust-host process.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilIntegratedV1? Integrated { get; init; }
+    /// <summary>Quantities that this producer does not report although their members cannot be empty (true roll and pitch, for example).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string[]? Unreported { get; init; }
+}
+
+public sealed record SilWrenchV1(double? Fx, double? Fy, double? Fz, double? Tx, double? Ty, double? Tz);
+
+/// <summary>Evidence of one tick from the Runtime and the hydrust-host process behind HydroLink HR/2. Null means not reported.</summary>
+public sealed record SilIntegratedV1(long? RuntimePid, long? HydRustPid, long? HydRustCommands, long? CSharpAllocatorCalls, long? PhysicalOutputs,
+    long? DecisionTruthReads, int? OutputDomain, int? Channels, bool? FaultLatched, bool? Neutralized, long? StepNanoseconds, string? Reason,
+    string? TwinModelHash, string? TwinModelVersion, string? TwinModelArm, bool? ProposalEvaluated, string? ProposalCandidate, bool? ProposalChanged, string? ProposalReason);
 
 /// <summary>Verdict of the mission observability gate for the active objective, with the evidence for each axis.</summary>
 public sealed record SilGateV1(string Objective, bool Authorized, double Confidence, SilAxisEvidenceV1[] Axes, string Summary);
@@ -64,7 +81,7 @@ public sealed record SilEstimateV1(Vector3SiV1 Position, double RollDeg, double 
     Vector3SiV1 VelocityMps);
 
 public sealed record SilTaskProgressV1(string Phase, string Reason, int WaypointIndex, int WaypointCount,
-    double DistanceToWaypointM, bool Completed);
+    double? DistanceToWaypointM, bool Completed);
 
 public sealed record SilThrusterV1(string Id, double Command, double ThrustN, bool Healthy);
 
