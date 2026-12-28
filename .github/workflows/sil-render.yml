@@ -1,0 +1,28 @@
+name: SIL render acceptance
+on:
+  push:
+    branches: ['development/*', main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      EGL_PLATFORM: surfaceless
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Install software rendering and independent decoder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg mesa-vulkan-drivers gstreamer1.0-tools gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
+          gst-inspect-1.0 openh264dec
+      - run: dotnet build tests/Hydronom.Autonomy.AcceptanceTests -c Release -warnaserror
+      - run: cargo test --locked --manifest-path visualization/Cargo.toml
+      - run: dotnet build src/Hydronom.Studio -c Release -warnaserror -p:BuildViz=true
+      - run: bash scripts/check-sil-video.sh
