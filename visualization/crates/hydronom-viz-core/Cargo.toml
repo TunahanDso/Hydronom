@@ -5,3 +5,6 @@ edition = "2021"
 description = "Hydronom Rust scene graph, VizSceneDeltaV1 contract, WGSL PBR/water/underwater shaders, and headless offscreen renderer."
 
 [dependencies]
+wgpu = "0.19"
+pollster = "0.3"
+bytemuck = "1"

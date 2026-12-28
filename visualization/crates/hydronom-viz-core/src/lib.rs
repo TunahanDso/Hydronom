@@ -1,8 +1,7 @@
 //! Hydronom Visualization Core (`hydronom-viz-core`) — HYD-F09-01, F09-03, F09-04, Z01, Z03.
 //!
-//! Zero external crate dependencies so offline `--locked` builds succeed deterministically across
-//! Windows and Linux CI runners while maintaining strict zero-panic decoding, WGSL shader validation,
-//! VRAM budget enforcement, multi-domain scene isolation, and real headless RGBA offscreen rendering.
+//! GPU rendering uses gpu::render. The CPU rasterizer is retained as a diagnostic reference.
+pub mod gpu;
 
 pub mod shaders;
 pub mod parser;
@@ -14,6 +13,7 @@ pub const VIZ_SCENE_SCHEMA_ID: &str = "hydronom.viz_scene_delta.v1";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VizError {
+    AdapterUnavailable, ReadbackFailed, ExportFailed,
     MalformedPayload,
     UnsupportedSchemaVersion(u32),
     UnsupportedSchemaId,

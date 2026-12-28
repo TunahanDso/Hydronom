@@ -107,7 +107,7 @@ pub unsafe extern "C" fn viz_render_frame(
     match catch_unwind(std::panic::AssertUnwindSafe(|| {
         let context = &mut *ctx;
         let buf = slice::from_raw_parts_mut(out_rgba, out_len);
-        context.world.render_offscreen_rgba(buf)
+        hydronom_viz_core::gpu::render(&mut context.world, buf)
     })) {
         Ok(Ok(_)) => VIZ_OK,
         _ => VIZ_ERR_INVALID_ARGS,
