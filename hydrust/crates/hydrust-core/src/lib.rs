@@ -17,3 +17,5 @@ pub mod local_tracker;
 pub mod allocator;
 pub mod output_guard;
 pub mod budget;
+pub mod capability_page;
+pub mod inventory;
