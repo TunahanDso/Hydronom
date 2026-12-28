@@ -198,6 +198,7 @@ public sealed partial class MainWindow : Window
             (KeyModifiers.Control, Key.Z) when !typing => () => _studio.UndoCommand.Execute(),
             (KeyModifiers.Control, Key.Y) when !typing => () => _studio.RedoCommand.Execute(),
             (KeyModifiers.None, Key.Space) when Simulation.Scene.IsFocused => () => _studio.PlayCommand.Execute(),
+            (KeyModifiers.None, Key.Delete) when Simulation.Scene.IsFocused => () => _studio.DeleteSelectionCommand.Execute(),
             (KeyModifiers.None, Key.F) when Simulation.Scene.IsFocused => () => Simulation.FocusVehicle(null, null),
             (KeyModifiers.None, >= Key.D1 and <= Key.D5) when Simulation.Scene.IsFocused => () => Simulation.SelectCamera(e.Key - Key.D1),
             _ => null

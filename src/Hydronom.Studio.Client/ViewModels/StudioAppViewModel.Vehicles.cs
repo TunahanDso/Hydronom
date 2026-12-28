@@ -118,13 +118,4 @@ public sealed partial class StudioAppViewModel
         get => (ViewportLayers)Preferences.Layers & ViewportLayers.Selectable;
         set { Preferences = Preferences with { Layers = (uint)(value & ViewportLayers.Selectable) }; Raise(); }
     }
-
-    public bool CanPlace => EditRoute;
-    public IReadOnlyList<SceneHandle> Handles => !EditRoute ? [] : Waypoints.Where(w => w.HasPlanarTarget)
-        .Select(w => new SceneHandle($"wp:{w.Number}", w.X, w.Y, w.Z, "", ReferenceEquals(w, SelectedWaypoint), true)).ToArray();
-
-    public void SelectHandle(string id) { if (WaypointOf(id) is { } w) SelectedWaypoint = w; }
-    public void MoveHandle(string id, PlanarPoint to) { if (WaypointOf(id) is { } w) MoveWaypointTo(w.Number, to); }
-    public void Place(PlanarPoint at) => AddWaypoint(at);
-    private WaypointRow? WaypointOf(string id) => Waypoints.FirstOrDefault(w => id == $"wp:{w.Number}");
 }

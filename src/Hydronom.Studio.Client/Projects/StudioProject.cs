@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Hydronom.Contracts;
 using Hydronom.Studio.Client.Visualization;
 
@@ -19,7 +20,7 @@ public sealed record StudioProject
 {
     public const string FileExtension = ".hydronom.json";
 
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
     public int Version { get; init; } = CurrentVersion;
     public string Name { get; init; } = "";
@@ -28,7 +29,9 @@ public sealed record StudioProject
     public IReadOnlyList<MissionPoint> Waypoints { get; init; } = [];
     public double MinZ { get; init; } = -30;
     public double MaxZ { get; init; } = 60;
-    public IReadOnlyList<SilObstacleV1> Obstacles { get; init; } = [];
+    public IReadOnlyList<WorldObject> World { get; init; } = [];
+    /// <summary>The part of <see cref="World"/> that the Runtime receives.</summary>
+    [JsonIgnore] public IReadOnlyList<SilObstacleV1> Obstacles => World.Where(o => o.AffectsRuntime).Select(o => o.ToObstacle()).ToArray();
     public SilEnvironmentV1 Environment { get; init; } = new(0, 0);
     public ViewportAtmosphere Atmosphere { get; init; } = new();
     public string TwinMode { get; init; } = "Shadow";
@@ -39,13 +42,13 @@ public sealed record StudioProject
     {
         Name = "MAVERA", ProfileId = "hydronom_usv_mavera_2026", GeofenceRadiusM = 40,
         Waypoints = [new(12, 0), new(20, 8), new(12, 16), new(2, 12)],
-        Obstacles = [new("buoy-1", 8, 5, 0.4), new("buoy-2", 16, 12, 0.4)]
+        World = [WorldObject.Create(WorldObjectKind.Buoy, "buoy-1", 8, 5), WorldObject.Create(WorldObjectKind.Buoy, "buoy-2", 16, 12)]
     };
 
     /// <summary>First mission for a vehicle of the given medium. It is a request, not a promise that the vehicle can complete it.</summary>
     public static StudioProject StarterFor(string profileId, string name, VizSceneDomainV1 domain = VizSceneDomainV1.SurfaceSea, bool sails = false)
     {
-        var basis = MaveraSample with { Name = name, ProfileId = profileId, Obstacles = [] };
+        var basis = MaveraSample with { Name = name, ProfileId = profileId, World = [] };
         return domain switch
         {
             VizSceneDomainV1.Underwater => basis with
@@ -78,25 +81,34 @@ public sealed record StudioProject
         if (!(MinZ <= 0 && MaxZ >= 0 && MinZ >= -SilMissionV2.ZLimitM && MaxZ <= SilMissionV2.ZLimitM)) found.Add("problem.verticalLimits");
         else if (Waypoints.Any(p => !(p.Z >= MinZ && p.Z <= MaxZ))) found.Add("problem.waypointHeight");
         if (Environment?.IsValid() != true) found.Add("problem.environment");
-        if (Obstacles.Any(o => o?.IsValid() != true) || Obstacles.Count > SilRouteV1.MaxObstacles ||
-            Obstacles.Select(o => o.Id).Distinct(StringComparer.Ordinal).Count() != Obstacles.Count) found.Add("problem.obstacles");
-        else if (Waypoints.Any(p => !p.ToLeg().IsVertical && Obstacles.Any(o => Math.Sqrt(Math.Pow(p.X - o.X, 2) + Math.Pow(p.Y - o.Y, 2)) <= o.RadiusM))) found.Add("problem.waypointInObstacle");
+        var obstacles = Obstacles;
+        if (World.Any(o => !o.IsValid()) || obstacles.Count > SilRouteV1.MaxObstacles || World.Count - obstacles.Count > WorldObject.MaxScenery ||
+            World.Select(o => o.Id).Distinct(StringComparer.Ordinal).Count() != World.Count) found.Add("problem.obstacles");
+        else if (Waypoints.Any(p => !p.ToLeg().IsVertical && obstacles.Any(o => Math.Sqrt(Math.Pow(p.X - o.X, 2) + Math.Pow(p.Y - o.Y, 2)) <= o.RadiusM))) found.Add("problem.waypointInObstacle");
         if (found.Count == 0 && !ToMission().IsValid()) found.Add("problem.route");
         return found;
     }
 
-    private static readonly JsonSerializerOptions Options = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    private static readonly JsonSerializerOptions Options = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase, Converters = { new JsonStringEnumConverter() } };
 
     public void Save(string file) => AtomicFile.WriteAllText(file, JsonSerializer.Serialize(this, Options));
 
     public static StudioProject Load(string file)
     {
         if (new FileInfo(file).Length > 4 * 1024 * 1024) throw new InvalidDataException("Project file is too large");
-        var p = JsonSerializer.Deserialize<StudioProject>(File.ReadAllText(file), Options);
-        if (p?.Version == 1) p = p with { Version = CurrentVersion }; // Version 1 had planar waypoints only; the new members have defaults.
-        return p is { Version: CurrentVersion, Waypoints: not null, Obstacles: not null, Environment: not null, Atmosphere: not null } &&
-            !string.IsNullOrWhiteSpace(p.ProfileId) && p.Waypoints.All(w => w is not null) && p.Obstacles.All(o => o is not null)
-            ? p : throw new InvalidDataException("Not a Hydronom Studio project (version 1 or 2)");
+        string text = File.ReadAllText(file);
+        var p = JsonSerializer.Deserialize<StudioProject>(text, Options);
+        if (p?.Version is 1 or 2)
+        {
+            // Version 1 had planar waypoints. Versions 1 and 2 knew only the obstacles that reach the Runtime.
+            using var old = JsonDocument.Parse(text);
+            var obstacles = old.RootElement.TryGetProperty("obstacles", out var list) ? list.Deserialize<SilObstacleV1?[]>(Options) ?? [] : [];
+            if (obstacles.Any(o => o?.Id is null)) throw new InvalidDataException("The project file has an incomplete obstacle");
+            p = p with { Version = CurrentVersion, World = obstacles.Select(o => WorldObject.From(o!)).ToArray() };
+        }
+        return p is { Version: CurrentVersion, Waypoints: not null, World: not null, Environment: not null, Atmosphere: not null } &&
+            !string.IsNullOrWhiteSpace(p.ProfileId) && p.Waypoints.All(w => w is not null) && p.World.All(o => o is not null)
+            ? p : throw new InvalidDataException("Not a Hydronom Studio project (version 1 to 3)");
     }
 }
 

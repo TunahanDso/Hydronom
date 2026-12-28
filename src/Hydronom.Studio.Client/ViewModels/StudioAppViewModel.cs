@@ -34,7 +34,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
     private SimulationRun? _run;
     private StudioDocument _document;
     private WaypointRow? _selectedWaypoint;
-    private ObstacleRow? _selectedObstacle;
+    private WorldRow? _selectedObject;
     private RecordingRow? _selectedRecording;
     private bool _editRoute, _viewingRecording, _loadingRows, _busyExport;
     private double[] _trail = [];
@@ -68,8 +68,9 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         RemoveWaypointCommand = new(RemoveWaypoint, () => CanEditMission && SelectedWaypoint != null);
         MoveWaypointUpCommand = new(() => MoveWaypoint(-1), () => CanEditMission && SelectedWaypoint is { Number: > 1 });
         MoveWaypointDownCommand = new(() => MoveWaypoint(1), () => CanEditMission && SelectedWaypoint is { } w && w.Number < Waypoints.Count);
-        AddObstacleCommand = new(AddObstacle, () => CanEditMission && Obstacles.Count < SilRouteV1.MaxObstacles);
-        RemoveObstacleCommand = new(RemoveObstacle, () => CanEditMission && SelectedObstacle != null);
+        RemoveObjectCommand = new(RemoveObject, () => CanEditMission && SelectedObject != null);
+        DuplicateObjectCommand = new(DuplicateObject, () => CanEditMission && SelectedObject != null);
+        DeleteSelectionCommand = new(DeleteSelection, () => EditRoute && (_objectIsLatest ? SelectedObject != null : SelectedWaypoint != null));
         PlayCommand = new(TogglePlayback, () => _run is { Count: > 1 } && SimulationState != SimulationState.Running);
         BackCommand = new(() => Nudge(-1), () => _run is { Count: > 1 });
         ForwardCommand = new(() => Nudge(1), () => _run is { Count: > 1 });
@@ -83,7 +84,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         _commands =
         [
             StartCommand, PauseCommand, StepCommand, StopCommand, UndoCommand, RedoCommand, AddWaypointCommand, RemoveWaypointCommand, MoveWaypointUpCommand,
-            MoveWaypointDownCommand, AddObstacleCommand, RemoveObstacleCommand, PlayCommand, BackCommand, ForwardCommand, LiveCommand, OpenRecordingCommand,
+            MoveWaypointDownCommand, RemoveObjectCommand, DuplicateObjectCommand, DeleteSelectionCommand, PlayCommand, BackCommand, ForwardCommand, LiveCommand, OpenRecordingCommand,
             ExportCsvCommand, ExportVideoCommand, ShowDesignCommand
         ];
 
@@ -112,8 +113,9 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
     public RelayCommand RemoveWaypointCommand { get; }
     public RelayCommand MoveWaypointUpCommand { get; }
     public RelayCommand MoveWaypointDownCommand { get; }
-    public RelayCommand AddObstacleCommand { get; }
-    public RelayCommand RemoveObstacleCommand { get; }
+    public RelayCommand RemoveObjectCommand { get; }
+    public RelayCommand DuplicateObjectCommand { get; }
+    public RelayCommand DeleteSelectionCommand { get; }
     public RelayCommand PlayCommand { get; }
     public RelayCommand BackCommand { get; }
     public RelayCommand ForwardCommand { get; }
@@ -140,7 +142,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
     public string Title => _project is null ? Text["app.title"] : $"{_project.Name}{(IsDirty ? " *" : "")} — {Text["app.title"]}";
     public ObservableCollection<StudioTreeNode> Tree { get; } = [];
     public ObservableCollection<WaypointRow> Waypoints { get; } = [];
-    public ObservableCollection<ObstacleRow> Obstacles { get; } = [];
+    public ObservableCollection<WorldRow> World { get; } = [];
 
     public VehicleProfileSummary? SelectedVehicle
     {
@@ -164,8 +166,8 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
     public string InspectorSubtitle => _device is { } d ? $"{d.Kind} · {d.Id}" : _vehicle?.Description ?? "";
     public bool IsDeviceSelected => _device != null;
 
-    public WaypointRow? SelectedWaypoint { get => _selectedWaypoint; set { if (Set(ref _selectedWaypoint, value)) RefreshCommands(); } }
-    public ObstacleRow? SelectedObstacle { get => _selectedObstacle; set { if (Set(ref _selectedObstacle, value)) RefreshCommands(); } }
+    public WaypointRow? SelectedWaypoint { get => _selectedWaypoint; set { if (Set(ref _selectedWaypoint, value)) { _objectIsLatest = value is null; RefreshCommands(); } } }
+    public WorldRow? SelectedObject { get => _selectedObject; set { if (Set(ref _selectedObject, value)) { _objectIsLatest = value != null; RefreshCommands(); } } }
     public bool IsMissionLocked => _controller.IsActive;
     public bool CanEditMission => HasProject && !IsMissionLocked;
     public bool EditRoute { get => _editRoute && CanEditMission; set { if (Set(ref _editRoute, value && CanEditMission) && value) ShowDesign(); } }
@@ -286,7 +288,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
     /// <summary>Selects a camera. The top view frames the start, the route and the obstacles.</summary>
     public void SelectCamera(ViewportCameraKind kind)
     {
-        var points = (_project?.Waypoints ?? []).Select(w => new PlanarPoint(w.X, w.Y)).Concat((_project?.Obstacles ?? []).Select(o => new PlanarPoint(o.X, o.Y))).Append(new PlanarPoint(0, 0)).ToArray();
+        var points = (_project?.Waypoints ?? []).Select(w => new PlanarPoint(w.X, w.Y)).Concat((_project?.World ?? []).Select(o => new PlanarPoint(o.X, o.Y))).Append(new PlanarPoint(0, 0)).ToArray();
         double x = (points.Min(p => p.X) + points.Max(p => p.X)) / 2, y = (points.Min(p => p.Y) + points.Max(p => p.Y)) / 2;
         double radius = points.Max(p => Math.Sqrt(Math.Pow(p.X - x, 2) + Math.Pow(p.Y - y, 2)));
         Camera.Select(kind, _vehicle?.LengthM ?? 1, x, y, radius);
@@ -311,21 +313,6 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         (points[index], points[index + by]) = (points[index + by], points[index]);
         Change(p => p with { Waypoints = points });
         SelectedWaypoint = Waypoints[index + by];
-    }
-
-    private void AddObstacle()
-    {
-        int n = 1;
-        while (Obstacles.Any(o => o.Id == $"buoy-{n}")) n++;
-        Change(p => p with { Obstacles = [.. p.Obstacles, new SilObstacleV1($"buoy-{n}", 6, 4 + n, 0.4)] });
-        SelectedObstacle = Obstacles[^1];
-    }
-
-    private void RemoveObstacle()
-    {
-        string id = SelectedObstacle!.Id;
-        Change(p => p with { Obstacles = p.Obstacles.Where(o => o.Id != id).ToArray() });
-        SelectedObstacle = null;
     }
 
     private void Change(Func<StudioProject, StudioProject> edit, bool visual = false)
@@ -370,14 +357,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
                     Waypoints = q.Waypoints.Select((w, n) => n == row.Number - 1 ? row.Value : w).ToArray()
                 })));
             }
-            if (Obstacles.Select(o => o.Id).SequenceEqual(project.Obstacles.Select(o => o.Id)))
-                foreach (var (row, value) in Obstacles.Zip(project.Obstacles)) row.Load(value);
-            else
-            {
-                Obstacles.Clear();
-                foreach (var o in project.Obstacles)
-                    Obstacles.Add(new ObstacleRow(o, row => Change(q => q with { Obstacles = q.Obstacles.Select(x => x.Id == row.Id ? row.Value : x).ToArray() })));
-            }
+            LoadWorld(project.World);
         }
         finally { _loadingRows = false; }
         if (vehicleChanged)
@@ -429,7 +409,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         if (_project.Problems() is { Count: > 0 } problems) { Log(LogLevel.Error, problems[0]); return; }
         if (!File.Exists(_runtimeDll)) { Log(LogLevel.Error, "log.runtimeMissing", _runtimeDll); return; }
         EditRoute = false;
-        _controller.Start(_project.ToMission(_vehicle.ProfilesRoot), _vehicle.CollisionRadiusM, _project.TimeLimitSeconds, paused);
+        _controller.Start(_project.ToMission(_vehicle.ProfilesRoot), _vehicle.CollisionRadiusM, _project.TimeLimitSeconds, paused, _project.World);
         ShowRun(_controller.Run, false);
         Log(LogLevel.Info, "log.simStarted", _project.ProfileId, _project.Seed);
         Document = StudioDocument.Simulation;
@@ -514,7 +494,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         if (_run is not { Count: > 0 } run)
         {
             var pose = new SilObservationV1(1, _vehicle.ProfileId, _vehicle.VehicleId, 0, 0, new(0, 0, 0), 0, 0, 0, "PREVIEW");
-            var preview = SimulationScene.Build(pose, _project.ToMission(), _vehicle.Domain, ++_sceneSequence);
+            var preview = SimulationScene.Build(pose, _project.ToMission(), _vehicle.Domain, ++_sceneSequence, 0, _project.World);
             return new(preview.ToCanonicalUtf8(), 0, _trailVersion, _trail, null);
         }
         int index = run.IndexAt(Head.Seconds);
@@ -525,7 +505,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
             _trailVersion++;
         }
         var sample = run.Sample(Head.Seconds)!;
-        return new(SimulationScene.Build(sample, run.Mission, _vehicle.Domain, ++_sceneSequence).ToCanonicalUtf8(), Head.Seconds, _trailVersion, _trail, sample);
+        return new(SimulationScene.Build(sample, run.Mission, _vehicle.Domain, ++_sceneSequence, 0, run.World).ToCanonicalUtf8(), Head.Seconds, _trailVersion, _trail, sample);
     }
 
     /// <summary>Shows a validated Gateway SIL scene while no local run or recording is open. Null ends the live view.</summary>
@@ -670,6 +650,10 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
             Add("vertical", Text[r.LeftVerticalLimits ? "yes" : "no"]);
             Add("energy", Show.N(r.EnergyWh), "Wh");
             Add("reason", $"{r.LastPhase} · {r.LastReason}");
+            var w = WorldEvaluation.Of(run);
+            if (w.GateCount > 0) Add("gates", $"{w.GatesPassed} / {w.GateCount}");
+            if (w.StartedInZone is { } started) Add("startZone", Text[started ? "yes" : "no"]);
+            if (w.EndedInFinish is { } finished) Add("finishZone", Text[finished ? "yes" : "no"]);
             if (r.Error != null) Add("error", r.Error);
         }
         Raise(nameof(HasResult));
@@ -698,7 +682,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
             _redo.Clear();
             _projectFile = null;
             _savedProject = null;
-            Apply(FromMission(run.Mission, vehicle.DisplayName));
+            Apply(FromMission(run.Mission, vehicle.DisplayName) with { World = run.World.Count > 0 ? run.World : (run.Mission.Obstacles ?? []).Select(WorldObject.From).ToArray() });
         }
         ShowRun(run, true);
         Document = StudioDocument.Simulation;
@@ -709,7 +693,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
     {
         Name = name, ProfileId = r.ProfileId, GeofenceRadiusM = r.RadiusM, Waypoints = r.Legs.Select(l => new MissionPoint(l.X, l.Y, l.Z, l.Kind, l.HoldSeconds)).ToArray(),
         MinZ = r.MinZ, MaxZ = r.MaxZ,
-        Obstacles = r.Obstacles ?? [], Environment = r.Environment ?? new(0, 0), Seed = r.Seed ?? 1337, TwinMode = r.TwinMode ?? "Shadow"
+        Environment = r.Environment ?? new(0, 0), Seed = r.Seed ?? 1337, TwinMode = r.TwinMode ?? "Shadow"
     };
 
     private string RunFile(string folder, string extension) =>
@@ -777,7 +761,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
             case VehicleProfileSummary: SelectedDevice = null; InspectorIndex = 0; break;
             case VehicleMountedDevice device: SelectedDevice = device; InspectorIndex = 0; break;
             case WaypointRow w: SelectedWaypoint = w; InspectorIndex = 1; break;
-            case ObstacleRow o: SelectedObstacle = o; InspectorIndex = 1; break;
+            case WorldRow o: SelectedObject = o; InspectorIndex = 1; break;
             case RecordingRow r: SelectedRecording = r; BottomIndex = 4; break;
         }
         if (node?.Kind == StudioNodeKind.Environment) InspectorIndex = 2;
@@ -790,7 +774,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
     private void BuildTree()
     {
         if (_project is null || _vehicle is null) return;
-        string shape = string.Join('|', Text.Language, _project.Name, _vehicle.ProfileId, Waypoints.Count, string.Join(',', Obstacles.Select(o => o.Id)),
+        string shape = string.Join('|', Text.Language, _project.Name, _vehicle.ProfileId, Waypoints.Count, string.Join(',', World.Select(o => o.Id)),
             string.Join(',', Recordings.Take(10).Select(r => r.Title)));
         if (shape == _treeShape) return;
         _treeShape = shape;
@@ -802,6 +786,11 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
             node.IsExpanded = !collapsed.Contains(node.Title);
             return node;
         }
+        StudioTreeNode WorldFolder(string key, bool affects)
+        {
+            var rows = World.Where(o => o.AffectsRuntime == affects).ToArray();
+            return Folder(StudioNodeKind.Folder, key, rows.Select(o => new StudioTreeNode(StudioNodeKind.Obstacle, o.Id, o)), detail: $"{rows.Length}");
+        }
         StudioTreeNode Device(VehicleMountedDevice d) => new(StudioNodeKind.Device, d.Name, d);
         var root = new StudioTreeNode(StudioNodeKind.Project, _project.Name);
         root.Children.Add(Folder(StudioNodeKind.Vehicle, "tree.vehicle",
@@ -812,7 +801,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         root.Children.Add(Folder(StudioNodeKind.Folder, "tree.mission",
         [
             Folder(StudioNodeKind.Folder, "tree.waypoints", Waypoints.Select(w => new StudioTreeNode(StudioNodeKind.Waypoint, $"WP {w.Number}", w)), detail: $"{Waypoints.Count}"),
-            Folder(StudioNodeKind.Folder, "tree.obstacles", Obstacles.Select(o => new StudioTreeNode(StudioNodeKind.Obstacle, o.Id, o)), detail: $"{Obstacles.Count}"),
+            WorldFolder("tree.obstacles", affects: true), WorldFolder("tree.scenery", affects: false),
             new StudioTreeNode(StudioNodeKind.Environment, Text["tree.environment"])
         ]));
         root.Children.Add(Folder(StudioNodeKind.Folder, "tree.recordings",
@@ -865,6 +854,8 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         RebuildSupport();
         Designer.Relabel();
         foreach (var w in Waypoints) w.RaiseAll();
+        foreach (var o in World) o.RaiseAll();
+        Raise(nameof(Tools)); Raise(nameof(Tool));
         UpdateValues();
         Experiments.Refresh();
         RefreshRecordings();

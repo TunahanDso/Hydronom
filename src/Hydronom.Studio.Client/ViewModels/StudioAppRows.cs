@@ -70,30 +70,6 @@ public sealed record LegSupportRow(SilLegSupportV2 Value)
     public string Reason => string.Join(", ", Value.Reason.Split(", ").Select(r => Localizer.Instance.Find("support." + r) ?? r));
 }
 
-public sealed class ObstacleRow(SilObstacleV1 value, Action<ObstacleRow> changed) : ObservableObject
-{
-    private SilObstacleV1 _value = value;
-    public SilObstacleV1 Value => _value;
-    public string Id => _value.Id;
-    public double X { get => _value.X; set => Change(_value with { X = value }); }
-    public double Y { get => _value.Y; set => Change(_value with { Y = value }); }
-    public double RadiusM { get => _value.RadiusM; set => Change(_value with { RadiusM = value }); }
-
-    private void Change(SilObstacleV1 next)
-    {
-        if (next == _value || !double.IsFinite(next.X + next.Y + next.RadiusM)) return;
-        _value = next;
-        changed(this);
-    }
-
-    internal void Load(SilObstacleV1 value)
-    {
-        if (value == _value) return;
-        _value = value;
-        Raise(nameof(X)); Raise(nameof(Y)); Raise(nameof(RadiusM));
-    }
-}
-
 public enum LogLevel { Info, Warning, Error }
 
 public sealed record LogEntry(string Time, LogLevel Level, string Text)

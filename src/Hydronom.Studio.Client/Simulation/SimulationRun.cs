@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Hydronom.Contracts;
+using Hydronom.Studio.Client.Projects;
 
 namespace Hydronom.Studio.Client.Simulation;
 
@@ -32,6 +33,8 @@ public sealed class SimulationRun
     public SilMissionV2 Mission { get; }
     public double CollisionRadiusM { get; }
     public DateTimeOffset StartedUtc { get; }
+    /// <summary>Placed objects, for the picture and for Studio's evaluation. The Runtime received only <see cref="SilMissionV2.Obstacles"/>.</summary>
+    public IReadOnlyList<WorldObject> World { get; init; } = [];
     public string? Error { get; set; }
     public SimulationOutcome Outcome { get; set; }
 
@@ -143,8 +146,11 @@ public sealed class SimulationRun
 public static class SimulationScene
 {
     /// <summary>Builds the visual scene for one observation. Quantities the Runtime did not report stay absent.</summary>
-    public static VizSceneDeltaV1 Build(SilObservationV1 s, SilMissionV2 mission, VizSceneDomainV1 domain, long sequence, double waveAmplitudeM = 0)
+    public static VizSceneDeltaV1 Build(SilObservationV1 s, SilMissionV2 mission, VizSceneDomainV1 domain, long sequence, double waveAmplitudeM = 0, IReadOnlyList<WorldObject>? world = null)
     {
+        // An obstacle is always drawn where the Runtime has it. The placed object adds only its look.
+        IEnumerable<VizObstacleNodeV1> obstacles = (mission.Obstacles ?? []).Select(o => (world?.FirstOrDefault(w => w.Id == o.Id && w.AffectsRuntime) is { } w
+            ? w with { X = o.X, Y = o.Y, RadiusM = o.RadiusM } : WorldObject.From(o)).ToNode());
         static VizPointV1 P(Vector3SiV1 v) => new(v.X, v.Y, v.Z);
         var d = s.Detail;
         return new VizSceneDeltaV1
@@ -154,7 +160,7 @@ public static class SimulationScene
             UnderwaterFogDensity = domain == VizSceneDomainV1.Underwater ? 0.45 : 0,
             Vehicles = [new VizVehicleNodeV1(s.VehicleId, s.ProfileId, s.Position.X, s.Position.Y, s.Position.Z, s.RollDeg, s.PitchDeg, s.YawDeg, 0, true)],
             Route = MissionGeometry.Path(mission.Legs).Select(P).ToArray(),
-            Obstacles = (mission.Obstacles ?? []).Select(o => new VizObstacleNodeV1(o.Id, o.X, o.Y, 0, o.RadiusM, Math.Clamp(o.RadiusM * 1.6, 0.6, 4))).ToArray(),
+            Obstacles = obstacles.Concat((world ?? []).Where(w => !w.AffectsRuntime).Select(w => w.ToNode())).ToArray(),
             Overlay = new VizOverlayV1
             {
                 GeofenceRadiusM = mission.RadiusM > 0 ? mission.RadiusM : null,
@@ -178,7 +184,7 @@ public static class SimulationRunArchive
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true, Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
 
     public sealed record Manifest(int Version, string ProfileId, DateTimeOffset StartedUtc, double CollisionRadiusM, SilRouteV1? Route,
-        SimulationResult Result, int ObservationCount, SilMissionV2? Mission = null)
+        SimulationResult Result, int ObservationCount, SilMissionV2? Mission = null, IReadOnlyList<WorldObject>? World = null)
     {
         /// <summary>Version 1 recordings hold a planar route; it reads as the same mission.</summary>
         [System.Text.Json.Serialization.JsonIgnore] public SilMissionV2? Request => Mission ?? (Route is { } r ? SilMissionV2.FromV1(r) : null);
@@ -200,7 +206,7 @@ public static class SimulationRunArchive
                 JsonSerializer.Serialize(stream, run[i]);
                 stream.WriteByte((byte)'\n');
             }
-        var manifest = new Manifest(2, run.Mission.ProfileId, run.StartedUtc, run.CollisionRadiusM, null, run.Summarize(), count, run.Mission);
+        var manifest = new Manifest(2, run.Mission.ProfileId, run.StartedUtc, run.CollisionRadiusM, null, run.Summarize(), count, run.Mission, run.World);
         File.WriteAllText(Path.Combine(temporary, ManifestName), JsonSerializer.Serialize(manifest, Options));
         Directory.Move(temporary, target);
         return target;
@@ -216,7 +222,7 @@ public static class SimulationRunArchive
     private static Manifest ReadManifest(string directory)
     {
         var m = JsonSerializer.Deserialize<Manifest>(File.ReadAllText(Path.Combine(directory, ManifestName)), Options);
-        return m is { Version: 1 or 2, ObservationCount: > 0 and <= SimulationRun.MaxObservations } && m.Request?.IsValid() == true && m.Result is not null
+        return m is { Version: 1 or 2, ObservationCount: > 0 and <= SimulationRun.MaxObservations } && m.Request?.IsValid() == true && m.World?.All(o => o?.IsValid() == true) != false && m.Result is not null
             ? m : throw new InvalidDataException("Invalid recording manifest");
     }
 
@@ -226,7 +232,7 @@ public static class SimulationRunArchive
         var m = ReadManifest(directory);
         string file = Path.Combine(directory, ObservationsName);
         if (new FileInfo(file).Length > MaxObservationBytes) throw new InvalidDataException("Recording is too large");
-        var run = new SimulationRun(m.Request!, m.CollisionRadiusM, m.StartedUtc) { Outcome = m.Result.Outcome, Error = m.Result.Error };
+        var run = new SimulationRun(m.Request!, m.CollisionRadiusM, m.StartedUtc) { Outcome = m.Result.Outcome, Error = m.Result.Error, World = m.World ?? [] };
         foreach (string line in File.ReadLines(file))
         {
             var s = JsonSerializer.Deserialize<SilObservationV1>(line);
@@ -244,7 +250,7 @@ public static class SimulationRunArchive
         using var stream = new BufferedStream(new FileStream(file, FileMode.CreateNew, FileAccess.Write), 1 << 16);
         for (int i = 0; i < run.Count; i++)
         {
-            stream.Write(SimulationScene.Build(run[i], run.Mission, domain, i + 1, waveAmplitudeM).ToCanonicalUtf8());
+            stream.Write(SimulationScene.Build(run[i], run.Mission, domain, i + 1, waveAmplitudeM, run.World).ToCanonicalUtf8());
             stream.WriteByte((byte)'\n');
         }
     }

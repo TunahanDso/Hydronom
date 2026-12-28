@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Hydronom.Contracts;
+using Hydronom.Studio.Client.Projects;
 
 namespace Hydronom.Studio.Client.Simulation;
 
@@ -52,7 +53,7 @@ public sealed class SimulationController : IAsyncDisposable
         }
     }
 
-    public void Start(SilMissionV2 mission, double collisionRadiusM, double maxSimulatedSeconds = 600, bool startPaused = false)
+    public void Start(SilMissionV2 mission, double collisionRadiusM, double maxSimulatedSeconds = 600, bool startPaused = false, IReadOnlyList<WorldObject>? world = null)
     {
         if (!mission.IsValid()) throw new InvalidDataException("Invalid SIL mission");
         lock (_sync)
@@ -61,7 +62,7 @@ public sealed class SimulationController : IAsyncDisposable
             _pendingSteps = 0;
             _stop?.Dispose();
             _stop = new CancellationTokenSource();
-            Run = new SimulationRun(mission, collisionRadiusM, DateTimeOffset.UtcNow);
+            Run = new SimulationRun(mission, collisionRadiusM, DateTimeOffset.UtcNow) { World = world ?? [] };
             _state = SimulationState.Starting;
             var (run, stop) = (Run, _stop.Token);
             _loop = Task.Run(() => LoopAsync(run, Math.Clamp(maxSimulatedSeconds, 1, SimulationRun.MaxObservations * SimulationRun.TickSeconds), startPaused, stop));

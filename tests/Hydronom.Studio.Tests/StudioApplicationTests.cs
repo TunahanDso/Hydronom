@@ -123,7 +123,7 @@ public sealed class StudioApplicationTests : IDisposable
         Assert.Empty(project.Problems());
         Assert.Contains("problem.noWaypoints", (project with { Waypoints = [] }).Problems());
         Assert.Contains("problem.waypointOutside", (project with { GeofenceRadiusM = 5 }).Problems());
-        Assert.Contains("problem.waypointInObstacle", (project with { Obstacles = [new("o", 12, 0, 1)] }).Problems());
+        Assert.Contains("problem.waypointInObstacle", (project with { World = [new("o", WorldObjectKind.Obstacle, 12, 0, 0, 1)] }).Problems());
         Assert.Contains("problem.environment", (project with { Environment = new(9, 0) }).Problems());
         File.WriteAllText(file, "{\"version\":3}");
         Assert.Throws<InvalidDataException>(() => StudioProject.Load(file));

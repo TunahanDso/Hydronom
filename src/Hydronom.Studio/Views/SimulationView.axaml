@@ -1,5 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:vm="using:Hydronom.Studio.Client.ViewModels" xmlns:c="using:Hydronom.Studio.Controls"
+             xmlns:vm="using:Hydronom.Studio.Client.ViewModels" xmlns:c="using:Hydronom.Studio.Controls" xmlns:v="using:Hydronom.Studio.Views"
              x:Class="Hydronom.Studio.Views.SimulationView" x:DataType="vm:StudioAppViewModel">
   <Grid RowDefinitions="*,Auto">
     <c:SceneViewport Name="Viewport"/>
@@ -10,6 +10,22 @@
         <ToggleButton Name="OrthoButton" Click="ToggleOrthographic" Content="{c:Tr camera.ortho}"/>
         <Button Classes="tool" Content="{c:Tr layer.title}"><Button.Flyout><Flyout Placement="BottomEdgeAlignedLeft"><StackPanel Name="LayerList" Spacing="2" MinWidth="200"/></Flyout></Button.Flyout></Button>
         <ToggleButton IsChecked="{Binding EditRoute}" IsEnabled="{Binding CanEditMission}" Content="{c:Tr camera.editRoute}" ToolTip.Tip="{c:Tr mission.hint}"/>
+      </StackPanel>
+    </Border>
+    <Border Classes="hud" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10,58,10,10" IsVisible="{Binding EditRoute}">
+      <StackPanel Spacing="6" Width="190">
+        <ListBox ItemsSource="{Binding Tools}" SelectedItem="{Binding Tool}" Background="Transparent">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:WorldTool">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Ellipse Width="7" Height="7" VerticalAlignment="Center" Fill="{StaticResource HsAccent}" Opacity="{Binding AffectsRuntime, Converter={x:Static v:FlagOpacity.Instance}}"/>
+                <TextBlock Text="{Binding Label}"/>
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock Classes="muted" Text="{Binding Tool.Effect}" TextWrapping="Wrap"/>
+        <Button HorizontalAlignment="Stretch" Command="{Binding DeleteSelectionCommand}" Content="{c:Tr tool.delete}"/>
       </StackPanel>
     </Border>
     <Border Classes="hud" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10" IsHitTestVisible="False" IsVisible="{Binding HasProject}">

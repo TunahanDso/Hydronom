@@ -70,21 +70,34 @@
               <Button Margin="0,0,6,6" Command="{Binding MoveWaypointDownCommand}" Content="{c:Tr mission.down}"/>
             </WrapPanel>
             <TextBlock Classes="muted" Text="{c:Tr mission.hint}" TextWrapping="Wrap"/>
-            <TextBlock Classes="section" Text="{c:Tr tree.obstacles}"/>
-            <Grid ColumnDefinitions="58,*,*,*" ColumnSpacing="6" Margin="6,0"><TextBlock Grid.Column="1" Classes="muted" Text="X (m)"/><TextBlock Grid.Column="2" Classes="muted" Text="Y (m)"/><TextBlock Grid.Column="3" Classes="muted" Text="R (m)"/></Grid>
-            <ListBox ItemsSource="{Binding Obstacles}" SelectedItem="{Binding SelectedObstacle}" Background="Transparent" MaxHeight="200">
+            <TextBlock Classes="section" Text="{c:Tr object.title}"/>
+            <ListBox ItemsSource="{Binding World}" SelectedItem="{Binding SelectedObject}" Background="Transparent" MaxHeight="200">
               <ListBox.ItemTemplate>
-                <DataTemplate x:DataType="vm:ObstacleRow">
-                  <Grid ColumnDefinitions="58,*,*,*" ColumnSpacing="6">
-                    <TextBlock Text="{Binding Id}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                    <NumericUpDown Grid.Column="1" Value="{Binding X}" Increment="0.5"/>
-                    <NumericUpDown Grid.Column="2" Value="{Binding Y}" Increment="0.5"/>
-                    <NumericUpDown Grid.Column="3" Value="{Binding RadiusM}" Increment="0.1" Minimum="0.05" Maximum="50"/>
+                <DataTemplate x:DataType="vm:WorldRow">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                    <TextBlock Text="{Binding Id}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Column="1" Classes="muted" Text="{Binding KindText}" VerticalAlignment="Center"/>
                   </Grid>
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
-            <StackPanel Orientation="Horizontal" Spacing="6"><Button Command="{Binding AddObstacleCommand}" Content="{c:Tr mission.addObstacle}"/><Button Command="{Binding RemoveObstacleCommand}" Content="{c:Tr mission.remove}"/></StackPanel>
+            <StackPanel DataContext="{Binding SelectedObject}" x:DataType="vm:WorldRow" IsVisible="{Binding Converter={x:Static ObjectConverters.IsNotNull}}" Spacing="6">
+              <TextBlock Text="{Binding Effect}" TextWrapping="Wrap" Foreground="{StaticResource HsTextMuted}" Classes.affects="{Binding AffectsRuntime}">
+                <TextBlock.Styles><Style Selector="TextBlock.affects"><Setter Property="Foreground" Value="{StaticResource HsAccentBright}"/></Style></TextBlock.Styles>
+              </TextBlock>
+              <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="6" RowSpacing="6">
+                <StackPanel><TextBlock Classes="muted" Text="X (m)"/><NumericUpDown Value="{Binding X}" Increment="0.5"/></StackPanel>
+                <StackPanel Grid.Column="1"><TextBlock Classes="muted" Text="Y (m)"/><NumericUpDown Value="{Binding Y}" Increment="0.5"/></StackPanel>
+                <StackPanel Grid.Column="2"><TextBlock Classes="muted" Text="Z (m)"/><NumericUpDown Value="{Binding Z}" Increment="0.5"/></StackPanel>
+                <StackPanel Grid.Row="1" IsVisible="{Binding HasRadius}"><TextBlock Classes="muted" Text="{c:Tr mission.radius}"/><NumericUpDown Value="{Binding RadiusM}" Increment="0.1" Minimum="0.05" Maximum="50"/></StackPanel>
+                <StackPanel Grid.Row="1" IsVisible="{Binding IsGate}"><TextBlock Classes="muted" Text="{c:Tr object.width}"/><NumericUpDown Value="{Binding WidthM}" Increment="0.5" Minimum="0.2" Maximum="500"/></StackPanel>
+                <StackPanel Grid.Row="1" Grid.Column="1"><TextBlock Classes="muted" Text="{c:Tr object.height}"/><NumericUpDown Value="{Binding HeightM}" Increment="0.1" Minimum="0.05" Maximum="500"/></StackPanel>
+                <StackPanel Grid.Row="1" Grid.Column="2" IsVisible="{Binding IsGate}"><TextBlock Classes="muted" Text="{c:Tr object.yaw}"/><NumericUpDown Value="{Binding YawDeg}" Increment="15"/></StackPanel>
+              </Grid>
+              <TextBox Watermark="{c:Tr object.note}" Text="{Binding Note}"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="6"><Button Command="{Binding DuplicateObjectCommand}" Content="{c:Tr object.duplicate}"/><Button Command="{Binding RemoveObjectCommand}" Content="{c:Tr mission.remove}"/></StackPanel>
+            <TextBlock Classes="muted" Text="{c:Tr object.hint}" TextWrapping="Wrap"/>
             <Grid ColumnDefinitions="*,90" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="6" Margin="0,6,0,0">
               <TextBlock Classes="muted" Text="{c:Tr mission.geofence}" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" Value="{Binding GeofenceRadiusM}" Minimum="1" Maximum="2000"/>
               <TextBlock Grid.Row="1" Classes="muted" Text="{c:Tr mission.timeLimit}" VerticalAlignment="Center"/><NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding TimeLimitSeconds}" Minimum="1" Maximum="1800"/>

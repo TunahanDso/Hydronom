@@ -28,6 +28,14 @@ public sealed class NumberText : IValueConverter
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => value is decimal d ? DecimalText.Write(d) : "";
 }
 
+/// <summary>Shows a mark only when the flag is set, without moving its neighbours.</summary>
+public sealed class FlagOpacity : IValueConverter
+{
+    public static FlagOpacity Instance { get; } = new();
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value is true ? 1.0 : 0.0;
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
+}
+
 public sealed class FileNameText : IValueConverter
 {
     public static FileNameText Instance { get; } = new();
