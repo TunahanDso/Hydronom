@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LearningModelArtifact v1",
+  "type": "object",
+  "properties": {
+    "ModelId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ModelVersion": {
+      "type": "string",
+      "minLength": 1
+    },
+    "VehicleId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "VehicleFamily": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ModelHashSha256": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-fA-F0-9]{64}$"
+    },
+    "ProfileHashSha256": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-fA-F0-9]{64}$"
+    },
+    "Parameters": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number"
+      },
+      "minProperties": 1
+    },
+    "ParameterUnits": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minProperties": 1
+    },
+    "ParameterUncertainty": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number",
+        "minimum": 0
+      },
+      "minProperties": 1
+    },
+    "TrainingSessionId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "DatasetId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ParentModelHashSha256": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-fA-F0-9]{64}$"
+    },
+    "TrainingDurationSec": {
+      "type": "number",
+      "minimum": 0
+    },
+    "LearningCostWh": {
+      "type": "number",
+      "minimum": 0
+    },
+    "ValidationMetrics": {
+      "type": "object"
+    },
+    "TrainingConditions": {
+      "type": "object"
+    },
+    "OperatingEnvelope": {
+      "type": "object"
+    },
+    "SourceCommitSha": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-fA-F0-9]{40}$"
+    },
+    "ArtifactSha256": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-fA-F0-9]{64}$"
+    }
+  },
+  "required": [
+    "ModelId",
+    "ModelVersion",
+    "VehicleId",
+    "VehicleFamily",
+    "ModelHashSha256",
+    "ProfileHashSha256",
+    "Parameters",
+    "ParameterUnits"
+  ]
+}

@@ -1,0 +1,159 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Hydronom body observations v1",
+  "type": "object",
+  "properties": {
+    "provenance": {
+      "enum": [
+        "ANALYTICAL_REFERENCE",
+        "SYNTHETIC",
+        "HYDRONOM_SIL",
+        "REPLAY",
+        "PHYSICAL"
+      ]
+    },
+    "units": {
+      "const": "SI"
+    },
+    "frame": {
+      "const": "body"
+    },
+    "dt": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "profile_digest": {
+      "type": "string",
+      "minLength": 1
+    },
+    "mission_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "vehicle_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "scenario_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "family": {
+      "type": "string",
+      "minLength": 1
+    },
+    "split": {
+      "enum": [
+        "train",
+        "test"
+      ]
+    },
+    "samples": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "properties": {
+          "simTimeSec": {
+            "type": "number"
+          },
+          "timestamp": {
+            "type": "string",
+            "minLength": 1
+          },
+          "estimatedState": {
+            "type": "object",
+            "properties": {
+              "surge_mps": {
+                "type": "number"
+              },
+              "yaw_rad_s": {
+                "type": "number"
+              },
+              "position": {
+                "type": "object"
+              },
+              "orientation": {
+                "type": "object"
+              },
+              "linear_velocity": {
+                "type": "object"
+              },
+              "angular_velocity": {
+                "type": "object"
+              },
+              "linear_acceleration": {
+                "type": "object"
+              },
+              "angular_acceleration": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "surge_mps",
+              "yaw_rad_s"
+            ]
+          },
+          "desiredFx": {
+            "type": "number"
+          },
+          "achievedFx": {
+            "type": "number"
+          },
+          "achievedTz": {
+            "type": "number"
+          },
+          "actuator_response": {
+            "type": "object"
+          },
+          "battery_voltage": {
+            "type": "number"
+          },
+          "energyStepWh": {
+            "type": "number"
+          },
+          "environment": {
+            "type": "object"
+          },
+          "sensor_confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "residual_sd": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "truth": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "simTimeSec",
+          "estimatedState",
+          "desiredFx",
+          "achievedFx",
+          "achievedTz"
+        ]
+      }
+    }
+  },
+  "required": [
+    "provenance",
+    "units",
+    "frame",
+    "dt",
+    "run_id",
+    "profile_digest",
+    "mission_id",
+    "vehicle_id",
+    "scenario_id",
+    "family",
+    "split",
+    "samples"
+  ]
+}
