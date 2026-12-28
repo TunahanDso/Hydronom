@@ -410,6 +410,7 @@ public sealed class ReleaseR7AndAdt08ClosedLoopTests
         Assert.Equal(0, host.DigitalTwinSession.WorkerFaultCount);
         Assert.True(growth < 25 * 1024 * 1024);
         Assert.True(p99 < 50);
+        if (!throughput) Assert.True(lateness[(int)(lateness.Count * .99)] < 50, "p99 start lateness exceeded one 50 ms tick");
     }
 
     public sealed class PacedFactAttribute : FactAttribute

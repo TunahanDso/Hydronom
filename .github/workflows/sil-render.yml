@@ -26,3 +26,24 @@ jobs:
       - run: cargo test --locked --manifest-path visualization/Cargo.toml
       - run: dotnet build src/Hydronom.Studio -c Release -warnaserror -p:BuildViz=true
       - run: bash scripts/check-sil-video.sh
+  endurance:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[sil-soak]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 215
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+      - run: dotnet build tests/Hydronom.Autonomy.AcceptanceTests -c Release -warnaserror
+      - run: cargo build --locked --release --manifest-path visualization/Cargo.toml -p hydronom-viz-ffi --example measure
+      - name: Measure three hours of paced Runtime alongside the wgpu renderer
+        run: bash scripts/measure-sil.sh sil-results 10800
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sil-endurance-${{ github.sha }}
+          path: sil-results/
+          if-no-files-found: error
+          retention-days: 14

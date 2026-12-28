@@ -56,3 +56,11 @@ Mavera pozlarından üretilen 5 saniyelik video 30 fps ve 960×540. Worker kodla
 Yukarıdaki Release derlemelerinden sonra Linux üzerinde `bash scripts/check-sil-video.sh` çalıştırın. GStreamer araçları, good ve bad eklentileri ile openh264dec gerekir. StudioRoute_DrivesIsolatedRuntime testi Studio istemcisinden ayrı Mavera Runtime sürecine rota gönderir. İlk 101 örnek işçiye verilir. GStreamer qtdemux → h264parse → openh264dec ile ölçülen 150 adet I420 kare toplam 116.640.000 bayttır. Betik ilk ve son kareyi karşılaştırır. Ayrı yerel kontrolde 150 farklı kare bulundu. FFmpeg erişimi kaldırıldığında MP4 üretilmedi ve PPM korundu.
 
 Geçici Avalonia Headless oturumunda yerel rota başlatıldı. Duraklatılmış 26. kareden Step ile 27. kareye geçildi. Kaydedilen geçmiş tekrar açıldı ve 4. kare gösterildi. Betik pencere etkileşimlerini kapsamaz.
+
+### Süreli koşu ve eşikler
+
+Release derlemelerinden sonra `bash scripts/measure-sil.sh yeni-dizin 10800` üç saat çalışır. Süreyi kaldırırsanız sekiz saat ölçülür. SIL render acceptance iş akışında manuel tetikleme veya push başlığında `[sil-soak]` üç saatlik deneyi seçer. Ham örnekler ve özetler 14 gün saklanır. Başarısız koşuda oluşan dosyalar da yüklenir. Tekrarlanan 101 görüntü, eşzamanlı grafik yüküdür. Tüm yolculuğun video kaydı değildir.
+
+Önceki ölçümlere ek olarak zamanlanmış koşularda adımın planlanan başlangıcına göre gecikmesinin p99 değeri de bir tick süresinin (50 ms) altında olmalıdır. İşlem süresi ve başlangıç gecikmesi ayrı ölçülür. Hızlandırılmış koşu başlangıç gecikmesi hakkında kanıt vermez. Üç saatlik bir ölçüm de tek başına farklı araçlar, görevler ve bellek platosu için kabul sağlamaz.
+
+Betik kontrolünde iki ölçüm kısmen örtüştü. Birinci koşu sırasında derleme de vardı. Önceki derlemeyle 60 saniyede 1.201 tick için işlem p99 54,85 ms ve başlangıç gecikmesi p99 42,03 ms ölçüldü. Yeni eşikle 61 saniyede 1.221 tick için bu değerler sırasıyla 56,24 ve 79,95 ms oldu. İki süreç de sıfır kuyruk kaybıyla çalıştı. İki betik de hata kodu 1 döndürdü ve render ile Runtime ölçümlerini korudu. Bu gözlemler yük altında ihlali gösterir. Gecikmenin hangi bileşenden kaynaklandığını izole etmez.
