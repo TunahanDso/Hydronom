@@ -1,0 +1,65 @@
+{
+  "lengthM": 1.45,
+  "widthM": 2.40,
+  "heightM": 0.38,
+  "collisionRadiusM": 1.35,
+  "mass": {
+    "massKg": 8.5,
+    "centerOfMassM": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": -0.03
+    },
+    "inertiaKgM2": {
+      "x": 0.42,
+      "y": 0.56,
+      "z": 0.88
+    }
+  },
+  "buoyancy": {
+    "enabled": false,
+    "displacedVolumeM3": 0.0,
+    "centerOfBuoyancyM": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "fluidDensityKgM3": 1.225,
+    "neutralBuoyancyErrorKg": 0.0,
+    "isApproximatelyNeutrallyBuoyant": false
+  },
+  "hydrodynamics": {
+    "enabled": false,
+    "linearDrag": {
+      "x": 0.22,
+      "y": 0.45,
+      "z": 0.65
+    },
+    "quadraticDrag": {
+      "x": 0.08,
+      "y": 0.35,
+      "z": 0.55
+    },
+    "angularLinearDrag": {
+      "x": 0.18,
+      "y": 0.24,
+      "z": 0.20
+    },
+    "angularQuadraticDrag": {
+      "x": 0.04,
+      "y": 0.05,
+      "z": 0.05
+    },
+    "addedMassSurgeKg": 0.0,
+    "addedMassSwayKg": 0.0,
+    "addedMassHeaveKg": 0.0
+  },
+  "tags": {
+    "sizeClass": "medium_vtol_quadplane",
+    "coordinateConvention": "FLU",
+    "wingAreaM2": "0.62",
+    "wingspanM": "2.40",
+    "aeroDataSource": "wind_tunnel_bench_v1",
+    "transitionAeroAvailable": "true"
+  }
+}

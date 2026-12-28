@@ -1,0 +1,21 @@
+{
+  "schema": "hydronom.vehicle-communication.v1",
+  "vehicleId": "hydronom-vtol-demirag-01",
+  "links": [
+    {
+      "id": "vtol_rf_primary",
+      "kind": "RfModem",
+      "displayName": "VTOL Long-Range Telemetry Link",
+      "isPrimary": true,
+      "supportsVideo": false,
+      "supportsTelemetry": true,
+      "supportsCommand": true,
+      "maxPayloadBytes": 240,
+      "expectedLatencyMs": 45
+    }
+  ],
+  "routing": {
+    "canRelayChildVehicle": false,
+    "childVehicleIds": []
+  }
+}

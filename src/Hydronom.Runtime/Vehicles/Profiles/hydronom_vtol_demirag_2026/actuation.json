@@ -1,0 +1,80 @@
+{
+  "enabled": true,
+  "hasRudder": true,
+  "hasDifferentialThrust": true,
+  "hasVectoring": false,
+  "thrusters": [
+    {
+      "id": "vtol_lift_fl",
+      "name": "VTOL Front-Left Lift Rotor",
+      "kind": "Propeller",
+      "positionM": { "x": 0.42, "y": 0.45, "z": 0.08 },
+      "direction": { "x": 0.0, "y": 0.0, "z": 1.0 },
+      "maxForwardThrustN": 38.0,
+      "maxReverseThrustN": 0.0,
+      "canReverse": false,
+      "isEnabled": true,
+      "channel": "dshot_1",
+      "tags": { "axis": "lift", "regime": "hover_transition", "spin": "cw" }
+    },
+    {
+      "id": "vtol_lift_fr",
+      "name": "VTOL Front-Right Lift Rotor",
+      "kind": "Propeller",
+      "positionM": { "x": 0.42, "y": -0.45, "z": 0.08 },
+      "direction": { "x": 0.0, "y": 0.0, "z": 1.0 },
+      "maxForwardThrustN": 38.0,
+      "maxReverseThrustN": 0.0,
+      "canReverse": false,
+      "isEnabled": true,
+      "channel": "dshot_2",
+      "tags": { "axis": "lift", "regime": "hover_transition", "spin": "ccw" }
+    },
+    {
+      "id": "vtol_lift_rl",
+      "name": "VTOL Rear-Left Lift Rotor",
+      "kind": "Propeller",
+      "positionM": { "x": -0.42, "y": 0.45, "z": 0.08 },
+      "direction": { "x": 0.0, "y": 0.0, "z": 1.0 },
+      "maxForwardThrustN": 38.0,
+      "maxReverseThrustN": 0.0,
+      "canReverse": false,
+      "isEnabled": true,
+      "channel": "dshot_3",
+      "tags": { "axis": "lift", "regime": "hover_transition", "spin": "ccw" }
+    },
+    {
+      "id": "vtol_lift_rr",
+      "name": "VTOL Rear-Right Lift Rotor",
+      "kind": "Propeller",
+      "positionM": { "x": -0.42, "y": -0.45, "z": 0.08 },
+      "direction": { "x": 0.0, "y": 0.0, "z": 1.0 },
+      "maxForwardThrustN": 38.0,
+      "maxReverseThrustN": 0.0,
+      "canReverse": false,
+      "isEnabled": true,
+      "channel": "dshot_4",
+      "tags": { "axis": "lift", "regime": "hover_transition", "spin": "cw" }
+    },
+    {
+      "id": "vtol_pusher_aft",
+      "name": "VTOL Aft Cruise Pusher",
+      "kind": "Propeller",
+      "positionM": { "x": -0.68, "y": 0.0, "z": 0.02 },
+      "direction": { "x": 1.0, "y": 0.0, "z": 0.0 },
+      "maxForwardThrustN": 42.0,
+      "maxReverseThrustN": 0.0,
+      "canReverse": false,
+      "isEnabled": true,
+      "channel": "dshot_5",
+      "tags": { "axis": "cruise_surge", "regime": "transition_cruise" }
+    }
+  ],
+  "tags": {
+    "layout": "quadplane_4plus1",
+    "supportsHeave": "true",
+    "supportsFixedWingCruise": "true",
+    "supportsVtolTransition": "true",
+    "reverseAuthority": "false"
+  }
+}
