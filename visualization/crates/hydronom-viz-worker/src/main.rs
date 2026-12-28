@@ -19,7 +19,6 @@ fn main() -> Result<(), String> {
     let mut replay = Vec::new();
     for line in BufReader::new(file).lines() {
         let line = line.map_err(|e| e.to_string())?;
-        let _: serde_json::Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
         replay.push(decode_viz_scene_delta_json(&line).map_err(|e| format!("{e:?}"))?);
     }
     if replay.len() < 2 {

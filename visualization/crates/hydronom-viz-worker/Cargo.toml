@@ -6,4 +6,3 @@ description = "Isolated headless cinematic export worker for deterministic repla
 
 [dependencies]
 hydronom-viz-core = { path = "../hydronom-viz-core" }
-serde_json = "1"
