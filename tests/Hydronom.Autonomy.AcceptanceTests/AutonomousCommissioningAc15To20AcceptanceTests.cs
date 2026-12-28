@@ -557,17 +557,20 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
                 twinArm = r.GetProperty("activeTwinModelArm").GetString() ?? "NONE";
                 twinVeh = r.GetProperty("activeTwinModelVehicleId").GetString() ?? "NONE";
 
+                static double ReadDoubleOrNan(JsonElement el, string prop) =>
+                    el.TryGetProperty(prop, out var p) && p.ValueKind == JsonValueKind.Number ? p.GetDouble() : double.NaN;
+
                 double simT = r.GetProperty("simTimeSec").GetDouble();
-                double estX = r.GetProperty("estX").GetDouble();
-                double estY = r.GetProperty("estY").GetDouble();
-                double estZ = r.GetProperty("estZ").GetDouble();
-                double estVx = r.GetProperty("estVx").GetDouble();
-                double estVy = r.GetProperty("estVy").GetDouble();
-                double estVz = r.GetProperty("estVz").GetDouble();
-                double estRoll = r.TryGetProperty("estRollDeg", out var erp) ? erp.GetDouble() : 0.0;
-                double estPitch = r.TryGetProperty("estPitchDeg", out var epp) ? epp.GetDouble() : 0.0;
-                double estYaw = r.GetProperty("estYawDeg").GetDouble();
-                double estYawRate = r.GetProperty("estYawRateDeg").GetDouble();
+                double estX = ReadDoubleOrNan(r, "estX");
+                double estY = ReadDoubleOrNan(r, "estY");
+                double estZ = ReadDoubleOrNan(r, "estZ");
+                double estVx = ReadDoubleOrNan(r, "estVx");
+                double estVy = ReadDoubleOrNan(r, "estVy");
+                double estVz = ReadDoubleOrNan(r, "estVz");
+                double estRoll = ReadDoubleOrNan(r, "estRollDeg");
+                double estPitch = ReadDoubleOrNan(r, "estPitchDeg");
+                double estYaw = ReadDoubleOrNan(r, "estYawDeg");
+                double estYawRate = ReadDoubleOrNan(r, "estYawRateDeg");
                 double fx = r.GetProperty("achievedFx").GetDouble();
                 double fy = r.GetProperty("achievedFy").GetDouble();
                 double fz = r.GetProperty("achievedFz").GetDouble();

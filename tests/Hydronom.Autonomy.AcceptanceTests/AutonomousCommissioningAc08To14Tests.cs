@@ -369,11 +369,14 @@ public sealed class AutonomousCommissioningAc08To14Tests
                 var rows = stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                     .Select(l => JsonDocument.Parse(l).RootElement.Clone())
                     .ToList();
+                static double ReadDoubleOrNan(JsonElement el, string prop) =>
+                    el.TryGetProperty(prop, out var p) && p.ValueKind == JsonValueKind.Number ? p.GetDouble() : double.NaN;
+
                 var last = rows[^1];
                 double disp = Math.Sqrt(
-                    Math.Pow(last.GetProperty("estX").GetDouble(), 2) +
-                    Math.Pow(last.GetProperty("estY").GetDouble(), 2));
-                double yawDelta = last.GetProperty("estYawDeg").GetDouble();
+                    Math.Pow(ReadDoubleOrNan(last, "estX"), 2) +
+                    Math.Pow(ReadDoubleOrNan(last, "estY"), 2));
+                double yawDelta = ReadDoubleOrNan(last, "estYawDeg");
                 double meanFx = rows.Average(r => Math.Abs(r.GetProperty("achievedFx").GetDouble()));
                 double meanTz = rows.Average(r => Math.Abs(r.GetProperty("achievedTz").GetDouble()));
 

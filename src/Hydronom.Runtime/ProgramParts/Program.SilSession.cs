@@ -153,6 +153,7 @@ partial class Program
 
             // Long-mission accumulators
             string terminalStatus = longMission ? "MissionTimeout" : "FixedTicksComplete";
+            string terminalReason = longMission ? "MISSION_TIMEOUT" : "FIXED_TICKS_COMPLETE";
             int waypointsCompleted = 0;
             double dwellElapsedSec = 0.0;
             double totalPathLengthM = 0.0;
@@ -178,6 +179,12 @@ partial class Program
             double lastTackSwitchSec = 0.0;
             int executedTicks = 0;
             int consecutiveObsBlockedTicks = 0;
+            int estimateAvailableTicks = 0;
+            int estimateUnavailableTicks = 0;
+            int zeroWrenchFailClosedTicks = 0;
+            int lastAcceptedEstimateUpdateCount = 0;
+            string lastControlMode = "UNKNOWN";
+            string lastDecisionReason = "NONE";
             double lastFinalDistM = 0.0;
             int lastHydRustPid = 0;
             string lastTwinHash = "NONE", lastTwinArm = "Fixed", lastTwinVer = "nominal_v1";
@@ -188,6 +195,7 @@ partial class Program
                 {
                     host.Tasks.ClearTask();
                     terminalStatus = "MissionAborted";
+                    terminalReason = "ABORTED_BY_SCHEDULE";
                     break;
                 }
 
@@ -260,24 +268,62 @@ partial class Program
                 executedTicks++;
                 var hr = step.ExternalHydRustResult;
                 if (host.ExternalHydRustHostPid is { } hrPidVal) lastHydRustPid = hrPidVal;
+                lastControlMode = step.ControlMode;
+                lastDecisionReason = host.LastConsumedIntent?.Reason ?? step.ControlMode;
 
-                double estX = double.NaN, estY = double.NaN, estZ = double.NaN;
-                double estRollDeg = 0.0, estPitchDeg = 0.0, estYawDeg = double.NaN;
-                double estVx = double.NaN, estVy = double.NaN, estVz = double.NaN, estYawRateDeg = double.NaN;
+                // BUG-01 fix: represent unavailable fused estimates with explicit nullable JSON fields (null)
+                // and explicit availability metadata — NEVER fabricate 0.0 and NEVER emit NaN/Infinity literals.
+                double? estX = null, estY = null, estZ = null;
+                double? estRollDeg = null, estPitchDeg = null, estYawDeg = null;
+                double? estVx = null, estVy = null, estVz = null, estYawRateDeg = null;
+                double? estimateConfidence = null;
+                string estimateQualitySummary = "UNAVAILABLE";
+                int acceptedEstimateUpdates = host.TelemetryPipeline?.StateStore?.AcceptedUpdateCount ?? 0;
+                lastAcceptedEstimateUpdateCount = acceptedEstimateUpdates;
+                bool estimateAvailable = false;
+                string estimateStatus = "Unavailable_NoAcceptedFusionUpdate";
+
                 if (host.TelemetryPipeline?.StateStore is { AcceptedUpdateCount: > 0 } st)
                 {
                     var cur = st.Current;
-                    estX = cur.Pose.X;
-                    estY = cur.Pose.Y;
-                    estZ = cur.Pose.Z;
-                    estRollDeg = cur.Attitude.RollDeg;
-                    estPitchDeg = cur.Attitude.PitchDeg;
-                    estYawDeg = cur.Attitude.YawDeg;
-                    estVx = cur.Twist.Vx;
-                    estVy = cur.Twist.Vy;
-                    estVz = cur.Twist.Vz;
-                    estYawRateDeg = cur.Twist.YawRateDegSec;
+                    estX = FiniteOrNull(cur.Pose.X);
+                    estY = FiniteOrNull(cur.Pose.Y);
+                    estZ = FiniteOrNull(cur.Pose.Z);
+                    estRollDeg = FiniteOrNull(cur.Attitude.RollDeg);
+                    estPitchDeg = FiniteOrNull(cur.Attitude.PitchDeg);
+                    estYawDeg = FiniteOrNull(cur.Attitude.YawDeg);
+                    estVx = FiniteOrNull(cur.Twist.Vx);
+                    estVy = FiniteOrNull(cur.Twist.Vy);
+                    estVz = FiniteOrNull(cur.Twist.Vz);
+                    estYawRateDeg = FiniteOrNull(cur.Twist.YawRateDegSec);
+                    estimateConfidence = FiniteOrNull(cur.Confidence);
+                    estimateQualitySummary = string.IsNullOrWhiteSpace(cur.QualitySummary) ? "UNKNOWN" : cur.QualitySummary;
+
+                    estimateAvailable =
+                        estX.HasValue && estY.HasValue && estZ.HasValue &&
+                        estRollDeg.HasValue && estPitchDeg.HasValue && estYawDeg.HasValue &&
+                        estVx.HasValue && estVy.HasValue && estVz.HasValue && estYawRateDeg.HasValue;
+                    estimateStatus = estimateAvailable ? "Available" : "Unavailable_NonFinite";
                 }
+
+                if (estimateAvailable)
+                    estimateAvailableTicks++;
+                else
+                    estimateUnavailableTicks++;
+
+                bool isZeroWrenchNow =
+                    Math.Abs(step.LimitReport.Output.Fx) <= 1e-9 &&
+                    Math.Abs(step.LimitReport.Output.Fy) <= 1e-9 &&
+                    Math.Abs(step.LimitReport.Output.Fz) <= 1e-9 &&
+                    Math.Abs(step.LimitReport.Output.Tz) <= 1e-9 &&
+                    Math.Abs(step.ForceBody.X) <= 1e-9 &&
+                    Math.Abs(step.ForceBody.Y) <= 1e-9 &&
+                    Math.Abs(step.ForceBody.Z) <= 1e-9 &&
+                    Math.Abs(step.TorqueBody.X) <= 1e-9 &&
+                    Math.Abs(step.TorqueBody.Y) <= 1e-9 &&
+                    Math.Abs(step.TorqueBody.Z) <= 1e-9;
+                if (isZeroWrenchNow)
+                    zeroWrenchFailClosedTicks++;
 
                 double propulsionPowerW =
                     (Math.Abs(step.ForceBody.X) + Math.Abs(step.ForceBody.Y) + Math.Abs(step.ForceBody.Z)) * 3.5 +
@@ -417,11 +463,11 @@ partial class Program
                         activeTwinModelDragZ = twinMod?.LinearDragBody.Z ?? 0.0,
                         activeTwinModelIzz = twinMod?.InertiaKgM2.Z ?? 0.0,
                         adaptiveControlActive = host.AdaptiveControlActive,
-                        predictedTrackEnergyWh = host.LastPredictedTrackEnergyWh,
-                        sailRudderDeg = host.LastSailRudderDeflectionDeg,
-                        windNorthMps = host.LastWindNorthMps,
-                        currentEastMps = host.DynamicCurrentEastOverride ?? baseCurrentEast,
-                        currentNorthMps = host.DynamicCurrentNorthOverride ?? baseCurrentNorth,
+                        predictedTrackEnergyWh = FiniteOrNull(host.LastPredictedTrackEnergyWh),
+                        sailRudderDeg = FiniteOrNull(host.LastSailRudderDeflectionDeg),
+                        windNorthMps = FiniteOrNull(host.LastWindNorthMps),
+                        currentEastMps = FiniteOrNull(host.DynamicCurrentEastOverride ?? baseCurrentEast),
+                        currentNorthMps = FiniteOrNull(host.DynamicCurrentNorthOverride ?? baseCurrentNorth),
                         silProposalEvaluated = proposal is not null,
                         silProposalChanged = proposal?.CausallyChangedFromReference ?? false,
                         silProposalCanEmitLive = proposal?.CanEmitLiveCommand ?? false,
@@ -429,23 +475,28 @@ partial class Program
                         silProposalReason = proposal?.FirstDivergentPredictionReason ?? "NONE",
                         consumedIntentKind = intent?.Kind.ToString() ?? "None",
                         consumedIntentReason = intent?.Reason ?? "NONE",
-                        desiredFx = step.LimitReport.Output.Fx,
-                        desiredFy = step.LimitReport.Output.Fy,
-                        desiredFz = step.LimitReport.Output.Fz,
-                        desiredTz = step.LimitReport.Output.Tz,
-                        achievedFx = step.ForceBody.X,
-                        achievedFy = step.ForceBody.Y,
-                        achievedFz = step.ForceBody.Z,
-                        achievedTx = step.TorqueBody.X,
-                        achievedTy = step.TorqueBody.Y,
-                        achievedTz = step.TorqueBody.Z,
-                        posX = px,
-                        posY = py,
-                        posZ = pz,
-                        velX = step.State.LinearVelocity.X,
-                        velY = step.State.LinearVelocity.Y,
-                        velZ = step.State.LinearVelocity.Z,
-                        yawDeg = step.State.Orientation.YawDeg,
+                        desiredFx = FiniteOrNull(step.LimitReport.Output.Fx),
+                        desiredFy = FiniteOrNull(step.LimitReport.Output.Fy),
+                        desiredFz = FiniteOrNull(step.LimitReport.Output.Fz),
+                        desiredTz = FiniteOrNull(step.LimitReport.Output.Tz),
+                        achievedFx = FiniteOrNull(step.ForceBody.X),
+                        achievedFy = FiniteOrNull(step.ForceBody.Y),
+                        achievedFz = FiniteOrNull(step.ForceBody.Z),
+                        achievedTx = FiniteOrNull(step.TorqueBody.X),
+                        achievedTy = FiniteOrNull(step.TorqueBody.Y),
+                        achievedTz = FiniteOrNull(step.TorqueBody.Z),
+                        posX = FiniteOrNull(px),
+                        posY = FiniteOrNull(py),
+                        posZ = FiniteOrNull(pz),
+                        velX = FiniteOrNull(step.State.LinearVelocity.X),
+                        velY = FiniteOrNull(step.State.LinearVelocity.Y),
+                        velZ = FiniteOrNull(step.State.LinearVelocity.Z),
+                        yawDeg = FiniteOrNull(step.State.Orientation.YawDeg),
+                        estimateAvailable,
+                        estimateStatus,
+                        estimateAcceptedUpdateCount = acceptedEstimateUpdates,
+                        estimateConfidence,
+                        estimateQualitySummary,
                         estX,
                         estY,
                         estZ,
@@ -456,11 +507,11 @@ partial class Program
                         estVy,
                         estVz,
                         estYawRateDeg,
-                        propulsionEnergyStepWh,
-                        servoEnergyStepWh,
-                        avionicsEnergyStepWh,
-                        energyStepWh,
-                        remainingBatteryWh = initialBatteryWh.HasValue ? remainingBatteryWh : (double?)null,
+                        propulsionEnergyStepWh = FiniteOrNull(propulsionEnergyStepWh),
+                        servoEnergyStepWh = FiniteOrNull(servoEnergyStepWh),
+                        avionicsEnergyStepWh = FiniteOrNull(avionicsEnergyStepWh),
+                        energyStepWh = FiniteOrNull(energyStepWh),
+                        remainingBatteryWh = initialBatteryWh.HasValue ? FiniteOrNull(remainingBatteryWh) : (double?)null,
                         unmeasuredEnergyComponents
                     };
                     await pipe.WriteLineAsync(JsonSerializer.Serialize(record));
@@ -472,16 +523,20 @@ partial class Program
                     if (hr?.FaultLatched == true)
                     {
                         terminalStatus = "MissionFailed";
+                        terminalReason = "HYDRUST_FAULT_LATCHED";
                         break;
                     }
-                    if (step.ControlMode == "OBSERVABILITY_BLOCKED")
+                    if (step.ControlMode is "OBSERVABILITY_BLOCKED" or "ESTIMATE_UNAVAILABLE")
                     {
                         consecutiveObsBlockedTicks++;
                         // Allow brief sensor startup / low-rate GNSS initial acquisition (e.g. 2 Hz sailboat GNSS)
-                        // before declaring sustained observability loss MissionAborted.
+                        // before declaring sustained observability or estimate loss MissionAborted.
                         if (consecutiveObsBlockedTicks >= 60)
                         {
                             terminalStatus = "MissionAborted";
+                            terminalReason = step.ControlMode == "ESTIMATE_UNAVAILABLE"
+                                ? "SUSTAINED_ESTIMATE_UNAVAILABLE"
+                                : "SUSTAINED_OBSERVABILITY_BLOCKED";
                             break;
                         }
                     }
@@ -492,6 +547,7 @@ partial class Program
                     if (initialBatteryWh.HasValue && remainingBatteryWh <= minReserveBatteryWh)
                     {
                         terminalStatus = "EnergyReserveReached";
+                        terminalReason = "ENERGY_RESERVE_REACHED";
                         break;
                     }
 
@@ -519,6 +575,7 @@ partial class Program
                             {
                                 waypointsCompleted = waypoints.Count;
                                 terminalStatus = collisionCount > 0 ? "MissionFailed" : "MissionCompleted";
+                                terminalReason = collisionCount > 0 ? "COLLISION_DETECTED" : "MISSION_COMPLETED";
                                 break;
                             }
                         }
@@ -529,6 +586,7 @@ partial class Program
                             if (wpIdx >= waypoints.Count)
                             {
                                 terminalStatus = collisionCount > 0 ? "MissionFailed" : "MissionCompleted";
+                                terminalReason = collisionCount > 0 ? "COLLISION_DETECTED" : "MISSION_COMPLETED";
                                 break;
                             }
                             segStartX = px; segStartY = py; segStartZ = pz;
@@ -545,27 +603,34 @@ partial class Program
                 {
                     recordType = "mission_summary",
                     terminalStatus,
+                    terminalReason,
                     missionCompleted = terminalStatus == "MissionCompleted",
                     waypointsCompleted,
                     waypointsTotal = waypoints.Count,
-                    missionDurationSec = clock.Elapsed.TotalSeconds,
+                    missionDurationSec = FiniteOrNull(clock.Elapsed.TotalSeconds),
                     totalTicks = executedTicks,
-                    totalPathLengthM,
-                    finalDistanceToTargetM = lastFinalDistM,
-                    energyConsumedWh = totalEnergyWh,
-                    propulsionEnergyWh = totalPropWh,
-                    servoEnergyWh = totalServoWh,
-                    avionicsEnergyWh = totalAvioWh,
-                    remainingBatteryWh = initialBatteryWh.HasValue ? remainingBatteryWh : (double?)null,
+                    totalPathLengthM = FiniteOrNull(totalPathLengthM),
+                    finalDistanceToTargetM = FiniteOrNull(lastFinalDistM),
+                    energyConsumedWh = FiniteOrNull(totalEnergyWh),
+                    propulsionEnergyWh = FiniteOrNull(totalPropWh),
+                    servoEnergyWh = FiniteOrNull(totalServoWh),
+                    avionicsEnergyWh = FiniteOrNull(totalAvioWh),
+                    remainingBatteryWh = initialBatteryWh.HasValue ? FiniteOrNull(remainingBatteryWh) : (double?)null,
                     collisionCount,
-                    meanCrossTrackErrorM = xteSamples > 0 ? sumXte / xteSamples : 0.0,
-                    maxCrossTrackErrorM = maxXte,
-                    controlVariabilityRms = ctrlDeltaSamples > 0 ? Math.Sqrt(sumControlDeltaSq / ctrlDeltaSamples) : 0.0,
+                    meanCrossTrackErrorM = xteSamples > 0 ? FiniteOrNull(sumXte / xteSamples) : 0.0,
+                    maxCrossTrackErrorM = FiniteOrNull(maxXte),
+                    controlVariabilityRms = ctrlDeltaSamples > 0 ? FiniteOrNull(Math.Sqrt(sumControlDeltaSq / ctrlDeltaSamples)) : 0.0,
                     holdPositionTicks,
                     unnecessaryHoldTicks,
                     decisionChangeTicks,
                     ecoCruiseTicks,
                     replanCount,
+                    estimateAvailableTicks,
+                    estimateUnavailableTicks,
+                    acceptedEstimateUpdateCount = lastAcceptedEstimateUpdateCount,
+                    zeroWrenchFailClosedTicks,
+                    lastControlMode,
+                    lastDecisionReason,
                     activeTwinModelHash = lastTwinHash,
                     activeTwinModelVersion = lastTwinVer,
                     activeTwinModelArm = lastTwinArm,
@@ -622,6 +687,9 @@ partial class Program
         }
         return list;
     }
+
+    private static double? FiniteOrNull(double value) =>
+        double.IsFinite(value) ? value : null;
 
     private static double ReadDoubleOrZero(IConfiguration config, string key) =>
         double.TryParse(config[key], NumberStyles.Float, CultureInfo.InvariantCulture, out var value) && double.IsFinite(value)

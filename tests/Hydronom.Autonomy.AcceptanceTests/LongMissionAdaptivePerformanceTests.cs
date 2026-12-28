@@ -324,6 +324,9 @@ public sealed class LongMissionAdaptivePerformanceTests
             double totalEnergy = 0.0;
             JsonElement? summaryClone = null;
 
+            static double ReadDoubleOrNan(JsonElement r, string prop) =>
+                r.TryGetProperty(prop, out var el) && el.ValueKind == JsonValueKind.Number ? el.GetDouble() : double.NaN;
+
             foreach (string line in stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
                 using var doc = JsonDocument.Parse(line);
@@ -335,19 +338,32 @@ public sealed class LongMissionAdaptivePerformanceTests
                 }
                 double stepWh = r.GetProperty("energyStepWh").GetDouble();
                 totalEnergy += stepWh;
-                obs.Add(new SystemIdObservationSample(
-                    r.GetProperty("simTimeSec").GetDouble(), 0.05,
-                    r.GetProperty("estX").GetDouble(), r.GetProperty("estY").GetDouble(), r.GetProperty("estZ").GetDouble(),
-                    r.GetProperty("estVx").GetDouble(), r.GetProperty("estVy").GetDouble(), r.GetProperty("estVz").GetDouble(),
-                    r.GetProperty("estYawDeg").GetDouble(), r.GetProperty("estYawRateDeg").GetDouble(),
-                    r.GetProperty("achievedFx").GetDouble(), r.GetProperty("achievedFy").GetDouble(), r.GetProperty("achievedFz").GetDouble(),
-                    r.GetProperty("achievedTz").GetDouble(), stepWh,
-                    r.TryGetProperty("sailRudderDeg", out var srd) ? srd.GetDouble() : 0.0,
-                    r.TryGetProperty("windNorthMps", out var wnp) ? wnp.GetDouble() : 0.0,
-                    r.TryGetProperty("achievedTx", out var txp) ? txp.GetDouble() : 0.0,
-                    r.TryGetProperty("achievedTy", out var typ) ? typ.GetDouble() : 0.0,
-                    r.TryGetProperty("estRollDeg", out var erp) ? erp.GetDouble() : 0.0,
-                    r.TryGetProperty("estPitchDeg", out var epp) ? epp.GetDouble() : 0.0));
+                double estX = ReadDoubleOrNan(r, "estX");
+                double estY = ReadDoubleOrNan(r, "estY");
+                double estZ = ReadDoubleOrNan(r, "estZ");
+                double estVx = ReadDoubleOrNan(r, "estVx");
+                double estVy = ReadDoubleOrNan(r, "estVy");
+                double estVz = ReadDoubleOrNan(r, "estVz");
+                double estYaw = ReadDoubleOrNan(r, "estYawDeg");
+                double estYawRate = ReadDoubleOrNan(r, "estYawRateDeg");
+                double estRoll = ReadDoubleOrNan(r, "estRollDeg");
+                double estPitch = ReadDoubleOrNan(r, "estPitchDeg");
+                if (double.IsFinite(estX) && double.IsFinite(estY) && double.IsFinite(estZ) && double.IsFinite(estYaw))
+                {
+                    obs.Add(new SystemIdObservationSample(
+                        r.GetProperty("simTimeSec").GetDouble(), 0.05,
+                        estX, estY, estZ,
+                        estVx, estVy, estVz,
+                        estYaw, estYawRate,
+                        r.GetProperty("achievedFx").GetDouble(), r.GetProperty("achievedFy").GetDouble(), r.GetProperty("achievedFz").GetDouble(),
+                        r.GetProperty("achievedTz").GetDouble(), stepWh,
+                        r.TryGetProperty("sailRudderDeg", out var srd) && srd.ValueKind == JsonValueKind.Number ? srd.GetDouble() : 0.0,
+                        r.TryGetProperty("windNorthMps", out var wnp) && wnp.ValueKind == JsonValueKind.Number ? wnp.GetDouble() : 0.0,
+                        r.TryGetProperty("achievedTx", out var txp) && txp.ValueKind == JsonValueKind.Number ? txp.GetDouble() : 0.0,
+                        r.TryGetProperty("achievedTy", out var typ) && typ.ValueKind == JsonValueKind.Number ? typ.GetDouble() : 0.0,
+                        double.IsFinite(estRoll) ? estRoll : 0.0,
+                        double.IsFinite(estPitch) ? estPitch : 0.0));
+                }
             }
             return new SilTraceResult(obs, totalEnergy, summaryClone);
         }

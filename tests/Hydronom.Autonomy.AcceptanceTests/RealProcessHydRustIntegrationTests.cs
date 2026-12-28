@@ -897,10 +897,12 @@ public sealed class RealProcessHydRustIntegrationTests
         double VelY,
         double VelZ,
         double YawDeg,
-        double EstX,
-        double EstY,
-        double EstZ,
-        double EstYawDeg);
+        bool EstimateAvailable,
+        string EstimateStatus,
+        double? EstX,
+        double? EstY,
+        double? EstZ,
+        double? EstYawDeg);
 
     private static async Task<List<SilSessionTickTrace>> RunDeterministicRealMultiProcessSilSessionAsync(
         string repoRoot,
@@ -1177,10 +1179,13 @@ public sealed class RealProcessHydRustIntegrationTests
 
         // Hop 8: Subsequent fused sensor measurement estimate diverged from OFF
         bool nextSensorEstimateDiverged = Enumerable.Range(firstProposalTick, predLow.Count - firstProposalTick).Any(i =>
-            !double.IsNaN(predLow[i].EstYawDeg) && !double.IsNaN(off[i].EstYawDeg) &&
-            (Math.Abs(predLow[i].EstYawDeg - off[i].EstYawDeg) > 1e-4 ||
-             Math.Abs(predLow[i].EstX - off[i].EstX) > 1e-4 ||
-             Math.Abs(predLow[i].EstY - off[i].EstY) > 1e-4));
+            predLow[i].EstimateAvailable && off[i].EstimateAvailable &&
+            predLow[i].EstYawDeg.HasValue && off[i].EstYawDeg.HasValue &&
+            predLow[i].EstX.HasValue && off[i].EstX.HasValue &&
+            predLow[i].EstY.HasValue && off[i].EstY.HasValue &&
+            (Math.Abs(predLow[i].EstYawDeg!.Value - off[i].EstYawDeg!.Value) > 1e-4 ||
+             Math.Abs(predLow[i].EstX!.Value - off[i].EstX!.Value) > 1e-4 ||
+             Math.Abs(predLow[i].EstY!.Value - off[i].EstY!.Value) > 1e-4));
         Assert.True(nextSensorEstimateDiverged, $"{profileId}: Predictive state change did not propagate to subsequent sensor observation.");
 
         _output.WriteLine(
