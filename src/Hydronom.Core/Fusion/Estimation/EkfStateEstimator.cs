@@ -286,7 +286,7 @@ public sealed class EkfStateEstimator : StateEstimator
             double x0 = gpsSample.Data is GpsSampleData g0 && g0.X.HasValue ? g0.X.Value : 0.0;
             double y0 = gpsSample.Data is GpsSampleData g1 && g1.Y.HasValue ? g1.Y.Value : 0.0;
             double z0 = depthSample.Data is DepthSampleData d0
-                ? -d0.DepthMeters
+                ? (d0.AltitudeMeters ?? -d0.DepthMeters)
                 : (gpsSample.Data is GpsSampleData g2 ? (g2.Z ?? g2.AltitudeMeters ?? 0.0) : 0.0);
             double roll0 = imuSample.Data is ImuSampleData im0 && im0.RollDeg.HasValue ? im0.RollDeg.Value * DegToRad : 0.0;
             double pitch0 = imuSample.Data is ImuSampleData im1 && im1.PitchDeg.HasValue ? im1.PitchDeg.Value * DegToRad : 0.0;
@@ -333,7 +333,8 @@ public sealed class EkfStateEstimator : StateEstimator
 
         if (depthSample.Data is DepthSampleData depth)
         {
-            var r = UpdateDepth(depth.DepthMeters);
+            double effectiveDepthMeters = depth.AltitudeMeters.HasValue ? -depth.AltitudeMeters.Value : depth.DepthMeters;
+            var r = UpdateDepth(effectiveDepthMeters);
             if (r.Accepted)
                 acceptedSamples.Add(depthSample);
         }

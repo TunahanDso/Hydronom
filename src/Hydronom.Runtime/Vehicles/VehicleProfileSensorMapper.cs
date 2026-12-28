@@ -108,6 +108,12 @@ namespace Hydronom.Runtime.Vehicles
                 depthOptions.FrameId = "depth_link";
                 depthOptions.RateHz = ResolveRateHz(depthMount, 20.0);
                 depthOptions.CalibrationId = $"{profile.ProfileId}:{depthMount.Id}";
+                bool isBaroAltitude =
+                    profile.Simulation.Medium == Hydronom.Core.Simulation.Environment.SimMediumKind.Air ||
+                    (depthMount.Kind == VehicleSensorKind.PressureSensor &&
+                     depthMount.Tags.TryGetValue("role", out var role) &&
+                     role.Equals("altitude", StringComparison.OrdinalIgnoreCase));
+                depthOptions.MeasureAltitude = isBaroAltitude;
                 depthOptions.RandomSeed = randomSeedBase.HasValue ? randomSeedBase.Value + 3 : null;
                 depthOptions = depthOptions.CloneValidated();
             }

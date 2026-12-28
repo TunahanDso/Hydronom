@@ -41,14 +41,25 @@ partial class Program
     /// </summary>
     private static VehicleState ApplyEnvironmentBoundaryClamp(
         VehicleState state,
-        EnvironmentSample environment)
+        EnvironmentSample environment,
+        bool isAerialMedium = false)
     {
         var position = state.Position;
         var velocity = state.LinearVelocity;
 
         bool changed = false;
 
-        if (environment.IsWater || environment.Medium == EnvironmentMedium.Air)
+        if (isAerialMedium)
+        {
+            // Aerial vehicles fly freely in z >= SurfaceZ (ground plane); clamp only against penetrating below ground!
+            if (position.Z < environment.SurfaceZ)
+            {
+                position = new Vec3(position.X, position.Y, environment.SurfaceZ);
+                velocity = new Vec3(velocity.X, velocity.Y, Math.Max(0.0, velocity.Z));
+                changed = true;
+            }
+        }
+        else if (environment.IsWater || environment.Medium == EnvironmentMedium.Air)
         {
             if (position.Z > environment.SurfaceZ)
             {
@@ -120,7 +131,8 @@ partial class Program
         WorldOptions worldOptions,
         bool logVerbose,
         long tickIndex,
-        bool isSurfaceWaterMedium = false)
+        bool isSurfaceWaterMedium = false,
+        bool isAerialMedium = false)
     {
         var environment = ResolveSyntheticEnvironmentSample(
             state,
@@ -129,7 +141,8 @@ partial class Program
 
         var clamped = ApplyEnvironmentBoundaryClamp(
             state,
-            environment);
+            environment,
+            isAerialMedium);
 
         if (isSurfaceWaterMedium && (environment.IsWater || environment.Medium == EnvironmentMedium.Air))
         {

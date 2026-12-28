@@ -55,6 +55,18 @@ partial class Program
                 host.Tasks.SetTask(new TaskDefinition(taskName, new Vec3(tx, ty, tz)));
 
             int runtimePid = Process.GetCurrentProcess().Id;
+            double prevRudderDeg = 0.0;
+            bool hasSailOrRudder = host.ActiveVehicleContext.Profile is { } prof &&
+                (prof.Actuation.HasSailAuthority || prof.Actuation.HasRudderAuthority);
+            int activeSensorCount = host.ActiveVehicleContext.Profile?.Sensors.Sensors.Count(s => s.IsEnabled) ?? 2;
+            double cfgCurrentEast = ReadDoubleOrZero(config, "Simulation:CurrentEastMps");
+            double cfgCurrentNorth = ReadDoubleOrZero(config, "Simulation:CurrentNorthMps");
+            string[] unmeasuredEnergyComponents =
+            {
+                "battery_internal_resistance_loss",
+                "esc_switching_thermal_loss",
+                "ambient_hull_fouling_power"
+            };
 
             for (int i = 0; i < totalTicks; i++)
             {
@@ -77,10 +89,20 @@ partial class Program
                     estVz = cur.Twist.Vz;
                     estYawRateDeg = cur.Twist.YawRateDegSec;
                 }
-                double powerW =
+                double propulsionPowerW =
                     (Math.Abs(step.ForceBody.X) + Math.Abs(step.ForceBody.Y) + Math.Abs(step.ForceBody.Z)) * 3.5 +
                     (Math.Abs(step.TorqueBody.X) + Math.Abs(step.TorqueBody.Y) + Math.Abs(step.TorqueBody.Z)) * 5.0;
-                double energyStepWh = powerW * step.DtSeconds / 3600.0;
+                double rudderDegNow = host.LastSailRudderDeflectionDeg;
+                double rudderRateDegPerSec = step.DtSeconds > 1e-6 ? Math.Abs(rudderDegNow - prevRudderDeg) / step.DtSeconds : 0.0;
+                prevRudderDeg = rudderDegNow;
+                double servoPowerW = hasSailOrRudder
+                    ? 3.0 + 0.35 * Math.Abs(rudderDegNow) + 0.25 * rudderRateDegPerSec
+                    : 0.0;
+                double avionicsPowerW = 8.0 + 1.5 * activeSensorCount;
+                double propulsionEnergyStepWh = propulsionPowerW * step.DtSeconds / 3600.0;
+                double servoEnergyStepWh = servoPowerW * step.DtSeconds / 3600.0;
+                double avionicsEnergyStepWh = avionicsPowerW * step.DtSeconds / 3600.0;
+                double energyStepWh = propulsionEnergyStepWh + servoEnergyStepWh + avionicsEnergyStepWh;
                 var proposal = host.LastSilProposal;
                 var intent = host.LastConsumedIntent;
                 var twinMod = host.ActiveTwinDynamicsModel;
@@ -115,6 +137,8 @@ partial class Program
                     predictedTrackEnergyWh = host.LastPredictedTrackEnergyWh,
                     sailRudderDeg = host.LastSailRudderDeflectionDeg,
                     windNorthMps = host.LastWindNorthMps,
+                    currentEastMps = cfgCurrentEast,
+                    currentNorthMps = cfgCurrentNorth,
                     silProposalEvaluated = proposal is not null,
                     silProposalChanged = proposal?.CausallyChangedFromReference ?? false,
                     silProposalCanEmitLive = proposal?.CanEmitLiveCommand ?? false,
@@ -149,7 +173,11 @@ partial class Program
                     estVy,
                     estVz,
                     estYawRateDeg,
-                    energyStepWh
+                    propulsionEnergyStepWh,
+                    servoEnergyStepWh,
+                    avionicsEnergyStepWh,
+                    energyStepWh,
+                    unmeasuredEnergyComponents
                 };
 
                 await pipe.WriteLineAsync(JsonSerializer.Serialize(record));

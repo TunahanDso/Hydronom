@@ -43,6 +43,12 @@ public sealed class SimDepthSensorOptions
     /// </summary>
     public double ProceduralDepthMeters { get; set; } = 1.0;
 
+    /// <summary>
+    /// When true, acts as a barometric altimeter for aerial vehicles (reports AltitudeMeters = +Z and barometric pressure).
+    /// When false (default), acts as an underwater pressure depth sensor (reports DepthMeters = max(0, -Z)).
+    /// </summary>
+    public bool MeasureAltitude { get; set; } = false;
+
     public int? RandomSeed { get; set; }
 
     public static SimDepthSensorOptions Default()
@@ -82,6 +88,7 @@ public sealed class SimDepthSensorOptions
             PressureKPaPerMeter = PressureKPaPerMeter,
             SimTemperatureC = SimTemperatureC,
             ProceduralDepthMeters = ProceduralDepthMeters,
+            MeasureAltitude = MeasureAltitude,
             RandomSeed = RandomSeed
         };
     }
@@ -99,6 +106,7 @@ public sealed class SimDepthSensorOptions
             PressureKPaPerMeter = SafePositive(PressureKPaPerMeter, 9.81),
             SimTemperatureC = double.IsFinite(SimTemperatureC) ? SimTemperatureC : 22.0,
             ProceduralDepthMeters = SafeNonNegative(ProceduralDepthMeters),
+            MeasureAltitude = MeasureAltitude,
             RandomSeed = RandomSeed
         };
     }

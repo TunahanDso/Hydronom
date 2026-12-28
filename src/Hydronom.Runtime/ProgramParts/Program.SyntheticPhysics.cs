@@ -27,7 +27,8 @@ partial class Program
         bool externalApplied,
         ref LoopRuntimeState loopState,
         out bool syntheticIntegrated,
-        bool isSurfaceWaterMedium = false)
+        bool isSurfaceWaterMedium = false,
+        bool isAerialMedium = false)
     {
         syntheticIntegrated =
             runtime.SimMode &&
@@ -83,6 +84,7 @@ partial class Program
             world,
             runtime.LogVerbose,
             loopState.TickIndex,
-            isSurfaceWaterMedium);
+            isSurfaceWaterMedium,
+            isAerialMedium);
     }
 }

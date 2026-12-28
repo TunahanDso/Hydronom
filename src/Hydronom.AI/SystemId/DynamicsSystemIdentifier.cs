@@ -66,7 +66,9 @@ public sealed record DynamicsModelParameters(
     double IdentificationResidualRms,
     double SailAreaM2 = 1.65,
     double KeelAreaM2 = 0.24,
-    double NoGoHalfAngleDeg = 40.0)
+    double NoGoHalfAngleDeg = 40.0,
+    bool FallbackToNominalTriggered = false,
+    string? FallbackReason = null)
 {
     public static DynamicsModelParameters FromNominalProfile(VehicleProfile profile, string label = "Nominal")
     {
@@ -163,13 +165,18 @@ public sealed class DynamicsSystemIdentifier
         string outputLabel,
         bool allowSurgeIdentification = true,
         bool allowHeaveIdentification = false,
-        bool isWindSailboat = false)
+        bool isWindSailboat = false,
+        bool hasHorizontalVelocityObservability = true,
+        bool isPlanarMedium = false)
     {
         ArgumentNullException.ThrowIfNull(prior);
         ArgumentNullException.ThrowIfNull(observations);
 
         if (isWindSailboat)
             return IdentifyWindSailboatFromObservations(prior, observations, outputLabel);
+
+        // Surge (Fx -> vx) is ONLY physically identifiable when horizontal velocity is observable (GPS/DVL)!
+        bool effectiveSurgeAllowed = allowSurgeIdentification && hasHorizontalVelocityObservability;
 
         var surgeRows = new List<(double P0, double P1, double P2, double Y)>();
         var heaveRows = new List<(double P0, double P1, double P2, double Y)>();
@@ -197,36 +204,94 @@ public sealed class DynamicsSystemIdentifier
             double currSpeed = Math.Sqrt(curr.EstVxWorld * curr.EstVxWorld + curr.EstVyWorld * curr.EstVyWorld + curr.EstVzWorld * curr.EstVzWorld);
             bool linSaturated = prevSpeed >= 0.95 * prior.MaxLinearSpeedMps || currSpeed >= 0.95 * prior.MaxLinearSpeedMps;
 
-            double axBody = (vxCurrBody - vxPrevBody) / dt;
-            double fx = curr.AppliedForceBodyX;
-            // For 3D non-level pitch/roll, world acceleration projected onto body X avoids centrifugal cross-term bias
-            if (Math.Abs(prev.EstPitchDeg) > 1.0 || Math.Abs(prev.EstRollDeg) > 1.0)
+            if (effectiveSurgeAllowed && !linSaturated && double.IsFinite(vxPrevBody) && double.IsFinite(vxCurrBody) &&
+                i + 8 < observations.Count)
             {
-                var accWorld = new Vec3(
-                    (curr.EstVxWorld - prev.EstVxWorld) / dt,
-                    (curr.EstVyWorld - prev.EstVyWorld) / dt,
-                    (curr.EstVzWorld - prev.EstVzWorld) / dt);
-                axBody = orientPrev.WorldToBody(accWorld).X;
-            }
-            if (allowSurgeIdentification && !linSaturated && double.IsFinite(axBody) && double.IsFinite(fx) &&
-                (Math.Abs(fx) > 0.05 || Math.Abs(vxPrevBody) > 0.02))
-            {
-                surgeRows.Add((fx, -vxPrevBody, -Math.Abs(vxPrevBody) * vxPrevBody, axBody));
+                // Integral Equation of Motion over a K=8 tick (0.40s) window eliminates zero-order-hold (ZOH)
+                // velocity aliasing when GNSS updates slower than the Runtime tick rate (e.g. 5 Hz or 10 Hz vs 20 Hz)!
+                const int Ks = 8;
+                int iEnd = i + Ks;
+                double tSpan = observations[iEnd].SimTimeSec - observations[i].SimTimeSec;
+                if (double.IsFinite(tSpan) && tSpan >= 0.20 && tSpan <= 0.65)
+                {
+                    var oStart = new Orientation(observations[i].EstRollDeg, observations[i].EstPitchDeg, observations[i].EstYawDeg);
+                    var oEnd = new Orientation(observations[iEnd].EstRollDeg, observations[iEnd].EstPitchDeg, observations[iEnd].EstYawDeg);
+                    double vxS = oStart.WorldToBody(new Vec3(observations[i].EstVxWorld, observations[i].EstVyWorld,
+                        double.IsFinite(observations[i].EstVzWorld) ? observations[i].EstVzWorld : 0.0)).X;
+                    double vxE = oEnd.WorldToBody(new Vec3(observations[iEnd].EstVxWorld, observations[iEnd].EstVyWorld,
+                        double.IsFinite(observations[iEnd].EstVzWorld) ? observations[iEnd].EstVzWorld : 0.0)).X;
+                    double dvx = vxE - vxS;
+                    double intFx = 0.0, intVx = 0.0, intVxQuad = 0.0;
+                    bool winOk = true;
+                    for (int j = i + 1; j <= iEnd; j++)
+                    {
+                        double stepDt = observations[j].SimTimeSec - observations[j - 1].SimTimeSec;
+                        if (!double.IsFinite(stepDt) || stepDt <= 1e-4 || stepDt > 0.25) { winOk = false; break; }
+                        var oJ = new Orientation(observations[j - 1].EstRollDeg, observations[j - 1].EstPitchDeg, observations[j - 1].EstYawDeg);
+                        var vWorldJ = new Vec3(observations[j - 1].EstVxWorld, observations[j - 1].EstVyWorld,
+                            double.IsFinite(observations[j - 1].EstVzWorld) ? observations[j - 1].EstVzWorld : 0.0);
+                        if (vWorldJ.Length >= 0.88 * prior.MaxLinearSpeedMps) { winOk = false; break; }
+                        double vxJ = oJ.WorldToBody(vWorldJ).X;
+                        double fxJ = observations[j].AppliedForceBodyX;
+                        if (!double.IsFinite(vxJ) || !double.IsFinite(fxJ)) { winOk = false; break; }
+                        intFx += fxJ * stepDt;
+                        intVx += vxJ * stepDt;
+                        intVxQuad += Math.Abs(vxJ) * vxJ * stepDt;
+                    }
+                    if (winOk && double.IsFinite(dvx) && (Math.Abs(intFx) > 0.25 || Math.Abs(intVx) > 0.05))
+                    {
+                        surgeRows.Add((intFx, -intVx, -intVxQuad, dvx));
+                    }
+                }
             }
 
             if (allowHeaveIdentification && !linSaturated &&
-                double.IsFinite(prev.EstVzWorld) && double.IsFinite(curr.EstVzWorld))
+                double.IsFinite(prev.EstZ) && double.IsFinite(curr.EstZ) &&
+                i >= 2 && i + 8 < observations.Count)
             {
-                var accWorldZ = new Vec3(
-                    (curr.EstVxWorld - prev.EstVxWorld) / dt,
-                    (curr.EstVyWorld - prev.EstVyWorld) / dt,
-                    (curr.EstVzWorld - prev.EstVzWorld) / dt);
-                double azBody = orientPrev.WorldToBody(accWorldZ).Z;
-                double vzPrevBody = velPrevBody.Z;
-                double fz = curr.AppliedForceBodyZ;
-                if (double.IsFinite(azBody) && double.IsFinite(fz) && (Math.Abs(fz) > 0.05 || Math.Abs(vzPrevBody) > 0.02))
+                // Integral Equation of Motion over a K=6 tick (0.30s) window avoids 2nd-derivative depth-sensor noise amplification:
+                // vz(t+T) - vz(t) = (1/m)*int(Fz dt) - (d1/m)*int(vz dt) - (d2/m)*int(|vz|*vz dt)
+                const int K = 6;
+                int iEnd = i + K;
+                double tSpan = observations[iEnd].SimTimeSec - observations[i].SimTimeSec;
+                double dtStartSpan = observations[i + 2].SimTimeSec - observations[i - 2].SimTimeSec;
+                double dtEndSpan = observations[iEnd + 2].SimTimeSec - observations[iEnd - 2].SimTimeSec;
+                if (double.IsFinite(tSpan) && tSpan >= 0.15 && tSpan <= 0.60 &&
+                    double.IsFinite(dtStartSpan) && dtStartSpan >= 0.05 && dtStartSpan <= 0.50 &&
+                    double.IsFinite(dtEndSpan) && dtEndSpan >= 0.05 && dtEndSpan <= 0.50)
                 {
-                    heaveRows.Add((fz, -vzPrevBody, -Math.Abs(vzPrevBody) * vzPrevBody, azBody));
+                    double vzStart = (observations[i + 2].EstZ - observations[i - 2].EstZ) / dtStartSpan;
+                    double vzEnd = (observations[iEnd + 2].EstZ - observations[iEnd - 2].EstZ) / dtEndSpan;
+                    double dvz = vzEnd - vzStart;
+                    double intFz = 0.0, intVz = 0.0, intVzQuad = 0.0;
+                    bool windowOk = Math.Abs(vzStart) < 0.88 * prior.MaxLinearSpeedMps &&
+                                    Math.Abs(vzEnd) < 0.88 * prior.MaxLinearSpeedMps;
+                    for (int j = i + 1; j <= iEnd && windowOk; j++)
+                    {
+                        double stepDt = observations[j].SimTimeSec - observations[j - 1].SimTimeSec;
+                        double midSpan = observations[j + 1].SimTimeSec - observations[j - 1].SimTimeSec;
+                        if (!double.IsFinite(stepDt) || stepDt <= 1e-4 || stepDt > 0.25 ||
+                            !double.IsFinite(midSpan) || midSpan <= 1e-4 || midSpan > 0.30)
+                        {
+                            windowOk = false;
+                            break;
+                        }
+                        double vzMid = (observations[j + 1].EstZ - observations[j - 1].EstZ) / midSpan;
+                        if (Math.Abs(vzMid) >= 0.88 * prior.MaxLinearSpeedMps) { windowOk = false; break; }
+                        var oJ = new Orientation(observations[j - 1].EstRollDeg, observations[j - 1].EstPitchDeg, observations[j - 1].EstYawDeg);
+                        double fzWorldJ = oJ.BodyToWorld(new Vec3(
+                            observations[j].AppliedForceBodyX,
+                            observations[j].AppliedForceBodyY,
+                            observations[j].AppliedForceBodyZ)).Z;
+                        if (!double.IsFinite(vzMid) || !double.IsFinite(fzWorldJ)) { windowOk = false; break; }
+                        intFz += fzWorldJ * stepDt;
+                        intVz += vzMid * stepDt;
+                        intVzQuad += Math.Abs(vzMid) * vzMid * stepDt;
+                    }
+                    if (windowOk && double.IsFinite(dvz) && Math.Abs(intFz) > 0.30)
+                    {
+                        heaveRows.Add((intFz, -intVz, -intVzQuad, dvz));
+                    }
                 }
             }
 
@@ -252,8 +317,8 @@ public sealed class DynamicsSystemIdentifier
         double maxAbsFx = surgeRows.Count > 0 ? surgeRows.Max(r => Math.Abs(r.P0)) : 0.0;
         double maxAbsFz = heaveRows.Count > 0 ? heaveRows.Max(r => Math.Abs(r.P0)) : 0.0;
         double maxAbsTz = yawRows.Count > 0 ? yawRows.Max(r => Math.Abs(r.P0)) : 0.0;
-        if (maxAbsFx < 1.0) surgeRows.Clear();
-        if (maxAbsFz < 1.0) heaveRows.Clear();
+        if (maxAbsFx < 0.40) surgeRows.Clear();
+        if (maxAbsFz < 0.40) heaveRows.Clear();
         if (maxAbsTz < 0.05) yawRows.Clear();
 
         double priorInvM = 1.0 / prior.MassKg;
@@ -280,7 +345,7 @@ public sealed class DynamicsSystemIdentifier
                 heaveRows,
                 new[] { priorInvM, priorDzLinOverM, priorQzLinOverM },
                 new[] { prior.SurgeInverseMassStd, prior.HeaveDragOverMassStd, priorQzLinStd },
-                measurementNoiseStd: 0.025)
+                measurementNoiseStd: 0.08)
             : (new[] { priorInvM, priorDzLinOverM, priorQzLinOverM },
                new[] { prior.SurgeInverseMassStd, prior.HeaveDragOverMassStd, priorQzLinStd },
                double.NaN);
@@ -291,12 +356,38 @@ public sealed class DynamicsSystemIdentifier
             new[] { prior.YawInverseInertiaStd, prior.YawDragOverInertiaStd, priorQzStd },
             measurementNoiseStd: 0.020);
 
-        // Fuse mass estimate from surge and (if surge unexcited) heave
+        // Explicit invalid-identification guard: physically impossible non-positive inverse mass/inertia must flag safe fallback!
+        if ((surgeRows.Count >= 4 && (!double.IsFinite(sTheta[0]) || sTheta[0] <= 1e-4)) ||
+            (allowHeaveIdentification && heaveRows.Count >= 4 && (!double.IsFinite(hTheta[0]) || hTheta[0] <= 1e-4)) ||
+            (yawRows.Count >= 4 && (!double.IsFinite(yTheta[0]) || yTheta[0] <= 1e-4)))
+        {
+            return prior with
+            {
+                ModelLabel = $"{outputLabel}_SafeFallbackToNominal",
+                FallbackToNominalTriggered = true,
+                FallbackReason = "NON_POSITIVE_INVERSE_INERTIA_FALLBACK_TO_NOMINAL"
+            };
+        }
+
+        // Fuse inverse-mass estimate from surge and heave via inverse-variance precision weighting
         double learnedMass = prior.MassKg;
-        if (surgeRows.Count >= 4 && sTheta[0] > 1e-4)
+        bool hasSurgeMass = surgeRows.Count >= 4 && sTheta[0] > 1e-4;
+        bool hasHeaveMass = allowHeaveIdentification && heaveRows.Count >= 4 && hTheta[0] > 1e-4;
+        if (hasSurgeMass && hasHeaveMass)
+        {
+            double precS = 1.0 / Math.Max(1e-12, sStd[0] * sStd[0]);
+            double precH = 1.0 / Math.Max(1e-12, hStd[0] * hStd[0]);
+            double fusedInvM = (precS * sTheta[0] + precH * hTheta[0]) / (precS + precH);
+            learnedMass = Math.Clamp(1.0 / fusedInvM, prior.MassKg * 0.25, prior.MassKg * 4.0);
+        }
+        else if (hasSurgeMass)
+        {
             learnedMass = Math.Clamp(1.0 / sTheta[0], prior.MassKg * 0.25, prior.MassKg * 4.0);
-        else if (allowHeaveIdentification && heaveRows.Count >= 4 && hTheta[0] > 1e-4)
+        }
+        else if (hasHeaveMass)
+        {
             learnedMass = Math.Clamp(1.0 / hTheta[0], prior.MassKg * 0.25, prior.MassKg * 4.0);
+        }
 
         double learnedDragX = surgeRows.Count >= 4
             ? Math.Clamp(Math.Max(0.0, sTheta[1]) * learnedMass, prior.LinearDragBody.X * 0.1, prior.LinearDragBody.X * 10.0)
@@ -329,8 +420,10 @@ public sealed class DynamicsSystemIdentifier
         double ratioYawD = yStd[1] / Math.Max(1e-12, prior.YawDragOverInertiaStd);
 
         double postUncIndex = allowHeaveIdentification
-            ? 0.20 * (ratioSurgeM + ratioSurgeD + ratioHeaveD + ratioYawI + ratioYawD)
-            : (allowSurgeIdentification
+            ? (effectiveSurgeAllowed
+                ? 0.20 * (ratioSurgeM + ratioSurgeD + ratioHeaveD + ratioYawI + ratioYawD)
+                : (1.0 / 3.0) * (ratioHeaveD + ratioYawI + ratioYawD))
+            : (effectiveSurgeAllowed
                 ? 0.25 * (ratioSurgeM + ratioSurgeD + ratioYawI + ratioYawD)
                 : 0.50 * (ratioYawI + ratioYawD));
 
@@ -340,7 +433,7 @@ public sealed class DynamicsSystemIdentifier
         if (double.IsFinite(yawRms)) rmsList.Add(yawRms);
         double combinedRms = rmsList.Count > 0 ? rmsList.Average() : double.NaN;
 
-        return prior with
+        var candidate = prior with
         {
             ModelLabel = outputLabel,
             MassKg = learnedMass,
@@ -360,6 +453,31 @@ public sealed class DynamicsSystemIdentifier
             YawExcitationSamples = yawRows.Count,
             IdentificationResidualRms = combinedRms
         };
+
+        // Safe nominal fallback gate: if candidate model degrades trajectory fit on observed data vs trusted nominal
+        // (e.g. poorly conditioned / unexcited maneuver), revert safely to trusted nominal parameters!
+        if (observations.Count >= 10)
+        {
+            var priorFit = EvaluateHeldOutPrediction(prior, observations, isPlanarMedium, false, hasHorizontalVelocityObservability);
+            var candFit = EvaluateHeldOutPrediction(candidate, observations, isPlanarMedium, false, hasHorizontalVelocityObservability);
+            bool candInvalid = !double.IsFinite(candFit.PositionRmseM) || !double.IsFinite(candFit.WrappedHeadingRmseDeg);
+            bool candDegraded = !candInvalid &&
+                (candFit.PositionRmseM > priorFit.PositionRmseM * 1.15 + 0.03 ||
+                 candFit.WrappedHeadingRmseDeg > priorFit.WrappedHeadingRmseDeg * 1.25 + 1.0);
+            if (candInvalid || candDegraded)
+            {
+                return prior with
+                {
+                    ModelLabel = $"{outputLabel}_SafeFallbackToNominal",
+                    FallbackToNominalTriggered = true,
+                    FallbackReason = candInvalid
+                        ? "CANDIDATE_NON_FINITE_FIT_FALLBACK_TO_NOMINAL"
+                        : $"CANDIDATE_DEGRADED_VS_NOMINAL(candPos={candFit.PositionRmseM:F3}m>nomPos={priorFit.PositionRmseM:F3}m)"
+                };
+            }
+        }
+
+        return candidate;
     }
 
     /// <summary>
@@ -472,7 +590,8 @@ public sealed class DynamicsSystemIdentifier
         DynamicsModelParameters model,
         IReadOnlyList<SystemIdObservationSample> heldOutTrace,
         bool isSurfaceWaterMedium = false,
-        bool isWindSailboat = false)
+        bool isWindSailboat = false,
+        bool hasHorizontalPositionObservability = true)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(heldOutTrace);
@@ -502,7 +621,21 @@ public sealed class DynamicsSystemIdentifier
             var prev = valid[i - 1];
             var obs = valid[i];
             double dt = obs.SimTimeSec - prev.SimTimeSec;
-            if (!double.IsFinite(dt) || dt <= 1e-4) continue;
+            if (!double.IsFinite(dt) || dt <= 1e-4 || dt > 0.5)
+            {
+                // Multi-episode observation boundary: re-anchor rollout state to the start of the new episode.
+                simState = new VehicleState(
+                    Position: new Vec3(obs.EstX, obs.EstY, obs.EstZ),
+                    LinearVelocity: new Vec3(
+                        double.IsFinite(obs.EstVxWorld) ? obs.EstVxWorld : 0.0,
+                        double.IsFinite(obs.EstVyWorld) ? obs.EstVyWorld : 0.0,
+                        double.IsFinite(obs.EstVzWorld) ? obs.EstVzWorld : 0.0),
+                    Orientation: new Orientation(obs.EstRollDeg, obs.EstPitchDeg, obs.EstYawDeg),
+                    AngularVelocity: new Vec3(0.0, 0.0, double.IsFinite(obs.EstYawRateDegPerSec) ? obs.EstYawRateDegPerSec : 0.0),
+                    LinearForce: Vec3.Zero,
+                    AngularTorque: Vec3.Zero);
+                continue;
+            }
 
             if (isWindSailboat)
             {
@@ -558,13 +691,13 @@ public sealed class DynamicsSystemIdentifier
                     maxAngularSpeedDeg: model.MaxAngularSpeedDegPerSec);
             }
 
-            double dx = simState.Position.X - obs.EstX;
-            double dy = simState.Position.Y - obs.EstY;
+            double dx = hasHorizontalPositionObservability ? (simState.Position.X - obs.EstX) : 0.0;
+            double dy = hasHorizontalPositionObservability ? (simState.Position.Y - obs.EstY) : 0.0;
             double dz = (isSurfaceWaterMedium || isWindSailboat) ? 0.0 : (simState.Position.Z - obs.EstZ);
             sumPosSq += dx * dx + dy * dy + dz * dz;
 
-            double dvx = simState.LinearVelocity.X - (double.IsFinite(obs.EstVxWorld) ? obs.EstVxWorld : 0.0);
-            double dvy = simState.LinearVelocity.Y - (double.IsFinite(obs.EstVyWorld) ? obs.EstVyWorld : 0.0);
+            double dvx = hasHorizontalPositionObservability ? (simState.LinearVelocity.X - (double.IsFinite(obs.EstVxWorld) ? obs.EstVxWorld : 0.0)) : 0.0;
+            double dvy = hasHorizontalPositionObservability ? (simState.LinearVelocity.Y - (double.IsFinite(obs.EstVyWorld) ? obs.EstVyWorld : 0.0)) : 0.0;
             double dvz = (isSurfaceWaterMedium || isWindSailboat) ? 0.0 : (simState.LinearVelocity.Z - (double.IsFinite(obs.EstVzWorld) ? obs.EstVzWorld : 0.0));
             sumVelSq += dvx * dvx + dvy * dvy + dvz * dvz;
 

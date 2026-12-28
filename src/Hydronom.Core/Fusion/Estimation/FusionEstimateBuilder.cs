@@ -41,7 +41,7 @@ internal static class FusionEstimateBuilder
         var zEvidence = hasDepth ? FusionComponentEvidence.Measured(depthSample) :
             gps.Z.HasValue || gps.AltitudeMeters.HasValue ? FusionComponentEvidence.Measured(gpsSample) :
             prior?.VerticalPosition.Hold(context, end) ?? default;
-        var z = hasDepth ? -depth.DepthMeters : gps.Z ?? gps.AltitudeMeters ??
+        var z = hasDepth ? (depth.AltitudeMeters ?? -depth.DepthMeters) : gps.Z ?? gps.AltitudeMeters ??
             (zEvidence.Mode == FusionComponentMode.Held ? previous!.Value.Pose.Z : 0);
 
         var yawEvidence = imu.YawDeg.HasValue ? FusionComponentEvidence.Measured(imuSample) :

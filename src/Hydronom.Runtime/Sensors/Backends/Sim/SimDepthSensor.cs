@@ -136,7 +136,7 @@ public sealed class SimDepthSensor : ISensorBackend
             var data = new DepthSampleData(
                 DepthMeters: measurement.DepthMeters,
                 PressureKPa: measurement.PressureKPa,
-                AltitudeMeters: null,
+                AltitudeMeters: measurement.AltitudeMeters,
                 TemperatureC: measurement.TemperatureC,
                 Valid: true
             ).Sanitized();
@@ -254,6 +254,17 @@ public sealed class SimDepthSensor : ISensorBackend
 
     private DepthMeasurement ReadTruthMeasurement(PhysicsTruthState truth)
     {
+        if (_options.MeasureAltitude)
+        {
+            double altitudeMeters = truth.Position.Z + NoiseMeters();
+            double baroKPa = _options.SurfacePressureKPa * Math.Exp(-Math.Max(-500.0, altitudeMeters) / 8434.5);
+            return new DepthMeasurement(
+                DepthMeters: Math.Max(0.0, -altitudeMeters),
+                PressureKPa: baroKPa,
+                TemperatureC: _options.SimTemperatureC,
+                SourceName: "sim_baro_altitude_truth_fed",
+                AltitudeMeters: altitudeMeters);
+        }
 
         var depthMeters = Math.Max(0.0, -truth.Position.Z) + NoiseMeters();
         depthMeters = Math.Max(0.0, depthMeters);
@@ -330,6 +341,7 @@ public sealed class SimDepthSensor : ISensorBackend
         double DepthMeters,
         double PressureKPa,
         double TemperatureC,
-        string SourceName
+        string SourceName,
+        double? AltitudeMeters = null
     );
 }

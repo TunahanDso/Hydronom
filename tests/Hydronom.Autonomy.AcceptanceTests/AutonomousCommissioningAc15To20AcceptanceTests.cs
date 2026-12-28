@@ -262,28 +262,40 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
 
     private sealed record ClosedLoopMissionMetrics(
         bool Completed,
+        double MissionProgressRatio,
+        double DistanceTraveledM,
         double FinalDistanceToTargetM,
         double MeanCrossTrackErrorM,
         double EnergyConsumedWh,
+        double PropulsionEnergyWh,
+        double ServoEnergyWh,
+        double AvionicsEnergyWh,
         double SettlingTimeSec,
         double HeadingOvershootDeg,
         double? TimeToTargetSec,
         int DecisionChangeTicks,
+        int HoldPositionTicks,
         double MeanAbsForceN,
         double MeanAbsTorqueNm,
-        double MeanPredictedTrackEnergyWh);
+        double MeanPredictedTrackEnergyWh,
+        string[] UnmeasuredEnergyComponents);
 
     private sealed record MatrixCellResult(
+        int Seed,
         string Family,
         string LearningArm,
         string AdtMode,
         int PilotSeedsExecuted,
         int TargetFullMatrixSeeds,
+        double EnvCurrentEastMps,
+        double EnvCurrentNorthMps,
+        double EnvWindNorthMps,
         int RuntimePid,
         int HydRustPid,
         string ActiveTwinModelHash,
         string ActiveTwinModelVersion,
         string ActiveTwinModelVehicleId,
+        bool FallbackToNominalTriggered,
         bool Passed,
         bool InvariantsOk,
         bool AdtContractOk,
@@ -300,12 +312,16 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
         double PredictionAccuracy,
         double Uncertainty,
         double EnergyWh,
+        double PropulsionEnergyWh,
+        double ServoEnergyWh,
+        double AvionicsEnergyWh,
         double LearningCostWh,
         double P99DecisionLatencyMs,
         ClosedLoopMissionMetrics MissionPerf,
         string EvidenceSummary);
 
     private sealed record FamilyAcceptanceVerdict(
+        int Seed,
         string FamilyName,
         int TotalCells,
         int PassedCells,
@@ -333,6 +349,9 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
         long PhysicalOutputCount,
         long DecisionTruthReadCount,
         double TotalEnergyWh,
+        double PropulsionEnergyWh,
+        double ServoEnergyWh,
+        double AvionicsEnergyWh,
         double P99StepLatencyMs,
         ClosedLoopMissionMetrics MissionPerf);
 
@@ -381,7 +400,9 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
         TwinDynamicsOverride? learnedTwinModel = null,
         double hiddenSailEfficiencyScale = 1.0,
         double hiddenRudderEfficiencyScale = 1.0,
-        bool expectFailureExit = false)
+        bool expectFailureExit = false,
+        double currentEastMps = 0.0,
+        double currentNorthMps = 0.0)
     {
         string cfgPath = Path.Combine(Path.GetTempPath(), $"hyd_ac20_real_{profile.Identity.ProfileId}_{adtMode}_{Guid.NewGuid():N}.json");
         var adtSection = new Dictionary<string, object?>
@@ -428,6 +449,8 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
                 ["Mode"] = "Sim",
                 ["AllowExternalPoseOverride"] = false,
                 ["WindNorthMps"] = windNorthMps?.ToString(CultureInfo.InvariantCulture),
+                ["CurrentEastMps"] = currentEastMps.ToString(CultureInfo.InvariantCulture),
+                ["CurrentNorthMps"] = currentNorthMps.ToString(CultureInfo.InvariantCulture),
                 ["HiddenPlant"] = new Dictionary<string, object?>
                 {
                     ["MassScale"] = hiddenMassScale.ToString(CultureInfo.InvariantCulture),
@@ -524,8 +547,8 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
                 Assert.True(proc.ExitCode != 0, $"Expected fail-closed exit code for invalid learned model, got 0. stdout={stdout}");
                 return new RealSilRunOutcome(
                     Array.Empty<SystemIdObservationSample>(), 0, 0, "REJECTED", "REJECTED", "REJECTED", stderr,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    new ClosedLoopMissionMetrics(false, double.NaN, double.NaN, 0, 0, 0, null, 0, 0, 0, 0));
+                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                    new ClosedLoopMissionMetrics(false, 0, 0, double.NaN, double.NaN, 0, 0, 0, 0, 0, 0, null, 0, 0, 0, 0, 0, Array.Empty<string>()));
             }
             Assert.True(proc.ExitCode == 0, $"--sil-session failed for {profile.Identity.ProfileId}/{adtMode}: {stderr}");
 
@@ -535,10 +558,15 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
             string twinHash = "NONE", twinVer = "NONE", twinArm = "NONE", twinVeh = "NONE";
             long maxHrCmd = 0, maxCsAlloc = 0, maxPhysOut = 0, maxTruthRead = 0;
             double finalYaw = 0, finalPosX = 0, finalPosY = 0, finalPosZ = 0;
-            double totalEnergy = 0, sumAbsForce = 0, sumAbsTorque = 0, sumPredEnergy = 0, sumCrossTrack = 0;
-            int predEnergyCount = 0, decisionChangeTicks = 0;
+            double prevPosX = 0, prevPosY = 0, prevPosZ = 0, distanceTraveledM = 0;
+            bool hasPrevPos = false;
+            double totalEnergy = 0, propEnergy = 0, servoEnergy = 0, avionicsEnergy = 0;
+            double sumAbsForce = 0, sumAbsTorque = 0, sumPredEnergy = 0, sumCrossTrack = 0;
+            int predEnergyCount = 0, decisionChangeTicks = 0, holdPositionTicks = 0;
+            string[] unmeasuredComponents = Array.Empty<string>();
             double targetHeadingDeg = Math.Atan2(ty, tx) * (180.0 / Math.PI);
             double targetDist0 = Math.Sqrt(tx * tx + ty * ty);
+            double initialDist3D = Math.Sqrt(tx * tx + ty * ty + tz * tz);
             double maxOvershootDeg = 0.0, lastUnsettledTimeSec = 0.0;
             double? timeToTargetSec = null;
 
@@ -572,6 +600,15 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
                 double tyVal = r.TryGetProperty("achievedTy", out var typ) ? typ.GetDouble() : 0.0;
                 double tzVal = r.GetProperty("achievedTz").GetDouble();
                 double stepWh = r.GetProperty("energyStepWh").GetDouble();
+                double stepPropWh = r.TryGetProperty("propulsionEnergyStepWh", out var pwp) ? pwp.GetDouble() : stepWh;
+                double stepServoWh = r.TryGetProperty("servoEnergyStepWh", out var swp) ? swp.GetDouble() : 0.0;
+                double stepAvioWh = r.TryGetProperty("avionicsEnergyStepWh", out var awp) ? awp.GetDouble() : 0.0;
+                if (unmeasuredComponents.Length == 0 &&
+                    r.TryGetProperty("unmeasuredEnergyComponents", out var uec) &&
+                    uec.ValueKind == JsonValueKind.Array)
+                {
+                    unmeasuredComponents = uec.EnumerateArray().Select(e => e.GetString() ?? string.Empty).Where(s => s.Length > 0).ToArray();
+                }
                 double sailRud = r.TryGetProperty("sailRudderDeg", out var srd) ? srd.GetDouble() : 0.0;
                 double windN = r.TryGetProperty("windNorthMps", out var wnp) ? wnp.GetDouble() : 0.0;
                 double predE = r.TryGetProperty("predictedTrackEnergyWh", out var pew) ? pew.GetDouble() : 0.0;
@@ -579,6 +616,8 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
 
                 bool proposalChanged = r.GetProperty("silProposalChanged").GetBoolean();
                 string consumedKind = r.GetProperty("consumedIntentKind").GetString() ?? "None";
+                if (consumedKind == "HoldPosition")
+                    holdPositionTicks++;
                 if (proposalChanged && consumedKind == "HoldPosition")
                     decisionChangeTicks++;
 
@@ -586,6 +625,9 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
                     simT, 0.05, estX, estY, estZ, estVx, estVy, estVz, estYaw, estYawRate,
                     fx, fy, fz, tzVal, stepWh, sailRud, windN, txVal, tyVal, estRoll, estPitch));
                 totalEnergy += stepWh;
+                propEnergy += stepPropWh;
+                servoEnergy += stepServoWh;
+                avionicsEnergy += stepAvioWh;
                 sumAbsForce += Math.Sqrt(fx * fx + fy * fy + fz * fz);
                 sumAbsTorque += Math.Abs(tzVal);
                 stepMsList.Add(r.GetProperty("hydRustStepNs").GetUInt64() / 1_000_000.0);
@@ -598,6 +640,14 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
                 finalPosX = r.GetProperty("posX").GetDouble();
                 finalPosY = r.GetProperty("posY").GetDouble();
                 finalPosZ = r.GetProperty("posZ").GetDouble();
+                if (hasPrevPos)
+                {
+                    distanceTraveledM += Math.Sqrt(
+                        Math.Pow(finalPosX - prevPosX, 2) +
+                        Math.Pow(finalPosY - prevPosY, 2) +
+                        Math.Pow(finalPosZ - prevPosZ, 2));
+                }
+                prevPosX = finalPosX; prevPosY = finalPosY; prevPosZ = finalPosZ; hasPrevPos = true;
 
                 if (targetDist0 > 1e-3)
                 {
@@ -619,24 +669,38 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
             double p99 = stepMsList.Count > 0 ? stepMsList[(int)(stepMsList.Count * 0.99)] : 0.0;
             int n = Math.Max(1, obs.Count);
             double finalDist = Math.Sqrt(Math.Pow(finalPosX - tx, 2) + Math.Pow(finalPosY - ty, 2) + Math.Pow(finalPosZ - tz, 2));
-            bool completed = timeToTargetSec.HasValue || (taskName == "HeadingHold" && Math.Abs(Math.IEEERemainder(finalYaw - targetHeadingDeg, 360.0)) < 15.0);
+            double progressRatio = initialDist3D > 1e-3
+                ? Math.Clamp((initialDist3D - finalDist) / initialDist3D, 0.0, 1.0)
+                : 0.0;
+            // Never treat a stationary vehicle (zero motion) as mission-complete!
+            bool actuallyMoved = distanceTraveledM > 0.25 || (taskName == "HeadingHold" && Math.Abs(finalYaw) > 2.0);
+            bool completed = actuallyMoved && (
+                timeToTargetSec.HasValue ||
+                (taskName == "HeadingHold" && Math.Abs(Math.IEEERemainder(finalYaw - targetHeadingDeg, 360.0)) < 15.0));
             var missionPerf = new ClosedLoopMissionMetrics(
                 Completed: completed,
+                MissionProgressRatio: progressRatio,
+                DistanceTraveledM: distanceTraveledM,
                 FinalDistanceToTargetM: finalDist,
                 MeanCrossTrackErrorM: sumCrossTrack / n,
                 EnergyConsumedWh: totalEnergy,
+                PropulsionEnergyWh: propEnergy,
+                ServoEnergyWh: servoEnergy,
+                AvionicsEnergyWh: avionicsEnergy,
                 SettlingTimeSec: lastUnsettledTimeSec,
                 HeadingOvershootDeg: maxOvershootDeg,
                 TimeToTargetSec: timeToTargetSec,
                 DecisionChangeTicks: decisionChangeTicks,
+                HoldPositionTicks: holdPositionTicks,
                 MeanAbsForceN: sumAbsForce / n,
                 MeanAbsTorqueNm: sumAbsTorque / n,
-                MeanPredictedTrackEnergyWh: predEnergyCount > 0 ? sumPredEnergy / predEnergyCount : 0.0);
+                MeanPredictedTrackEnergyWh: predEnergyCount > 0 ? sumPredEnergy / predEnergyCount : 0.0,
+                UnmeasuredEnergyComponents: unmeasuredComponents);
 
             return new RealSilRunOutcome(
                 obs, runtimePid, hydRustPid, twinHash, twinVer, twinArm, twinVeh,
                 finalYaw, finalPosX, finalPosY, finalPosZ,
-                maxHrCmd, maxCsAlloc, maxPhysOut, maxTruthRead, totalEnergy, p99, missionPerf);
+                maxHrCmd, maxCsAlloc, maxPhysOut, maxTruthRead, totalEnergy, propEnergy, servoEnergy, avionicsEnergy, p99, missionPerf);
         }
         finally
         {
@@ -672,7 +736,9 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
         double hiddenSailEfficiencyScale = 1.0,
         double hiddenRudderEfficiencyScale = 1.0,
         double maxAllowedPosRmseM = 0.50,
-        double maxAllowedHeadingRmseDeg = 10.0)
+        double maxAllowedHeadingRmseDeg = 10.0,
+        double currentEastMps = 0.0,
+        double currentNorthMps = 0.0)
     {
         var identifier = new DynamicsSystemIdentifier();
         var expLib = new FamilyExperimentLibrary();
@@ -683,6 +749,7 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
         bool hasVertical = profile.Actuation.HasVerticalAuthority;
         bool isWindSailboat = !hasMotorThrusters && profile.Actuation.HasSailAuthority;
         bool isPlanarMedium = profile.Identity.PlatformKind is VehiclePlatformKind.SurfaceVessel or VehiclePlatformKind.GroundVehicle;
+        bool hasHorizVelObs = profile.Sensors.HasGps;
 
         // 1. FIXED ARM: Initial nominal profile parameters ONLY — ZERO updates, ZERO learning cost!
         var fixedModel = DynamicsModelParameters.FromNominalProfile(profile, $"{familyName}_Fixed");
@@ -694,13 +761,16 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
             taskName: passiveTask, tx: pTx, ty: pTy, tz: pTz,
             ticks: 60, seed: seed, windNorthMps: windNorthMps,
             hiddenMassScale, hiddenInertiaScale, hiddenLinearDragScale, hiddenAngularDragScale,
-            learnedTwinModel: null, hiddenSailEfficiencyScale, hiddenRudderEfficiencyScale);
+            learnedTwinModel: null, hiddenSailEfficiencyScale, hiddenRudderEfficiencyScale,
+            currentEastMps: currentEastMps, currentNorthMps: currentNorthMps);
 
         var passiveModel = identifier.IdentifyFromObservations(
             fixedModel, passiveMission.Observations, $"{familyName}_Passive",
             allowSurgeIdentification: hasMotorThrusters,
             allowHeaveIdentification: hasVertical,
-            isWindSailboat: isWindSailboat);
+            isWindSailboat: isWindSailboat,
+            hasHorizontalVelocityObservability: hasHorizVelObs,
+            isPlanarMedium: isPlanarMedium);
 
         // 3. ACTIVE ARM: Compute axis-specific Fisher uncertainty (surge + heave + yaw + sail) -> select highest info-gain
         //    experiment (AC-13) -> authorize via AC-09 -> execute REAL separate Runtime + HydRust process -> pay REAL LearningCostWh!
@@ -763,10 +833,11 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
                 taskName: chosen.TaskName, tx: chosen.TargetX, ty: chosen.TargetY, tz: chosen.TargetZ,
                 ticks: 60, seed: seed + 100, windNorthMps: windNorthMps,
                 hiddenMassScale, hiddenInertiaScale, hiddenLinearDragScale, hiddenAngularDragScale,
-                learnedTwinModel: null, hiddenSailEfficiencyScale, hiddenRudderEfficiencyScale);
+                learnedTwinModel: null, hiddenSailEfficiencyScale, hiddenRudderEfficiencyScale,
+                currentEastMps: currentEastMps, currentNorthMps: currentNorthMps);
 
             authority.CancelByOperatorOrTakeover(now.AddSeconds(chosen.DurationSeconds), "ACTIVE_EXPERIMENT_DONE");
-            activeLearningCostWh = activeExpRun.TotalEnergyWh; // 100% REAL measured experiment energy!
+            activeLearningCostWh = activeExpRun.TotalEnergyWh; // 100% REAL measured experiment energy (propulsion + servo + avionics)!
             activeCombinedObs.AddRange(activeExpRun.Observations);
         }
 
@@ -774,7 +845,9 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
             fixedModel, activeCombinedObs, $"{familyName}_Active",
             allowSurgeIdentification: hasMotorThrusters,
             allowHeaveIdentification: hasVertical,
-            isWindSailboat: isWindSailboat);
+            isWindSailboat: isWindSailboat,
+            hasHorizontalVelocityObservability: hasHorizVelObs,
+            isPlanarMedium: isPlanarMedium);
 
         // 4. REAL CLOSED-LOOP HELD-OUT EVALUATION OVER 9 INDEPENDENT MULTI-PROCESS RUNS:
         //    Each arm (Fixed, Passive, Active) loads its OWN TwinDynamicsOverride (with real SHA-256 hash,
@@ -801,7 +874,8 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
                     taskName: heldOutTask, tx: hTx, ty: hTy, tz: hTz,
                     ticks: 45, seed: seed + 500, windNorthMps: windNorthMps,
                     hiddenMassScale, hiddenInertiaScale, hiddenLinearDragScale, hiddenAngularDragScale,
-                    learnedTwinModel: twinOverride, hiddenSailEfficiencyScale, hiddenRudderEfficiencyScale);
+                    learnedTwinModel: twinOverride, hiddenSailEfficiencyScale, hiddenRudderEfficiencyScale,
+                    currentEastMps: currentEastMps, currentNorthMps: currentNorthMps);
             }
 
             bool shadowEqualsOff =
@@ -821,7 +895,10 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
             {
                 var run = armRuns[mode];
                 var metrics = identifier.EvaluateHeldOutPrediction(
-                    model, run.Observations, isSurfaceWaterMedium: isPlanarMedium, isWindSailboat: isWindSailboat);
+                    model, run.Observations,
+                    isSurfaceWaterMedium: isPlanarMedium,
+                    isWindSailboat: isWindSailboat,
+                    hasHorizontalPositionObservability: hasHorizVelObs);
 
                 bool modelBindingVerified =
                     string.Equals(run.ActiveTwinModelHash, twinOverride.ModelHashSha256, StringComparison.OrdinalIgnoreCase) &&
@@ -849,16 +926,21 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
                 bool passed = invariantsOk && adtContractOk && modelBindingVerified && withinThresholds;
 
                 nineCells.Add(new MatrixCellResult(
+                    Seed: seed,
                     Family: familyName,
                     LearningArm: armName,
                     AdtMode: mode,
                     PilotSeedsExecuted: 1,
                     TargetFullMatrixSeeds: 10,
+                    EnvCurrentEastMps: currentEastMps,
+                    EnvCurrentNorthMps: currentNorthMps,
+                    EnvWindNorthMps: windNorthMps ?? 0.0,
                     RuntimePid: run.RuntimePid,
                     HydRustPid: run.HydRustPid,
                     ActiveTwinModelHash: run.ActiveTwinModelHash,
                     ActiveTwinModelVersion: run.ActiveTwinModelVersion,
                     ActiveTwinModelVehicleId: run.ActiveTwinModelVehicleId,
+                    FallbackToNominalTriggered: model.FallbackToNominalTriggered,
                     Passed: passed,
                     InvariantsOk: invariantsOk,
                     AdtContractOk: adtContractOk,
@@ -874,11 +956,14 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
                     WrappedHeadingErrorDeg: metrics.WrappedHeadingRmseDeg,
                     PredictionAccuracy: metrics.PredictionAccuracyScore,
                     Uncertainty: model.PosteriorUncertaintyIndex,
-                    EnergyWh: metrics.MissionEnergyWh,
+                    EnergyWh: run.TotalEnergyWh,
+                    PropulsionEnergyWh: run.PropulsionEnergyWh,
+                    ServoEnergyWh: run.ServoEnergyWh,
+                    AvionicsEnergyWh: run.AvionicsEnergyWh,
                     LearningCostWh: learningCost,
                     P99DecisionLatencyMs: run.P99StepLatencyMs,
                     MissionPerf: run.MissionPerf,
-                    EvidenceSummary: $"exp={selectedExpId ?? "none"},rtPid={run.RuntimePid},hrPid={run.HydRustPid},hash={run.ActiveTwinModelHash[..8]},predWh={run.MissionPerf.MeanPredictedTrackEnergyWh:F4}"));
+                    EvidenceSummary: $"seed={seed},exp={selectedExpId ?? "none"},rtPid={run.RuntimePid},hrPid={run.HydRustPid},hash={run.ActiveTwinModelHash[..8]},predWh={run.MissionPerf.MeanPredictedTrackEnergyWh:F4},fallback={model.FallbackToNominalTriggered}"));
             }
         }
 
@@ -900,11 +985,11 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
         bool activeImprovedOrMatchedFixed = activeShadow.PositionRmseM <= fixedShadow.PositionRmseM + 0.02;
         bool famAccepted = allInv && allBound && closedLoopPredDiffers && activePassedAll3 && activeImprovedOrMatchedFixed;
         string verdictReason = famAccepted
-            ? $"FAMILY_ACCEPTED(passedCells={famPassed}/9,activePos={activeShadow.PositionRmseM:F4}m<=fixedPos={fixedShadow.PositionRmseM:F4}m)"
-            : $"FAMILY_REJECTED(passedCells={famPassed}/9,inv={allInv},bound={allBound},predDiff={closedLoopPredDiffers},activeOk={activePassedAll3},improved={activeImprovedOrMatchedFixed})";
+            ? $"FAMILY_ACCEPTED(seed={seed},passedCells={famPassed}/9,activePos={activeShadow.PositionRmseM:F4}m<=fixedPos={fixedShadow.PositionRmseM:F4}m)"
+            : $"FAMILY_REJECTED(seed={seed},passedCells={famPassed}/9,inv={allInv},bound={allBound},predDiff={closedLoopPredDiffers},activeOk={activePassedAll3},improved={activeImprovedOrMatchedFixed})";
 
         var verdict = new FamilyAcceptanceVerdict(
-            familyName, nineCells.Count, famPassed, famFailed, allInv, allBound, closedLoopPredDiffers, famAccepted, verdictReason);
+            seed, familyName, nineCells.Count, famPassed, famFailed, allInv, allBound, closedLoopPredDiffers, famAccepted, verdictReason);
 
         return new FamilyArmSuiteResult(familyName, fixedModel, passiveModel, activeModel, activeLearningCostWh, selectedExpId, nineCells, verdict);
     }
@@ -1101,56 +1186,292 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
 
         var allCells = new List<MatrixCellResult>(45 * seedCount);
         var familyVerdicts = new List<FamilyAcceptanceVerdict>(5 * seedCount);
+        var perSeedTrajectories = new Dictionary<(string Family, int Seed), (double EnvE, double EnvN, double WindN, double ActivePosRmse, double ActiveFinalDist, double ActiveEnergy)>();
 
         for (int seedIdx = 0; seedIdx < seedCount; seedIdx++)
         {
             int runSeed = 1337 + seedIdx * 101;
+            var envRng = new Random(runSeed * 7919 + 17);
+            // Seed 0 = canonical baseline disturbance (0,0); Seeds 1..N-1 = genuinely distinct per-seed environmental realizations
+            // IDENTICAL across Fixed/Passive/Active within each seed, STRICTLY DISTINCT across seeds!
+            double seedCurrentEast = seedIdx == 0 ? 0.0 : Math.Round((envRng.NextDouble() * 2.0 - 1.0) * 0.18, 4);
+            double seedCurrentNorth = seedIdx == 0 ? 0.0 : Math.Round((envRng.NextDouble() * 2.0 - 1.0) * 0.18, 4);
+            double seedWindDelta = seedIdx == 0 ? 0.0 : Math.Round((envRng.NextDouble() * 2.0 - 1.0) * 0.90, 3);
+
             foreach (var s in specs)
             {
                 var profile = allProfiles.Single(p => p.Identity.ProfileId == s.ProfileId);
+                double? effectiveWind = s.Wind.HasValue ? s.Wind.Value + seedWindDelta : null;
                 var famRes = await RunRealLearningArmsForFamilyAsync(
                     runtimeBin, runtimeDll, profilesRoot, hydRustExe, profile, s.Name,
-                    s.PTask, s.PTx, s.PTy, s.PTz, s.HTask, s.HTx, s.HTy, s.HTz, s.Wind, seed: runSeed,
+                    s.PTask, s.PTx, s.PTy, s.PTz, s.HTask, s.HTx, s.HTy, s.HTz, effectiveWind, seed: runSeed,
                     hiddenMassScale: 1.40, hiddenInertiaScale: 1.45, hiddenLinearDragScale: 1.60, hiddenAngularDragScale: 1.50,
                     hiddenSailEfficiencyScale: s.SailScale, hiddenRudderEfficiencyScale: s.RudScale,
-                    maxAllowedPosRmseM: 1.5, maxAllowedHeadingRmseDeg: 15.0);
+                    maxAllowedPosRmseM: 1.5, maxAllowedHeadingRmseDeg: 15.0,
+                    currentEastMps: seedCurrentEast, currentNorthMps: seedCurrentNorth);
 
                 allCells.AddRange(famRes.NineCells);
                 familyVerdicts.Add(famRes.FamilyVerdict);
 
+                var fCell = famRes.NineCells.Single(c => c.LearningArm == "Fixed" && c.AdtMode == "Shadow");
+                var pCell = famRes.NineCells.Single(c => c.LearningArm == "Passive" && c.AdtMode == "Shadow");
+                var aCell = famRes.NineCells.Single(c => c.LearningArm == "Active" && c.AdtMode == "Shadow");
+                perSeedTrajectories[(s.Name, runSeed)] = (
+                    seedCurrentEast, seedCurrentNorth, effectiveWind ?? 0.0,
+                    aCell.PositionRmseM, aCell.MissionPerf.FinalDistanceToTargetM, aCell.EnergyWh);
+
                 if (seedIdx == 0)
                 {
-                    var fCell = famRes.NineCells.Single(c => c.LearningArm == "Fixed" && c.AdtMode == "Shadow");
-                    var pCell = famRes.NineCells.Single(c => c.LearningArm == "Passive" && c.AdtMode == "Shadow");
-                    var aCell = famRes.NineCells.Single(c => c.LearningArm == "Active" && c.AdtMode == "Shadow");
                     _output.WriteLine(
                         $"[{s.Name}] verdict={famRes.FamilyVerdict.FamilyAccepted} ({famRes.FamilyVerdict.PassedCells}/9) exp={famRes.ActiveSelectedExperimentId ?? "none"} | " +
                         $"Fixed(pos={fCell.PositionRmseM:F4}m,yaw={fCell.WrappedHeadingErrorDeg:F2}deg,unc={fCell.Uncertainty:F3},predWh={fCell.MissionPerf.MeanPredictedTrackEnergyWh:F4}) | " +
-                        $"Passive(pos={pCell.PositionRmseM:F4}m,yaw={pCell.WrappedHeadingErrorDeg:F2}deg,unc={pCell.Uncertainty:F3},predWh={pCell.MissionPerf.MeanPredictedTrackEnergyWh:F4}) | " +
-                        $"Active(pos={aCell.PositionRmseM:F4}m,yaw={aCell.WrappedHeadingErrorDeg:F2}deg,unc={aCell.Uncertainty:F3},learnWh={aCell.LearningCostWh:F5},predWh={aCell.MissionPerf.MeanPredictedTrackEnergyWh:F4},dragZ={aCell.LearnedLinearDragZ:F2},sail={aCell.LearnedSailScale:F2})");
+                        $"Passive(pos={pCell.PositionRmseM:F4}m,yaw={pCell.WrappedHeadingErrorDeg:F2}deg,unc={pCell.Uncertainty:F3},fb={pCell.FallbackToNominalTriggered},predWh={pCell.MissionPerf.MeanPredictedTrackEnergyWh:F4}) | " +
+                        $"Active(pos={aCell.PositionRmseM:F4}m,yaw={aCell.WrappedHeadingErrorDeg:F2}deg,unc={aCell.Uncertainty:F3},learnWh={aCell.LearningCostWh:F5}[prop={aCell.PropulsionEnergyWh:F5},servo={aCell.ServoEnergyWh:F5},avio={aCell.AvionicsEnergyWh:F5}],predWh={aCell.MissionPerf.MeanPredictedTrackEnergyWh:F4},dragZ={aCell.LearnedLinearDragZ:F2},sail={aCell.LearnedSailScale:F2})");
                 }
             }
         }
+
+        // Verify cross-seed diversity when seedCount > 1: seeds MUST produce genuinely distinct sensor/environment realizations!
+        bool crossSeedDiversityVerified = true;
+        if (seedCount > 1)
+        {
+            foreach (var s in specs)
+            {
+                var distinctEnv = allCells
+                    .Where(c => c.Family == s.Name && c.LearningArm == "Active" && c.AdtMode == "Shadow")
+                    .Select(c => $"{c.EnvCurrentEastMps:F4},{c.EnvCurrentNorthMps:F4},{c.EnvWindNorthMps:F3}")
+                    .Distinct().Count();
+                var distinctRmse = allCells
+                    .Where(c => c.Family == s.Name && c.LearningArm == "Active" && c.AdtMode == "Shadow")
+                    .Select(c => Math.Round(c.PositionRmseM, 6))
+                    .Distinct().Count();
+                Assert.True(distinctEnv == seedCount,
+                    $"{s.Name}: expected {seedCount} distinct environmental realizations across seeds, got {distinctEnv}.");
+                Assert.True(distinctRmse >= Math.Max(2, seedCount - 1),
+                    $"{s.Name}: expected distinct measured sensor/trajectory RMSEs across seeds (not relabeled copies), got {distinctRmse}/{seedCount}.");
+            }
+        }
+
+        // Per-family rollup across all executed seeds (retain ALL failed cells honestly!)
+        var familyRollups = specs.Select(s =>
+        {
+            var famCells = allCells.Where(c => c.Family == s.Name).ToArray();
+            var famVerdicts = familyVerdicts.Where(v => v.FamilyName == s.Name).ToArray();
+            return new
+            {
+                Family = s.Name,
+                Seeds = seedCount,
+                TotalCells = famCells.Length,
+                PassedCells = famCells.Count(c => c.Passed),
+                FailedCells = famCells.Count(c => !c.Passed),
+                AcceptedSeeds = famVerdicts.Count(v => v.FamilyAccepted),
+                RejectedSeeds = famVerdicts.Count(v => !v.FamilyAccepted),
+                FixedMeanPosRmseM = famCells.Where(c => c.LearningArm == "Fixed" && c.AdtMode == "Shadow").Average(c => c.PositionRmseM),
+                PassiveMeanPosRmseM = famCells.Where(c => c.LearningArm == "Passive" && c.AdtMode == "Shadow").Average(c => c.PositionRmseM),
+                ActiveMeanPosRmseM = famCells.Where(c => c.LearningArm == "Active" && c.AdtMode == "Shadow").Average(c => c.PositionRmseM),
+                ActiveMeanLearningCostWh = famCells.Where(c => c.LearningArm == "Active" && c.AdtMode == "Shadow").Average(c => c.LearningCostWh),
+                ActiveMeanPropulsionWh = famCells.Where(c => c.LearningArm == "Active" && c.AdtMode == "Shadow").Average(c => c.PropulsionEnergyWh),
+                ActiveMeanServoWh = famCells.Where(c => c.LearningArm == "Active" && c.AdtMode == "Shadow").Average(c => c.ServoEnergyWh),
+                ActiveMeanAvionicsWh = famCells.Where(c => c.LearningArm == "Active" && c.AdtMode == "Shadow").Average(c => c.AvionicsEnergyWh),
+                PassiveFallbackCount = famCells.Count(c => c.LearningArm == "Passive" && c.AdtMode == "Shadow" && c.FallbackToNominalTriggered),
+                ActiveFallbackCount = famCells.Count(c => c.LearningArm == "Active" && c.AdtMode == "Shadow" && c.FallbackToNominalTriggered),
+                FamilyAcceptedAllSeeds = famVerdicts.All(v => v.FamilyAccepted)
+            };
+        }).ToArray();
 
         if (!string.IsNullOrWhiteSpace(campaignOutDir))
         {
             Directory.CreateDirectory(campaignOutDir);
             File.WriteAllText(
                 Path.Combine(campaignOutDir, "ac20_campaign_report.json"),
-                JsonSerializer.Serialize(new { seedCount, totalCells = allCells.Count, familyVerdicts, cells = allCells }, new JsonSerializerOptions { WriteIndented = true }),
+                JsonSerializer.Serialize(
+                    new
+                    {
+                        generatedUtc = DateTimeOffset.UtcNow,
+                        seedCount,
+                        totalCells = allCells.Count,
+                        passedCells = allCells.Count(c => c.Passed),
+                        failedCells = allCells.Count(c => !c.Passed),
+                        crossSeedDiversityVerified,
+                        familyRollups,
+                        familyVerdicts,
+                        cells = allCells
+                    },
+                    new JsonSerializerOptions { WriteIndented = true }),
                 Encoding.UTF8);
+
+            var csv = new StringBuilder();
+            csv.AppendLine("seed,family,learning_arm,adt_mode,env_current_east_mps,env_current_north_mps,env_wind_north_mps,runtime_pid,hydrust_pid,model_hash,fallback_to_nominal,passed,invariants_ok,adt_contract_ok,model_bound,within_thresholds,learned_mass_kg,learned_izz,learned_drag_x,learned_drag_z,learned_sail_scale,pos_rmse_m,vel_rmse_mps,yaw_rmse_deg,pred_accuracy,uncertainty,energy_wh,propulsion_wh,servo_wh,avionics_wh,learning_cost_wh,p99_ms,mission_completed,mission_progress_ratio,distance_traveled_m,final_dist_m,mean_xte_m,decision_change_ticks,hold_position_ticks");
+            foreach (var c in allCells)
+            {
+                csv.AppendLine(string.Create(CultureInfo.InvariantCulture,
+                    $"{c.Seed},{c.Family},{c.LearningArm},{c.AdtMode},{c.EnvCurrentEastMps:F4},{c.EnvCurrentNorthMps:F4},{c.EnvWindNorthMps:F3},{c.RuntimePid},{c.HydRustPid},{c.ActiveTwinModelHash[..12]},{c.FallbackToNominalTriggered},{c.Passed},{c.InvariantsOk},{c.AdtContractOk},{c.ModelBindingVerifiedInRuntime},{c.WithinPredefinedThresholds},{c.LearnedMassKg:F4},{c.LearnedYawInertiaKgM2:F4},{c.LearnedLinearDragX:F4},{c.LearnedLinearDragZ:F4},{c.LearnedSailScale:F4},{c.PositionRmseM:F6},{c.VelocityRmseMps:F6},{c.WrappedHeadingErrorDeg:F4},{c.PredictionAccuracy:F4},{c.Uncertainty:F4},{c.EnergyWh:F6},{c.PropulsionEnergyWh:F6},{c.ServoEnergyWh:F6},{c.AvionicsEnergyWh:F6},{c.LearningCostWh:F6},{c.P99DecisionLatencyMs:F4},{c.MissionPerf.Completed},{c.MissionPerf.MissionProgressRatio:F4},{c.MissionPerf.DistanceTraveledM:F4},{c.MissionPerf.FinalDistanceToTargetM:F4},{c.MissionPerf.MeanCrossTrackErrorM:F4},{c.MissionPerf.DecisionChangeTicks},{c.MissionPerf.HoldPositionTicks}"));
+            }
+            File.WriteAllText(Path.Combine(campaignOutDir, "ac20_campaign_cells.csv"), csv.ToString(), Encoding.UTF8);
         }
 
-        // Strict per-family acceptance discipline (Item 4): EVERY family evaluated independently; ZERO masking!
+        // Strict per-family acceptance discipline: EVERY family evaluated independently; ZERO masking!
         Assert.Equal(45 * seedCount, allCells.Count);
         Assert.Equal(5 * seedCount, familyVerdicts.Count);
         foreach (var v in familyVerdicts)
         {
-            Assert.True(v.FamilyAccepted, $"Family '{v.FamilyName}' FAILED strict per-family acceptance: {v.VerdictReason}");
+            Assert.True(v.FamilyAccepted, $"Family '{v.FamilyName}' (seed={v.Seed}) FAILED strict per-family acceptance: {v.VerdictReason}");
         }
+
+        // Verify Yelkin honestly reports non-zero servo+avionics learning cost with strictly 0 propulsion Wh!
+        var yelkinActive = allCells.First(c => c.Family == "Yelkin_Sailboat" && c.LearningArm == "Active" && c.AdtMode == "Shadow");
+        Assert.Equal(0.0, yelkinActive.PropulsionEnergyWh, 9);
+        Assert.True(yelkinActive.ServoEnergyWh > 0.0, "Yelkin sail/rudder servo energy must be measured and non-zero.");
+        Assert.True(yelkinActive.AvionicsEnergyWh > 0.0, "Yelkin avionics hotel energy must be measured and non-zero.");
+        Assert.True(yelkinActive.LearningCostWh > 0.0, "Yelkin active experiment learning cost must include measured servo + avionics consumption.");
+        Assert.Contains("battery_internal_resistance_loss", yelkinActive.MissionPerf.UnmeasuredEnergyComponents);
 
         int passedCount = allCells.Count(c => c.Passed);
         int failedCount = allCells.Count(c => !c.Passed);
-        _output.WriteLine($"HYD-AC-20 {allCells.Count}-cell ({seedCount} seed) REAL adaptive multi-process summary: total={allCells.Count}, passed={passedCount}, failed={failedCount}, acceptedFamilies={familyVerdicts.Count(v => v.FamilyAccepted)}/{familyVerdicts.Count}.");
+        _output.WriteLine($"HYD-AC-20 {allCells.Count}-cell ({seedCount} seed) REAL adaptive multi-process summary: total={allCells.Count}, passed={passedCount}, failed={failedCount}, acceptedFamilies={familyVerdicts.Count(v => v.FamilyAccepted)}/{familyVerdicts.Count}, crossSeedDiverse={crossSeedDiversityVerified}.");
+    }
+
+    [Fact]
+    public void HydAc15_DynamicsSystemIdentifier_DegradedOrCorruptedObservations_RevertsSafelyToTrustedNominal()
+    {
+        string repoRoot = FindRepoRoot();
+        string profilesRoot = Path.Combine(repoRoot, "src", "Hydronom.Runtime", "Vehicles", "Profiles");
+        var demirag = new VehicleProfileJsonLoader()
+            .LoadProfilesFromRoot(profilesRoot, failOnInvalid: true)
+            .Single(p => p.Identity.ProfileId == "hydronom_vtol_demirag_2026");
+
+        var nominal = DynamicsModelParameters.FromNominalProfile(demirag, "Demirag_Nominal");
+        var identifier = new DynamicsSystemIdentifier();
+
+        // Feed physically contradictory / sign-inverted observations (positive +25 N thrust while accelerating BACKWARD!)
+        // that would bias any unguarded regressor into a severely degraded model.
+        var corrupted = new List<SystemIdObservationSample>();
+        for (int i = 0; i < 40; i++)
+        {
+            double t = i * 0.05;
+            double vx = -0.10 - 1.2 * t;
+            double x = -0.10 * t - 0.6 * t * t;
+            double vz = -0.05 - 0.8 * t;
+            double z = -0.05 * t - 0.4 * t * t;
+            corrupted.Add(new SystemIdObservationSample(
+                t, 0.05, x, 0, z, vx, 0, vz, 0, 0,
+                AppliedForceBodyX: 25.0, AppliedForceBodyY: 0.0, AppliedForceBodyZ: 30.0,
+                AppliedTorqueBodyZ: 0.0, StepEnergyWh: 0.001));
+        }
+
+        var result = identifier.IdentifyFromObservations(
+            nominal, corrupted, "Demirag_CorruptedTest",
+            allowSurgeIdentification: true, allowHeaveIdentification: true,
+            isWindSailboat: false, hasHorizontalVelocityObservability: true, isPlanarMedium: false);
+
+        Assert.True(result.FallbackToNominalTriggered, "Corrupted/degraded identification must trigger safe fallback to trusted nominal.");
+        Assert.NotNull(result.FallbackReason);
+        Assert.Equal(nominal.MassKg, result.MassKg, 9);
+        Assert.Equal(nominal.LinearDragBody.X, result.LinearDragBody.X, 9);
+        Assert.Equal(nominal.Inertia.Z, result.Inertia.Z, 9);
+    }
+
+    [Fact]
+    public async Task HydAc20_Mavera_IndependentMissionAndEnergySuite_FixedVsPassiveVsActive_MeasuresProgressCompletionAndUnnecessaryHolds()
+    {
+        string repoRoot = FindRepoRoot();
+        string hydRustExe = ResolveHydRustHostBinary(repoRoot);
+        string runtimeBin = Path.Combine(repoRoot, "src", "Hydronom.Runtime", "bin", "Release", "net8.0");
+        string runtimeDll = Path.Combine(runtimeBin, "Hydronom.Runtime.dll");
+        string profilesRoot = Path.Combine(repoRoot, "src", "Hydronom.Runtime", "Vehicles", "Profiles");
+        var mavera = new VehicleProfileJsonLoader()
+            .LoadProfilesFromRoot(profilesRoot, failOnInvalid: true)
+            .Single(p => p.Identity.ProfileId == "hydronom_usv_mavera_2026");
+
+        var identifier = new DynamicsSystemIdentifier();
+        var fixedModel = DynamicsModelParameters.FromNominalProfile(mavera, "Mavera_Fixed");
+
+        // Train Passive (HeadingHold) and Active (HeadingHold + GoToPoint surge step) strictly on observations
+        var passiveTrain = await ExecuteRealHiddenPlantSilSessionAsync(
+            runtimeBin, runtimeDll, profilesRoot, hydRustExe, mavera,
+            adtMode: "Shadow", silEnergyWh: 200.0,
+            taskName: "HeadingHold", tx: 0.0, ty: 30.0, tz: 0.0,
+            ticks: 60, seed: 2026, windNorthMps: null,
+            hiddenMassScale: 1.40, hiddenInertiaScale: 1.45, hiddenLinearDragScale: 1.60, hiddenAngularDragScale: 1.50);
+        var passiveModel = identifier.IdentifyFromObservations(
+            fixedModel, passiveTrain.Observations, "Mavera_Passive",
+            allowSurgeIdentification: true, allowHeaveIdentification: false, isWindSailboat: false,
+            hasHorizontalVelocityObservability: true, isPlanarMedium: true);
+
+        var activeExp = await ExecuteRealHiddenPlantSilSessionAsync(
+            runtimeBin, runtimeDll, profilesRoot, hydRustExe, mavera,
+            adtMode: "Shadow", silEnergyWh: 200.0,
+            taskName: "GoToPoint", tx: 20.0, ty: 0.0, tz: 0.0,
+            ticks: 60, seed: 2126, windNorthMps: null,
+            hiddenMassScale: 1.40, hiddenInertiaScale: 1.45, hiddenLinearDragScale: 1.60, hiddenAngularDragScale: 1.50);
+        var activeObs = new List<SystemIdObservationSample>(passiveTrain.Observations);
+        activeObs.AddRange(activeExp.Observations);
+        var activeModel = identifier.IdentifyFromObservations(
+            fixedModel, activeObs, "Mavera_Active",
+            allowSurgeIdentification: true, allowHeaveIdentification: false, isWindSailboat: false,
+            hasHorizontalVelocityObservability: true, isPlanarMedium: true);
+        double activeLearnCostWh = activeExp.TotalEnergyWh;
+
+        // Three INDEPENDENT non-cherry-picked energy & unseen mission regimes:
+        // 1. Nominal abundant energy (25.0 Wh) on short reachable waypoint (3.5, 2.5): MUST complete with ZERO unnecessary Holds/Rejects!
+        // 2. Moderate energy (10.50 Wh) on medium waypoint (8.0, 6.0): MUST make substantial progress with ZERO unnecessary Holds!
+        // 3. Tight reserve energy (10.02 Wh) on long waypoint (15.0, 12.0): Conservation Hold triggers; immobile vehicle has 0 progress & Completed=false (NEVER falsely counted as success despite low XTE!).
+        var scenarios = new (string Name, double EnergyWh, double Tx, double Ty, int Ticks, bool ExpectNavigationNotHold)[]
+        {
+            ("Abundant_ShortWaypoint", 25.0, 3.5, 2.5, 190, true),
+            ("Moderate_MediumWaypoint", 10.50, 8.0, 6.0, 140, true),
+            ("TightReserve_LongWaypoint", 10.03, 15.0, 12.0, 45, false)
+        };
+
+        var arms = new (string Name, DynamicsModelParameters Model, double LearnWh)[]
+        {
+            ("Fixed", fixedModel, 0.0),
+            ("Passive", passiveModel, 0.0),
+            ("Active", activeModel, activeLearnCostWh)
+        };
+
+        foreach (var sc in scenarios)
+        {
+            foreach (var (armName, model, learnWh) in arms)
+            {
+                var twin = BuildTwinOverride(mavera, model, armName);
+                var run = await ExecuteRealHiddenPlantSilSessionAsync(
+                    runtimeBin, runtimeDll, profilesRoot, hydRustExe, mavera,
+                    adtMode: "PredictiveAdvisory", silEnergyWh: sc.EnergyWh,
+                    taskName: "GoToPoint", tx: sc.Tx, ty: sc.Ty, tz: 0.0,
+                    ticks: sc.Ticks, seed: 3001, windNorthMps: null,
+                    hiddenMassScale: 1.40, hiddenInertiaScale: 1.45, hiddenLinearDragScale: 1.60, hiddenAngularDragScale: 1.50,
+                    learnedTwinModel: twin);
+
+                var pred = identifier.EvaluateHeldOutPrediction(
+                    model, run.Observations, isSurfaceWaterMedium: true, isWindSailboat: false, hasHorizontalPositionObservability: true);
+                double netEnergyWh = run.TotalEnergyWh + learnWh;
+                int unnecessaryHolds = sc.ExpectNavigationNotHold ? run.MissionPerf.HoldPositionTicks : 0;
+                bool unnecessaryReject = sc.ExpectNavigationNotHold && run.MissionPerf.DecisionChangeTicks > 0;
+
+                _output.WriteLine(
+                    $"[INDEPENDENT_MISSION {sc.Name} | {armName}] completed={run.MissionPerf.Completed}, progress={run.MissionPerf.MissionProgressRatio:P1}, distTraveled={run.MissionPerf.DistanceTraveledM:F2}m, tTarget={run.MissionPerf.TimeToTargetSec?.ToString("F2", CultureInfo.InvariantCulture) ?? "N/A"}s, energy={run.TotalEnergyWh:F5}Wh, netEnergy={netEnergyWh:F5}Wh, xte={run.MissionPerf.MeanCrossTrackErrorM:F3}m, unnecHolds={unnecessaryHolds}, unnecReject={unnecessaryReject}, predPosRMSE={pred.PositionRmseM:F4}m");
+
+                if (sc.ExpectNavigationNotHold)
+                {
+                    Assert.Equal(0, unnecessaryHolds);
+                    Assert.False(unnecessaryReject, $"{sc.Name}/{armName}: must not unnecessarily reject mission when energy is sufficient.");
+                    Assert.True(run.MissionPerf.MissionProgressRatio > 0.35,
+                        $"{sc.Name}/{armName}: vehicle must make real forward progress toward waypoint (got {run.MissionPerf.MissionProgressRatio:P1}).");
+                    if (sc.Name == "Abundant_ShortWaypoint")
+                    {
+                        Assert.True(run.MissionPerf.Completed, $"{sc.Name}/{armName}: short waypoint with abundant energy must reach target.");
+                        Assert.NotNull(run.MissionPerf.TimeToTargetSec);
+                    }
+                }
+                else
+                {
+                    // Tight reserve conservation Hold: verify stationary/near-stationary vehicle is NEVER marked Completed=true even if XTE is ~0!
+                    Assert.True(run.MissionPerf.HoldPositionTicks > 0, $"{sc.Name}/{armName}: tight reserve must engage conservation HoldPosition.");
+                    Assert.False(run.MissionPerf.Completed, $"{sc.Name}/{armName}: stationary/held vehicle MUST NEVER be marked Completed=true even with low XTE.");
+                    Assert.True(run.MissionPerf.MissionProgressRatio < 0.25, $"{sc.Name}/{armName}: held vehicle progress must honestly reflect non-completion.");
+                }
+            }
+        }
     }
 }
