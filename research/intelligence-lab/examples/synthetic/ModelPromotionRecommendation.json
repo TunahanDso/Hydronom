@@ -1,0 +1,21 @@
+{
+  "BaseModelHashSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "CandidateModelHashSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "ValidationRunIds": [
+    "synthetic-1"
+  ],
+  "MetricDiff": {
+    "prediction_rmse": -0.1,
+    "completion_rate": 0,
+    "tracking_rmse": 0,
+    "mission_wh": 0,
+    "learning_wh": 0,
+    "instability": 0,
+    "failure_rate": 0,
+    "generalization_gap": 0,
+    "uncertainty": 0,
+    "latency_ms": 0
+  },
+  "Decision": "RECOMMEND_PROMOTION",
+  "offline_only": true
+}

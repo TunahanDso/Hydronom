@@ -1,0 +1,68 @@
+{
+  "baseline_errors": [
+    0,
+    0
+  ],
+  "window": 2,
+  "persistence": 2,
+  "margin": 0.2,
+  "onset_s": 4,
+  "samples": [
+    {
+      "time_s": 0,
+      "error": 1,
+      "conditions": {
+        "payload_kg": 0
+      }
+    },
+    {
+      "time_s": 1,
+      "error": 1,
+      "conditions": {
+        "payload_kg": 0
+      }
+    },
+    {
+      "time_s": 2,
+      "error": 0,
+      "conditions": {
+        "payload_kg": 0
+      }
+    },
+    {
+      "time_s": 3,
+      "error": 0,
+      "conditions": {
+        "payload_kg": 0
+      }
+    },
+    {
+      "time_s": 4,
+      "error": 1,
+      "conditions": {
+        "payload_kg": 1
+      }
+    },
+    {
+      "time_s": 5,
+      "error": 1,
+      "conditions": {
+        "payload_kg": 1
+      }
+    },
+    {
+      "time_s": 6,
+      "error": 1,
+      "conditions": {
+        "payload_kg": 1
+      }
+    },
+    {
+      "time_s": 7,
+      "error": 1,
+      "conditions": {
+        "payload_kg": 1
+      }
+    }
+  ]
+}

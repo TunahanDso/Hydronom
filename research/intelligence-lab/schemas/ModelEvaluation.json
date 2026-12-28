@@ -1,0 +1,174 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ModelEvaluation v1",
+  "type": "object",
+  "properties": {
+    "BaseModelHashSha256": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-fA-F0-9]{64}$"
+    },
+    "CandidateModelHashSha256": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-fA-F0-9]{64}$"
+    },
+    "ValidationRunIds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "current": {
+      "type": "object",
+      "properties": {
+        "prediction_rmse": {
+          "type": "number",
+          "minimum": 0
+        },
+        "completion_rate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "tracking_rmse": {
+          "type": "number",
+          "minimum": 0
+        },
+        "mission_wh": {
+          "type": "number",
+          "minimum": 0
+        },
+        "learning_wh": {
+          "type": "number",
+          "minimum": 0
+        },
+        "instability": {
+          "type": "number",
+          "minimum": 0
+        },
+        "failure_rate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "generalization_gap": {
+          "type": "number",
+          "minimum": 0
+        },
+        "uncertainty": {
+          "type": "number",
+          "minimum": 0
+        },
+        "latency_ms": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "prediction_rmse",
+        "completion_rate",
+        "tracking_rmse",
+        "mission_wh",
+        "learning_wh",
+        "instability",
+        "failure_rate",
+        "generalization_gap",
+        "uncertainty",
+        "latency_ms"
+      ]
+    },
+    "candidate": {
+      "type": "object",
+      "properties": {
+        "prediction_rmse": {
+          "type": "number",
+          "minimum": 0
+        },
+        "completion_rate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "tracking_rmse": {
+          "type": "number",
+          "minimum": 0
+        },
+        "mission_wh": {
+          "type": "number",
+          "minimum": 0
+        },
+        "learning_wh": {
+          "type": "number",
+          "minimum": 0
+        },
+        "instability": {
+          "type": "number",
+          "minimum": 0
+        },
+        "failure_rate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "generalization_gap": {
+          "type": "number",
+          "minimum": 0
+        },
+        "uncertainty": {
+          "type": "number",
+          "minimum": 0
+        },
+        "latency_ms": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "prediction_rmse",
+        "completion_rate",
+        "tracking_rmse",
+        "mission_wh",
+        "learning_wh",
+        "instability",
+        "failure_rate",
+        "generalization_gap",
+        "uncertainty",
+        "latency_ms"
+      ]
+    },
+    "compatible": {
+      "type": "boolean"
+    },
+    "critical_failure": {
+      "type": "boolean"
+    },
+    "independent_validation": {
+      "type": "boolean"
+    },
+    "deployed": {
+      "type": "boolean"
+    },
+    "margins": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number",
+        "minimum": 0
+      },
+      "minProperties": 1
+    }
+  },
+  "required": [
+    "BaseModelHashSha256",
+    "CandidateModelHashSha256",
+    "ValidationRunIds",
+    "current",
+    "candidate",
+    "compatible",
+    "critical_failure",
+    "independent_validation"
+  ]
+}

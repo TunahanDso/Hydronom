@@ -1,0 +1,29 @@
+{
+  "sessions": [
+    {
+      "TrainingSessionId": "S1",
+      "kind": "shared",
+      "LearningCostWh": 4
+    }
+  ],
+  "missions": [
+    {
+      "run_id": "r1",
+      "ModelHashSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "session_ids": [
+        "S1"
+      ],
+      "energy_wh": 3,
+      "baseline_wh": 5
+    },
+    {
+      "run_id": "r2",
+      "ModelHashSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "session_ids": [
+        "S1"
+      ],
+      "energy_wh": 3,
+      "baseline_wh": 5
+    }
+  ]
+}

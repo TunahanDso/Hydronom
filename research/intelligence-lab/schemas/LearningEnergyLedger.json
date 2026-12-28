@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LearningEnergyLedger v1",
+  "type": "object",
+  "properties": {
+    "sessions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "TrainingSessionId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "enum": [
+              "one_time",
+              "online",
+              "retraining",
+              "shared",
+              "pretrained",
+              "in_mission"
+            ]
+          },
+          "LearningCostWh": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "TrainingSessionId",
+          "kind",
+          "LearningCostWh"
+        ]
+      },
+      "minItems": 1
+    },
+    "missions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "ModelHashSha256": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[a-fA-F0-9]{64}$"
+          },
+          "session_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
+          },
+          "energy_wh": {
+            "type": "number",
+            "minimum": 0
+          },
+          "baseline_wh": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "run_id",
+          "ModelHashSha256",
+          "session_ids",
+          "energy_wh"
+        ]
+      },
+      "minItems": 1
+    }
+  },
+  "required": [
+    "sessions",
+    "missions"
+  ]
+}

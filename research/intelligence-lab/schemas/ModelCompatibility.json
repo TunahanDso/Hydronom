@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ModelCompatibility v1",
+  "type": "object",
+  "properties": {
+    "source": {
+      "type": "object",
+      "properties": {
+        "family": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mass_kg": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "inertia_kg_m2": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 9,
+          "maxItems": 9
+        },
+        "dimensions_m": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "actuator_layout": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sensor_configuration": {
+          "type": "string",
+          "minLength": 1
+        },
+        "propulsion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "medium": {
+          "type": "string",
+          "minLength": 1
+        },
+        "units": {
+          "type": "string",
+          "minLength": 1
+        },
+        "OperatingEnvelope": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "minProperties": 1
+        }
+      },
+      "required": [
+        "family",
+        "mass_kg",
+        "inertia_kg_m2",
+        "dimensions_m",
+        "actuator_layout",
+        "sensor_configuration",
+        "propulsion",
+        "medium",
+        "units",
+        "OperatingEnvelope"
+      ]
+    },
+    "target": {
+      "type": "object",
+      "properties": {
+        "family": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mass_kg": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "inertia_kg_m2": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 9,
+          "maxItems": 9
+        },
+        "dimensions_m": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "actuator_layout": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sensor_configuration": {
+          "type": "string",
+          "minLength": 1
+        },
+        "propulsion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "medium": {
+          "type": "string",
+          "minLength": 1
+        },
+        "units": {
+          "type": "string",
+          "minLength": 1
+        },
+        "conditions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          },
+          "minProperties": 1
+        }
+      },
+      "required": [
+        "family",
+        "mass_kg",
+        "inertia_kg_m2",
+        "dimensions_m",
+        "actuator_layout",
+        "sensor_configuration",
+        "propulsion",
+        "medium",
+        "units",
+        "conditions"
+      ]
+    }
+  },
+  "required": [
+    "source",
+    "target"
+  ]
+}
