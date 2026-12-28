@@ -1,0 +1,908 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using Hydronom.Contracts;
+using Hydronom.Studio.Client.Localization;
+using Hydronom.Studio.Client.Projects;
+using Hydronom.Studio.Client.Simulation;
+using Hydronom.Studio.Client.Vehicles;
+using Hydronom.Studio.Client.Visualization;
+
+namespace Hydronom.Studio.Client.ViewModels;
+
+public enum StudioDocument { Start, Simulation, Vehicle, Commissioning, Operations }
+
+/// <summary>What the viewport draws now. <see cref="TrailVersion"/> changes only when the trail does.</summary>
+public sealed record StudioSceneFrame(byte[] SceneUtf8, double DisplaySeconds, long TrailVersion, double[] Trail, SilObservationV1? Sample);
+
+/// <summary>
+/// Application state shared by all Studio views. Public members are used from one thread; simulation callbacks
+/// are marshalled through the supplied dispatcher.
+/// </summary>
+public sealed class StudioAppViewModel : ObservableObject, IAsyncDisposable
+{
+    private const int MaxLog = 500, MaxUndo = 100;
+    private readonly Action<Action> _post;
+    private readonly string _runtimeDll;
+    private readonly SimulationController _controller;
+    private readonly Stopwatch _frameClock = Stopwatch.StartNew();
+    private readonly CancellationTokenSource _closing = new();
+    private readonly LinkedList<StudioProject> _undo = new(), _redo = new();
+    private StudioProject? _project, _savedProject;
+    private string? _projectFile;
+    private VehicleProfileSummary? _vehicle;
+    private VehicleMountedDevice? _device;
+    private SimulationRun? _run;
+    private StudioDocument _document;
+    private WaypointRow? _selectedWaypoint;
+    private ObstacleRow? _selectedObstacle;
+    private RecordingRow? _selectedRecording;
+    private bool _editRoute, _viewingRecording, _loadingRows, _busyExport;
+    private double[] _trail = [];
+    private int _trailIndex = -1, _loggedIndex;
+    private long _trailVersion, _sceneSequence;
+    private string? _loggedMode, _loggedIntent;
+    private int _loggedWaypoint;
+    private IReadOnlyList<TelemetryChartModel> _charts = TelemetryChartModel.For(null);
+
+    public StudioAppViewModel(StudioPaths paths, string runtimeDll, Action<Action> post, Func<SilRouteV1, ISimulationSession>? openSession = null,
+        string? profilesRoot = null)
+    {
+        Paths = paths;
+        _post = post;
+        _runtimeDll = runtimeDll;
+        Preferences = StudioPreferences.Load(paths.PreferencesFile, out string? damaged);
+        if (Preferences.Language.Length > 0) Text.Use(Preferences.Language);
+        _controller = new SimulationController(openSession ?? (route => new SilRouteSession(runtimeDll, route)));
+        _controller.StateChanged += state => _post(() => OnSimulationState(state));
+        Text.PropertyChanged += OnLanguageChanged;
+
+        StartCommand = new(StartOrResume, () => CanStart || SimulationState == SimulationState.Paused);
+        PauseCommand = new(_controller.Pause, () => SimulationState == SimulationState.Running);
+        StepCommand = new(StepSimulation, () => CanStart || SimulationState is SimulationState.Running or SimulationState.Paused);
+        StopCommand = new(() => _ = _controller.StopAsync(), () => _controller.IsActive);
+        UndoCommand = new(() => Travel(_undo, _redo), () => !IsMissionLocked && _undo.Count > 0);
+        RedoCommand = new(() => Travel(_redo, _undo), () => !IsMissionLocked && _redo.Count > 0);
+        AddWaypointCommand = new(() => AddWaypoint(null), () => CanEditMission);
+        RemoveWaypointCommand = new(RemoveWaypoint, () => CanEditMission && SelectedWaypoint != null);
+        MoveWaypointUpCommand = new(() => MoveWaypoint(-1), () => CanEditMission && SelectedWaypoint is { Number: > 1 });
+        MoveWaypointDownCommand = new(() => MoveWaypoint(1), () => CanEditMission && SelectedWaypoint is { } w && w.Number < Waypoints.Count);
+        AddObstacleCommand = new(AddObstacle, () => CanEditMission && Obstacles.Count < SilRouteV1.MaxObstacles);
+        RemoveObstacleCommand = new(RemoveObstacle, () => CanEditMission && SelectedObstacle != null);
+        PlayCommand = new(TogglePlayback, () => _run is { Count: > 1 } && SimulationState != SimulationState.Running);
+        BackCommand = new(() => Nudge(-1), () => _run is { Count: > 1 });
+        ForwardCommand = new(() => Nudge(1), () => _run is { Count: > 1 });
+        LiveCommand = new(GoLive, () => _controller.IsActive && !Head.Following);
+        OpenRecordingCommand = new(() => Guard(OpenSelectedRecording), () => SelectedRecording?.CanOpen == true && !_controller.IsActive);
+        RefreshRecordingsCommand = new(RefreshRecordings);
+        ExportCsvCommand = new(() => Guard(ExportCsv), () => _run is { Count: > 0 } && !_controller.IsActive);
+        ExportVideoCommand = new(() => _ = ExportVideoAsync(), () => _run is { Count: > 1 } && !_controller.IsActive && !_busyExport);
+        ShowDesignCommand = new(ShowDesign, () => _run != null && !_controller.IsActive);
+        BackToVehicleCommand = new(() => SelectedDevice = null);
+        _commands =
+        [
+            StartCommand, PauseCommand, StepCommand, StopCommand, UndoCommand, RedoCommand, AddWaypointCommand, RemoveWaypointCommand, MoveWaypointUpCommand,
+            MoveWaypointDownCommand, AddObstacleCommand, RemoveObstacleCommand, PlayCommand, BackCommand, ForwardCommand, LiveCommand, OpenRecordingCommand,
+            ExportCsvCommand, ExportVideoCommand, ShowDesignCommand
+        ];
+
+        if (damaged != null) Log(LogLevel.Warning, "log.preferences", damaged);
+        LoadCatalog(profilesRoot ?? Path.Combine(Path.GetDirectoryName(runtimeDll)!, "Vehicles", "Profiles"));
+        RefreshRecordings();
+    }
+
+    // ---- Services and commands -------------------------------------------------------------------------------
+    public Localizer Text => Localizer.Instance;
+    public StudioPaths Paths { get; }
+    public StudioPreferences Preferences { get; set; }
+    public StudioShellViewModel Gateway { get; } = new();
+    public ViewportCamera Camera { get; } = new();
+    public PlaybackHead Head { get; } = new();
+    public RelayCommand StartCommand { get; }
+    public RelayCommand PauseCommand { get; }
+    public RelayCommand StepCommand { get; }
+    public RelayCommand StopCommand { get; }
+    public RelayCommand UndoCommand { get; }
+    public RelayCommand RedoCommand { get; }
+    public RelayCommand AddWaypointCommand { get; }
+    public RelayCommand RemoveWaypointCommand { get; }
+    public RelayCommand MoveWaypointUpCommand { get; }
+    public RelayCommand MoveWaypointDownCommand { get; }
+    public RelayCommand AddObstacleCommand { get; }
+    public RelayCommand RemoveObstacleCommand { get; }
+    public RelayCommand PlayCommand { get; }
+    public RelayCommand BackCommand { get; }
+    public RelayCommand ForwardCommand { get; }
+    public RelayCommand LiveCommand { get; }
+    public RelayCommand OpenRecordingCommand { get; }
+    public RelayCommand RefreshRecordingsCommand { get; }
+    public RelayCommand ExportCsvCommand { get; }
+    public RelayCommand ExportVideoCommand { get; }
+    public RelayCommand ShowDesignCommand { get; }
+    public RelayCommand BackToVehicleCommand { get; }
+    private readonly RelayCommand[] _commands;
+
+    // ---- Documents and layout --------------------------------------------------------------------------------
+    public int DocumentIndex { get => (int)_document; set { if (Enum.IsDefined((StudioDocument)value)) Document = (StudioDocument)value; } }
+    public StudioDocument Document { get => _document; set { if (Set(ref _document, value)) Raise(nameof(DocumentIndex)); } }
+
+    // ---- Project ---------------------------------------------------------------------------------------------
+    public ObservableCollection<VehicleCatalogEntry> Catalog { get; } = [];
+    public IEnumerable<VehicleProfileSummary> Vehicles => Catalog.Where(c => c.Profile != null).Select(c => c.Profile!);
+    public StudioProject? Project => _project;
+    public bool HasProject => _project != null;
+    public string? ProjectFile => _projectFile;
+    public bool IsDirty => _project != null && !ReferenceEquals(_project, _savedProject);
+    public string Title => _project is null ? Text["app.title"] : $"{_project.Name}{(IsDirty ? " *" : "")} — {Text["app.title"]}";
+    public ObservableCollection<StudioTreeNode> Tree { get; } = [];
+    public ObservableCollection<WaypointRow> Waypoints { get; } = [];
+    public ObservableCollection<ObstacleRow> Obstacles { get; } = [];
+
+    public VehicleProfileSummary? SelectedVehicle
+    {
+        get => _vehicle;
+        set
+        {
+            if (value is null || value.ProfileId == _vehicle?.ProfileId || _controller.IsActive) return;
+            if (_project is null) OpenProject(StudioProject.StarterFor(value.ProfileId, value.DisplayName), null);
+            else Change(p => p with { ProfileId = value.ProfileId });
+        }
+    }
+
+    public VehicleMountedDevice? SelectedDevice
+    {
+        get => _device;
+        set { if (Set(ref _device, value)) RebuildInspector(); }
+    }
+
+    public ObservableCollection<ValueGroup> Inspector { get; } = [];
+    public string InspectorTitle => _device?.Name ?? _vehicle?.DisplayName ?? "—";
+    public string InspectorSubtitle => _device is { } d ? $"{d.Kind} · {d.Id}" : _vehicle?.Description ?? "";
+    public bool IsDeviceSelected => _device != null;
+
+    public WaypointRow? SelectedWaypoint { get => _selectedWaypoint; set { if (Set(ref _selectedWaypoint, value)) RefreshCommands(); } }
+    public ObstacleRow? SelectedObstacle { get => _selectedObstacle; set { if (Set(ref _selectedObstacle, value)) RefreshCommands(); } }
+    public bool IsMissionLocked => _controller.IsActive;
+    public bool CanEditMission => HasProject && !IsMissionLocked;
+    public bool EditRoute { get => _editRoute && CanEditMission; set { if (Set(ref _editRoute, value && CanEditMission) && value) ShowDesign(); } }
+    public string MissionSummary => _project is null ? "" : Text.Format("mission.length", PlannedLength(_project));
+    public string MissionProblem => _project is null ? "" : _project.Problems() is { Count: > 0 } p ? Text[p[0]] : Text["problem.none"];
+    public bool HasMissionProblem => _project?.Problems().Count > 0;
+
+    public double GeofenceRadiusM { get => _project?.GeofenceRadiusM ?? 0; set => Change(p => p with { GeofenceRadiusM = value }); }
+    public double TimeLimitSeconds { get => _project?.TimeLimitSeconds ?? 0; set => Change(p => p with { TimeLimitSeconds = Math.Clamp(value, 1, 1800) }); }
+    public double CurrentEastMps { get => _project?.Environment.CurrentEastMps ?? 0; set => Change(p => p with { Environment = p.Environment with { CurrentEastMps = value } }); }
+    public double CurrentNorthMps { get => _project?.Environment.CurrentNorthMps ?? 0; set => Change(p => p with { Environment = p.Environment with { CurrentNorthMps = value } }); }
+    public double WindNorthMps { get => _project?.Environment.WindNorthMps ?? 0; set => Change(p => p with { Environment = p.Environment with { WindNorthMps = value } }); }
+    public double Seed { get => _project?.Seed ?? 0; set => Change(p => p with { Seed = (int)Math.Clamp(value, 0, int.MaxValue) }); }
+    public IReadOnlyList<string> TwinModes { get; } = ["Shadow", "PredictiveAdvisory", "Disabled"];
+    public string TwinMode { get => _project?.TwinMode ?? "Shadow"; set { if (value != null) Change(p => p with { TwinMode = value }); } }
+    public double WaveAmplitudeM { get => _project?.Atmosphere.WaveAmplitudeM ?? 0; set => Change(p => p with { Atmosphere = p.Atmosphere with { WaveAmplitudeM = Math.Clamp(value, 0, 1.5) } }, visual: true); }
+    public double VisibilityM { get => _project?.Atmosphere.VisibilityM ?? 0; set => Change(p => p with { Atmosphere = p.Atmosphere with { VisibilityM = Math.Clamp(value, 0, 2000) } }, visual: true); }
+    public double SunElevationDeg { get => _project?.Atmosphere.SunElevationDeg ?? 0; set => Change(p => p with { Atmosphere = p.Atmosphere with { SunElevationDeg = Math.Clamp(value, 2, 88) } }, visual: true); }
+    public double SunAzimuthDeg { get => _project?.Atmosphere.SunAzimuthDeg ?? 0; set => Change(p => p with { Atmosphere = p.Atmosphere with { SunAzimuthDeg = Math.Clamp(value, 0, 360) } }, visual: true); }
+
+    // ---- Simulation and playback -----------------------------------------------------------------------------
+    public SimulationState SimulationState => _controller.State;
+    public bool IsSimulationActive => _controller.IsActive;
+    public SimulationRun? Run => _run;
+    public bool ViewingRecording => _viewingRecording;
+    public IReadOnlyList<double> Speeds { get; } = [0.25, 0.5, 1, 2, 4, 8, SimulationController.MaximumSpeed];
+    public double Speed { get => _controller.Speed; set { _controller.Speed = value; Raise(); } }
+    public double MeasuredSpeed => _controller.MeasuredSpeed;
+    private bool CanStart => HasProject && !_controller.IsActive;
+    public string StateKey => _controller.IsActive ? $"state.{SimulationState}" : _viewingRecording ? "state.Replay"
+        : SimulationState == SimulationState.Failed ? "state.Failed" : _run is null ? _gatewayScene is null ? "state.Idle" : "state.Gateway" : "state.Finished";
+    public string StateText => Text[StateKey];
+    public bool IsRunning => SimulationState is SimulationState.Running or SimulationState.Starting;
+    public bool IsPaused => SimulationState == SimulationState.Paused;
+    public bool IsFailed => SimulationState == SimulationState.Failed && !_viewingRecording;
+    public string StartText => Text[SimulationState == SimulationState.Paused ? "sim.resume" : "sim.start"];
+    public double TimelineEnd => Math.Max(_run?.EndSeconds ?? 0, SimulationRun.TickSeconds);
+    public double TimelineSeconds
+    {
+        get => Head.Seconds;
+        set
+        {
+            if (_run is null || Math.Abs(value - Head.Seconds) < 1e-9) return;
+            Head.Seek(value, _run.EndSeconds);
+            AfterHeadChange();
+        }
+    }
+    public string TimelineText => $"{Show.N(Head.Seconds)} / {Show.N(_run?.EndSeconds ?? 0)} s";
+    public string PlayText => Text[Head.Playing ? "timeline.pause" : "timeline.play"];
+    public bool IsPlaying => Head.Playing;
+    public bool IsLive => _controller.IsActive && Head.Following;
+
+    public IReadOnlyList<TelemetryChartModel> Charts { get => _charts; private set => Set(ref _charts, value); }
+    public ObservableCollection<ValueRow> LiveValues { get; } = [.. new[] { "time", "mode", "intent", "phase", "waypoint", "distance", "speed", "position", "attitude", "yawRate", "force", "estimateError", "saturation", "compute" }.Select(k => new ValueRow("value." + k))];
+    public ObservableCollection<ValueRow> TwinValues { get; } = [.. new[] { "mode", "time", "age", "position", "yaw", "positionError", "yawError", "positionStd", "velocityStd", "fresh", "model" }.Select(k => new ValueRow("twin." + k))];
+    public ObservableCollection<ValueRow> ResultValues { get; } = [];
+    public bool HasTwin { get; private set; }
+    public bool HasResult => ResultValues.Count > 0;
+    public ObservableCollection<RecordingRow> Recordings { get; } = [];
+    public RecordingRow? SelectedRecording { get => _selectedRecording; set { if (Set(ref _selectedRecording, value)) RefreshCommands(); } }
+    public ObservableCollection<LogEntry> Console { get; } = [];
+    public string LastLog => Console.Count > 0 ? Console[^1].Text : "";
+    public bool LastLogIsError => Console.Count > 0 && Console[^1].IsError;
+
+    // ---- Project operations ----------------------------------------------------------------------------------
+    public void OpenSample() => OpenProject(StudioProject.MaveraSample, null);
+    public void OpenProjectFile(string file) => Guard(() => OpenProject(StudioProject.Load(file), Path.GetFullPath(file)));
+
+    public void OpenProject(StudioProject project, string? file)
+    {
+        if (_controller.IsActive) { Log(LogLevel.Warning, "log.stopFirst"); return; }
+        if (Vehicles.All(v => v.ProfileId != project.ProfileId))
+        {
+            Log(LogLevel.Error, "log.profileBroken", project.ProfileId);
+            return;
+        }
+        _undo.Clear();
+        _redo.Clear();
+        _projectFile = file;
+        _savedProject = file is null ? null : project;
+        ShowRun(null, false);
+        Apply(project);
+        SelectCamera(ViewportCameraKind.Orbit);
+        if (file != null) Remember(file);
+        Document = StudioDocument.Simulation;
+        Log(LogLevel.Info, "log.projectOpened", project.Name);
+    }
+
+    public void SaveProject(string file) => Guard(() =>
+    {
+        if (_project is null) return;
+        string name = Path.GetFileName(file);
+        if (name.EndsWith(StudioProject.FileExtension, StringComparison.OrdinalIgnoreCase)) name = name[..^StudioProject.FileExtension.Length];
+        if (_projectFile is null) _project = _project with { Name = name };
+        _project.Save(file);
+        _savedProject = _project;
+        _projectFile = Path.GetFullPath(file);
+        Remember(_projectFile);
+        BuildTree();
+        Raise(nameof(Title)); Raise(nameof(IsDirty)); Raise(nameof(ProjectFile));
+        Log(LogLevel.Info, "log.projectSaved", _projectFile);
+    });
+
+    public void AddWaypoint(PlanarPoint? at)
+    {
+        if (!CanEditMission || _project!.Waypoints.Count >= 256) return;
+        var last = _project.Waypoints.Count > 0 ? _project.Waypoints[^1] : new PlanarPoint(0, 0);
+        var point = at is null ? new PlanarPoint(last.X + 4, last.Y) : new PlanarPoint(Math.Round(at.X, 2), Math.Round(at.Y, 2));
+        Change(p => p with { Waypoints = [.. p.Waypoints, point] });
+        SelectedWaypoint = Waypoints[^1];
+    }
+
+    /// <summary>Selects a camera. The top view frames the start, the route and the obstacles.</summary>
+    public void SelectCamera(ViewportCameraKind kind)
+    {
+        var points = (_project?.Waypoints ?? []).Concat((_project?.Obstacles ?? []).Select(o => new PlanarPoint(o.X, o.Y))).Append(new PlanarPoint(0, 0)).ToArray();
+        double x = (points.Min(p => p.X) + points.Max(p => p.X)) / 2, y = (points.Min(p => p.Y) + points.Max(p => p.Y)) / 2;
+        double radius = points.Max(p => Math.Sqrt(Math.Pow(p.X - x, 2) + Math.Pow(p.Y - y, 2)));
+        Camera.Select(kind, _vehicle?.LengthM ?? 1, x, y, radius);
+    }
+
+    public void MoveWaypointTo(int number, PlanarPoint to) => Change(p => p with
+    {
+        Waypoints = p.Waypoints.Select((w, i) => i == number - 1 ? new PlanarPoint(Math.Round(to.X, 2), Math.Round(to.Y, 2)) : w).ToArray()
+    });
+
+    private void RemoveWaypoint()
+    {
+        int index = SelectedWaypoint!.Number - 1;
+        Change(p => p with { Waypoints = p.Waypoints.Where((_, i) => i != index).ToArray() });
+        SelectedWaypoint = Waypoints.Count > 0 ? Waypoints[Math.Min(index, Waypoints.Count - 1)] : null;
+    }
+
+    private void MoveWaypoint(int by)
+    {
+        int index = SelectedWaypoint!.Number - 1;
+        var points = _project!.Waypoints.ToArray();
+        (points[index], points[index + by]) = (points[index + by], points[index]);
+        Change(p => p with { Waypoints = points });
+        SelectedWaypoint = Waypoints[index + by];
+    }
+
+    private void AddObstacle()
+    {
+        int n = 1;
+        while (Obstacles.Any(o => o.Id == $"buoy-{n}")) n++;
+        Change(p => p with { Obstacles = [.. p.Obstacles, new SilObstacleV1($"buoy-{n}", 6, 4 + n, 0.4)] });
+        SelectedObstacle = Obstacles[^1];
+    }
+
+    private void RemoveObstacle()
+    {
+        string id = SelectedObstacle!.Id;
+        Change(p => p with { Obstacles = p.Obstacles.Where(o => o.Id != id).ToArray() });
+        SelectedObstacle = null;
+    }
+
+    private void Change(Func<StudioProject, StudioProject> edit, bool visual = false)
+    {
+        if (_project is null || _loadingRows || (IsMissionLocked && !visual)) return;
+        var next = edit(_project);
+        if (next == _project) return;
+        _undo.AddLast(_project);
+        if (_undo.Count > MaxUndo) _undo.RemoveFirst();
+        _redo.Clear();
+        if (!visual) ShowDesign();
+        Apply(next);
+    }
+
+    private void Travel(LinkedList<StudioProject> from, LinkedList<StudioProject> to)
+    {
+        if (_project is null || from.Last is null) return;
+        var next = from.Last.Value;
+        from.RemoveLast();
+        to.AddLast(_project);
+        ShowDesign();
+        Apply(next);
+    }
+
+    /// <summary>An edited mission no longer matches the displayed run, so the design is shown instead.</summary>
+    private void ShowDesign() { if (_run != null && !_controller.IsActive) ShowRun(null, false); }
+
+    private void Apply(StudioProject project)
+    {
+        bool vehicleChanged = _vehicle?.ProfileId != project.ProfileId;
+        _project = project;
+        _loadingRows = true;
+        try
+        {
+            while (Waypoints.Count > project.Waypoints.Count) Waypoints.RemoveAt(Waypoints.Count - 1);
+            for (int i = 0; i < project.Waypoints.Count; i++)
+            {
+                var p = project.Waypoints[i];
+                if (i < Waypoints.Count) Waypoints[i].Load(p.X, p.Y);
+                else Waypoints.Add(new WaypointRow(i + 1, p.X, p.Y, row => Change(q => q with
+                {
+                    Waypoints = q.Waypoints.Select((w, n) => n == row.Number - 1 ? new PlanarPoint(row.X, row.Y) : w).ToArray()
+                })));
+            }
+            if (Obstacles.Select(o => o.Id).SequenceEqual(project.Obstacles.Select(o => o.Id)))
+                foreach (var (row, value) in Obstacles.Zip(project.Obstacles)) row.Load(value);
+            else
+            {
+                Obstacles.Clear();
+                foreach (var o in project.Obstacles)
+                    Obstacles.Add(new ObstacleRow(o, row => Change(q => q with { Obstacles = q.Obstacles.Select(x => x.Id == row.Id ? row.Value : x).ToArray() })));
+            }
+        }
+        finally { _loadingRows = false; }
+        if (vehicleChanged)
+        {
+            _vehicle = Vehicles.First(v => v.ProfileId == project.ProfileId);
+            _device = null;
+            Charts = TelemetryChartModel.For(_vehicle);
+            Raise(nameof(SelectedVehicle)); Raise(nameof(SelectedDevice));
+            RebuildInspector();
+            SelectCamera(Camera.Kind);
+        }
+        BuildTree();
+        foreach (string name in new[]
+        {
+            nameof(Project), nameof(HasProject), nameof(Title), nameof(IsDirty), nameof(MissionSummary), nameof(MissionProblem), nameof(HasMissionProblem),
+            nameof(GeofenceRadiusM), nameof(TimeLimitSeconds), nameof(CurrentEastMps), nameof(CurrentNorthMps), nameof(WindNorthMps), nameof(Seed), nameof(TwinMode),
+            nameof(WaveAmplitudeM), nameof(VisibilityM), nameof(SunElevationDeg), nameof(SunAzimuthDeg), nameof(CanEditMission)
+        }) Raise(name);
+        RefreshCommands();
+    }
+
+    private void Remember(string file)
+    {
+        Preferences = Preferences.WithRecent(file);
+        Raise(nameof(RecentProjects));
+    }
+
+    public IReadOnlyList<string> RecentProjects => Preferences.RecentProjects.Where(File.Exists).ToArray();
+
+    // ---- Simulation operations -------------------------------------------------------------------------------
+    private void StartOrResume()
+    {
+        if (SimulationState == SimulationState.Paused) { Head.Follow(); _controller.Resume(); }
+        else Begin(paused: false);
+    }
+
+    private void StepSimulation()
+    {
+        if (!_controller.IsActive) { Begin(paused: true); return; }
+        Head.Follow();
+        _controller.Step();
+    }
+
+    private void Begin(bool paused) => Guard(() =>
+    {
+        if (_project is null || _vehicle is null) return;
+        if (_project.Problems() is { Count: > 0 } problems) { Log(LogLevel.Error, problems[0]); return; }
+        if (!File.Exists(_runtimeDll)) { Log(LogLevel.Error, "log.runtimeMissing", _runtimeDll); return; }
+        EditRoute = false;
+        _controller.Start(_project.ToRoute(), _vehicle.CollisionRadiusM, _project.TimeLimitSeconds, paused);
+        ShowRun(_controller.Run, false);
+        Log(LogLevel.Info, "log.simStarted", _project.ProfileId, _project.Seed);
+        Document = StudioDocument.Simulation;
+    });
+
+    private void OnSimulationState(SimulationState state)
+    {
+        if (state is SimulationState.Finished or SimulationState.Failed && _controller.Run is { } run && ReferenceEquals(run, _run))
+        {
+            Tick();
+            var level = state == SimulationState.Failed ? LogLevel.Error : run.Outcome == SimulationOutcome.MissionCompleted ? LogLevel.Info : LogLevel.Warning;
+            Log(level, "log.simEnded", Text["result." + run.Outcome] + (run.Error is null ? "" : $" — {run.Error}"));
+            BuildResult();
+            if (run.Count > 0)
+                Guard(() =>
+                {
+                    string saved = SimulationRunArchive.Save(run, Paths.Recordings);
+                    Log(LogLevel.Info, "log.recorded", saved);
+                    RefreshRecordings();
+                    SelectedRecording = Recordings.FirstOrDefault(r => r.Entry.Directory == saved) ?? SelectedRecording;
+                });
+        }
+        RaiseSimulation();
+    }
+
+    /// <summary>Ends the active simulation and returns after its recording has been written.</summary>
+    public async Task StopSimulationAsync()
+    {
+        if (!_controller.IsActive) return;
+        await _controller.StopAsync().ConfigureAwait(false);
+        var written = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _post(written.SetResult); // Runs after the state change that StopAsync has already posted.
+        await written.Task.ConfigureAwait(false);
+    }
+
+    private void ShowRun(SimulationRun? run, bool recording)
+    {
+        _run = run;
+        _viewingRecording = recording;
+        _trail = [];
+        _trailIndex = -1;
+        _trailVersion++;
+        _loggedIndex = 0;
+        _loggedMode = _loggedIntent = null;
+        _loggedWaypoint = 0;
+        Head.Reset(following: !recording);
+        BuildResult();
+        UpdateValues();
+        Raise(nameof(Run)); Raise(nameof(ViewingRecording));
+        RaiseSimulation();
+    }
+
+    private void TogglePlayback()
+    {
+        if (Head.Playing) Head.Hold();
+        else if (_run != null) Head.Play(_run.EndSeconds);
+        RaisePlayback();
+    }
+
+    private void Nudge(int by)
+    {
+        if (_run is not { Count: > 0 } run) return;
+        if (SimulationState == SimulationState.Running) _controller.Pause();
+        Head.Seek(run[Math.Clamp(run.IndexAt(Head.Seconds) + by, 0, run.Count - 1)].Seconds, run.EndSeconds);
+        AfterHeadChange();
+    }
+
+    private void GoLive() { Head.Follow(); AfterHeadChange(); }
+
+    private void AfterHeadChange()
+    {
+        UpdateValues();
+        RaisePlayback();
+    }
+
+    /// <summary>Scene at the current display time. Called once per drawn frame.</summary>
+    public StudioSceneFrame? NextFrame()
+    {
+        AdvanceHead();
+        if (_run is null && _gatewayScene is { } live) return new(live.ToCanonicalUtf8(), live.SimTimeSeconds, _trailVersion, _trail, null);
+        if (_project is null || _vehicle is null) return null;
+        if (_run is not { Count: > 0 } run)
+        {
+            var pose = new SilObservationV1(1, _vehicle.ProfileId, _vehicle.VehicleId, 0, 0, new(0, 0, 0), 0, 0, 0, "PREVIEW");
+            var preview = SimulationScene.Build(pose, _project.ToRoute(), _vehicle.Domain, ++_sceneSequence);
+            return new(preview.ToCanonicalUtf8(), 0, _trailVersion, _trail, null);
+        }
+        int index = run.IndexAt(Head.Seconds);
+        if (index != _trailIndex)
+        {
+            _trail = run.Trail(index, 3000);
+            _trailIndex = index;
+            _trailVersion++;
+        }
+        var sample = run.Sample(Head.Seconds)!;
+        return new(SimulationScene.Build(sample, run.Route, _vehicle.Domain, ++_sceneSequence).ToCanonicalUtf8(), Head.Seconds, _trailVersion, _trail, sample);
+    }
+
+    /// <summary>Shows a validated Gateway SIL scene while no local run or recording is open. Null ends the live view.</summary>
+    public void ShowGatewayScene(VizSceneDeltaV1? scene)
+    {
+        if (scene is null && _gatewayScene is null) return;
+        _gatewayScene = scene;
+        if (_run is null)
+        {
+            _trail = scene is null ? [] : Gateway.History.SelectMany(f => new[] { f.Vehicles[0].X, f.Vehicles[0].Y, f.Vehicles[0].Z }).ToArray();
+            _trailVersion++;
+        }
+        Raise(nameof(StateKey)); Raise(nameof(StateText));
+    }
+
+    /// <summary>Opens a renderer scene recording. It has no telemetry details, so those read-outs stay empty.</summary>
+    public void OpenSceneFile(string file) => Guard(() =>
+    {
+        if (_controller.IsActive) { Log(LogLevel.Warning, "log.stopFirst"); return; }
+        Gateway.LoadReplay(file);
+        var first = Gateway.Replay[0];
+        var node = first.Vehicles[0];
+        var vehicle = Vehicles.FirstOrDefault(v => v.ProfileId == node.ProfileId) ?? throw new InvalidDataException(Text.Format("log.profileBroken", node.ProfileId));
+        var route = new SilRouteV1(1, node.ProfileId, first.Overlay?.GeofenceRadiusM ?? 0, first.Route?.Select(p => new Vector3SiV1(p.X, p.Y, p.Z)).ToArray() ?? [],
+            Obstacles: first.Obstacles?.Select(o => new SilObstacleV1(o.ObstacleId, o.X, o.Y, o.RadiusM)).ToArray());
+        var run = new SimulationRun(route, vehicle.CollisionRadiusM, new FileInfo(file).LastWriteTimeUtc);
+        foreach (var f in Gateway.Replay)
+        {
+            var v = f.Vehicles[0];
+            run.Append(new SilObservationV1(1, v.ProfileId, v.VehicleId, f.Sequence, f.SimTimeSeconds, new(v.X, v.Y, v.Z), v.RollDeg, v.PitchDeg, v.YawDeg, "—"));
+        }
+        if (_project?.ProfileId != vehicle.ProfileId) OpenProject(StudioProject.StarterFor(vehicle.ProfileId, vehicle.DisplayName), null);
+        ShowRun(run, true);
+        Document = StudioDocument.Simulation;
+        Log(LogLevel.Info, "log.recordingOpened", run.Count);
+    });
+
+    private VizSceneDeltaV1? _gatewayScene;
+
+    private void AdvanceHead()
+    {
+        double elapsed = Math.Min(0.25, _frameClock.Elapsed.TotalSeconds);
+        _frameClock.Restart();
+        if (_run is null) return;
+        bool wasPlaying = Head.Playing;
+        double factor = Head.Playing && Speed <= 0 ? 8 : Speed;
+        Head.Advance(elapsed, _run.EndSeconds, factor, SimulationState == SimulationState.Running);
+        if (wasPlaying && !Head.Playing) RaisePlayback();
+    }
+
+    /// <summary>Refreshes read-outs. Called several times per second by the view, independently of drawing.</summary>
+    public void Tick()
+    {
+        AdvanceHead();
+        LogTransitions();
+        UpdateValues();
+        Raise(nameof(TimelineEnd)); Raise(nameof(TimelineSeconds)); Raise(nameof(TimelineText)); Raise(nameof(MeasuredSpeed)); Raise(nameof(IsLive));
+        Ticked?.Invoke();
+    }
+
+    public event Action? Ticked;
+
+    private void LogTransitions()
+    {
+        if (_run is not { } run || _viewingRecording) return;
+        for (int n = run.Count; _loggedIndex < n; _loggedIndex++)
+        {
+            var s = run[_loggedIndex];
+            if (s.ControlMode != _loggedMode) Log(LogLevel.Info, "log.mode", _loggedMode = s.ControlMode);
+            if (s.Detail is not { } d) continue;
+            string intent = d.IntentKind;
+            if (intent != _loggedIntent) { _loggedIntent = intent; Log(LogLevel.Info, "log.intent", d.IntentKind, d.IntentReason); }
+            int reached = d.Task.Completed ? run.Route.Points.Length : d.Task.WaypointIndex;
+            while (_loggedWaypoint < reached) Log(LogLevel.Info, "log.waypoint", ++_loggedWaypoint, s.Seconds);
+        }
+    }
+
+    private void UpdateValues()
+    {
+        void Put(ObservableCollection<ValueRow> rows, int i, string value, string unit = "") { rows[i].Value = value; rows[i].Unit = unit; }
+        var run = _run;
+        if (run is not { Count: > 0 })
+        {
+            foreach (var row in LiveValues.Concat(TwinValues)) { row.Value = "—"; row.Unit = ""; }
+            SetTwin(false);
+            return;
+        }
+        int index = run.IndexAt(Head.Seconds);
+        var s = run[index];
+        var d = s.Detail;
+        Put(LiveValues, 0, Show.N(s.Seconds), "s");
+        Put(LiveValues, 1, s.ControlMode);
+        Put(LiveValues, 2, d is null ? "—" : $"{d.IntentKind} · {d.IntentReason}");
+        Put(LiveValues, 3, d is null ? "—" : $"{d.Task.Phase} · {d.Task.Reason}");
+        Put(LiveValues, 4, d is null ? "—" : d.Task.Completed ? $"{run.Route.Points.Length} / {run.Route.Points.Length}" : d.Task.WaypointIndex >= 0 ? $"{d.Task.WaypointIndex + 1} / {run.Route.Points.Length}" : "—");
+        Put(LiveValues, 5, d is { Task.Completed: false } ? Show.N(d.Task.DistanceToWaypointM) : "—", "m");
+        Put(LiveValues, 6, d is null ? "—" : Show.N(SimulationRun.Speed(d)), "m/s");
+        Put(LiveValues, 7, Show.V(s.Position), "m");
+        Put(LiveValues, 8, Show.V(new(s.RollDeg, s.PitchDeg, s.YawDeg), "0.0"), "°");
+        Put(LiveValues, 9, d is null ? "—" : Show.N(d.AngularVelocityDegSec.Z, "0.0"), "°/s");
+        Put(LiveValues, 10, d is null ? "—" : Show.V(d.ForceBodyN, "0.0"), "N");
+        Put(LiveValues, 11, d?.Estimate is { } e ? Show.N(SimulationRun.Distance(e.Position, s.Position)) : "—", "m");
+        Put(LiveValues, 12, d is null ? "—" : Show.N(d.SaturationRatio * 100, "0"), "%");
+        Put(LiveValues, 13, d is null ? "—" : Show.N(d.StepComputeMs), "ms");
+
+        SetTwin(d?.Twin != null);
+        if (d?.Twin is not { } t) { foreach (var row in TwinValues) { row.Value = "—"; row.Unit = ""; } return; }
+        var plant = t.Seconds <= s.Seconds + 1e-6 && t.Seconds >= run[0].Seconds ? run.Sample(t.Seconds) : null;
+        Put(TwinValues, 0, t.Mode);
+        Put(TwinValues, 1, Show.N(t.Seconds), "s");
+        Put(TwinValues, 2, Show.N(s.Seconds - t.Seconds), "s");
+        Put(TwinValues, 3, Show.V(t.Position), "m");
+        Put(TwinValues, 4, Show.N(t.YawDeg, "0.0"), "°");
+        Put(TwinValues, 5, plant is null ? "—" : Show.N(SimulationRun.Distance(t.Position, plant.Position)), "m");
+        Put(TwinValues, 6, plant is null ? "—" : Show.N(Math.Abs(Math.IEEERemainder(t.YawDeg - plant.YawDeg, 360)), "0.0"), "°");
+        Put(TwinValues, 7, Show.N(t.PositionStdM, "0.000"), "m");
+        Put(TwinValues, 8, Show.N(t.VelocityStdMps, "0.000"), "m/s");
+        Put(TwinValues, 9, Text[t.IsFresh ? "yes" : "no"]);
+        Put(TwinValues, 10, t.ModelHash.Length > 16 ? t.ModelHash[..16] + "…" : t.ModelHash);
+    }
+
+    private void SetTwin(bool present) { if (HasTwin != present) { HasTwin = present; Raise(nameof(HasTwin)); } }
+
+    private void BuildResult()
+    {
+        ResultValues.Clear();
+        if (_run is { Count: > 0 } run && !(ReferenceEquals(run, _controller.Run) && _controller.IsActive))
+        {
+            var r = run.Summarize();
+            void Add(string key, string value, string unit = "") => ResultValues.Add(new ValueRow("result." + key, value, unit));
+            Add("outcome", Text["result." + r.Outcome]);
+            Add("completedAt", Show.N(r.CompletedAtSeconds), "s");
+            Add("duration", Show.N(r.SimulatedSeconds), "s");
+            Add("waypoints", $"{r.WaypointsReached} / {r.WaypointCount}");
+            Add("path", Show.N(r.PathLengthM), "m");
+            Add("maxSpeed", Show.N(r.MaxSpeedMps), "m/s");
+            Add("maxError", Show.N(r.MaxEstimateErrorM), "m");
+            Add("clearance", Show.N(r.MinObstacleClearanceM), "m");
+            Add("collision", r.MinObstacleClearanceM is null ? "—" : Text[r.CollisionEnvelopeEntered ? "yes" : "no"]);
+            Add("geofence", Text[r.LeftGeofence ? "yes" : "no"]);
+            Add("reason", $"{r.LastPhase} · {r.LastReason}");
+            if (r.Error != null) Add("error", r.Error);
+        }
+        Raise(nameof(HasResult));
+    }
+
+    // ---- Recordings ------------------------------------------------------------------------------------------
+    public void RefreshRecordings()
+    {
+        string? keep = SelectedRecording?.Entry.Directory;
+        Recordings.Clear();
+        foreach (var entry in SimulationRunArchive.List(Paths.Recordings).Take(200)) Recordings.Add(new RecordingRow(entry));
+        SelectedRecording = Recordings.FirstOrDefault(r => r.Entry.Directory == keep) ?? Recordings.FirstOrDefault();
+        BuildTree();
+    }
+
+    private void OpenSelectedRecording() { if (SelectedRecording is { CanOpen: true } row) OpenRecording(row.Entry.Directory); }
+
+    public void OpenRecording(string directory)
+    {
+        if (_controller.IsActive) { Log(LogLevel.Warning, "log.stopFirst"); return; }
+        var run = SimulationRunArchive.Load(directory);
+        var vehicle = Vehicles.FirstOrDefault(v => v.ProfileId == run.Route.ProfileId) ?? throw new InvalidDataException(Text.Format("log.profileBroken", run.Route.ProfileId));
+        if (_project is null || _project.ProfileId != vehicle.ProfileId)
+        {
+            _undo.Clear();
+            _redo.Clear();
+            _projectFile = null;
+            _savedProject = null;
+            Apply(FromRoute(run.Route, vehicle.DisplayName));
+        }
+        ShowRun(run, true);
+        Document = StudioDocument.Simulation;
+        Log(LogLevel.Info, "log.recordingOpened", run.Count);
+    }
+
+    private static StudioProject FromRoute(SilRouteV1 r, string name) => new()
+    {
+        Name = name, ProfileId = r.ProfileId, GeofenceRadiusM = r.RadiusM, Waypoints = r.Points.Select(p => new PlanarPoint(p.X, p.Y)).ToArray(),
+        Obstacles = r.Obstacles ?? [], Environment = r.Environment ?? new(0, 0), Seed = r.Seed ?? 1337, TwinMode = r.TwinMode ?? "Shadow"
+    };
+
+    private string RunFile(string folder, string extension) =>
+        Path.Combine(folder, $"{_run!.StartedUtc:yyyyMMdd-HHmmss-fff}_{_run.Route.ProfileId}{extension}");
+
+    private void ExportCsv()
+    {
+        var run = _run!;
+        var text = new StringBuilder("time_s,x_m,y_m,z_m,roll_deg,pitch_deg,yaw_deg,vx_mps,vy_mps,vz_mps,est_x_m,est_y_m,est_z_m,mode,intent,waypoint_index,completed");
+        var thrusters = run[0].Detail?.Thrusters.Select(t => t.Id).ToArray() ?? [];
+        foreach (string id in thrusters) text.Append(',').Append(id).Append("_n");
+        text.Append('\n');
+        static string F(double? v) => v?.ToString("R", CultureInfo.InvariantCulture) ?? "";
+        for (int i = 0; i < run.Count; i++)
+        {
+            var s = run[i];
+            var d = s.Detail;
+            text.AppendJoin(',', F(s.Seconds), F(s.Position.X), F(s.Position.Y), F(s.Position.Z), F(s.RollDeg), F(s.PitchDeg), F(s.YawDeg),
+                F(d?.VelocityWorldMps.X), F(d?.VelocityWorldMps.Y), F(d?.VelocityWorldMps.Z), F(d?.Estimate?.Position.X), F(d?.Estimate?.Position.Y),
+                F(d?.Estimate?.Position.Z), s.ControlMode, d?.IntentKind, d?.Task.WaypointIndex, d?.Task.Completed);
+            foreach (string id in thrusters) text.Append(',').Append(F(d?.Thrusters.FirstOrDefault(t => t.Id == id)?.ThrustN));
+            text.Append('\n');
+        }
+        string file = RunFile(Path.Combine(Paths.Documents, "Exports"), ".csv");
+        AtomicFile.WriteAllText(file, text.ToString());
+        Log(LogLevel.Info, "log.exported", file);
+    }
+
+    private async Task ExportVideoAsync()
+    {
+        if (_run is not { } run || _vehicle is not { } vehicle) return;
+        string output = RunFile(Paths.Videos, ""), scratch = Path.Combine(Path.GetTempPath(), $"hydronom-video-{Guid.NewGuid():N}");
+        double waves = WaveAmplitudeM;
+        _busyExport = true;
+        RefreshCommands();
+        Log(LogLevel.Info, "log.exporting");
+        try
+        {
+            string video = await Task.Run(async () =>
+            {
+                Directory.CreateDirectory(scratch);
+                Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+                string scene = Path.Combine(scratch, "scene.ndjson"), model = Path.Combine(scratch, "vehicle-model.json");
+                SimulationRunArchive.ExportScene(run, vehicle.Domain, scene, waves);
+                await File.WriteAllBytesAsync(model, vehicle.RenderModelUtf8, _closing.Token);
+                return await VideoExporter.ExportAsync(VideoExporter.WorkerPath(AppContext.BaseDirectory), scene, output, model, _closing.Token);
+            });
+            _post(() => Log(LogLevel.Info, "log.exported", video));
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) { _post(() => LogText(LogLevel.Error, e.Message)); }
+        finally
+        {
+            try { if (Directory.Exists(scratch)) Directory.Delete(scratch, true); }
+            catch (IOException e) { _post(() => LogText(LogLevel.Warning, e.Message)); }
+            _post(() => { _busyExport = false; RefreshCommands(); });
+        }
+    }
+
+    // ---- Tree and inspector ----------------------------------------------------------------------------------
+    public void SelectNode(StudioTreeNode? node)
+    {
+        switch (node?.Payload)
+        {
+            case VehicleProfileSummary: SelectedDevice = null; InspectorIndex = 0; break;
+            case VehicleMountedDevice device: SelectedDevice = device; InspectorIndex = 0; break;
+            case WaypointRow w: SelectedWaypoint = w; InspectorIndex = 1; break;
+            case ObstacleRow o: SelectedObstacle = o; InspectorIndex = 1; break;
+            case RecordingRow r: SelectedRecording = r; BottomIndex = 4; break;
+        }
+        if (node?.Kind == StudioNodeKind.Environment) InspectorIndex = 2;
+    }
+
+    private int _inspectorIndex, _bottomIndex;
+    public int InspectorIndex { get => _inspectorIndex; set => Set(ref _inspectorIndex, value); }
+    public int BottomIndex { get => _bottomIndex; set => Set(ref _bottomIndex, value); }
+
+    private void BuildTree()
+    {
+        if (_project is null || _vehicle is null) return;
+        string shape = string.Join('|', Text.Language, _project.Name, _vehicle.ProfileId, Waypoints.Count, string.Join(',', Obstacles.Select(o => o.Id)),
+            string.Join(',', Recordings.Take(10).Select(r => r.Title)));
+        if (shape == _treeShape) return;
+        _treeShape = shape;
+        var collapsed = Tree.SelectMany(Flatten).Where(n => !n.IsExpanded).Select(n => n.Title).ToHashSet();
+        StudioTreeNode Folder(StudioNodeKind kind, string key, IEnumerable<StudioTreeNode> children, object? payload = null, string detail = "")
+        {
+            var node = new StudioTreeNode(kind, Text[key], payload) { Detail = detail };
+            foreach (var c in children) node.Children.Add(c);
+            node.IsExpanded = !collapsed.Contains(node.Title);
+            return node;
+        }
+        StudioTreeNode Device(VehicleMountedDevice d) => new(StudioNodeKind.Device, d.Name, d);
+        var root = new StudioTreeNode(StudioNodeKind.Project, _project.Name);
+        root.Children.Add(Folder(StudioNodeKind.Vehicle, "tree.vehicle",
+        [
+            Folder(StudioNodeKind.Folder, "tree.actuators", _vehicle.Actuators.Select(Device), detail: $"{_vehicle.Actuators.Count}"),
+            Folder(StudioNodeKind.Folder, "tree.sensors", _vehicle.Sensors.Select(Device), detail: $"{_vehicle.Sensors.Count}")
+        ], _vehicle, _vehicle.DisplayName));
+        root.Children.Add(Folder(StudioNodeKind.Folder, "tree.mission",
+        [
+            Folder(StudioNodeKind.Folder, "tree.waypoints", Waypoints.Select(w => new StudioTreeNode(StudioNodeKind.Waypoint, $"WP {w.Number}", w)), detail: $"{Waypoints.Count}"),
+            Folder(StudioNodeKind.Folder, "tree.obstacles", Obstacles.Select(o => new StudioTreeNode(StudioNodeKind.Obstacle, o.Id, o)), detail: $"{Obstacles.Count}"),
+            new StudioTreeNode(StudioNodeKind.Environment, Text["tree.environment"])
+        ]));
+        root.Children.Add(Folder(StudioNodeKind.Folder, "tree.recordings",
+            Recordings.Take(10).Select(r => new StudioTreeNode(StudioNodeKind.Recording, r.ShortTitle, r)), detail: $"{Recordings.Count}"));
+        Tree.Clear();
+        Tree.Add(root);
+    }
+
+    private string _treeShape = "";
+    private static IEnumerable<StudioTreeNode> Flatten(StudioTreeNode n) => n.Children.SelectMany(Flatten).Prepend(n);
+
+    private void RebuildInspector()
+    {
+        Inspector.Clear();
+        static ValueRow Row(VehicleProperty p) => new(p.LabelKey, p.Value, p.Unit);
+        if (_device is { } d) Inspector.Add(new ValueGroup("group.device", d.Properties.Select(Row).ToArray()));
+        else if (_vehicle is { } v)
+            foreach (var g in v.Groups.Where(g => g.Properties.Count > 0)) Inspector.Add(new ValueGroup(g.TitleKey, g.Properties.Select(Row).ToArray()));
+        Raise(nameof(InspectorTitle)); Raise(nameof(InspectorSubtitle)); Raise(nameof(IsDeviceSelected));
+    }
+
+    // ---- Shared ----------------------------------------------------------------------------------------------
+    private void LoadCatalog(string root)
+    {
+        Guard(() =>
+        {
+            foreach (var entry in VehicleProfileCatalog.Scan(root))
+            {
+                Catalog.Add(entry);
+                if (entry.Error != null) Log(LogLevel.Error, "log.profileBroken", $"{Path.GetFileName(entry.Directory)}: {entry.Error}");
+            }
+        });
+        Raise(nameof(Vehicles));
+    }
+
+    private static double PlannedLength(StudioProject p)
+    {
+        double total = 0;
+        var from = new PlanarPoint(0, 0);
+        foreach (var w in p.Waypoints)
+        {
+            total += Math.Sqrt(Math.Pow(w.X - from.X, 2) + Math.Pow(w.Y - from.Y, 2));
+            from = w;
+        }
+        return total;
+    }
+
+    public void Log(LogLevel level, string key, params object?[] args) => LogText(level, args.Length == 0 ? Text[key] : Text.Format(key, args));
+
+    public void LogText(LogLevel level, string text)
+    {
+        if (Console.Count >= MaxLog) Console.RemoveAt(0);
+        Console.Add(new LogEntry(DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture), level, text));
+        Raise(nameof(LastLog)); Raise(nameof(LastLogIsError));
+    }
+
+    /// <summary>Runs an operator action. Expected failures are shown in the console instead of ending the application.</summary>
+    public void Guard(Action action)
+    {
+        try { action(); }
+        catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException
+            or System.Text.Json.JsonException or ArgumentException or NotSupportedException)
+        {
+            LogText(LogLevel.Error, e.Message);
+        }
+    }
+
+    private void OnLanguageChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != "Item") return;
+        Preferences = Preferences with { Language = Text.Language };
+        foreach (var row in LiveValues.Concat(TwinValues)) row.Relabel();
+        BuildResult();
+        RebuildInspector();
+        UpdateValues();
+        RefreshRecordings();
+        Charts = [.. Charts];
+        foreach (string name in new[] { nameof(Title), nameof(MissionSummary), nameof(MissionProblem) }) Raise(name);
+        RaiseSimulation();
+    }
+
+    private void RaiseSimulation()
+    {
+        foreach (string name in new[]
+        {
+            nameof(SimulationState), nameof(IsSimulationActive), nameof(StateText), nameof(StateKey), nameof(IsRunning), nameof(IsPaused), nameof(IsFailed),
+            nameof(StartText), nameof(IsMissionLocked), nameof(CanEditMission), nameof(EditRoute), nameof(TimelineEnd)
+        }) Raise(name);
+        RaisePlayback();
+    }
+
+    private void RaisePlayback()
+    {
+        foreach (string name in new[] { nameof(TimelineSeconds), nameof(TimelineText), nameof(PlayText), nameof(IsPlaying), nameof(IsLive) }) Raise(name);
+        RefreshCommands();
+    }
+
+    private void RefreshCommands() { foreach (var c in _commands) c.Refresh(); }
+
+    public async ValueTask DisposeAsync()
+    {
+        Text.PropertyChanged -= OnLanguageChanged;
+        _closing.Cancel();
+        await _controller.DisposeAsync().ConfigureAwait(false);
+        _closing.Dispose();
+    }
+}

@@ -4,7 +4,7 @@ using Hydronom.Contracts;
 
 namespace Hydronom.Studio.Client;
 
-public sealed class SilRouteSession : IAsyncDisposable
+public sealed class SilRouteSession : Simulation.ISimulationSession
 {
     private readonly Process _runtime;
     private readonly SilRouteV1 _route;

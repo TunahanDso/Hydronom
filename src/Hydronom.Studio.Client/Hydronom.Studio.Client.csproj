@@ -6,5 +6,6 @@
     
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
+  <ItemGroup><EmbeddedResource Include="Localization/strings.*.json" WithCulture="false" LogicalName="Hydronom.Studio.Client.Localization.%(Filename)%(Extension)" /></ItemGroup>
   <ItemGroup><ProjectReference Include="../Hydronom.Contracts/Hydronom.Contracts.csproj" /></ItemGroup>
 </Project>
