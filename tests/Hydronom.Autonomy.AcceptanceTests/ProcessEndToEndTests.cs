@@ -323,4 +323,35 @@ public sealed class ProcessEndToEndTests
         }
         finally { if (output == null) File.Delete(file); }
     }
+
+    /// <summary>The sample project that Studio opens first must finish its mission in the real Runtime and replay identically.</summary>
+    [Fact]
+    public async Task StudioMaveraSample_CompletesInTheRealRuntime_AndReplaysFromItsRecording()
+    {
+        var runtime = Path.Combine(FindRepoRoot(), "src", "Hydronom.Runtime", "bin", "Release", "net8.0", "Hydronom.Runtime.dll");
+        string home = Path.Combine(Path.GetTempPath(), $"hydronom-studio-{Guid.NewGuid():N}");
+        try
+        {
+            var gate = new object();
+            await using var app = new Hydronom.Studio.Client.ViewModels.StudioAppViewModel(
+                new Hydronom.Studio.Client.Projects.StudioPaths(home, Path.Combine(home, "preferences.json")), runtime, action => { lock (gate) action(); });
+            app.OpenSample();
+            app.Speed = Hydronom.Studio.Client.Simulation.SimulationController.MaximumSpeed;
+            app.StartCommand.Execute();
+            for (int i = 0; i < 900 && app.Recordings.Count == 0; i++) await Task.Delay(100);
+
+            var result = app.Run!.Summarize();
+            Assert.True(result.Outcome == Hydronom.Studio.Client.Simulation.SimulationOutcome.MissionCompleted, $"{result}");
+            Assert.Equal(4, result.WaypointsReached);
+            Assert.False(result.CollisionEnvelopeEntered);
+            Assert.False(result.LeftGeofence);
+            Assert.Contains(Enumerable.Range(0, app.Run.Count), i => app.Run[i].Detail?.Twin != null);
+            var last = app.Run.Last!;
+            app.OpenRecordingCommand.Execute();
+            Assert.True(app.ViewingRecording);
+            Assert.Equal((last.Seconds, last.Position, last.YawDeg), (app.Run!.Last!.Seconds, app.Run.Last.Position, app.Run.Last.YawDeg));
+            Assert.Equal(result, app.Run.Summarize());
+        }
+        finally { if (Directory.Exists(home)) Directory.Delete(home, true); }
+    }
 }

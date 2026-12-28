@@ -1,0 +1,47 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Hydronom.Studio.Client.ViewModels" xmlns:c="using:Hydronom.Studio.Controls" xmlns:v="using:Hydronom.Studio.Views"
+             xmlns:veh="using:Hydronom.Studio.Client.Vehicles"
+             x:Class="Hydronom.Studio.Views.StartView" x:DataType="vm:StudioAppViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="40,32" Spacing="22" MaxWidth="860" HorizontalAlignment="Left">
+      <StackPanel Spacing="4">
+        <TextBlock Text="{c:Tr start.heading}" FontSize="26" FontWeight="SemiBold"/>
+        <TextBlock Classes="muted" Text="{c:Tr start.subheading}"/>
+      </StackPanel>
+      <StackPanel Spacing="8">
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <Button Classes="primary" Padding="16,8" Click="OpenSample" Content="{c:Tr start.sample}"/>
+          <Button Padding="16,8" Click="OpenFile" Content="{c:Tr start.open}"/>
+        </StackPanel>
+        <TextBlock Classes="muted" Text="{c:Tr start.sampleDetail}" TextWrapping="Wrap"/>
+      </StackPanel>
+      <StackPanel Spacing="6">
+        <TextBlock Classes="section" Text="{c:Tr start.recent}"/>
+        <TextBlock Classes="muted" Text="{c:Tr start.noRecent}" IsVisible="{Binding !RecentProjects.Count}"/>
+        <ItemsControl ItemsSource="{Binding RecentProjects}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="x:String">
+              <Button Classes="tool" Click="OpenRecent" ToolTip.Tip="{Binding}"><TextBlock Text="{Binding ., Converter={x:Static v:FileNameText.Instance}}"/></Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+      <StackPanel Spacing="8">
+        <TextBlock Classes="section" Text="{c:Tr start.vehicles}"/>
+        <ItemsControl ItemsSource="{Binding Vehicles}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="veh:VehicleProfileSummary">
+              <Button Click="OpenVehicle" Width="260" Margin="0,0,10,10" Padding="12,9" HorizontalContentAlignment="Left">
+                <StackPanel Spacing="3">
+                  <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock Classes="muted" Text="{Binding PlatformKind}"/>
+                </StackPanel>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

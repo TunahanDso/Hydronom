@@ -1,95 +1,221 @@
+using System.Diagnostics;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
-using Hydronom.Studio.Client;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using Hydronom.Studio.Client.Localization;
+using Hydronom.Studio.Client.Projects;
 using Hydronom.Studio.Client.ViewModels;
 
 namespace Hydronom.Studio;
 
 public sealed partial class MainWindow : Window
 {
-    private readonly HttpClient _http = new(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
-    private readonly GatewayStatusClient _gateway;
-    private CancellationTokenSource? _monitor;
-    private bool _closed;
+    private readonly StudioAppViewModel _studio;
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
+    private readonly Stopwatch _cpuClock = Stopwatch.StartNew();
+    private TimeSpan _cpuTime = Process.GetCurrentProcess().TotalProcessorTime;
+    private bool _fullScreen, _readyToClose, _closing;
+    private WindowState _stateBefore;
 
-    public StudioShellViewModel ViewModel { get; }
+    public MainWindow() : this(CreateStudio()) { }
 
-    public MainWindow() : this(new StudioShellViewModel())
+    public MainWindow(StudioAppViewModel studio)
     {
+        _studio = studio;
+        DataContext = studio;
+        InitializeComponent();
+        ApplyLayout();
+        Simulation.Scene.AvailabilityChanged += (available, detail) =>
+            studio.Log(available ? LogLevel.Info : LogLevel.Error, available ? "log.gpu" : "log.renderFailed", detail);
+        _timer.Tick += (_, _) => { studio.Tick(); UpdateStatus(); };
+        _timer.Start();
+        AddHandler(KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
     }
 
-    public MainWindow(StudioShellViewModel viewModel)
+    private static StudioAppViewModel CreateStudio() =>
+        new(StudioPaths.Resolve(), StudioPaths.LocateRuntime(AppContext.BaseDirectory), action => Dispatcher.UIThread.Post(action));
+
+    // ---- Status bar ------------------------------------------------------------------------------------------
+    private void UpdateStatus()
     {
-        ViewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
-        DataContext = ViewModel;
-        InitializeComponent();
-        _gateway = new GatewayStatusClient(_http);
-        Closed += (_, _) =>
+        var text = _studio.Text;
+        FactorText.Text = _studio.IsRunning ? text.Format("status.factor", _studio.MeasuredSpeed) : "";
+        FpsText.Text = _studio.Document == StudioDocument.Simulation && Simulation.Scene.RenderSize.Width > 0
+            ? text.Format("status.fps", Simulation.Scene.FramesPerSecond, Simulation.Scene.RenderMilliseconds) : "";
+        var size = Simulation.Scene.RenderSize;
+        Simulation.ShowPerformance(_fullScreen ? $"{size.Width}×{size.Height} · {FpsText.Text}" : null);
+        ConnectionText.Text = _studio.Gateway.IsMonitoring ? _studio.Gateway.ConnectionStatus : text["status.notConnected"];
+        if (_cpuClock.Elapsed.TotalSeconds < 1) return;
+        using var process = Process.GetCurrentProcess();
+        double load = (process.TotalProcessorTime - _cpuTime).TotalSeconds / _cpuClock.Elapsed.TotalSeconds / Environment.ProcessorCount * 100;
+        _cpuTime = process.TotalProcessorTime;
+        _cpuClock.Restart();
+        CpuText.Text = text.Format("status.cpu", load) + " · " + text.Format("status.memory", process.WorkingSet64 / 1048576.0);
+    }
+
+    // ---- Layout ----------------------------------------------------------------------------------------------
+    private void ApplyLayout()
+    {
+        var p = _studio.Preferences;
+        bool left = p.ShowLeft && !_fullScreen, right = p.ShowRight && !_fullScreen, bottom = p.ShowBottom && !_fullScreen;
+        LeftPanel.IsVisible = LeftSplitter.IsVisible = left;
+        RightPanel.IsVisible = RightSplitter.IsVisible = right;
+        BottomPanel.IsVisible = BottomSplitter.IsVisible = bottom;
+        Body.ColumnDefinitions[0].Width = new GridLength(left ? p.LeftWidth : 0);
+        Body.ColumnDefinitions[1].Width = new GridLength(left ? 4 : 0);
+        Body.ColumnDefinitions[3].Width = new GridLength(right ? 4 : 0);
+        Body.ColumnDefinitions[4].Width = new GridLength(right ? p.RightWidth : 0);
+        Centre.RowDefinitions[1].Height = new GridLength(bottom ? 4 : 0);
+        Centre.RowDefinitions[2].Height = new GridLength(bottom ? p.BottomHeight : 0);
+        foreach (var tab in Documents.Items.OfType<TabItem>()) tab.IsVisible = !_fullScreen;
+        Simulation.FillWithPicture(_fullScreen);
+        MainMenu.IsVisible = ToolBar.IsVisible = StatusBar.IsVisible = !_fullScreen;
+        LeftItem.IsChecked = p.ShowLeft;
+        RightItem.IsChecked = p.ShowRight;
+        BottomItem.IsChecked = p.ShowBottom;
+    }
+
+    private void RememberSizes()
+    {
+        if (_fullScreen) return;
+        var p = _studio.Preferences;
+        _studio.Preferences = p with
         {
-            _closed = true;
-            _local?.Cancel();
-            _playback?.Cancel();
-            _monitor?.Cancel();
-            _vizRenderer.Dispose();
-            _bitmap?.Dispose();
-            _http.Dispose();
+            LeftWidth = p.ShowLeft ? Body.ColumnDefinitions[0].ActualWidth : p.LeftWidth,
+            RightWidth = p.ShowRight ? Body.ColumnDefinitions[4].ActualWidth : p.RightWidth,
+            BottomHeight = p.ShowBottom ? Centre.RowDefinitions[2].ActualHeight : p.BottomHeight
         };
     }
 
-    private async void ConnectClicked(object? sender, RoutedEventArgs e)
+    private void TogglePanels(object? sender, RoutedEventArgs e)
     {
-        if (_monitor is not null) return;
-        string address = ViewModel.GatewayAddress ?? string.Empty;
-        try { GatewayStatusClient.BuildStatusUri(address); }
-        catch (ArgumentException ex)
-        {
-            ViewModel.ApplyGatewayError(ex.Message);
-            return;
-        }
-
-        var monitor = new CancellationTokenSource();
-        _monitor = monitor;
-        ConnectButton.IsEnabled = false;
-        StopButton.IsEnabled = true;
-        GatewayAddress.IsEnabled = false;
-        ViewModel.SetMonitoringState(true, "Connecting…");
-
-        try
-        {
-            while (!monitor.IsCancellationRequested)
-            {
-                try
-                {
-                    var status = await _gateway.ReadAsync(address, monitor.Token);
-                    if (monitor.IsCancellationRequested) break;
-                    ViewModel.ApplyGatewayStatus(status);
-                    if (!_replay) await PollScene(address, monitor.Token);
-                }
-                catch (OperationCanceledException) when (monitor.IsCancellationRequested) { break; }
-                catch (Exception ex)
-                {
-                    if (_closed || monitor.IsCancellationRequested) break;
-                    if (!_replay) ClearScene(ex.Message);
-                    ViewModel.ApplyGatewayError(ex.Message, isTimeout: ex is OperationCanceledException);
-                }
-                await Task.Delay(TimeSpan.FromSeconds(1), monitor.Token);
-            }
-        }
-        catch (OperationCanceledException) when (monitor.IsCancellationRequested) { }
-        finally
-        {
-            _monitor = null;
-            monitor.Dispose();
-            if (!_closed)
-            {
-                if (!_replay) ClearScene("Stopped");
-                ViewModel.SetMonitoringState(false, "Not monitoring");
-                ConnectButton.IsEnabled = true;
-                StopButton.IsEnabled = false;
-                GatewayAddress.IsEnabled = true;
-            }
-        }
+        RememberSizes();
+        _studio.Preferences = _studio.Preferences with { ShowLeft = LeftItem.IsChecked, ShowRight = RightItem.IsChecked, ShowBottom = BottomItem.IsChecked };
+        ApplyLayout();
     }
 
-    private void StopClicked(object? sender, RoutedEventArgs e) => _monitor?.Cancel();
+    private void ResetLayout(object? sender, RoutedEventArgs e)
+    {
+        _studio.Preferences = _studio.Preferences.WithDefaultLayout() with { Layers = _studio.Preferences.Layers };
+        ApplyLayout();
+    }
+
+    private void ToggleFullScreen(object? sender, RoutedEventArgs? e)
+    {
+        RememberSizes();
+        _fullScreen = !_fullScreen;
+        if (_fullScreen) { _stateBefore = WindowState; _studio.Document = StudioDocument.Simulation; WindowState = WindowState.FullScreen; }
+        else WindowState = _stateBefore;
+        ApplyLayout();
+    }
+
+    // ---- Menu ------------------------------------------------------------------------------------------------
+    private void OpenSample(object? sender, RoutedEventArgs e) => _studio.OpenSample();
+    private void ShowStart(object? sender, RoutedEventArgs e) => _studio.Document = StudioDocument.Start;
+    private void Exit(object? sender, RoutedEventArgs e) => Close();
+    private void ShowHelp(object? sender, RoutedEventArgs e) { _studio.Log(LogLevel.Info, "help.text"); _studio.BottomIndex = 5; }
+    private void ChooseLanguage(object? sender, RoutedEventArgs e) => Localizer.Instance.Use((sender as MenuItem)?.Tag as string);
+
+    private static readonly FilePickerFileType ProjectType = new("Hydronom Studio") { Patterns = ["*" + StudioProject.FileExtension] };
+
+    public async void OpenProject(object? sender, RoutedEventArgs? e)
+    {
+        if (await PickFile(ProjectType) is { } file) _studio.OpenProjectFile(file);
+    }
+
+    private async void OpenSceneFile(object? sender, RoutedEventArgs e)
+    {
+        if (await PickFile(new FilePickerFileType("NDJSON") { Patterns = ["*.ndjson"] }) is { } file) _studio.OpenSceneFile(file);
+    }
+
+    private async void OpenWorkspace(object? sender, RoutedEventArgs e)
+    {
+        if (await PickFile(new FilePickerFileType("Hydronom workspace") { Patterns = ["*.json"] }) is { } file)
+            _studio.Guard(() => _studio.LogText(LogLevel.Info, _studio.Gateway.OpenWorkspace(file, true).Message));
+    }
+
+    private async Task<string?> PickFile(FilePickerFileType type)
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { FileTypeFilter = [type], AllowMultiple = false });
+        return files.Count > 0 ? files[0].TryGetLocalPath() : null;
+    }
+
+    private void SaveProject(object? sender, RoutedEventArgs? e)
+    {
+        if (_studio.ProjectFile is { } file) _studio.SaveProject(file);
+        else SaveProjectAs(sender, e);
+    }
+
+    private async void SaveProjectAs(object? sender, RoutedEventArgs? e)
+    {
+        if (_studio.Project is not { } project) return;
+        IStorageFolder? folder = null;
+        _studio.Guard(() => Directory.CreateDirectory(_studio.Paths.Projects));
+        if (Directory.Exists(_studio.Paths.Projects)) folder = await StorageProvider.TryGetFolderFromPathAsync(_studio.Paths.Projects);
+        var target = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            SuggestedStartLocation = folder, SuggestedFileName = project.Name + StudioProject.FileExtension, FileTypeChoices = [ProjectType]
+        });
+        if (target?.TryGetLocalPath() is { } file) _studio.SaveProject(file);
+    }
+
+    private void SaveScreenshot(object? sender, RoutedEventArgs e) => _studio.Guard(() =>
+    {
+        string file = Path.Combine(_studio.Paths.Documents, "Images", $"{DateTime.Now:yyyyMMdd-HHmmss-fff}.png");
+        Simulation.Scene.SaveImage(file);
+        _studio.Log(LogLevel.Info, "log.exported", file);
+    });
+
+    private async void OpenRecordingsFolder(object? sender, RoutedEventArgs e)
+    {
+        _studio.Guard(() => Directory.CreateDirectory(_studio.Paths.Recordings));
+        if (await StorageProvider.TryGetFolderFromPathAsync(_studio.Paths.Recordings) is { } folder) await Launcher.LaunchFileAsync(folder);
+    }
+
+    // ---- Keyboard --------------------------------------------------------------------------------------------
+    private void OnShortcut(object? sender, KeyEventArgs e)
+    {
+        bool typing = FocusManager?.GetFocusedElement() is TextBox;
+        Action? action = (e.KeyModifiers, e.Key) switch
+        {
+            (KeyModifiers.None, Key.F5) => () => _studio.StartCommand.Execute(),
+            (KeyModifiers.Shift, Key.F5) => () => _studio.StopCommand.Execute(),
+            (KeyModifiers.None, Key.F6) => () => _studio.PauseCommand.Execute(),
+            (KeyModifiers.None, Key.F10) => () => _studio.StepCommand.Execute(),
+            (KeyModifiers.None, Key.F11) => () => ToggleFullScreen(null, null),
+            (KeyModifiers.None, Key.Escape) when _fullScreen => () => ToggleFullScreen(null, null),
+            (KeyModifiers.Control, Key.O) => () => OpenProject(null, null),
+            (KeyModifiers.Control, Key.S) => () => SaveProject(null, null),
+            (KeyModifiers.Control, Key.Z) when !typing => () => _studio.UndoCommand.Execute(),
+            (KeyModifiers.Control, Key.Y) when !typing => () => _studio.RedoCommand.Execute(),
+            (KeyModifiers.None, Key.Space) when Simulation.Scene.IsFocused => () => _studio.PlayCommand.Execute(),
+            (KeyModifiers.None, Key.F) when Simulation.Scene.IsFocused => () => Simulation.FocusVehicle(null, null),
+            (KeyModifiers.None, >= Key.D1 and <= Key.D5) when Simulation.Scene.IsFocused => () => Simulation.SelectCamera(e.Key - Key.D1),
+            _ => null
+        };
+        if (action is null) return;
+        e.Handled = true;
+        action();
+    }
+
+    // ---- Shutdown --------------------------------------------------------------------------------------------
+    protected override async void OnClosing(WindowClosingEventArgs e)
+    {
+        base.OnClosing(e);
+        if (_readyToClose || e.Cancel) return;
+        e.Cancel = true;
+        if (_closing) return;
+        _closing = true;
+        RememberSizes();
+        await _studio.StopSimulationAsync().ConfigureAwait(true);
+        _studio.Guard(() => _studio.Preferences.Save(_studio.Paths.PreferencesFile));
+        _timer.Stop();
+        Operations.Dispose();
+        Simulation.Scene.Dispose();
+        await _studio.DisposeAsync();
+        _readyToClose = true;
+        Close();
+    }
 }

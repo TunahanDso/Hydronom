@@ -1,0 +1,109 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Hydronom.Studio.Client.ViewModels" xmlns:c="using:Hydronom.Studio.Controls"
+             x:Class="Hydronom.Studio.Views.InspectorView" x:DataType="vm:StudioAppViewModel">
+  <TabControl SelectedIndex="{Binding InspectorIndex}">
+    <TabItem Header="{c:Tr inspector.vehicle}">
+      <ScrollViewer>
+        <StackPanel Margin="12,8" Spacing="6">
+          <TextBlock Text="{Binding InspectorTitle}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+          <TextBlock Classes="muted" Text="{Binding InspectorSubtitle}" TextWrapping="Wrap"/>
+          <Button Content="{c:Tr inspector.backToVehicle}" Command="{Binding BackToVehicleCommand}" IsVisible="{Binding IsDeviceSelected}"/>
+          <ItemsControl ItemsSource="{Binding Inspector}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ValueGroup">
+                <StackPanel Margin="0,4,0,6">
+                  <TextBlock Classes="section" Text="{Binding Title}"/>
+                  <ItemsControl ItemsSource="{Binding Rows}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:ValueRow">
+                        <Grid ColumnDefinitions="2*,3*" ColumnSpacing="8" Margin="0,2">
+                          <TextBlock Classes="muted" Text="{Binding Label}" TextWrapping="Wrap"/>
+                          <TextBlock Grid.Column="1" Classes="value"><Run Text="{Binding Value}"/><Run Text=" "/><Run Text="{Binding Unit}" Foreground="{StaticResource HsTextMuted}"/></TextBlock>
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
+    <TabItem Header="{c:Tr inspector.mission}">
+      <ScrollViewer>
+        <StackPanel Margin="12,8" Spacing="7">
+          <TextBlock Text="{Binding MissionProblem}" TextWrapping="Wrap" Foreground="{StaticResource HsGood}" Classes.problem="{Binding HasMissionProblem}">
+            <TextBlock.Styles><Style Selector="TextBlock.problem"><Setter Property="Foreground" Value="{StaticResource HsWarning}"/></Style></TextBlock.Styles>
+          </TextBlock>
+          <TextBlock Classes="muted" Text="{Binding MissionSummary}"/>
+          <TextBlock Classes="muted" Text="{c:Tr mission.locked}" IsVisible="{Binding IsMissionLocked}" TextWrapping="Wrap"/>
+          <StackPanel Spacing="7" IsEnabled="{Binding CanEditMission}">
+            <TextBlock Classes="section" Text="{c:Tr tree.waypoints}"/>
+            <Grid ColumnDefinitions="28,*,*" ColumnSpacing="6" Margin="6,0"><TextBlock Grid.Column="1" Classes="muted" Text="{c:Tr mission.x}"/><TextBlock Grid.Column="2" Classes="muted" Text="{c:Tr mission.y}"/></Grid>
+            <ListBox ItemsSource="{Binding Waypoints}" SelectedItem="{Binding SelectedWaypoint}" Background="Transparent" MaxHeight="260">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:WaypointRow">
+                  <Grid ColumnDefinitions="28,*,*" ColumnSpacing="6">
+                    <TextBlock Text="{Binding Number}" VerticalAlignment="Center"/>
+                    <NumericUpDown Grid.Column="1" Value="{Binding X}" FormatString="0.##" Increment="0.5"/>
+                    <NumericUpDown Grid.Column="2" Value="{Binding Y}" FormatString="0.##" Increment="0.5"/>
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <WrapPanel>
+              <Button Margin="0,0,6,6" Command="{Binding AddWaypointCommand}" Content="{c:Tr mission.add}"/>
+              <Button Margin="0,0,6,6" Command="{Binding RemoveWaypointCommand}" Content="{c:Tr mission.remove}"/>
+              <Button Margin="0,0,6,6" Command="{Binding MoveWaypointUpCommand}" Content="{c:Tr mission.up}"/>
+              <Button Margin="0,0,6,6" Command="{Binding MoveWaypointDownCommand}" Content="{c:Tr mission.down}"/>
+            </WrapPanel>
+            <TextBlock Classes="muted" Text="{c:Tr mission.hint}" TextWrapping="Wrap"/>
+            <TextBlock Classes="section" Text="{c:Tr tree.obstacles}"/>
+            <Grid ColumnDefinitions="58,*,*,*" ColumnSpacing="6" Margin="6,0"><TextBlock Grid.Column="1" Classes="muted" Text="X (m)"/><TextBlock Grid.Column="2" Classes="muted" Text="Y (m)"/><TextBlock Grid.Column="3" Classes="muted" Text="R (m)"/></Grid>
+            <ListBox ItemsSource="{Binding Obstacles}" SelectedItem="{Binding SelectedObstacle}" Background="Transparent" MaxHeight="200">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:ObstacleRow">
+                  <Grid ColumnDefinitions="58,*,*,*" ColumnSpacing="6">
+                    <TextBlock Text="{Binding Id}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    <NumericUpDown Grid.Column="1" Value="{Binding X}" FormatString="0.##" Increment="0.5"/>
+                    <NumericUpDown Grid.Column="2" Value="{Binding Y}" FormatString="0.##" Increment="0.5"/>
+                    <NumericUpDown Grid.Column="3" Value="{Binding RadiusM}" FormatString="0.##" Increment="0.1" Minimum="0.05" Maximum="50"/>
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <StackPanel Orientation="Horizontal" Spacing="6"><Button Command="{Binding AddObstacleCommand}" Content="{c:Tr mission.addObstacle}"/><Button Command="{Binding RemoveObstacleCommand}" Content="{c:Tr mission.remove}"/></StackPanel>
+            <Grid ColumnDefinitions="*,90" RowDefinitions="Auto,Auto" RowSpacing="6" Margin="0,6,0,0">
+              <TextBlock Classes="muted" Text="{c:Tr mission.geofence}" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" Value="{Binding GeofenceRadiusM}" Minimum="1" Maximum="2000" FormatString="0.#"/>
+              <TextBlock Grid.Row="1" Classes="muted" Text="{c:Tr mission.timeLimit}" VerticalAlignment="Center"/><NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding TimeLimitSeconds}" Minimum="1" Maximum="1800" FormatString="0"/>
+            </Grid>
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
+    <TabItem Header="{c:Tr inspector.environment}">
+      <ScrollViewer>
+        <StackPanel Margin="12,8" Spacing="8" IsEnabled="{Binding HasProject}">
+          <TextBlock Classes="section" Text="{c:Tr env.physics}"/>
+          <TextBlock Classes="muted" Text="{c:Tr env.physicsNote}" TextWrapping="Wrap"/>
+          <Grid ColumnDefinitions="*,100" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="6" IsEnabled="{Binding CanEditMission}">
+            <TextBlock Classes="muted" Text="{c:Tr env.currentEast}" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" Value="{Binding CurrentEastMps}" Minimum="-3" Maximum="3" Increment="0.05" FormatString="0.##"/>
+            <TextBlock Grid.Row="1" Classes="muted" Text="{c:Tr env.currentNorth}" VerticalAlignment="Center"/><NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding CurrentNorthMps}" Minimum="-3" Maximum="3" Increment="0.05" FormatString="0.##"/>
+            <TextBlock Grid.Row="2" Classes="muted" Text="{c:Tr env.windNorth}" TextWrapping="Wrap" VerticalAlignment="Center"/><NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding WindNorthMps}" Minimum="-30" Maximum="30" Increment="0.5" FormatString="0.#"/>
+            <TextBlock Grid.Row="3" Classes="muted" Text="{c:Tr env.seed}" VerticalAlignment="Center"/><NumericUpDown Grid.Row="3" Grid.Column="1" Value="{Binding Seed}" Minimum="0" Maximum="2147483647" FormatString="0"/>
+            <TextBlock Grid.Row="4" Classes="muted" Text="{c:Tr env.twin}" VerticalAlignment="Center"/><ComboBox Grid.Row="4" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding TwinModes}" SelectedItem="{Binding TwinMode}"/>
+          </Grid>
+          <TextBlock Classes="section" Text="{c:Tr env.visual}" Margin="0,12,0,2"/>
+          <TextBlock Classes="muted" Text="{c:Tr env.visualNote}" TextWrapping="Wrap"/>
+          <Grid ColumnDefinitions="*,100" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="6">
+            <TextBlock Classes="muted" Text="{c:Tr env.waves}" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" Value="{Binding WaveAmplitudeM}" Minimum="0" Maximum="1.5" Increment="0.02" FormatString="0.##"/>
+            <TextBlock Grid.Row="1" Classes="muted" Text="{c:Tr env.visibility}" TextWrapping="Wrap" VerticalAlignment="Center"/><NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding VisibilityM}" Minimum="0" Maximum="2000" Increment="10" FormatString="0"/>
+            <TextBlock Grid.Row="2" Classes="muted" Text="{c:Tr env.sunElevation}" VerticalAlignment="Center"/><Slider Grid.Row="2" Grid.Column="1" Minimum="2" Maximum="88" Value="{Binding SunElevationDeg}"/>
+            <TextBlock Grid.Row="3" Classes="muted" Text="{c:Tr env.sunAzimuth}" VerticalAlignment="Center"/><Slider Grid.Row="3" Grid.Column="1" Minimum="0" Maximum="360" Value="{Binding SunAzimuthDeg}"/>
+          </Grid>
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
+  </TabControl>
+</UserControl>

@@ -1,0 +1,59 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Hydronom.Studio.Client.ViewModels" xmlns:c="using:Hydronom.Studio.Controls"
+             x:Class="Hydronom.Studio.Views.CommissioningView" x:DataType="vm:StudioShellViewModel">
+  <ScrollViewer>
+    <StackPanel Spacing="8" Margin="24">
+      <TextBlock Text="{c:Tr com.title}" FontSize="18" FontWeight="SemiBold"/>
+      <TextBlock Classes="muted" Text="{Binding Commissioning.ConnectionBanner}"/>
+      <TextBlock Text="{Binding Commissioning.SessionStatus}" TextWrapping="Wrap"/>
+      <TextBlock Classes="muted" Text="{Binding Commissioning.SummaryReport}" TextWrapping="Wrap"/>
+      <WrapPanel>
+        <TextBox Name="GatewayUrl" Width="260" Margin="0,0,8,8" Text="http://localhost:5186" Watermark="{c:Tr com.url}"/>
+        <TextBox Name="BearerToken" Width="260" Margin="0,0,8,8" PasswordChar="●" Watermark="{c:Tr com.token}"/>
+        <Button Margin="0,0,8,8" Content="{c:Tr com.sync}" Click="Sync"/>
+        <Button Margin="0,0,8,8" Content="{c:Tr com.cancel}" Click="CancelExperiment"/>
+      </WrapPanel>
+      <WrapPanel>
+      <Border Classes="card" Width="380" Margin="0,0,12,12">
+        <StackPanel Spacing="5">
+          <TextBlock FontWeight="SemiBold" Text="{c:Tr com.devices}"/>
+          <ItemsControl ItemsSource="{Binding Commissioning.Devices}"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Classes="muted" TextWrapping="Wrap" Text="{ReflectionBinding StableIdentityKey}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+        </StackPanel>
+      </Border>
+      <Border Classes="card" Width="380" Margin="0,0,12,12">
+        <StackPanel Spacing="5">
+          <TextBlock FontWeight="SemiBold" Text="{c:Tr com.inventory}"/>
+          <ItemsControl ItemsSource="{Binding Commissioning.Inventory}"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Classes="muted" TextWrapping="Wrap" Text="{ReflectionBinding ComponentId}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+        </StackPanel>
+      </Border>
+      <Border Classes="card" Width="380" Margin="0,0,12,12">
+        <StackPanel Spacing="5">
+          <TextBlock FontWeight="SemiBold" Text="{c:Tr com.prompts}"/>
+          <ItemsControl ItemsSource="{Binding Commissioning.ProfileBuilderPrompts}"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Classes="muted" TextWrapping="Wrap" Text="{ReflectionBinding .}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+        </StackPanel>
+      </Border>
+      <Border Classes="card" Width="380" Margin="0,0,12,12">
+        <StackPanel Spacing="5">
+          <TextBlock FontWeight="SemiBold" Text="{c:Tr com.experiments}"/>
+          <ItemsControl ItemsSource="{Binding Commissioning.PlannedExperiments}"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Classes="muted" TextWrapping="Wrap" Text="{ReflectionBinding ExperimentId}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+        </StackPanel>
+      </Border>
+      <Border Classes="card" Width="380" Margin="0,0,12,12">
+        <StackPanel Spacing="5">
+          <TextBlock FontWeight="SemiBold" Text="{c:Tr com.confidence}"/>
+          <TextBlock Classes="muted" Text="{Binding Commissioning.ActiveModelHash}" TextWrapping="Wrap"/>
+          <ItemsControl ItemsSource="{Binding Commissioning.ParameterConfidences}"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Classes="muted" TextWrapping="Wrap" Text="{ReflectionBinding ParameterName}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+        </StackPanel>
+      </Border>
+      <Border Classes="card" Width="380" Margin="0,0,12,12">
+        <StackPanel Spacing="5">
+          <TextBlock FontWeight="SemiBold" Text="{c:Tr com.history}"/>
+          <StackPanel Orientation="Horizontal" Spacing="8"><Button Content="{c:Tr com.promote}" Click="Promote"/><Button Content="{c:Tr com.rollback}" Click="Rollback"/></StackPanel>
+          <TextBlock Name="ActionStatus" Classes="muted" TextWrapping="Wrap"/>
+          <ItemsControl ItemsSource="{Binding Commissioning.ModelHistory}"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Classes="muted" TextWrapping="Wrap" Text="{ReflectionBinding Decision}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+        </StackPanel>
+      </Border>
+      </WrapPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

@@ -1,0 +1,33 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style Selector="Window"><Setter Property="FontSize" Value="13"/><Setter Property="Background" Value="{StaticResource HsBackground}"/><Setter Property="Foreground" Value="{StaticResource HsText}"/></Style>
+  <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="{StaticResource HsTextMuted}"/><Setter Property="FontSize" Value="12"/></Style>
+  <Style Selector="TextBlock.section"><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="FontSize" Value="13"/><Setter Property="Margin" Value="0,6,0,2"/></Style>
+  <Style Selector="TextBlock.value"><Setter Property="FontFeatures" Value="tnum"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+  <Style Selector="Border.panel"><Setter Property="Background" Value="{StaticResource HsSurface}"/></Style>
+  <Style Selector="Border.card"><Setter Property="Background" Value="{StaticResource HsRaised}"/><Setter Property="BorderBrush" Value="{StaticResource HsBorder}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="4"/><Setter Property="Padding" Value="14"/></Style>
+  <Style Selector="Border.hud"><Setter Property="Background" Value="{StaticResource HsHud}"/><Setter Property="CornerRadius" Value="4"/><Setter Property="Padding" Value="8,5"/></Style>
+
+  <Style Selector="Button, ToggleButton"><Setter Property="Background" Value="{StaticResource HsRaised}"/></Style>
+  <Style Selector="Button:pointerover /template/ ContentPresenter, ToggleButton:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="{StaticResource HsHover}"/></Style>
+  <Style Selector="Button:disabled /template/ ContentPresenter, ToggleButton:disabled /template/ ContentPresenter"><Setter Property="Background" Value="{StaticResource HsRaised}"/><Setter Property="Opacity" Value="0.45"/></Style>
+  <Style Selector="ToggleButton:checked /template/ ContentPresenter"><Setter Property="Background" Value="{StaticResource HsAccentSoft}"/><Setter Property="Foreground" Value="{StaticResource HsText}"/><Setter Property="BorderBrush" Value="{StaticResource HsAccent}"/></Style>
+  <Style Selector="ComboBox"><Setter Property="Background" Value="{StaticResource HsRaised}"/><Setter Property="BorderBrush" Value="{StaticResource HsBorder}"/></Style>
+  <Style Selector="Button.tool"><Setter Property="Background" Value="Transparent"/><Setter Property="Padding" Value="9,5"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+  <Style Selector="Button.tool:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="{StaticResource HsHover}"/></Style>
+  <Style Selector="Button.tool:disabled /template/ ContentPresenter"><Setter Property="Background" Value="Transparent"/><Setter Property="Opacity" Value="0.4"/></Style>
+  <Style Selector="Button.primary"><Setter Property="Background" Value="{StaticResource HsAccent}"/><Setter Property="Foreground" Value="{StaticResource HsBackground}"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Padding" Value="12,5"/></Style>
+  <Style Selector="Button.primary:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="{StaticResource HsAccentBright}"/><Setter Property="Foreground" Value="{StaticResource HsBackground}"/></Style>
+  <Style Selector="Button.primary:disabled /template/ ContentPresenter"><Setter Property="Background" Value="{StaticResource HsRaised}"/><Setter Property="Foreground" Value="{StaticResource HsTextMuted}"/></Style>
+  <Style Selector="PathIcon"><Setter Property="Width" Value="12"/><Setter Property="Height" Value="12"/></Style>
+
+  <Style Selector="GridSplitter"><Setter Property="Background" Value="{StaticResource HsBackground}"/><Setter Property="MinWidth" Value="4"/><Setter Property="MinHeight" Value="4"/></Style>
+  <Style Selector="GridSplitter:pointerover"><Setter Property="Background" Value="{StaticResource HsAccentSoft}"/></Style>
+  <Style Selector="TabControl"><Setter Property="Padding" Value="0"/></Style>
+  <Style Selector="TabItem"><Setter Property="Foreground" Value="{StaticResource HsTextMuted}"/></Style>
+  <Style Selector="TabItem:selected"><Setter Property="Foreground" Value="{StaticResource HsText}"/></Style>
+  <Style Selector="NumericUpDown"><Setter Property="ShowButtonSpinner" Value="False"/><Setter Property="MinWidth" Value="0"/></Style>
+  <Style Selector="ListBoxItem"><Setter Property="Padding" Value="6,2"/></Style>
+  <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{StaticResource HsAccentSoft}"/></Style>
+  <Style Selector="Menu"><Setter Property="Background" Value="{StaticResource HsSurface}"/></Style>
+  <Style Selector="ToolTip"><Setter Property="FontSize" Value="12"/></Style>
+</Styles>

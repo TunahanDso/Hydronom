@@ -1,0 +1,34 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Hydronom.Studio.Client.ViewModels" xmlns:c="using:Hydronom.Studio.Controls"
+             x:Class="Hydronom.Studio.Views.OperationsView" x:DataType="vm:StudioAppViewModel">
+  <ScrollViewer>
+    <StackPanel Spacing="14" Margin="24" MaxWidth="900" HorizontalAlignment="Left">
+      <TextBlock Text="{c:Tr ops.gateway}" FontSize="18" FontWeight="SemiBold"/>
+      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+        <TextBox Name="GatewayAddress" Text="{Binding Gateway.GatewayAddress}" MinWidth="380" IsEnabled="{Binding !Gateway.IsMonitoring}"/>
+        <Button Grid.Column="1" Classes="primary" Click="Connect" Content="{c:Tr ops.monitor}" IsEnabled="{Binding !Gateway.IsMonitoring}"/>
+        <Button Grid.Column="2" Click="Stop" Content="{c:Tr sim.stop}" IsEnabled="{Binding Gateway.IsMonitoring}"/>
+      </Grid>
+      <TextBlock Text="{Binding Gateway.ConnectionStatus}" TextWrapping="Wrap"/>
+      <TextBlock Name="SceneStatus" Classes="muted" TextWrapping="Wrap"/>
+      <TextBlock Classes="muted" Text="{c:Tr ops.note}"/>
+      <TextBlock Classes="section" Text="{c:Tr ops.observations}"/>
+      <Grid ColumnDefinitions="220,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8">
+        <TextBlock Classes="muted" Text="{c:Tr ops.link}"/><TextBlock Grid.Column="1" Classes="value" Text="{Binding Gateway.RuntimeLink}"/>
+        <TextBlock Grid.Row="1" Classes="muted" Text="{c:Tr ops.messages}"/><TextBlock Grid.Row="1" Grid.Column="1" Classes="value" Text="{Binding Gateway.MessagesReceived}"/>
+        <TextBlock Grid.Row="2" Classes="muted" Text="{c:Tr ops.vehicle}"/><TextBlock Grid.Row="2" Grid.Column="1" Classes="value" Text="{Binding Gateway.ReportedVehicle}"/>
+        <TextBlock Grid.Row="3" Classes="muted" Text="{c:Tr ops.sensor}"/><TextBlock Grid.Row="3" Grid.Column="1" Classes="value" Text="{Binding Gateway.RuntimeSensorSummary}"/>
+        <TextBlock Grid.Row="4" Classes="muted" Text="{c:Tr ops.ingress}"/><TextBlock Grid.Row="4" Grid.Column="1" Classes="value" Text="{Binding Gateway.LastIngressUtc}"/>
+        <TextBlock Grid.Row="5" Classes="muted" Text="{c:Tr ops.telemetry}"/><TextBlock Grid.Row="5" Grid.Column="1" Classes="value" Text="{Binding Gateway.LastVehicleTelemetryUtc}"/>
+      </Grid>
+      <TextBlock Classes="muted" Text="{Binding Gateway.ObservedSummary}"/>
+      <TextBlock Classes="section" Text="{c:Tr ops.audit}"/>
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <TextBox Name="AuditToken" Width="290" PasswordChar="●" Watermark="{c:Tr ops.token}"/>
+        <Button Name="AuditButton" Content="{c:Tr ops.readAudit}" Click="ReadAudit"/>
+      </StackPanel>
+      <SelectableTextBlock Name="AuditStatus" TextWrapping="Wrap"/>
+      <TextBlock Classes="muted" TextWrapping="Wrap" Text="{c:Tr ops.stale}"/>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

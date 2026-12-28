@@ -1,0 +1,78 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Hydronom.Studio.Client.ViewModels" xmlns:c="using:Hydronom.Studio.Controls"
+             x:Class="Hydronom.Studio.Views.DataPanelView" x:DataType="vm:StudioAppViewModel">
+  <UserControl.Resources>
+    <DataTemplate x:Key="ValueCell" x:DataType="vm:ValueRow">
+      <StackPanel Width="230" Margin="0,0,14,9">
+        <TextBlock Classes="muted" Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
+        <TextBlock Classes="value" MaxLines="2" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Value}"><Run Text="{Binding Value}"/><Run Text=" "/><Run Text="{Binding Unit}" Foreground="{StaticResource HsTextMuted}"/></TextBlock>
+      </StackPanel>
+    </DataTemplate>
+    <ItemsPanelTemplate x:Key="Wrap"><WrapPanel/></ItemsPanelTemplate>
+  </UserControl.Resources>
+  <TabControl SelectedIndex="{Binding BottomIndex}">
+    <TabItem Header="{c:Tr panel.charts}">
+      <Panel>
+        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"><UniformGrid Name="Charts" Rows="1"/></ScrollViewer>
+        <TextBlock Name="ChartsEmpty" Classes="muted" Text="{c:Tr chart.empty}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Panel>
+    </TabItem>
+    <TabItem Header="{c:Tr panel.values}">
+      <ScrollViewer><ItemsControl Margin="12,8" ItemsSource="{Binding LiveValues}" ItemTemplate="{StaticResource ValueCell}" ItemsPanel="{StaticResource Wrap}"/></ScrollViewer>
+    </TabItem>
+    <TabItem Header="{c:Tr panel.twin}">
+      <ScrollViewer>
+        <StackPanel Margin="12,8" Spacing="8">
+          <TextBlock Classes="muted" Text="{c:Tr twin.none}" IsVisible="{Binding !HasTwin}"/>
+          <ItemsControl ItemsSource="{Binding TwinValues}" ItemTemplate="{StaticResource ValueCell}" ItemsPanel="{StaticResource Wrap}" IsVisible="{Binding HasTwin}"/>
+          <TextBlock Classes="muted" Text="{c:Tr twin.noForecast}" TextWrapping="Wrap"/>
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
+    <TabItem Header="{c:Tr panel.result}">
+      <ScrollViewer>
+        <Panel Margin="12,8">
+          <TextBlock Classes="muted" Text="{c:Tr result.none}" IsVisible="{Binding !HasResult}"/>
+          <ItemsControl ItemsSource="{Binding ResultValues}" ItemTemplate="{StaticResource ValueCell}" ItemsPanel="{StaticResource Wrap}"/>
+        </Panel>
+      </ScrollViewer>
+    </TabItem>
+    <TabItem Header="{c:Tr panel.recordings}">
+      <DockPanel Margin="12,8">
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="0,0,0,6">
+          <Button Command="{Binding OpenRecordingCommand}" Content="{c:Tr rec.open}"/>
+          <Button Command="{Binding ExportCsvCommand}" Content="{c:Tr rec.csv}"/>
+          <Button Command="{Binding ExportVideoCommand}" Content="{c:Tr rec.video}"/>
+          <Button Command="{Binding RefreshRecordingsCommand}" Content="{c:Tr rec.refresh}"/>
+        </StackPanel>
+        <Panel>
+          <TextBlock Classes="muted" Text="{c:Tr rec.empty}" IsVisible="{Binding !Recordings.Count}"/>
+          <ListBox ItemsSource="{Binding Recordings}" SelectedItem="{Binding SelectedRecording}" Background="Transparent" DoubleTapped="OpenRecording">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:RecordingRow">
+                <StackPanel Orientation="Horizontal" Spacing="14"><TextBlock Classes="value" Text="{Binding Title}"/><TextBlock Classes="muted" Text="{Binding Detail}" VerticalAlignment="Center"/></StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Panel>
+      </DockPanel>
+    </TabItem>
+    <TabItem Header="{c:Tr panel.console}">
+      <ListBox Name="Log" ItemsSource="{Binding Console}" Background="Transparent">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:LogEntry">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <TextBlock Classes="muted value" Text="{Binding Time}"/>
+              <TextBlock Text="{Binding Text}" Classes.warning="{Binding IsWarning}" Classes.error="{Binding IsError}">
+                <TextBlock.Styles>
+                  <Style Selector="TextBlock.warning"><Setter Property="Foreground" Value="{StaticResource HsWarning}"/></Style>
+                  <Style Selector="TextBlock.error"><Setter Property="Foreground" Value="{StaticResource HsCritical}"/></Style>
+                </TextBlock.Styles>
+              </TextBlock>
+            </StackPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </TabItem>
+  </TabControl>
+</UserControl>

@@ -1,0 +1,30 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Single source of Studio colours. Views must not contain colour literals. -->
+  <SolidColorBrush x:Key="HsBackground" Color="#11161C"/>
+  <SolidColorBrush x:Key="HsSurface" Color="#171D25"/>
+  <SolidColorBrush x:Key="HsRaised" Color="#1E2630"/>
+  <SolidColorBrush x:Key="HsHover" Color="#28323E"/>
+  <SolidColorBrush x:Key="HsBorder" Color="#2A3441"/>
+  <SolidColorBrush x:Key="HsText" Color="#E3E9F0"/>
+  <SolidColorBrush x:Key="HsTextMuted" Color="#93A1B1"/>
+  <SolidColorBrush x:Key="HsAccent" Color="#2BB8A3"/>
+  <SolidColorBrush x:Key="HsAccentBright" Color="#45C9B5"/>
+  <SolidColorBrush x:Key="HsAccentSoft" Color="#1D3B3C"/>
+  <SolidColorBrush x:Key="HsBlue" Color="#4C9BE8"/>
+  <SolidColorBrush x:Key="HsGood" Color="#3FB37F"/>
+  <SolidColorBrush x:Key="HsWarning" Color="#E0A33A"/>
+  <SolidColorBrush x:Key="HsCritical" Color="#E5605B"/>
+  <SolidColorBrush x:Key="HsHud" Color="#CC141A21"/>
+
+  <x:Double x:Key="TabItemHeaderFontSize">13</x:Double>
+  <x:Double x:Key="TabItemMinHeight">30</x:Double>
+  <Thickness x:Key="TabItemHeaderMargin">12,0,12,0</Thickness>
+  <CornerRadius x:Key="ControlCornerRadius">3</CornerRadius>
+  <CornerRadius x:Key="OverlayCornerRadius">4</CornerRadius>
+
+  <StreamGeometry x:Key="IconPlay">M3,2 L13,8 L3,14 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconPause">M3,2 H6.5 V14 H3 Z M9.5,2 H13 V14 H9.5 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconStep">M2,2 L10,8 L2,14 Z M11,2 H14 V14 H11 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconStop">M3,3 H13 V13 H3 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconBack">M14,2 L6,8 L14,14 Z M2,2 H5 V14 H2 Z</StreamGeometry>
+</ResourceDictionary>
