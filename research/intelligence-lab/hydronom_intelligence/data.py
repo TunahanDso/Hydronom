@@ -68,6 +68,9 @@ def trace_errors(samples, row):
     seen = set()
     for i, sample in enumerate(samples, 1):
         s = normalize(sample)
+        for k in ('crossTrackErrorM','energyStepWh','estX','estY','truth','prediction'):
+            if sample.get(k) is not None and type(sample[k]) not in (int,float):
+                errors.append(f'{i}: invalid {k}')
         tick = s.get('tick')
         if type(tick) is not int or tick < 0:
             errors.append(f'{i}: missing/invalid tick')
@@ -151,6 +154,13 @@ def load(path, decimal='.'):
                 summary = frames.pop() if frames and frames[-1].get('recordType') == 'mission_summary' else {}
                 if not frames and not summary:
                     raise ValueError('empty trace')
+                for field, key in [('activeTwinModelArm','learning_arm'),('vehicleId','vehicle_id'),
+                                   ('activeTwinModelHash','model_hash')]:
+                    values = {f[field] for f in frames if f.get(field)}
+                    if len(values)==1 and field not in summary and key not in summary:
+                        summary[key] = values.pop()
+                    elif len(values)>1 and field!='activeTwinModelHash':
+                        raise ValueError('mixed '+field)
                 add(summary, loc, frames)
             else:
                 obj = parse(raw)
@@ -168,6 +178,9 @@ def load(path, decimal='.'):
                             samples = [parse(line) for line in b.decode('utf-8-sig').splitlines()]
                     if len(samples) != obj['frameCount']:
                         raise ValueError('archive frame count')
+                    for k in ('family','learning_arm','adt_mode','model_hash','provenance'):
+                        if k in obj.get('tags',{}):
+                            obj[k] = obj['tags'][k]
                     add(obj, loc, samples)
                 else:
                     cells = obj if isinstance(obj, list) else obj.get('cells', [obj])
@@ -190,6 +203,12 @@ def load(path, decimal='.'):
                 errors.append('missing ' + k)
         if type(r.get('seed')) is not int:
             errors.append('invalid seed')
+        if r.get('model_hash') in ('NONE','Unknown'):
+            errors.append('unavailable model')
+        if r.get('timestep') == 0:
+            errors.append('invalid step')
+        if r.get('waypoints_completed') is not None and r.get('waypoints_total') is not None and r['waypoints_completed'] > r['waypoints_total']:
+            errors.append('invalid waypoint count')
         if r.get('learning_arm') not in ARMS or r.get('adt_mode') not in MODES:
             errors.append('invalid strategy/mode')
         if r.get('run_id') and ids[r['run_id']] > 1:
