@@ -351,6 +351,15 @@ public sealed class StudioApplicationTests : IDisposable
         finally { System.Globalization.CultureInfo.CurrentCulture = before; }
     }
 
+    [Fact]
+    public void GatewayWithoutARuntime_IsReportedAsWaitingNotAsAParserError()
+    {
+        using var json = System.Text.Json.JsonDocument.Parse(
+            """{"runtimeConnected":false,"lastVehicleTelemetryUtc":null,"vehicleTelemetry":null,"runtimeSensorState":null}""");
+        var error = Assert.Throws<InvalidDataException>(() => new StudioShellViewModel().ObserveSimulation(json.RootElement, DateTimeOffset.UnixEpoch, default));
+        Assert.Contains("Waiting", error.Message);
+    }
+
     // ---- Renderer bridge ---------------------------------------------------------------------------------------
     private sealed class RecordingBackend : INativeVizBackend
     {
