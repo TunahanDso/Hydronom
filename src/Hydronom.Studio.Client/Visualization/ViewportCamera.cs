@@ -20,7 +20,15 @@ public enum ViewportLayers : uint
 {
     None = 0, Grid = 1, Axes = 2, Route = 4, Trail = 8, Sensors = 16, Forces = 32, Velocity = 64, Centers = 128,
     Estimate = 256, Geofence = 512, Obstacles = 1024, Wake = 2048, Collision = 4096,
-    Default = Route | Trail | Obstacles | Wake | Geofence
+    /// <summary>Workshop backdrop instead of the mission environment.</summary>
+    Neutral = 8192,
+    Twin = 16384,
+    /// <summary>Hides the vehicle at its simulated true pose.</summary>
+    HideTruth = 32768,
+    Uncertainty = 65536,
+    Default = Route | Trail | Obstacles | Wake | Geofence,
+    /// <summary>Layers that an operator switches in the simulation view.</summary>
+    Selectable = 0x1FFF | Twin | Uncertainty
 }
 
 /// <summary>Visual conditions only. None of these values is seen by the simulation.</summary>
@@ -54,6 +62,14 @@ public sealed class ViewportCamera
         if (kind == ViewportCameraKind.Top) (TargetX, TargetY, TargetZ) = (missionX, missionY, 0);
     }
 
+    /// <summary>Selects an orbit around the vehicle at a chosen distance, for example to inspect a small vehicle.</summary>
+    public void Inspect(double distanceM)
+    {
+        Select(ViewportCameraKind.Orbit, 1);
+        DistanceM = Math.Clamp(distanceM, 0.2, 5000);
+        FovDeg = 40;
+    }
+
     public void Orbit(double yawDeg, double pitchDeg)
     {
         if (Kind == ViewportCameraKind.Top) return;
@@ -64,7 +80,7 @@ public sealed class ViewportCamera
     public void Zoom(double notches)
     {
         if (Kind == ViewportCameraKind.Onboard) FovDeg = Math.Clamp(FovDeg * Math.Pow(1.1, -notches), 15, 100);
-        else DistanceM = Math.Clamp(DistanceM * Math.Pow(1.15, -notches), 0.4, 5000);
+        else DistanceM = Math.Clamp(DistanceM * Math.Pow(1.15, -notches), 0.2, 5000);
     }
 
     /// <summary>

@@ -24,6 +24,8 @@ public interface INativeVizBackend
     int Project(IntPtr ctx, double x, double y, double z, double[] pixel) => NotSupported;
     int Unproject(IntPtr ctx, double px, double py, double planeZ, double[] world) => NotSupported;
     string AdapterName() => string.Empty;
+    /// <summary>Writes a JSON report on a glTF file. Needs no context.</summary>
+    nint InspectMesh(byte[] utf8Path, byte[] report) => NotSupported;
 
     public const int NotSupported = int.MinValue;
 }
@@ -76,6 +78,9 @@ public sealed class PInvokeNativeVizBackend : INativeVizBackend
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     private static extern nuint viz_adapter_name([Out] byte[] utf8, nuint capacity);
 
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint viz_inspect_mesh(byte[] path, nuint length, [Out] byte[] report, nuint capacity);
+
     public uint GetAbiVersion() => viz_abi_version();
     public IntPtr Create(uint abiVersion, uint width, uint height, uint maxVramMb) => viz_create(abiVersion, width, height, maxVramMb);
     public int Resize(IntPtr ctx, uint width, uint height) => viz_resize(ctx, width, height);
@@ -88,6 +93,8 @@ public sealed class PInvokeNativeVizBackend : INativeVizBackend
     public int SetTrail(IntPtr ctx, double[] xyz, nuint count) => viz_set_trail(ctx, xyz, count);
     public int Project(IntPtr ctx, double x, double y, double z, double[] pixel) => viz_project(ctx, x, y, z, pixel);
     public int Unproject(IntPtr ctx, double px, double py, double planeZ, double[] world) => viz_unproject(ctx, px, py, planeZ, world);
+
+    public nint InspectMesh(byte[] utf8Path, byte[] report) => viz_inspect_mesh(utf8Path, (nuint)utf8Path.Length, report, (nuint)report.Length);
 
     public string AdapterName()
     {

@@ -3,10 +3,12 @@ using Avalonia.Controls;
 using Avalonia.Data.Converters;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
+using Avalonia.Platform.Storage;
 using Hydronom.Studio.Client.Localization;
 using Hydronom.Studio.Client.Projects;
 using Hydronom.Studio.Client.Vehicles;
 using Hydronom.Studio.Client.ViewModels;
+using Hydronom.Studio.Controls;
 
 namespace Hydronom.Studio.Views;
 
@@ -57,7 +59,7 @@ public sealed partial class StartView : UserControl
     private void OpenRecent(object? sender, RoutedEventArgs e) { if (sender is Button { DataContext: string file }) Studio?.OpenProjectFile(file); }
     private void OpenVehicle(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: VehicleProfileSummary v }) Studio?.OpenProject(StudioProject.StarterFor(v.ProfileId, v.DisplayName), null);
+        if (sender is Button { DataContext: VehicleProfileSummary v }) Studio?.OpenVehicle(v);
     }
 }
 
@@ -67,13 +69,38 @@ public sealed partial class ExperimentsView : UserControl
     private void OpenCampaign(object? sender, RoutedEventArgs e) => (TopLevel.GetTopLevel(this) as MainWindow)?.OpenCampaign(sender, e);
 }
 
-public sealed partial class VehiclePackageView : UserControl
+public sealed partial class VehicleDesignerView : UserControl
 {
-    public VehiclePackageView() => InitializeComponent();
+    private static readonly FilePickerFileType PackageType = new("Hydronom vehicle") { Patterns = ["*" + VehiclePackageDocument.BundleExtension, "manifest.json"] };
 
-    private void Edit(object? sender, RoutedEventArgs e)
+    public VehicleDesignerView() => InitializeComponent();
+    private StudioAppViewModel? Studio => DataContext as StudioAppViewModel;
+    public SceneViewport Scene => Viewport;
+
+    protected override void OnDataContextChanged(EventArgs e)
     {
-        if (DataContext is not StudioAppViewModel vm || sender is not Button { Tag: string action }) return;
-        vm.Guard(() => Changes.Text = vm.Gateway.EditVehicle(action, Package.Text ?? "", Mass.Text ?? "", Destination.Text ?? ""));
+        base.OnDataContextChanged(e);
+        Viewport.Source = Studio?.Designer;
+    }
+
+    private async void Import(object? sender, RoutedEventArgs e) => await Pick(PackageType, (studio, file) => studio.Designer.Import(file));
+    private async void ImportMesh(object? sender, RoutedEventArgs e) =>
+        await Pick(new FilePickerFileType("glTF 2.0") { Patterns = ["*.glb", "*.gltf"] }, (studio, file) => studio.Designer.ImportMesh(file));
+
+    private async Task Pick(FilePickerFileType type, Action<StudioAppViewModel, string> use)
+    {
+        if (Studio is not { } studio || TopLevel.GetTopLevel(this) is not { } top) return;
+        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { FileTypeFilter = [type], AllowMultiple = false });
+        if (files.Count > 0 && files[0].TryGetLocalPath() is { } file) studio.Guard(() => use(studio, file));
+    }
+
+    private async void Export(object? sender, RoutedEventArgs e)
+    {
+        if (Studio is not { Designer.Package: { } package } studio || TopLevel.GetTopLevel(this) is not { } top) return;
+        var target = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            SuggestedFileName = package.ProfileId + VehiclePackageDocument.BundleExtension, FileTypeChoices = [PackageType]
+        });
+        if (target?.TryGetLocalPath() is { } file) studio.Guard(() => studio.Designer.Export(file));
     }
 }

@@ -29,6 +29,7 @@ public sealed partial class MainWindow : Window
         ApplyLayout();
         Simulation.Scene.AvailabilityChanged += (available, detail) =>
             studio.Log(available ? LogLevel.Info : LogLevel.Error, available ? "log.gpu" : "log.renderFailed", detail);
+        studio.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(StudioAppViewModel.Document)) { RememberSizes(); ApplyLayout(); } };
         _timer.Tick += (_, _) => { studio.Tick(); UpdateStatus(); };
         _timer.Start();
         AddHandler(KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
@@ -59,7 +60,7 @@ public sealed partial class MainWindow : Window
     private void ApplyLayout()
     {
         var p = _studio.Preferences;
-        bool left = p.ShowLeft && !_fullScreen, right = p.ShowRight && !_fullScreen, bottom = p.ShowBottom && !_fullScreen;
+        bool left = p.ShowLeft && !_fullScreen, right = p.ShowRight && !_fullScreen && !_studio.HidesInspector, bottom = p.ShowBottom && !_fullScreen && !_studio.HidesInspector;
         LeftPanel.IsVisible = LeftSplitter.IsVisible = left;
         RightPanel.IsVisible = RightSplitter.IsVisible = right;
         BottomPanel.IsVisible = BottomSplitter.IsVisible = bottom;
@@ -83,9 +84,9 @@ public sealed partial class MainWindow : Window
         var p = _studio.Preferences;
         _studio.Preferences = p with
         {
-            LeftWidth = p.ShowLeft ? Body.ColumnDefinitions[0].ActualWidth : p.LeftWidth,
-            RightWidth = p.ShowRight ? Body.ColumnDefinitions[4].ActualWidth : p.RightWidth,
-            BottomHeight = p.ShowBottom ? Centre.RowDefinitions[2].ActualHeight : p.BottomHeight
+            LeftWidth = LeftPanel.IsVisible ? Body.ColumnDefinitions[0].ActualWidth : p.LeftWidth,
+            RightWidth = RightPanel.IsVisible ? Body.ColumnDefinitions[4].ActualWidth : p.RightWidth,
+            BottomHeight = BottomPanel.IsVisible ? Centre.RowDefinitions[2].ActualHeight : p.BottomHeight
         };
     }
 
@@ -149,7 +150,8 @@ public sealed partial class MainWindow : Window
 
     private void SaveProject(object? sender, RoutedEventArgs? e)
     {
-        if (_studio.ProjectFile is { } file) _studio.SaveProject(file);
+        if (_studio.Document == StudioDocument.Vehicle) _studio.Designer.SaveCommand.Execute();
+        else if (_studio.ProjectFile is { } file) _studio.SaveProject(file);
         else SaveProjectAs(sender, e);
     }
 
@@ -219,6 +221,7 @@ public sealed partial class MainWindow : Window
         _timer.Stop();
         Operations.Dispose();
         Simulation.Scene.Dispose();
+        Vehicle.Scene.Dispose();
         await _studio.DisposeAsync();
         _readyToClose = true;
         Close();

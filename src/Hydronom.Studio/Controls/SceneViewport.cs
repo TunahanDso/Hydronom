@@ -9,7 +9,6 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using Hydronom.Studio.Client.Projects;
-using Hydronom.Studio.Client.ViewModels;
 using Hydronom.Studio.Client.Visualization;
 
 namespace Hydronom.Studio.Controls;
@@ -21,7 +20,7 @@ namespace Hydronom.Studio.Controls;
 public sealed class SceneViewport : Control, IDisposable
 {
     private const int MaxPixels = 3840 * 2160;
-    private const double WaypointHitPixels = 16;
+    private const double HandleHitPixels = 14;
 
     private readonly PersistentNativeVizRenderer _renderer = new(640, 360, 512);
     private readonly WriteableBitmap?[] _bitmaps = new WriteableBitmap?[3];
@@ -30,12 +29,14 @@ public sealed class SceneViewport : Control, IDisposable
     private int _front = -1, _presented;
     private bool _attached, _busy, _disposed, _failed;
     private long _retryAt, _trailVersion = -1;
-    private string? _modelProfile, _message;
+    private string? _message;
+    private byte[]? _model;
+    private ISceneSource? _drawn;
     private Point _pressed, _last;
     private bool _moved;
-    private int _dragWaypoint;
+    private SceneHandle? _drag;
     private PlanarPoint? _dragTarget;
-    private double _dragZ;
+    private (SceneHandle Handle, Point At)[] _handles = []; // Positions are fractions of the picture.
     private StudioSceneFrame? _shown;
 
     static SceneViewport() => AffectsRender<SceneViewport>(BoundsProperty);
@@ -49,13 +50,14 @@ public sealed class SceneViewport : Control, IDisposable
     public double FramesPerSecond { get; private set; }
     public double RenderMilliseconds { get; private set; }
     public PixelSize RenderSize { get; private set; }
-    public ViewportLayers Layers { get; set; } = ViewportLayers.Default;
+    /// <summary>Scene to show. Without one, the data context is used.</summary>
+    public ISceneSource? Source { get; set; }
     public string AdapterName { get; private set; } = "";
 
     /// <summary>Raised on the UI thread when the renderer becomes available or fails.</summary>
     public event Action<bool, string>? AvailabilityChanged;
 
-    private StudioAppViewModel? Studio => DataContext as StudioAppViewModel;
+    private ISceneSource? Scene => Source ?? DataContext as ISceneSource;
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
@@ -77,22 +79,21 @@ public sealed class SceneViewport : Control, IDisposable
         if (!_attached || _disposed) return;
         RequestFrame();
         MeasureRate();
-        if (_busy || Bounds.Width < 8 || Bounds.Height < 8 || Environment.TickCount64 < _retryAt || Studio is not { } studio) return;
-        if (studio.NextFrame() is not { } frame)
+        if (_busy || Bounds.Width < 8 || Bounds.Height < 8 || Environment.TickCount64 < _retryAt || Scene is not { } scene) return;
+        if (scene.NextFrame() is not { } frame)
         {
-            if (_front >= 0 || _message is null) { _front = -1; _message = studio.Text["viewport.noVehicle"]; InvalidateVisual(); }
+            if (_front >= 0 || _message is null) { _front = -1; _message = scene.EmptyText; _handles = []; InvalidateVisual(); }
             return;
         }
         _busy = true;
         var size = TargetSize();
-        var atmosphere = studio.Project?.Atmosphere ?? new ViewportAtmosphere();
-        var view = studio.Camera.ToNative(Layers, atmosphere, frame.DisplaySeconds);
-        byte[]? model = studio.SelectedVehicle is { } v && v.ProfileId != _modelProfile ? v.RenderModelUtf8 : null;
-        if (model != null) _modelProfile = studio.SelectedVehicle!.ProfileId;
-        double[]? trail = frame.TrailVersion != _trailVersion ? frame.Trail : null;
-        _trailVersion = frame.TrailVersion;
+        var view = scene.Camera.ToNative(scene.Layers, scene.Atmosphere, frame.DisplaySeconds);
+        byte[]? model = ReferenceEquals(scene.VehicleModel, _model) ? null : _model = scene.VehicleModel;
+        double[]? trail = frame.TrailVersion != _trailVersion || !ReferenceEquals(scene, _drawn) ? frame.Trail : null;
+        (_trailVersion, _drawn) = (frame.TrailVersion, scene);
+        var handles = scene.Handles;
         int target = (_front + 1) % _bitmaps.Length;
-        _ = Task.Run(() => RenderInto(target, size, frame, view, model, trail));
+        _ = Task.Run(() => RenderInto(target, size, frame, view, model, trail, handles));
     }
 
     private PixelSize TargetSize()
@@ -103,10 +104,11 @@ public sealed class SceneViewport : Control, IDisposable
         return new PixelSize(Math.Clamp((int)(w * shrink), 16, 8192), Math.Clamp((int)(h * shrink), 16, 8192));
     }
 
-    private void RenderInto(int slot, PixelSize size, StudioSceneFrame frame, VizNativeView view, byte[]? model, double[]? trail)
+    private void RenderInto(int slot, PixelSize size, StudioSceneFrame frame, VizNativeView view, byte[]? model, double[]? trail, IReadOnlyList<SceneHandle> handles)
     {
         string? error = null;
         double milliseconds = 0;
+        var placed = new List<(SceneHandle, Point)>(handles.Count);
         try
         {
             long start = Stopwatch.GetTimestamp();
@@ -129,15 +131,17 @@ public sealed class SceneViewport : Control, IDisposable
                 int row = size.Width * 4;
                 if (target.RowBytes == row) Marshal.Copy(_pixels, 0, target.Address, bytes);
                 else for (int y = 0; y < size.Height; y++) Marshal.Copy(_pixels, y * row, target.Address + y * target.RowBytes, row);
+                foreach (var h in handles)
+                    if (_renderer.TryProject(h.X, h.Y, h.Z, out double x, out double y)) placed.Add((h, new Point(x / size.Width, y / size.Height)));
                 milliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             }
         }
         catch (ObjectDisposedException) when (_disposed) { return; }
         catch (Exception e) when (e is IOException or InvalidOperationException or ArgumentException or OutOfMemoryException) { error = e.Message; }
-        Dispatcher.UIThread.Post(() => Present(slot, size, frame, milliseconds, error), DispatcherPriority.Render);
+        Dispatcher.UIThread.Post(() => Present(slot, size, frame, placed.ToArray(), milliseconds, error), DispatcherPriority.Render);
     }
 
-    private void Present(int slot, PixelSize size, StudioSceneFrame frame, double milliseconds, string? error)
+    private void Present(int slot, PixelSize size, StudioSceneFrame frame, (SceneHandle, Point)[] handles, double milliseconds, string? error)
     {
         _busy = false;
         if (_disposed) return;
@@ -159,6 +163,7 @@ public sealed class SceneViewport : Control, IDisposable
             _failed = false;
             _front = slot;
             _shown = frame;
+            _handles = handles;
             _message = null;
             RenderSize = size;
             RenderMilliseconds = RenderMilliseconds == 0 ? milliseconds : RenderMilliseconds * 0.9 + milliseconds * 0.1;
@@ -189,13 +194,30 @@ public sealed class SceneViewport : Control, IDisposable
             };
             context.DrawText(text, new Point(30, area.Height / 2 - text.Height / 2));
         }
-        if (_dragTarget is { } drag && ToScreen(drag, _dragZ) is { } at)
+        if (_front >= 0) foreach (var (handle, _) in _handles) DrawHandle(context, handle);
+        if (_dragTarget is { } drag && ToScreen(drag, _drag!.Z) is { } at)
         {
-            var pen = new Pen(new SolidColorBrush(Color.Parse("#2BB8A3")), 2);
+            var pen = new Pen(Accent, 2);
             context.DrawEllipse(null, pen, at, 11, 11);
             context.DrawLine(pen, at - new Point(18, 0), at + new Point(18, 0));
             context.DrawLine(pen, at - new Point(0, 18), at + new Point(0, 18));
         }
+    }
+
+    private static readonly IBrush Accent = new SolidColorBrush(Color.Parse("#2BB8A3")), Shade = new SolidColorBrush(Color.Parse("#B00D1217")), Ink = new SolidColorBrush(Color.Parse("#E6EBF0"));
+    private static readonly IPen Rim = new Pen(Ink, 1.2), AccentRim = new Pen(Accent, 2);
+
+    private Point OnScreen(Point fraction) => new(fraction.X * Bounds.Width, fraction.Y * Bounds.Height);
+
+    private void DrawHandle(DrawingContext context, SceneHandle handle)
+    {
+        var at = OnScreen(_handles.First(h => h.Handle == handle).At);
+        context.DrawEllipse(Shade, handle.Selected ? AccentRim : Rim, at, handle.Selected ? 7 : 4.5, handle.Selected ? 7 : 4.5);
+        if (handle.Label.Length == 0) return;
+        var text = new FormattedText(handle.Label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, 12, Ink);
+        var corner = new Point(Math.Min(at.X + 14, Bounds.Width - text.Width - 8), at.Y - text.Height / 2);
+        context.DrawRectangle(Shade, null, new Rect(corner, new Size(text.Width, text.Height)).Inflate(new Thickness(6, 3)), 3, 3);
+        context.DrawText(text, corner);
     }
 
     public void SaveImage(string file)
@@ -223,16 +245,15 @@ public sealed class SceneViewport : Control, IDisposable
         Focus();
         _pressed = _last = e.GetPosition(this);
         _moved = false;
-        _dragWaypoint = 0;
-        if (Studio is { EditRoute: true } studio && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        _drag = null;
+        if (Scene is { } scene && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
-            foreach (var w in studio.Waypoints)
-                if (w.HasPlanarTarget && ToScreen(new(w.X, w.Y), w.Z) is { } at && Distance(at, _pressed) < WaypointHitPixels)
-                {
-                    _dragWaypoint = w.Number;
-                    _dragZ = w.Z;
-                    studio.SelectedWaypoint = w;
-                }
+            var hit = _handles.Select(h => (h.Handle, Distance: Distance(OnScreen(h.At), _pressed))).Where(h => h.Distance < HandleHitPixels).OrderBy(h => h.Distance).FirstOrDefault().Handle;
+            if (hit != null)
+            {
+                _drag = hit;
+                scene.SelectHandle(hit.Id);
+            }
         }
         e.Pointer.Capture(this);
         e.Handled = true;
@@ -241,26 +262,26 @@ public sealed class SceneViewport : Control, IDisposable
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (Studio is not { } studio || !ReferenceEquals(e.Pointer.Captured, this)) return;
+        if (Scene is not { } scene || !ReferenceEquals(e.Pointer.Captured, this)) return;
         var now = e.GetPosition(this);
         if (!_moved && Distance(now, _pressed) < 4) return;
         _moved = true;
         var properties = e.GetCurrentPoint(this).Properties;
-        if (_dragWaypoint > 0)
+        if (_drag is { CanMove: true } drag)
         {
-            _dragTarget = ToWorld(now, _dragZ) ?? _dragTarget;
+            _dragTarget = ToWorld(now, drag.Z) ?? _dragTarget;
             InvalidateVisual();
         }
-        else if (properties.IsRightButtonPressed || properties.IsMiddleButtonPressed || studio.Camera.Kind == ViewportCameraKind.Top)
+        else if (properties.IsRightButtonPressed || properties.IsMiddleButtonPressed || scene.Camera.Kind == ViewportCameraKind.Top)
         {
             if (ToWorld(_last) is { } a && ToWorld(now) is { } b && Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y) < 500)
             {
                 var vehicle = _shown?.Sample;
-                studio.Camera.Pan(a.X - b.X, a.Y - b.Y, vehicle?.Position.X ?? 0, vehicle?.Position.Y ?? 0, vehicle?.Position.Z ?? 0, vehicle?.YawDeg ?? 0);
+                scene.Camera.Pan(a.X - b.X, a.Y - b.Y, vehicle?.Position.X ?? 0, vehicle?.Position.Y ?? 0, vehicle?.Position.Z ?? 0, vehicle?.YawDeg ?? 0);
                 CameraChanged?.Invoke();
             }
         }
-        else if (properties.IsLeftButtonPressed) studio.Camera.Orbit((_last.X - now.X) * 0.35, (now.Y - _last.Y) * 0.3);
+        else if (properties.IsLeftButtonPressed) scene.Camera.Orbit((_last.X - now.X) * 0.35, (now.Y - _last.Y) * 0.3);
         _last = now;
     }
 
@@ -271,12 +292,12 @@ public sealed class SceneViewport : Control, IDisposable
     {
         base.OnPointerReleased(e);
         e.Pointer.Capture(null);
-        if (Studio is { EditRoute: true } studio)
+        if (Scene is { } scene)
         {
-            if (_dragWaypoint > 0 && _dragTarget is { } target) studio.MoveWaypointTo(_dragWaypoint, target);
-            else if (_dragWaypoint == 0 && !_moved && e.InitialPressMouseButton == MouseButton.Left && ToWorld(_pressed) is { } p) studio.AddWaypoint(p);
+            if (_drag is { } drag) { if (_dragTarget is { } target) scene.MoveHandle(drag.Id, target); }
+            else if (scene.CanPlace && !_moved && e.InitialPressMouseButton == MouseButton.Left && ToWorld(_pressed) is { } p) scene.Place(p);
         }
-        _dragWaypoint = 0;
+        _drag = null;
         _dragTarget = null;
         InvalidateVisual();
     }
@@ -284,7 +305,7 @@ public sealed class SceneViewport : Control, IDisposable
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
-        Studio?.Camera.Zoom(e.Delta.Y);
+        Scene?.Camera.Zoom(e.Delta.Y);
         e.Handled = true;
     }
 

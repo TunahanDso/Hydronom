@@ -74,7 +74,7 @@ public sealed class StudioApplicationTests : IDisposable
         foreach (string file in Directory.EnumerateFiles(Path.Combine(Repo, "src", "Hydronom.Studio"), "*.axaml", SearchOption.AllDirectories))
             foreach (Match use in Regex.Matches(File.ReadAllText(file), @"\{c:Tr ([\w.]+)\}"))
                 Assert.True(english.ContainsKey(use.Groups[1].Value), $"{Path.GetFileName(file)}: {use.Groups[1].Value}");
-        foreach (string name in Enum.GetNames<ViewportLayers>().Where(n => n is not ("None" or "Default"))) Assert.Contains($"layer.{name}", english.Keys);
+        foreach (string name in Enum.GetNames<ViewportLayers>().Where(n => n is not ("None" or "Default" or "Selectable"))) Assert.Contains($"layer.{name}", english.Keys);
         foreach (string name in Enum.GetNames<SimulationOutcome>()) Assert.Contains($"result.{name}", english.Keys);
         foreach (string name in Enum.GetNames<SimulationState>()) Assert.Contains($"state.{name}", english.Keys);
     }

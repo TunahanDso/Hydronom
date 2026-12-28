@@ -88,7 +88,7 @@
         <TabControl Name="Documents" SelectedIndex="{Binding DocumentIndex}" Background="{StaticResource HsBackground}">
           <TabItem Header="{c:Tr tab.start}"><v:StartView/></TabItem>
           <TabItem Header="{c:Tr tab.simulation}"><v:SimulationView Name="Simulation"/></TabItem>
-          <TabItem Header="{c:Tr tab.vehicle}"><v:VehiclePackageView/></TabItem>
+          <TabItem Header="{c:Tr tab.vehicle}"><v:VehicleDesignerView Name="Vehicle"/></TabItem>
           <TabItem Header="{c:Tr tab.commissioning}"><v:CommissioningView DataContext="{Binding Gateway}"/></TabItem>
           <TabItem Header="{c:Tr tab.operations}"><v:OperationsView Name="Operations"/></TabItem>
           <TabItem Header="{c:Tr tab.experiments}"><v:ExperimentsView DataContext="{Binding Experiments}"/></TabItem>

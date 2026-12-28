@@ -1,0 +1,166 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Hydronom.Studio.Client.ViewModels" xmlns:c="using:Hydronom.Studio.Controls" xmlns:veh="using:Hydronom.Studio.Client.Vehicles"
+             x:Class="Hydronom.Studio.Views.VehicleDesignerView" x:DataType="vm:StudioAppViewModel">
+  <UserControl.Resources>
+    <DataTemplate x:Key="SectionTemplate" x:DataType="vm:DesignSection">
+      <StackPanel Spacing="6" Margin="0,2,0,12">
+        <TextBlock Classes="section" Text="{Binding Title}"/>
+        <ItemsControl ItemsSource="{Binding Fields}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:DesignField">
+              <Grid ColumnDefinitions="2*,3*" ColumnSpacing="8" Margin="0,2">
+                <TextBlock Classes="muted" Text="{Binding LabelWithUnit}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                <NumericUpDown Grid.Column="1" IsVisible="{Binding IsNumber}" Value="{Binding Number}" Increment="{Binding Step}" AutomationProperties.Name="{Binding Label}"/>
+                <UniformGrid Grid.Column="1" Columns="3" IsVisible="{Binding IsVector}">
+                  <NumericUpDown Value="{Binding X}" Increment="{Binding Step}" ToolTip.Tip="X" Margin="0,0,3,0" AutomationProperties.Name="X"/>
+                  <NumericUpDown Value="{Binding Y}" Increment="{Binding Step}" ToolTip.Tip="Y" Margin="0,0,3,0" AutomationProperties.Name="Y"/>
+                  <NumericUpDown Value="{Binding Z}" Increment="{Binding Step}" ToolTip.Tip="Z" AutomationProperties.Name="Z"/>
+                </UniformGrid>
+                <CheckBox Grid.Column="1" IsVisible="{Binding IsFlag}" IsChecked="{Binding Flag}" AutomationProperties.Name="{Binding Label}"/>
+                <TextBox Grid.Column="1" IsVisible="{Binding IsText}" Text="{Binding Text}" TextWrapping="Wrap" AutomationProperties.Name="{Binding Label}"/>
+                <ComboBox Grid.Column="1" IsVisible="{Binding IsChoice}" HorizontalAlignment="Stretch" ItemsSource="{Binding Choices}" SelectedItem="{Binding Text}" AutomationProperties.Name="{Binding Label}"/>
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Classes="muted" Text="{Binding Note}" IsVisible="{Binding HasNote}" TextWrapping="Wrap"/>
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate x:Key="MountTemplate" x:DataType="vm:MountRow">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8"><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/><TextBlock Grid.Column="1" Classes="muted" Text="{Binding Kind}" VerticalAlignment="Center"/></Grid>
+    </DataTemplate>
+  </UserControl.Resources>
+  <Grid RowDefinitions="Auto,*" ColumnDefinitions="*,4,400">
+    <Border Grid.ColumnSpan="3" Classes="panel" Padding="8,5" BorderBrush="{StaticResource HsBorder}" BorderThickness="0,0,0,1">
+      <WrapPanel>
+        <ComboBox Width="210" Margin="0,2,10,2" ItemsSource="{Binding Vehicles}" SelectedItem="{Binding DesignerVehicle}" AutomationProperties.Name="{c:Tr design.package}">
+          <ComboBox.ItemTemplate><DataTemplate x:DataType="veh:VehicleProfileSummary"><TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"/></DataTemplate></ComboBox.ItemTemplate>
+        </ComboBox>
+        <Button Classes="tool" Command="{Binding Designer.SaveCommand}" Content="{c:Tr design.save}"/>
+        <Button Classes="tool" Command="{Binding Designer.UndoCommand}" Content="{c:Tr menu.undo}"/>
+        <Button Classes="tool" Command="{Binding Designer.RedoCommand}" Content="{c:Tr menu.redo}"/>
+        <Button Classes="tool" Command="{Binding Designer.DiscardCommand}" Content="{c:Tr design.discard}"/>
+        <Button Classes="tool" Content="{c:Tr design.create}">
+          <Button.Flyout>
+            <Flyout Placement="BottomEdgeAlignedLeft">
+              <StackPanel Spacing="8" Width="300">
+                <TextBlock Classes="muted" Text="{c:Tr design.name}"/>
+                <TextBox Text="{Binding Designer.NewName}" AutomationProperties.Name="{c:Tr design.name}"/>
+                <Button HorizontalAlignment="Stretch" Command="{Binding Designer.CopyCommand}" Content="{c:Tr design.copy}"/>
+                <Button HorizontalAlignment="Stretch" Command="{Binding Designer.NewCommand}" Content="{c:Tr design.new}"/>
+                <TextBlock Classes="muted" Text="{c:Tr design.createNote}" TextWrapping="Wrap"/>
+              </StackPanel>
+            </Flyout>
+          </Button.Flyout>
+        </Button>
+        <Button Classes="tool" Click="Import" Content="{c:Tr design.import}"/>
+        <Button Classes="tool" Click="Export" Content="{c:Tr design.export}" IsEnabled="{Binding Designer.HasPackage}"/>
+        <Button Classes="tool" Command="{Binding Designer.UseCommand}" Content="{c:Tr design.use}" ToolTip.Tip="{c:Tr design.useNote}"/>
+      </WrapPanel>
+    </Border>
+
+    <Grid Grid.Row="1">
+      <c:SceneViewport Name="Viewport"/>
+      <Border Classes="hud" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10">
+        <StackPanel Orientation="Horizontal" Spacing="4">
+          <ToggleButton IsChecked="{Binding Designer.ShowForces}" Content="{c:Tr layer.Forces}" ToolTip.Tip="{c:Tr design.forceNote}"/>
+          <ToggleButton IsChecked="{Binding Designer.ShowSensors}" Content="{c:Tr layer.Sensors}" ToolTip.Tip="{c:Tr design.sensorRange}"/>
+          <ToggleButton IsChecked="{Binding Designer.ShowAxes}" Content="{c:Tr layer.Axes}"/>
+          <ToggleButton IsChecked="{Binding Designer.ShowCenters}" Content="{c:Tr layer.Centers}"/>
+          <ToggleButton IsChecked="{Binding Designer.ShowCollision}" Content="{c:Tr layer.Collision}"/>
+        </StackPanel>
+      </Border>
+      <Border Classes="hud" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10" IsHitTestVisible="False">
+        <StackPanel Spacing="2">
+          <TextBlock Text="{Binding Designer.Title}" FontWeight="SemiBold"/>
+          <TextBlock Classes="muted" Text="{Binding Designer.Subtitle}"/>
+          <TextBlock Classes="muted" Text="{Binding Designer.Status}" MaxWidth="420" TextWrapping="Wrap" Classes.good="{Binding Designer.IsValid}" Classes.bad="{Binding Designer.IsInvalid}">
+            <TextBlock.Styles>
+              <Style Selector="TextBlock.good"><Setter Property="Foreground" Value="{StaticResource HsGood}"/></Style>
+              <Style Selector="TextBlock.bad"><Setter Property="Foreground" Value="{StaticResource HsCritical}"/></Style>
+            </TextBlock.Styles>
+          </TextBlock>
+        </StackPanel>
+      </Border>
+    </Grid>
+    <GridSplitter Grid.Row="1" Grid.Column="1" ResizeDirection="Columns"/>
+
+    <Border Grid.Row="1" Grid.Column="2" Classes="panel">
+      <Grid RowDefinitions="Auto,*">
+        <TextBlock Margin="12,8,12,0" Text="{c:Tr design.readOnly}" IsVisible="{Binding Designer.IsReadOnly}" TextWrapping="Wrap" Foreground="{StaticResource HsWarning}"/>
+        <TabControl Grid.Row="1" SelectedIndex="{Binding Designer.TabIndex}">
+          <TabControl.Styles><Style Selector="TabItem"><Setter Property="FontSize" Value="14"/><Setter Property="Padding" Value="9,0"/></Style></TabControl.Styles>
+          <TabItem Header="{c:Tr design.tabBody}">
+            <ScrollViewer>
+              <StackPanel Margin="12,6">
+                <ItemsControl ItemsSource="{Binding Designer.BodySections}" ItemTemplate="{StaticResource SectionTemplate}" IsEnabled="{Binding Designer.CanEdit}"/>
+                <TextBlock Classes="section" Text="{c:Tr design.derived}"/>
+                <ItemsControl ItemsSource="{Binding Designer.Derived}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ValueRow">
+                      <Grid ColumnDefinitions="2*,3*" ColumnSpacing="8" Margin="0,2"><TextBlock Classes="muted" Text="{Binding Label}" TextWrapping="Wrap"/><TextBlock Grid.Column="1" Classes="value"><Run Text="{Binding Value}"/><Run Text=" "/><Run Text="{Binding Unit}" Foreground="{StaticResource HsTextMuted}"/></TextBlock></Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </ScrollViewer>
+          </TabItem>
+          <TabItem Header="{c:Tr tree.actuators}">
+            <ScrollViewer>
+              <StackPanel Margin="12,6" Spacing="8">
+                <ListBox ItemsSource="{Binding Designer.Actuators}" SelectedItem="{Binding Designer.SelectedActuator}" ItemTemplate="{StaticResource MountTemplate}" Background="Transparent" MaxHeight="230"/>
+                <StackPanel Orientation="Horizontal" Spacing="6"><Button Command="{Binding Designer.AddActuatorCommand}" Content="{c:Tr design.add}"/><Button Command="{Binding Designer.DuplicateMountCommand}" Content="{c:Tr design.duplicate}"/><Button Command="{Binding Designer.RemoveMountCommand}" Content="{c:Tr mission.remove}"/></StackPanel>
+                <ItemsControl ItemsSource="{Binding Designer.MountSections}" ItemTemplate="{StaticResource SectionTemplate}" IsEnabled="{Binding Designer.CanEdit}" IsVisible="{Binding Designer.SelectedActuator, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+              </StackPanel>
+            </ScrollViewer>
+          </TabItem>
+          <TabItem Header="{c:Tr tree.sensors}">
+            <ScrollViewer>
+              <StackPanel Margin="12,6" Spacing="8">
+                <ListBox ItemsSource="{Binding Designer.SensorMounts}" SelectedItem="{Binding Designer.SelectedSensor}" ItemTemplate="{StaticResource MountTemplate}" Background="Transparent" MaxHeight="230"/>
+                <StackPanel Orientation="Horizontal" Spacing="6"><Button Command="{Binding Designer.AddSensorCommand}" Content="{c:Tr design.add}"/><Button Command="{Binding Designer.DuplicateMountCommand}" Content="{c:Tr design.duplicate}"/><Button Command="{Binding Designer.RemoveMountCommand}" Content="{c:Tr mission.remove}"/></StackPanel>
+                <ItemsControl ItemsSource="{Binding Designer.MountSections}" ItemTemplate="{StaticResource SectionTemplate}" IsEnabled="{Binding Designer.CanEdit}" IsVisible="{Binding Designer.SelectedSensor, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+              </StackPanel>
+            </ScrollViewer>
+          </TabItem>
+          <TabItem Header="{c:Tr design.tabGeometry}">
+            <ScrollViewer>
+              <StackPanel Margin="12,6" Spacing="8">
+                <TextBlock Classes="muted" Text="{c:Tr design.meshNote}" TextWrapping="Wrap"/>
+                <StackPanel Orientation="Horizontal" Spacing="6"><Button Click="ImportMesh" Content="{c:Tr design.meshImport}" IsEnabled="{Binding Designer.CanEdit}"/><Button Command="{Binding Designer.RemoveMeshCommand}" Content="{c:Tr design.meshRemove}"/></StackPanel>
+                <ItemsControl ItemsSource="{Binding Designer.MeshSections}" ItemTemplate="{StaticResource SectionTemplate}" IsEnabled="{Binding Designer.CanEdit}"/>
+                <TextBlock Classes="value" Text="{Binding Designer.MeshSummary}" IsVisible="{Binding Designer.HasMesh}"/>
+                <ItemsControl ItemsSource="{Binding Designer.MeshNotes}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,2" Foreground="{StaticResource HsWarning}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+              </StackPanel>
+            </ScrollViewer>
+          </TabItem>
+          <TabItem Header="{c:Tr design.tabCheck}">
+            <ScrollViewer>
+              <StackPanel Margin="12,6" Spacing="8">
+                <TextBlock Classes="muted" Text="{c:Tr design.checkNote}" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding Designer.Status}" TextWrapping="Wrap"/>
+                <ItemsControl ItemsSource="{Binding Designer.Problems}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,2" Foreground="{StaticResource HsCritical}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                <ItemsControl ItemsSource="{Binding Designer.Warnings}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,2" Foreground="{StaticResource HsWarning}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                <TextBlock Classes="section" Text="{c:Tr support.title}" TextWrapping="Wrap"/>
+                <ItemsControl ItemsSource="{Binding Designer.LegSupport}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:LegSupportRow">
+                      <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" Margin="0,3">
+                        <TextBlock Text="{Binding Kind}"/>
+                        <TextBlock Grid.Column="1" Text="{c:Tr support.yes}" IsVisible="{Binding Supported}" Foreground="{StaticResource HsGood}"/>
+                        <TextBlock Grid.Column="1" Text="{c:Tr support.no}" IsVisible="{Binding !Supported}" Foreground="{StaticResource HsWarning}"/>
+                        <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Classes="muted" Text="{Binding Reason}" TextWrapping="Wrap"/>
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Classes="muted" Text="{c:Tr support.note}" TextWrapping="Wrap"/>
+                <SelectableTextBlock Text="{Binding Designer.Location}" TextWrapping="Wrap" FontSize="12"/>
+              </StackPanel>
+            </ScrollViewer>
+          </TabItem>
+        </TabControl>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

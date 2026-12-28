@@ -160,6 +160,8 @@ public sealed record StudioPaths(string Documents, string PreferencesFile)
 {
     public string Recordings => Path.Combine(Documents, "Recordings");
     public string Projects => Path.Combine(Documents, "Projects");
+    /// <summary>Vehicle packages that belong to the user. Shipped packages stay beside the Runtime.</summary>
+    public string Vehicles => Path.Combine(Documents, "Vehicles");
     public string Videos => Path.Combine(Documents, "Videos");
 
     public static StudioPaths Resolve()

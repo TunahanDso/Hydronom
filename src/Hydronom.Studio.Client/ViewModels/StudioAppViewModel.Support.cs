@@ -13,7 +13,7 @@ public sealed partial class StudioAppViewModel
     private SilProfileReportV2? _report;
 
     /// <summary>Replaceable for tests. Null when no Runtime is present.</summary>
-    public Func<string, string?, CancellationToken, Task<SilProfileReportV2>>? InspectProfile { get; set; }
+    public Func<string, string?, CancellationToken, Task<SilProfileReportV2>>? InspectProfile { get => Designer.InspectProfile; set => Designer.InspectProfile = value; }
 
     public ObservableCollection<LegSupportRow> LegSupport { get; } = [];
     public bool HasLegSupport => LegSupport.Count > 0;
@@ -34,8 +34,7 @@ public sealed partial class StudioAppViewModel
 
     public bool HasMissionWarning => MissionWarning.Length > 0;
 
-    private static StudioProject StarterFor(VehicleProfileSummary v) => StudioProject.StarterFor(v.ProfileId, v.DisplayName, v.Domain,
-        v.ProfileId.Contains("sail", StringComparison.OrdinalIgnoreCase));
+    private static StudioProject StarterFor(VehicleProfileSummary v) => StudioProject.StarterFor(v.ProfileId, v.DisplayName, v.Domain, v.HasSail);
 
     private async Task InspectVehicleAsync(VehicleProfileSummary vehicle)
     {
@@ -46,7 +45,7 @@ public sealed partial class StudioAppViewModel
         if (InspectProfile is not { } inspect) return;
         try
         {
-            var report = await inspect(vehicle.ProfileId, null, current.Token).ConfigureAwait(false);
+            var report = await inspect(vehicle.ProfileId, vehicle.ProfilesRoot, current.Token).ConfigureAwait(false);
             _post(() =>
             {
                 if (current.IsCancellationRequested || _vehicle?.ProfileId != report.ProfileId) return;

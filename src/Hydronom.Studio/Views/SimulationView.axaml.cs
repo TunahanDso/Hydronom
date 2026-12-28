@@ -22,7 +22,6 @@ public sealed partial class SimulationView : UserControl
         DataContextChanged += (_, _) =>
         {
             if (Studio is not { } studio) return;
-            Viewport.Layers = (ViewportLayers)studio.Preferences.Layers;
             studio.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(StudioAppViewModel.Project)) SyncCamera(); };
             BuildLabels();
         };
@@ -54,13 +53,9 @@ public sealed partial class SimulationView : UserControl
         LayerList.Children.Clear();
         foreach (var layer in Enum.GetValues<ViewportLayers>())
         {
-            if (layer == ViewportLayers.None || !System.Numerics.BitOperations.IsPow2((uint)layer)) continue;
-            var box = new CheckBox { Content = Localizer.Instance[$"layer.{layer}"], IsChecked = Viewport.Layers.HasFlag(layer) };
-            box.IsCheckedChanged += (_, _) =>
-            {
-                Viewport.Layers = box.IsChecked == true ? Viewport.Layers | layer : Viewport.Layers & ~layer;
-                if (Studio is { } studio) studio.Preferences = studio.Preferences with { Layers = (uint)Viewport.Layers };
-            };
+            if (Studio is not { } studio || !System.Numerics.BitOperations.IsPow2((uint)layer) || !ViewportLayers.Selectable.HasFlag(layer)) continue;
+            var box = new CheckBox { Content = Localizer.Instance[$"layer.{layer}"], IsChecked = studio.Layers.HasFlag(layer) };
+            box.IsCheckedChanged += (_, _) => studio.Layers = box.IsChecked == true ? studio.Layers | layer : studio.Layers & ~layer;
             LayerList.Children.Add(box);
         }
     }

@@ -6,7 +6,7 @@ using Hydronom.Studio.Client.Visualization;
 namespace Hydronom.Studio.Client.Vehicles;
 
 public sealed record VehicleMountedDevice(string Id, string Name, string Kind, Vector3SiV1 PositionM,
-    Vector3SiV1 DirectionOrRotation, bool Enabled, IReadOnlyList<VehicleProperty> Properties);
+    Vector3SiV1 DirectionOrRotation, bool Enabled, IReadOnlyList<VehicleProperty> Properties, double MaxForwardThrustN = 0);
 
 /// <summary>One declared profile value. <paramref name="LabelKey"/> is a localisation key.</summary>
 public sealed record VehicleProperty(string LabelKey, string Value, string Unit = "");
@@ -18,21 +18,23 @@ public sealed record VehicleProfileSummary(
     string ProfileId, string VehicleId, string DisplayName, string PlatformKind, string Description, string Directory,
     VizSceneDomainV1 Domain, double LengthM, double WidthM, double HeightM, double CollisionRadiusM, double MassKg,
     IReadOnlyList<VehicleMountedDevice> Actuators, IReadOnlyList<VehicleMountedDevice> Sensors,
-    IReadOnlyList<VehiclePropertyGroup> Groups, byte[] RenderModelUtf8);
+    IReadOnlyList<VehiclePropertyGroup> Groups, byte[] RenderModelUtf8, bool HasSail = false, bool IsUserPackage = false)
+{
+    /// <summary>Folder that the Runtime must search for this package. Null for a shipped one.</summary>
+    public string? ProfilesRoot => IsUserPackage ? Path.GetDirectoryName(Directory) : null;
+}
 
 public sealed record VehicleCatalogEntry(string Directory, VehicleProfileSummary? Profile, string? Error);
 
 public static class VehicleProfileCatalog
 {
-    private static readonly JsonDocumentOptions ReadOptions = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
-
     /// <summary>Lists every package. A broken package stays visible with its error instead of disappearing.</summary>
-    public static IReadOnlyList<VehicleCatalogEntry> Scan(string profilesRoot)
+    public static IReadOnlyList<VehicleCatalogEntry> Scan(string profilesRoot, bool userPackages = false)
     {
         if (!Directory.Exists(profilesRoot)) throw new DirectoryNotFoundException($"Vehicle profiles not found: {profilesRoot}");
         return Directory.EnumerateDirectories(profilesRoot).Order(StringComparer.Ordinal).Select(directory =>
         {
-            try { return new VehicleCatalogEntry(directory, Load(directory), null); }
+            try { return new VehicleCatalogEntry(directory, Load(directory, userPackages), null); }
             catch (Exception e) when (e is IOException or JsonException or InvalidDataException or InvalidOperationException or FormatException)
             {
                 return new VehicleCatalogEntry(directory, null, e.Message);
@@ -40,13 +42,15 @@ public static class VehicleProfileCatalog
         }).ToArray();
     }
 
-    public static VehicleProfileSummary Load(string directory)
+    public static VehicleProfileSummary Load(string directory, bool userPackage = false) =>
+        Describe(VehiclePackageDocument.Open(directory, readOnly: true), userPackage);
+
+    /// <param name="maxSensorRangeM">Shortens the drawn sensor volumes, for example to inspect a vehicle from near.</param>
+    public static VehicleProfileSummary Describe(VehiclePackageDocument package, bool userPackage, double maxSensorRangeM = double.MaxValue)
     {
-        JsonObject Read(string name)
-        {
-            using var stream = File.OpenRead(Path.Combine(directory, name));
-            return JsonNode.Parse(stream, documentOptions: ReadOptions) as JsonObject ?? throw new InvalidDataException($"{name} is not an object");
-        }
+        string directory = package.Directory;
+        JsonObject Read(string name) => package.Read(name) ?? throw new InvalidDataException($"The package has no {name}");
+        JsonObject? Part(string name) { var (file, path) = package.Section(name); return package.Get(file, path) as JsonObject; }
 
         var identity = Read("identity.json");
         var physical = Read("physical.json");
@@ -56,7 +60,7 @@ public static class VehicleProfileCatalog
         var safety = Read("safety.json");
         string profileId = Text(identity, "profileId"), kind = Text(identity, "platformKind");
         var mass = Child(physical, "mass");
-        var buoyancy = physical["buoyancy"] as JsonObject;
+        var buoyancy = Part("buoyancy");
         var limits = safety["operationalLimits"] as JsonObject;
         var tags = actuation["tags"] as JsonObject;
 
@@ -67,7 +71,7 @@ public static class VehicleProfileCatalog
                 new("prop.maxForwardThrust", Show(t, "maxForwardThrustN"), "N"), new("prop.maxReverseThrust", Show(t, "maxReverseThrustN"), "N"),
                 new("prop.position", Show(Vector(t, "positionM")), "m"), new("prop.direction", Show(Vector(t, "direction"))),
                 new("prop.channel", Show(t, "channel"))
-            ])).ToArray();
+            ], OptionalNumber(t, "maxForwardThrustN"))).ToArray();
         var sensors = Items(sensing, "sensors").Select(s => new VehicleMountedDevice(
             Text(s, "id"), Optional(s, "name") ?? Text(s, "id"), Text(s, "kind"), Vector(s, "positionM"), Vector(s, "rotationDeg"), Flag(s, "isEnabled"),
             [
@@ -93,7 +97,7 @@ public static class VehicleProfileCatalog
                 new("prop.mass", Format(massKg), "kg"), new("prop.centerOfMass", Show(Vector(mass, "centerOfMassM")), "m"),
                 new("prop.inertia", Show(Vector(mass, "inertiaKgM2")), "kg·m²"), new("prop.collisionRadius", Format(radius), "m")
             ]),
-            new("group.hydrodynamics", physical["hydrodynamics"] is not JsonObject hydro ? [] :
+            new("group.hydrodynamics", Part("hydrodynamics") is not { } hydro ? [] :
             [
                 new("prop.linearDrag", Show(Vector(hydro, "linearDrag")), "N·s/m"), new("prop.quadraticDrag", Show(Vector(hydro, "quadraticDrag")), "N·s²/m²"),
                 new("prop.dragSource", Optional(physical["tags"] as JsonObject, "dragSource") ?? "—")
@@ -106,7 +110,8 @@ public static class VehicleProfileCatalog
         ];
 
         string layout = Optional(tags, "layout") ?? "";
-        if (profileId.Contains("sail", StringComparison.OrdinalIgnoreCase)) layout += " sail";
+        bool sail = Optional(tags, "hasSail") == "true" || Optional(tags, "propulsionMode") == "wind_sail";
+        if (sail) layout += " sail";
         var model = new JsonObject
         {
             ["profileId"] = profileId, ["platformKind"] = kind, ["layout"] = layout,
@@ -115,19 +120,26 @@ public static class VehicleProfileCatalog
             ["centerOfBuoyancy"] = buoyancy?["centerOfBuoyancyM"] is JsonObject && Flag(buoyancy, "enabled") ? Triple(Vector(buoyancy, "centerOfBuoyancyM")) : null,
             ["thrusters"] = new JsonArray(actuators.Select(t => (JsonNode)new JsonObject
             {
-                ["id"] = t.Id, ["position"] = Triple(t.PositionM), ["direction"] = Triple(t.DirectionOrRotation)
+                ["id"] = t.Id, ["position"] = Triple(t.PositionM), ["direction"] = Triple(t.DirectionOrRotation),
+                ["maxThrustN"] = t.MaxForwardThrustN
             }).ToArray()),
             ["sensors"] = new JsonArray(Items(sensing, "sensors").Zip(sensors).Select(s => (JsonNode)new JsonObject
             {
                 ["id"] = s.Second.Id, ["kind"] = s.Second.Kind, ["position"] = Triple(s.Second.PositionM),
                 ["rotationDeg"] = Triple(s.Second.DirectionOrRotation),
-                ["fovDeg"] = OptionalNumber(s.First, "fieldOfViewDeg"), ["rangeM"] = OptionalNumber(s.First, "rangeM")
+                ["fovDeg"] = OptionalNumber(s.First, "fieldOfViewDeg"), ["rangeM"] = Math.Min(OptionalNumber(s.First, "rangeM"), maxSensorRangeM)
             }).ToArray())
         };
+        if (package.Get(VehiclePackageDocument.VisualFile, "mesh") is JsonObject mesh)
+            model["mesh"] = new JsonObject
+            {
+                ["file"] = Path.Combine(directory, VehiclePackageDocument.ModelFolder, Path.GetFileName(Text(mesh, "file"))), ["scale"] = Number(mesh, "scale"),
+                ["rotationDeg"] = Triple(Vector(mesh, "rotationDeg")), ["offsetM"] = Triple(Vector(mesh, "offsetM"))
+            };
 
         return new VehicleProfileSummary(profileId, Text(identity, "vehicleId"), Optional(identity, "displayName") ?? profileId, kind,
             Optional(identity, "description") ?? "", directory, DomainOf(Text(simulation, "medium")), length, width, height, radius, massKg,
-            actuators, sensors, groups, JsonSerializer.SerializeToUtf8Bytes(model));
+            actuators, sensors, groups, JsonSerializer.SerializeToUtf8Bytes(model), sail, userPackage);
     }
 
     private static VizSceneDomainV1 DomainOf(string medium) => medium switch

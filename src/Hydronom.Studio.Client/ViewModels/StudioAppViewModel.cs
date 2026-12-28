@@ -14,14 +14,11 @@ namespace Hydronom.Studio.Client.ViewModels;
 
 public enum StudioDocument { Start, Simulation, Vehicle, Commissioning, Operations, Experiments }
 
-/// <summary>What the viewport draws now. <see cref="TrailVersion"/> changes only when the trail does.</summary>
-public sealed record StudioSceneFrame(byte[] SceneUtf8, double DisplaySeconds, long TrailVersion, double[] Trail, SilObservationV1? Sample);
-
 /// <summary>
 /// Application state shared by all Studio views. Public members are used from one thread; simulation callbacks
 /// are marshalled through the supplied dispatcher.
 /// </summary>
-public sealed partial class StudioAppViewModel : ObservableObject, IAsyncDisposable
+public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource, IAsyncDisposable
 {
     private const int MaxLog = 500, MaxUndo = 100;
     private readonly Action<Action> _post;
@@ -55,6 +52,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, IAsyncDisposa
         _runtimeDll = runtimeDll;
         Preferences = StudioPreferences.Load(paths.PreferencesFile, out string? damaged);
         if (Preferences.Language.Length > 0) Text.Use(Preferences.Language);
+        Designer = CreateDesigner();
         _controller = new SimulationController(openSession ?? (mission => new SilRouteSession(runtimeDll, mission)));
         if (openSession is null && File.Exists(runtimeDll)) InspectProfile = new RuntimeProfileInspector(runtimeDll).InspectAsync;
         _controller.StateChanged += state => _post(() => OnSimulationState(state));
@@ -64,8 +62,8 @@ public sealed partial class StudioAppViewModel : ObservableObject, IAsyncDisposa
         PauseCommand = new(_controller.Pause, () => SimulationState == SimulationState.Running);
         StepCommand = new(StepSimulation, () => CanStart || SimulationState is SimulationState.Running or SimulationState.Paused);
         StopCommand = new(() => _ = _controller.StopAsync(), () => _controller.IsActive);
-        UndoCommand = new(() => Travel(_undo, _redo), () => !IsMissionLocked && _undo.Count > 0);
-        RedoCommand = new(() => Travel(_redo, _undo), () => !IsMissionLocked && _redo.Count > 0);
+        UndoCommand = new(() => { if (InDesigner) Designer.UndoCommand.Execute(); else Travel(_undo, _redo); }, () => InDesigner ? Designer.UndoCommand.CanExecute() : !IsMissionLocked && _undo.Count > 0);
+        RedoCommand = new(() => { if (InDesigner) Designer.RedoCommand.Execute(); else Travel(_redo, _undo); }, () => InDesigner ? Designer.RedoCommand.CanExecute() : !IsMissionLocked && _redo.Count > 0);
         AddWaypointCommand = new(() => AddWaypoint(null), () => CanEditMission);
         RemoveWaypointCommand = new(RemoveWaypoint, () => CanEditMission && SelectedWaypoint != null);
         MoveWaypointUpCommand = new(() => MoveWaypoint(-1), () => CanEditMission && SelectedWaypoint is { Number: > 1 });
@@ -130,7 +128,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, IAsyncDisposa
 
     // ---- Documents and layout --------------------------------------------------------------------------------
     public int DocumentIndex { get => (int)_document; set { if (Enum.IsDefined((StudioDocument)value)) Document = (StudioDocument)value; } }
-    public StudioDocument Document { get => _document; set { if (Set(ref _document, value)) Raise(nameof(DocumentIndex)); } }
+    public StudioDocument Document { get => _document; set { if (Set(ref _document, value)) { Raise(nameof(DocumentIndex)); OnDocumentChanged(); } } }
 
     // ---- Project ---------------------------------------------------------------------------------------------
     public ObservableCollection<VehicleCatalogEntry> Catalog { get; } = [];
@@ -431,7 +429,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, IAsyncDisposa
         if (_project.Problems() is { Count: > 0 } problems) { Log(LogLevel.Error, problems[0]); return; }
         if (!File.Exists(_runtimeDll)) { Log(LogLevel.Error, "log.runtimeMissing", _runtimeDll); return; }
         EditRoute = false;
-        _controller.Start(_project.ToMission(), _vehicle.CollisionRadiusM, _project.TimeLimitSeconds, paused);
+        _controller.Start(_project.ToMission(_vehicle.ProfilesRoot), _vehicle.CollisionRadiusM, _project.TimeLimitSeconds, paused);
         ShowRun(_controller.Run, false);
         Log(LogLevel.Info, "log.simStarted", _project.ProfileId, _project.Seed);
         Document = StudioDocument.Simulation;
@@ -837,19 +835,6 @@ public sealed partial class StudioAppViewModel : ObservableObject, IAsyncDisposa
     }
 
     // ---- Shared ----------------------------------------------------------------------------------------------
-    private void LoadCatalog(string root)
-    {
-        Guard(() =>
-        {
-            foreach (var entry in VehicleProfileCatalog.Scan(root))
-            {
-                Catalog.Add(entry);
-                if (entry.Error != null) Log(LogLevel.Error, "log.profileBroken", $"{Path.GetFileName(entry.Directory)}: {entry.Error}");
-            }
-        });
-        Raise(nameof(Vehicles));
-    }
-
     public void Log(LogLevel level, string key, params object?[] args) => LogText(level, args.Length == 0 ? Text[key] : Text.Format(key, args));
 
     public void LogText(LogLevel level, string text)
@@ -878,6 +863,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, IAsyncDisposa
         BuildResult();
         RebuildInspector();
         RebuildSupport();
+        Designer.Relabel();
         foreach (var w in Waypoints) w.RaiseAll();
         UpdateValues();
         Experiments.Refresh();
@@ -910,6 +896,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, IAsyncDisposa
         Text.PropertyChanged -= OnLanguageChanged;
         _closing.Cancel();
         _inspection?.Dispose();
+        Designer.Dispose();
         await _controller.DisposeAsync().ConfigureAwait(false);
         _closing.Dispose();
     }
