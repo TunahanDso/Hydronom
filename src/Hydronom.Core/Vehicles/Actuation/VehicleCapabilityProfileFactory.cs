@@ -213,7 +213,7 @@ namespace Hydronom.Core.Vehicles.Actuation
                 dir.Y * thruster.MaxForwardThrustN,
                 dir.Z * thruster.MaxForwardThrustN);
 
-            var yawForward = pos.X * forwardForce.Y - pos.Y * forwardForce.X;
+            var yawForward = pos.X * forwardForce.Y - pos.Y * forwardForce.X + forwardForce.Z * thruster.ReactionTorquePerNewtonM;
             AddSignedAuthority(yawForward, ref positiveYaw, ref negativeYaw);
 
             if (thruster.CanReverse && thruster.MaxReverseThrustN > 0.0)
@@ -223,7 +223,7 @@ namespace Hydronom.Core.Vehicles.Actuation
                     -dir.Y * thruster.MaxReverseThrustN,
                     -dir.Z * thruster.MaxReverseThrustN);
 
-                var yawReverse = pos.X * reverseForce.Y - pos.Y * reverseForce.X;
+                var yawReverse = pos.X * reverseForce.Y - pos.Y * reverseForce.X + reverseForce.Z * thruster.ReactionTorquePerNewtonM;
                 AddSignedAuthority(yawReverse, ref positiveYaw, ref negativeYaw);
             }
         }

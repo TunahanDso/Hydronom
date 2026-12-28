@@ -104,6 +104,8 @@ public sealed class RuntimeAutonomyHost : IAsyncDisposable
     public HydRustHostExecutionResult? LastExternalHydRustResult => _engine.LastExternalHydRustResult;
     public LiveDigitalTwinRuntime DigitalTwinRuntime => _engine.DigitalTwinRuntime;
     public LiveDigitalTwinSession? DigitalTwinSession => _engine.DigitalTwinSession;
+    public ControlIntent? LastConsumedIntent => _engine.LastConsumedIntent;
+    public PredictiveMotionTargetProposal? LastSilProposal => _engine.LastSilProposal;
     public TwinSnapshotV1? LastTwinSnapshot => _engine.LastTwinSnapshot;
 
     public ValueTask InitializeAsync(CancellationToken ct = default) =>

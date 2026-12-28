@@ -52,9 +52,12 @@ public sealed class ReleaseR7AndAdt08ClosedLoopTests
 
     private static IConfiguration BuildRuntimeConfig(string runtimeBaseDir, string profileId, string twinMode)
     {
+        var profiles = Path.Combine(runtimeBaseDir, "Vehicles", "Profiles");
+        var vehicleId = new VehicleProfileJsonLoader().LoadProfilesFromRoot(profiles, failOnInvalid: true)
+            .Single(p => p.Identity.ProfileId == profileId).Identity.VehicleId;
         return new ConfigurationBuilder()
             .SetBasePath(runtimeBaseDir)
-            .AddJsonFile("appsettings.json", optional: false, reloadOnChange: false)
+
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Simulation:Mode"] = "Sim",
@@ -64,7 +67,17 @@ public sealed class ReleaseR7AndAdt08ClosedLoopTests
                 ["Runtime:TelemetrySummary:Enabled"] = "true",
                 ["Runtime:TelemetrySummary:RandomSeed"] = "1337",
                 ["Runtime:TelemetrySummary:EnableDefaultSimSensors"] = "true",
-                ["VehicleProfile:ActiveProfileId"] = profileId,
+                ["VehicleProfile:ProfileId"] = profileId,
+                ["VehicleProfile:VehicleId"] = vehicleId,
+                ["VehicleProfile:Enabled"] = "true",
+                ["VehicleProfile:ProfilesRoot"] = profiles,
+                ["Runtime:TelemetrySummary:VehicleId"] = vehicleId,
+                ["Runtime:TelemetrySummary:Every"] = "1",
+                ["Runtime:DecisionStateMode"] = "EstimatedOnly",
+                ["Runtime:EnforceMissionObservability"] = "true",
+                ["ScenarioRuntime:Enabled"] = "false",
+                ["SensorSource:Type"] = "None",
+                ["MotorController:Type"] = "Mock",
                 ["VehicleProfile:SensorSource"] = "Profile",
                 ["ActiveDigitalTwin:Mode"] = twinMode
             })
@@ -95,6 +108,8 @@ public sealed class ReleaseR7AndAdt08ClosedLoopTests
             await hostOff.InitializeAsync();
             await hostShadow.InitializeAsync();
 
+            Assert.Equal(profileId, hostOff.ActiveVehicleContext.ProfileId);
+            Assert.Equal(profileId, hostShadow.ActiveVehicleContext.ProfileId);
             for (int tick = 0; tick < 5; tick++)
             {
                 clockOff.Step();
@@ -158,7 +173,7 @@ public sealed class ReleaseR7AndAdt08ClosedLoopTests
     }
 
     [Fact]
-    public async Task HydF15_01_SoakMemoryPlateau_BoundedQueue_AndP99TickLatencyBudget()
+    public async Task HydF15_01_ShortRegressionMemoryPlateau_BoundedQueue_AndP99TickLatencyBudget()
     {
         string runtimeBaseDir = Path.Combine(FindRepoRoot(), "src", "Hydronom.Runtime");
         var clock = new DeterministicSimulationClock(BaseUtc, TimeSpan.FromMilliseconds(50));
@@ -263,5 +278,146 @@ public sealed class ReleaseR7AndAdt08ClosedLoopTests
         public HydronomPluginManifest Manifest { get; }
         public TestCivilPlugin(HydronomPluginManifest manifest) => Manifest = manifest;
         public string ExecuteVirtualSensorHook(double simulationTimeSeconds) => $"sonar@{simulationTimeSeconds:F2}";
+    }
+    [Theory]
+    [InlineData("hydronom_usv_mavera_2026")]
+    [InlineData("hydronom_uuv_main_2026")]
+    [InlineData("hydronom_ugv_arazi_ref")]
+    [InlineData("hydronom_vtol_demirag_2026")]
+    [InlineData("hydronom_sailboat_yelkin_2026")]
+    public async Task Adt08_RuntimeEnergyCounterfactual(string profileId)
+    {
+        string root = Path.Combine(FindRepoRoot(), "src", "Hydronom.Runtime");
+        async Task<(RuntimeAutonomyStepResult[] Steps, int FirstChange)> Run(string mode, string wh)
+        {
+            var config = BuildRuntimeConfig(root, profileId, mode);
+            config["Simulation:WindNorthMps"] = "-3";
+            config["ActiveDigitalTwin:SilEnergyWh"] = wh;
+            var clock = new DeterministicSimulationClock(BaseUtc, TimeSpan.FromMilliseconds(50));
+            await using var host = new RuntimeAutonomyHost(config, clock, root, startNetworkServers: false);
+            await host.InitializeAsync();
+            Assert.Equal(profileId, host.ActiveVehicleContext.ProfileId);
+            host.CommandServer.TryArmDirect();
+            host.Tasks.SetTask(new TaskDefinition("HeadingHold", new Vec3(0, 30, 0)));
+            int change = -1;
+            bool consumed = false, ranRollout = false;
+            var steps = new RuntimeAutonomyStepResult[40];
+            for (int i = 0; i < steps.Length; i++)
+            {
+                steps[i] = await host.StepOnceAsync();
+                Assert.Equal(profileId, steps[i].ActiveProfileId);
+                ranRollout |= host.LastSilProposal != null;
+                consumed |= host.LastConsumedIntent?.Reason == "SIL_ENERGY_RESERVE";
+                if (host.LastSilProposal is { CausallyChangedFromReference: true } proposal)
+                {
+                    Assert.False(proposal.EmitsDirectActuatorOutput);
+                    Assert.Contains("InfeasibleEnergyReserve", proposal.FirstDivergentPredictionReason);
+                    if (change < 0) change = i;
+                }
+            }
+            Assert.Equal(mode != "Disabled", ranRollout);
+            Assert.Equal(mode == "PredictiveAdvisory" && wh == "10.03", consumed);
+            Assert.Equal(0, host.DualStateSources.DecisionTruthReadCount);
+            Assert.Equal(0, host.ExternalHydRustCommandCount);
+            if (mode == "PredictiveAdvisory" && wh == "10.03")
+                Assert.True(change >= 0, $"{profileId}: {steps[^1].ControlMode}, {host.LastDecisionStateProvenance}, {host.LastSilProposal}, {host.LastObservabilityDecision}");
+            return (steps, change);
+        }
+        var off = await Run("Disabled", "10.03");
+        var shadow = await Run("Shadow", "10.03");
+        var normal = await Run("PredictiveAdvisory", "200");
+        var low = await Run("PredictiveAdvisory", "10.03");
+        Assert.Equal(-1, off.FirstChange);
+        Assert.Equal(-1, shadow.FirstChange);
+        Assert.Equal(-1, normal.FirstChange);
+        static object Output(RuntimeAutonomyStepResult step) =>
+            (step.ControlMode, step.ForceBody, step.TorqueBody, step.State.Position, step.State.Orientation);
+        Assert.Equal(off.Steps.Select(Output), shadow.Steps.Select(Output));
+        Assert.Equal(off.Steps.Select(Output), normal.Steps.Select(Output));
+        int first = Enumerable.Range(0, low.Steps.Length).FirstOrDefault(i => !Output(low.Steps[i]).Equals(Output(off.Steps[i])), -1);
+        Assert.Contains(Enumerable.Range(low.FirstChange, low.Steps.Length - low.FirstChange),
+            i => low.Steps[i].State.Position != off.Steps[i].State.Position ||
+                 low.Steps[i].State.Orientation != off.Steps[i].State.Orientation);
+        Assert.True(first >= low.FirstChange, $"First effect {first}, proposal {low.FirstChange}");
+    }
+
+    [PacedFact]
+    public async Task RuntimeShadow_PacedMeasurement()
+    {
+        var directory = Environment.GetEnvironmentVariable("HYDRONOM_SOAK_OUTPUT");
+        Assert.False(string.IsNullOrWhiteSpace(directory));
+        int seconds = int.Parse(Environment.GetEnvironmentVariable("HYDRONOM_SOAK_SECONDS") ?? "28800");
+        Assert.InRange(seconds, 60, 604800);
+        Directory.CreateDirectory(directory);
+        string root = Path.Combine(FindRepoRoot(), "src", "Hydronom.Runtime");
+        var clock = new DeterministicSimulationClock(BaseUtc, TimeSpan.FromMilliseconds(50));
+        await using var host = new RuntimeAutonomyHost(BuildRuntimeConfig(root, FiveFamilyProfileIds[0], "Shadow"),
+            clock, root, startNetworkServers: false);
+        await host.InitializeAsync();
+        Assert.Equal(FiveFamilyProfileIds[0], host.ActiveVehicleContext.ProfileId);
+        host.CommandServer.TryArmDirect();
+        host.Tasks.SetTask(new TaskDefinition("GoToPoint", new Vec3(30, 10, 0)));
+        StreamWriter Create(string name) => new(File.Open(Path.Combine(directory, name), FileMode.CreateNew, FileAccess.Write, FileShare.Read));
+        using var samples = Create("metrics.csv");
+        using var replay = Create("scene.ndjson");
+        using var process = Process.GetCurrentProcess();
+        samples.WriteLine("tick,elapsed_ms,late_ms,work_ms,heap_bytes,rss_bytes,gc0,gc1,gc2,drops,faults");
+        long before = GC.GetTotalMemory(true);
+        bool throughput = Environment.GetEnvironmentVariable("HYDRONOM_SOAK_THROUGHPUT") == "1";
+        int target = throughput ? 100_000 : seconds * 20;
+        var times = new List<double>(target + 1);
+        var lateness = new List<double>(target + 1);
+        long allocatedBefore = GC.GetTotalAllocatedBytes();
+        var elapsed = Stopwatch.StartNew();
+        for (int i = 0; throughput ? i < target : elapsed.Elapsed.TotalSeconds < seconds; i++)
+        {
+            double wait = i * 50d - elapsed.Elapsed.TotalMilliseconds;
+            if (!throughput && wait > 0) await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(wait)));
+            double start = elapsed.Elapsed.TotalMilliseconds;
+            var step = await host.StepOnceAsync();
+            double work = elapsed.Elapsed.TotalMilliseconds - start;
+            times.Add(work);
+            lateness.Add(throughput ? 0 : Math.Max(0, start - i * 50));
+            var session = host.DigitalTwinSession!;
+            if (i % 20 == 0) process.Refresh();
+            samples.WriteLine(FormattableString.Invariant($"{i},{start:F3},{lateness[^1]:F3},{work:F3},{GC.GetTotalMemory(false)},{process.WorkingSet64},{GC.CollectionCount(0)},{GC.CollectionCount(1)},{GC.CollectionCount(2)},{session.QueueDropCount},{session.WorkerFaultCount}"));
+            if (i <= 100)
+            {
+                var p = step.State.Position;
+                var o = step.State.Orientation;
+                replay.WriteLine(new VizSceneDeltaV1 {
+                    Epoch = 1, Sequence = i + 1, BaseRevision = 0, IsFullSnapshot = true, SimTimeSeconds = i / 20d,
+                    Vehicles = new[] { new VizVehicleNodeV1(step.VehicleId, step.ActiveProfileId, p.X, p.Y, p.Z,
+                        o.RollDeg, o.PitchDeg, o.YawDeg, 0, true) }
+                }.ToCanonicalJson());
+            }
+            if (i % 100 == 0) { samples.Flush(); replay.Flush(); }
+        }
+        times.Sort();
+        lateness.Sort();
+        double p99 = times[(int)(times.Count * .99)];
+        long growth = GC.GetTotalMemory(true) - before;
+        using var report = Create("summary.json");
+        report.WriteLine(System.Text.Json.JsonSerializer.Serialize(new {
+            profile = host.ActiveVehicleContext.ProfileId, throughput, allocatedBytes = GC.GetTotalAllocatedBytes() - allocatedBefore,
+            p50 = times[times.Count/2], overruns = times.Count(x => x > 50),
+            lateP99Ms = throughput ? (double?)null : lateness[(int)(lateness.Count * .99)],
+            wallSeconds = elapsed.Elapsed.TotalSeconds, ticks = times.Count, p95 = times[(int)(times.Count * .95)],
+            p99, max = times[^1], growth, host.DigitalTwinSession!.QueueDropCount, host.DigitalTwinSession.WorkerFaultCount
+        }));
+        Assert.True(times.Count >= target - 1);
+        Assert.Equal(0, host.DigitalTwinSession.QueueDropCount);
+        Assert.Equal(0, host.DigitalTwinSession.WorkerFaultCount);
+        Assert.True(growth < 25 * 1024 * 1024);
+        Assert.True(p99 < 50);
+    }
+
+    public sealed class PacedFactAttribute : FactAttribute
+    {
+        public PacedFactAttribute()
+        {
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HYDRONOM_SOAK_OUTPUT")))
+                Skip = "Explicit HYDRONOM_SOAK_OUTPUT required for paced run";
+        }
     }
 }

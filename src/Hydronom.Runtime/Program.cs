@@ -49,7 +49,7 @@ partial class Program
         await host.RunLoopAsync(ct);
     }
 
-    internal sealed class RuntimeHostEngine : IAsyncDisposable
+    internal sealed partial class RuntimeHostEngine : IAsyncDisposable
     {
         private readonly IConfiguration _config;
         private readonly ITimeSource _timeSource;
@@ -738,6 +738,8 @@ partial class Program
                             };
                         }
 
+                        if (!hardBlocked && !geometryHardBlocked && taskForDecision != null)
+                            intent = EvaluateSilReserve(intent, decisionState, stateProvenance);
                         var report = advancedDecision.LastDecisionReport;
                         if (!PerceptionValidation.ValidIntent(intent) ||
                             !analysisSnapshot.CanSupport(_latestPerception, NowUtc(), NowMonotonicTicks()) ||
@@ -803,6 +805,7 @@ partial class Program
                         ? estimatedForControl
                         : _state;
                     var controlOutput = _controlModule.Update(intentSnapshot.Intent, controlStateInput, context.DtSeconds);
+                    LastConsumedIntent = intentSnapshot.Intent;
                     _automaticCandidate = new AutomaticControlCandidate(
                         controlOutput.Command, authority.Epoch, _autoIntentTick, nowTick, evidence.TaskRevision, evidence.WorldRevision);
                     _automaticEvidence = evidence;
@@ -943,6 +946,8 @@ partial class Program
             if (_loopState.NextLoopTicks == 0)
                 _loopState.NextLoopTicks = loopStartTicks + _loopState.PeriodTicks;
 
+            LastSilProposal = null;
+            LastConsumedIntent = null;
             if (_loopState.TickIndex == 0 || !_timeSource.IsRealWallClock)
             {
                 _currentDtSeconds = _tickMs / 1000.0;
@@ -1027,9 +1032,12 @@ partial class Program
             bool isSurfaceWaterMedium = _activeVehicleContext.DigitalTwinView?.Simulation.IsSurfaceWater == true;
             ApplyControlGate(false, _actualLoopDt, gated =>
             {
+                var force = gated.WrenchState.LinearForce;
+                var torque = gated.WrenchState.AngularTorque;
+                var physics = ApplySailEnvironment(gated, ref force, ref torque);
                 var candidate = IntegrateSyntheticStateIfNeeded(
-                    _state, gated.WrenchState.LinearForce, gated.WrenchState.AngularTorque,
-                    _currentDtSeconds, _physics, _world, _runtime, externalApplied,
+                    _state, force, torque,
+                    _currentDtSeconds, physics, _world, _runtime, externalApplied,
                     ref _loopState, out syntheticIntegrated, isSurfaceWaterMedium);
                 if (syntheticIntegrated)
                     _controlState.CommitSynthetic(candidate, NowUtc());

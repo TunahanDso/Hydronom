@@ -18,7 +18,8 @@ namespace Hydronom.Runtime.Actuators
         bool Reversed = false,
         bool CanReverse = false,
         double? MaxForwardThrustN = null,
-        double? MaxReverseThrustN = null
+        double? MaxReverseThrustN = null,
+        double ReactionTorquePerNewtonM = 0
     );
 
     /// <summary>
@@ -33,6 +34,7 @@ namespace Hydronom.Runtime.Actuators
         public int Channel { get; }
         public Vec3 Position { get; }
         public Vec3 ForceDir { get; }
+        public double ReactionTorquePerNewtonM { get; }
 
         /// <summary>
         /// YazÄ±lÄ±msal yÃ¶n kalibrasyonu.
@@ -159,6 +161,7 @@ namespace Hydronom.Runtime.Actuators
                 dir *= -1.0;
 
             ForceDir = dir.Normalize();
+            ReactionTorquePerNewtonM = d.ReactionTorquePerNewtonM;
             Reversed = d.Reversed;
             CanReverse = d.CanReverse;
             MaxForwardThrustN = forwardN;

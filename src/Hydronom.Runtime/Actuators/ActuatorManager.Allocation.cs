@@ -126,7 +126,7 @@ namespace Hydronom.Runtime.Actuators
 
                 double thrustN = t.ComputeThrustN(t.Current);
                 Vec3 force = t.ForceDir * thrustN;
-                Vec3 torque = Vec3.Cross(t.Position, force);
+                Vec3 torque = Vec3.Cross(t.Position, force) + force * t.ReactionTorquePerNewtonM;
 
                 totalFBody += force;
                 totalTBody += torque;
@@ -216,7 +216,7 @@ namespace Hydronom.Runtime.Actuators
 
                 Vec3 dir = t.ForceDir.Normalize();
                 Vec3 r = t.Position;
-                Vec3 torquePerUnit = Vec3.Cross(r, dir);
+                Vec3 torquePerUnit = Vec3.Cross(r, dir) + dir * t.ReactionTorquePerNewtonM;
 
                 b[0, j] = dir.X;
                 b[1, j] = dir.Y;

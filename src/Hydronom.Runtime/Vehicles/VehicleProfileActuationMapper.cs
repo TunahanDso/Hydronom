@@ -33,6 +33,8 @@ namespace Hydronom.Runtime.Vehicles
                 return Array.Empty<ThrusterDesc>();
 
             var activeThrusters = profile.Actuation.ActiveThrusters;
+            if (activeThrusters.Count == 0 && profile.Actuation.HasSailAuthority && profile.Actuation.HasRudderAuthority)
+                return Array.Empty<ThrusterDesc>();
             if (activeThrusters.Count == 0)
             {
                 throw new InvalidOperationException(
@@ -77,7 +79,8 @@ namespace Hydronom.Runtime.Vehicles
                     Reversed: false,
                     CanReverse: canReverse,
                     MaxForwardThrustN: maxForwardN,
-                    MaxReverseThrustN: maxReverseN);
+                    MaxReverseThrustN: maxReverseN,
+                    ReactionTorquePerNewtonM: thruster.ReactionTorquePerNewtonM);
             }
 
             return result;

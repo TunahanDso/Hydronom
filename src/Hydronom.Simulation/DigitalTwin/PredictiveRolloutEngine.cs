@@ -66,7 +66,8 @@ public sealed record RolloutCandidateHypothesis(
     bool IsReferencePlan,
     Vec3 ConstantForceBodyN,
     Vec3 ConstantTorqueBodyNm,
-    double ElectricalPowerFactorWPerN = 3.5);
+    double ElectricalPowerFactorWPerN = 3.5,
+    double SteeringPowerWPerNm = 0);
 
 public sealed record RolloutCandidateOutcome(
     string CandidateId,
@@ -273,7 +274,8 @@ public sealed class PredictiveRolloutEngine
 
                 var after = forkEngine.CurrentState;
                 peakSpeed = Math.Max(peakSpeed, after.LinearVelocityWorldMps.Length);
-                totalEnergyJ += (25.0 + cand.ConstantForceBodyN.Length * cand.ElectricalPowerFactorWPerN) * effBudget.DtSeconds;
+                totalEnergyJ += (25.0 + cand.ConstantForceBodyN.Length * cand.ElectricalPowerFactorWPerN
+                    + cand.ConstantTorqueBodyNm.Length * cand.SteeringPowerWPerNm) * effBudget.DtSeconds;
 
                 if (obstacleList.Count > 0)
                 {
@@ -358,6 +360,8 @@ public sealed class PredictiveRolloutEngine
         VehicleProfile profile,
         VehicleCapabilityProfile cap)
     {
+        if (!double.IsFinite(cand.SteeringPowerWPerNm) || cand.SteeringPowerWPerNm < 0)
+            return "Invalid steering power coefficient";
         if (Math.Abs(cand.ConstantForceBodyN.Y) > 1e-3 && !cap.CanGenerateLateralForce)
         {
             return $"Candidate '{cand.CandidateId}' requested lateral sway force ({cand.ConstantForceBodyN.Y:F1} N), unsupported by profile '{profile.Identity.ProfileId}'.";

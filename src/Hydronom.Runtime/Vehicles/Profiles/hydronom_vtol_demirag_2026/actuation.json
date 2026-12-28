@@ -15,7 +15,7 @@
       "canReverse": false,
       "isEnabled": true,
       "channel": "dshot_1",
-      "tags": { "axis": "lift", "regime": "hover_transition", "spin": "cw" }
+      "tags": { "axis": "lift", "regime": "hover_transition", "spin": "cw", "reactionTorquePerNewtonM": "0.015", "coefficientSource": "nominal_sil_unmeasured" }
     },
     {
       "id": "vtol_lift_fr",
@@ -28,7 +28,7 @@
       "canReverse": false,
       "isEnabled": true,
       "channel": "dshot_2",
-      "tags": { "axis": "lift", "regime": "hover_transition", "spin": "ccw" }
+      "tags": { "axis": "lift", "regime": "hover_transition", "spin": "ccw", "reactionTorquePerNewtonM": "-0.015", "coefficientSource": "nominal_sil_unmeasured" }
     },
     {
       "id": "vtol_lift_rl",
@@ -41,7 +41,7 @@
       "canReverse": false,
       "isEnabled": true,
       "channel": "dshot_3",
-      "tags": { "axis": "lift", "regime": "hover_transition", "spin": "ccw" }
+      "tags": { "axis": "lift", "regime": "hover_transition", "spin": "ccw", "reactionTorquePerNewtonM": "-0.015", "coefficientSource": "nominal_sil_unmeasured" }
     },
     {
       "id": "vtol_lift_rr",
@@ -54,7 +54,7 @@
       "canReverse": false,
       "isEnabled": true,
       "channel": "dshot_4",
-      "tags": { "axis": "lift", "regime": "hover_transition", "spin": "cw" }
+      "tags": { "axis": "lift", "regime": "hover_transition", "spin": "cw", "reactionTorquePerNewtonM": "0.015", "coefficientSource": "nominal_sil_unmeasured" }
     },
     {
       "id": "vtol_pusher_aft",

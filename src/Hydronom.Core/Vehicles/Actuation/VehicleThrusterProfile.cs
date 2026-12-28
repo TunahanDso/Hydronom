@@ -39,6 +39,19 @@ namespace Hydronom.Core.Vehicles.Actuation
             MaxForwardThrustN > 0.0 &&
             DirectionMagnitude > 1e-6;
 
+        // Signed rotor torque / thrust ratio in metres. Absent on ordinary linear thrusters.
+        public double ReactionTorquePerNewtonM
+        {
+            get
+            {
+                if (Tags == null || !Tags.TryGetValue("reactionTorquePerNewtonM", out var value)) return 0;
+                if (double.TryParse(value, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var coefficient) &&
+                    double.IsFinite(coefficient) && Math.Abs(coefficient) <= 1) return coefficient;
+                throw new InvalidOperationException($"Invalid reaction torque coefficient for {Id}");
+            }
+        }
+
         public double DirectionMagnitude =>
             Math.Sqrt(
                 Direction.X * Direction.X +
