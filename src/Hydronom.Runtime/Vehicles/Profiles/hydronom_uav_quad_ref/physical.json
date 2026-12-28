@@ -1,0 +1,62 @@
+{
+  "lengthM": 0.52,
+  "widthM": 0.52,
+  "heightM": 0.22,
+  "collisionRadiusM": 0.42,
+  "mass": {
+    "massKg": 3.2,
+    "centerOfMassM": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": -0.02
+    },
+    "inertiaKgM2": {
+      "x": 0.048,
+      "y": 0.048,
+      "z": 0.088
+    }
+  },
+  "buoyancy": {
+    "enabled": false,
+    "displacedVolumeM3": 0.0,
+    "centerOfBuoyancyM": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "fluidDensityKgM3": 1.225,
+    "neutralBuoyancyErrorKg": 0.0,
+    "isApproximatelyNeutrallyBuoyant": false
+  },
+  "hydrodynamics": {
+    "enabled": false,
+    "linearDrag": {
+      "x": 0.18,
+      "y": 0.18,
+      "z": 0.25
+    },
+    "quadraticDrag": {
+      "x": 0.14,
+      "y": 0.14,
+      "z": 0.22
+    },
+    "angularLinearDrag": {
+      "x": 0.06,
+      "y": 0.06,
+      "z": 0.08
+    },
+    "angularQuadraticDrag": {
+      "x": 0.01,
+      "y": 0.01,
+      "z": 0.02
+    },
+    "addedMassSurgeKg": 0.0,
+    "addedMassSwayKg": 0.0,
+    "addedMassHeaveKg": 0.0
+  },
+  "tags": {
+    "sizeClass": "medium_quadrotor",
+    "coordinateConvention": "FLU",
+    "frameLayout": "quad_x"
+  }
+}

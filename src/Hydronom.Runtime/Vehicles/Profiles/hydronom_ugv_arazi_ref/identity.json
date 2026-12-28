@@ -1,0 +1,11 @@
+{
+  "profileId": "hydronom_ugv_arazi_ref",
+  "vehicleId": "hydronom-ugv-arazi-ref",
+  "displayName": "Hydronom ARAZİ UGV Reference",
+  "manufacturer": "Hydronom",
+  "model": "ARAZI-UGV-Ref",
+  "revision": "2026.1",
+  "platformKind": "GroundVehicle",
+  "role": "ground_vehicle",
+  "description": "4-wheel skid-steer/differential unmanned ground vehicle reference profile (ARAZİ family) for terrain-coupled SIL validation."
+}

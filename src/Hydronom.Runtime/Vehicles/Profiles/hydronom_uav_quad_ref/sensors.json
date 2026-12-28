@@ -1,0 +1,69 @@
+{
+  "enabled": true,
+  "sensors": [
+    {
+      "id": "uav_imu",
+      "name": "UAV High-Rate IMU",
+      "kind": "Imu",
+      "positionM": { "x": 0.0, "y": 0.0, "z": 0.0 },
+      "rotationDeg": { "x": 0.0, "y": 0.0, "z": 0.0 },
+      "fieldOfViewDeg": 0.0,
+      "rangeM": 0.0,
+      "updateRateHz": 200.0,
+      "isPrimary": true,
+      "isRequiredForAutonomy": true,
+      "isEnabled": true,
+      "sourceName": "uav.imu",
+      "tags": { "coordinateConvention": "FLU" }
+    },
+    {
+      "id": "uav_gps",
+      "name": "UAV GNSS",
+      "kind": "Gps",
+      "positionM": { "x": 0.0, "y": 0.0, "z": 0.09 },
+      "rotationDeg": { "x": 0.0, "y": 0.0, "z": 0.0 },
+      "fieldOfViewDeg": 0.0,
+      "rangeM": 0.0,
+      "updateRateHz": 10.0,
+      "isPrimary": true,
+      "isRequiredForAutonomy": true,
+      "isEnabled": true,
+      "sourceName": "uav.gnss",
+      "tags": { "coordinateConvention": "FLU" }
+    },
+    {
+      "id": "uav_baro",
+      "name": "UAV Barometric Altitude Sensor",
+      "kind": "PressureSensor",
+      "positionM": { "x": 0.0, "y": 0.0, "z": 0.01 },
+      "rotationDeg": { "x": 0.0, "y": 0.0, "z": 0.0 },
+      "fieldOfViewDeg": 0.0,
+      "rangeM": 500.0,
+      "updateRateHz": 50.0,
+      "isPrimary": true,
+      "isRequiredForAutonomy": true,
+      "isEnabled": true,
+      "sourceName": "uav.baro",
+      "tags": { "coordinateConvention": "FLU", "role": "altitude" }
+    },
+    {
+      "id": "uav_battery",
+      "name": "UAV Flight Battery Monitor",
+      "kind": "BatteryMonitor",
+      "positionM": { "x": 0.0, "y": 0.0, "z": -0.04 },
+      "rotationDeg": { "x": 0.0, "y": 0.0, "z": 0.0 },
+      "fieldOfViewDeg": 0.0,
+      "rangeM": 0.0,
+      "updateRateHz": 5.0,
+      "isPrimary": true,
+      "isRequiredForAutonomy": false,
+      "isEnabled": true,
+      "sourceName": "uav.battery",
+      "tags": { "coordinateConvention": "FLU" }
+    }
+  ],
+  "tags": {
+    "sensorSet": "uav_3d_nav",
+    "supportsGpsNavigation": "true"
+  }
+}

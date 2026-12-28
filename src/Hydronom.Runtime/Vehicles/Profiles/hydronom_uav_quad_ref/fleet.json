@@ -1,0 +1,18 @@
+{
+  "role": "aerial_vehicle",
+  "canLeadMission": true,
+  "canReceiveMission": true,
+  "canRelayMessages": true,
+  "canCarryChildVehicle": false,
+  "canBeCarriedByParent": false,
+  "priority": 85,
+  "supportedMissionTypes": [
+    "aerial_survey",
+    "gps_waypoint_navigation",
+    "hover_observation"
+  ],
+  "tags": {
+    "fleetRole": "aerial_observer",
+    "platform": "air"
+  }
+}

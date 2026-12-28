@@ -34,7 +34,7 @@ namespace Hydronom.Core.Vehicles.Actuation
     {
         public bool IsValid =>
             !string.IsNullOrWhiteSpace(Id) &&
-            Kind is VehicleActuatorKind.Thruster or VehicleActuatorKind.Propeller &&
+            Kind is VehicleActuatorKind.Thruster or VehicleActuatorKind.Propeller or VehicleActuatorKind.Wheel &&
             IsEnabled &&
             MaxForwardThrustN > 0.0 &&
             DirectionMagnitude > 1e-6;

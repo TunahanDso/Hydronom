@@ -1,0 +1,21 @@
+{
+  "schema": "hydronom.vehicle-communication.v1",
+  "vehicleId": "hydronom-uav-quad-ref",
+  "links": [
+    {
+      "id": "uav_rf_primary",
+      "kind": "RfModem",
+      "displayName": "UAV Telemetry Radio",
+      "isPrimary": true,
+      "supportsVideo": false,
+      "supportsTelemetry": true,
+      "supportsCommand": true,
+      "maxPayloadBytes": 240,
+      "expectedLatencyMs": 40
+    }
+  ],
+  "routing": {
+    "canRelayChildVehicle": false,
+    "childVehicleIds": []
+  }
+}

@@ -1,0 +1,68 @@
+{
+  "enabled": true,
+  "hasRudder": false,
+  "hasDifferentialThrust": true,
+  "hasVectoring": false,
+  "thrusters": [
+    {
+      "id": "rotor_fl",
+      "name": "Front Left Rotor (CW)",
+      "kind": "Propeller",
+      "positionM": { "x": 0.1768, "y": 0.1768, "z": 0.04 },
+      "direction": { "x": 0.0, "y": 0.0, "z": 1.0 },
+      "maxForwardThrustN": 18.0,
+      "maxReverseThrustN": 0.0,
+      "canReverse": false,
+      "isEnabled": true,
+      "channel": "dshot_1",
+      "tags": { "axis": "lift", "spin": "cw" }
+    },
+    {
+      "id": "rotor_fr",
+      "name": "Front Right Rotor (CCW)",
+      "kind": "Propeller",
+      "positionM": { "x": 0.1768, "y": -0.1768, "z": 0.04 },
+      "direction": { "x": 0.0, "y": 0.0, "z": 1.0 },
+      "maxForwardThrustN": 18.0,
+      "maxReverseThrustN": 0.0,
+      "canReverse": false,
+      "isEnabled": true,
+      "channel": "dshot_2",
+      "tags": { "axis": "lift", "spin": "ccw" }
+    },
+    {
+      "id": "rotor_rl",
+      "name": "Rear Left Rotor (CCW)",
+      "kind": "Propeller",
+      "positionM": { "x": -0.1768, "y": 0.1768, "z": 0.04 },
+      "direction": { "x": 0.0, "y": 0.0, "z": 1.0 },
+      "maxForwardThrustN": 18.0,
+      "maxReverseThrustN": 0.0,
+      "canReverse": false,
+      "isEnabled": true,
+      "channel": "dshot_3",
+      "tags": { "axis": "lift", "spin": "ccw" }
+    },
+    {
+      "id": "rotor_rr",
+      "name": "Rear Right Rotor (CW)",
+      "kind": "Propeller",
+      "positionM": { "x": -0.1768, "y": -0.1768, "z": 0.04 },
+      "direction": { "x": 0.0, "y": 0.0, "z": 1.0 },
+      "maxForwardThrustN": 18.0,
+      "maxReverseThrustN": 0.0,
+      "canReverse": false,
+      "isEnabled": true,
+      "channel": "dshot_4",
+      "tags": { "axis": "lift", "spin": "cw" }
+    }
+  ],
+  "tags": {
+    "layout": "quadrotor_x",
+    "supportsHeave": "true",
+    "supportsRoll": "true",
+    "supportsPitch": "true",
+    "supportsYaw": "true",
+    "reverseAuthority": "false"
+  }
+}

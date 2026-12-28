@@ -1,0 +1,28 @@
+{
+  "enabled": true,
+  "requiresEmergencyStop": true,
+  "requiresLeakSensor": false,
+  "requiresDepthSensor": false,
+  "requiresBatteryMonitor": true,
+  "stopThrustersOnCommsLoss": false,
+  "surfaceOnCommsLoss": false,
+  "holdPositionOnCommsLoss": true,
+  "commsLossTimeoutSeconds": 2.0,
+  "operationalLimits": {
+    "maxForwardSpeedMps": 14.0,
+    "maxReverseSpeedMps": 8.0,
+    "maxLateralSpeedMps": 8.0,
+    "maxVerticalSpeedMps": 5.0,
+    "maxYawRateDegps": 120.0,
+    "maxRollDeg": 35.0,
+    "maxPitchDeg": 35.0,
+    "maxDepthM": 0.0,
+    "minDepthM": 0.0,
+    "maxOperatingTimeSeconds": 1800.0,
+    "minBatteryPercent": 20.0
+  },
+  "tags": {
+    "platform": "air",
+    "failsafe": "rtl_or_hover_land"
+  }
+}

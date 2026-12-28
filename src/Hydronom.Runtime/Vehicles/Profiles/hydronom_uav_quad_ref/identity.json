@@ -1,0 +1,11 @@
+{
+  "profileId": "hydronom_uav_quad_ref",
+  "vehicleId": "hydronom-uav-quad-ref",
+  "displayName": "Hydronom Quadrotor UAV Reference",
+  "manufacturer": "Hydronom",
+  "model": "Quad-UAV-Ref",
+  "revision": "2026.1",
+  "platformKind": "AerialVehicle",
+  "role": "aerial_vehicle",
+  "description": "4-rotor X-configuration unmanned aerial vehicle reference profile for aerodynamic hover/climb/wind SIL validation."
+}

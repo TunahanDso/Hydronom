@@ -1,0 +1,68 @@
+{
+  "enabled": true,
+  "hasRudder": false,
+  "hasDifferentialThrust": true,
+  "hasVectoring": false,
+  "thrusters": [
+    {
+      "id": "wheel_front_left",
+      "name": "Front Left Drive Wheel",
+      "kind": "Wheel",
+      "positionM": { "x": 0.425, "y": 0.325, "z": -0.22 },
+      "direction": { "x": 1.0, "y": 0.0, "z": 0.0 },
+      "maxForwardThrustN": 95.0,
+      "maxReverseThrustN": 95.0,
+      "canReverse": true,
+      "isEnabled": true,
+      "channel": "can_wheel_fl",
+      "tags": { "axis": "surge", "side": "left", "axle": "front" }
+    },
+    {
+      "id": "wheel_front_right",
+      "name": "Front Right Drive Wheel",
+      "kind": "Wheel",
+      "positionM": { "x": 0.425, "y": -0.325, "z": -0.22 },
+      "direction": { "x": 1.0, "y": 0.0, "z": 0.0 },
+      "maxForwardThrustN": 95.0,
+      "maxReverseThrustN": 95.0,
+      "canReverse": true,
+      "isEnabled": true,
+      "channel": "can_wheel_fr",
+      "tags": { "axis": "surge", "side": "right", "axle": "front" }
+    },
+    {
+      "id": "wheel_rear_left",
+      "name": "Rear Left Drive Wheel",
+      "kind": "Wheel",
+      "positionM": { "x": -0.425, "y": 0.325, "z": -0.22 },
+      "direction": { "x": 1.0, "y": 0.0, "z": 0.0 },
+      "maxForwardThrustN": 95.0,
+      "maxReverseThrustN": 95.0,
+      "canReverse": true,
+      "isEnabled": true,
+      "channel": "can_wheel_rl",
+      "tags": { "axis": "surge", "side": "left", "axle": "rear" }
+    },
+    {
+      "id": "wheel_rear_right",
+      "name": "Rear Right Drive Wheel",
+      "kind": "Wheel",
+      "positionM": { "x": -0.425, "y": -0.325, "z": -0.22 },
+      "direction": { "x": 1.0, "y": 0.0, "z": 0.0 },
+      "maxForwardThrustN": 95.0,
+      "maxReverseThrustN": 95.0,
+      "canReverse": true,
+      "isEnabled": true,
+      "channel": "can_wheel_rr",
+      "tags": { "axis": "surge", "side": "right", "axle": "rear" }
+    }
+  ],
+  "tags": {
+    "layout": "4wd_differential_ugv",
+    "supportsSurge": "true",
+    "supportsSway": "false",
+    "supportsHeave": "false",
+    "supportsYaw": "true",
+    "reverseAuthority": "true"
+  }
+}

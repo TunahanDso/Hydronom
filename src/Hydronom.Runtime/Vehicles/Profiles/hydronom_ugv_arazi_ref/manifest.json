@@ -1,0 +1,24 @@
+{
+  "schema": "hydronom.vehicle-profile.v1",
+  "profileId": "hydronom_ugv_arazi_ref",
+  "name": "Hydronom ARAZİ UGV Reference",
+  "version": "1.0.0",
+  "platformKind": "GroundVehicle",
+  "includes": [
+    "identity.json",
+    "physical.json",
+    "actuation.json",
+    "sensors.json",
+    "simulation.json",
+    "communication.json",
+    "safety.json",
+    "fleet.json"
+  ],
+  "tags": {
+    "domain": "ground",
+    "platform": "ugv",
+    "family": "arazi",
+    "role": "ground_rover",
+    "package": "vehicle_profile"
+  }
+}

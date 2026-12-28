@@ -1,0 +1,23 @@
+{
+  "schema": "hydronom.vehicle-profile.v1",
+  "profileId": "hydronom_uav_quad_ref",
+  "name": "Hydronom Quadrotor UAV Reference",
+  "version": "1.0.0",
+  "platformKind": "AerialVehicle",
+  "includes": [
+    "identity.json",
+    "physical.json",
+    "actuation.json",
+    "sensors.json",
+    "simulation.json",
+    "communication.json",
+    "safety.json",
+    "fleet.json"
+  ],
+  "tags": {
+    "domain": "air",
+    "platform": "uav",
+    "role": "multirotor_uav",
+    "package": "vehicle_profile"
+  }
+}

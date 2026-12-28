@@ -1,0 +1,12 @@
+{
+  "medium": "Air",
+  "physicsModel": "aerial_multirotor_6dof_v1",
+  "defaultTimeStepSeconds": 0.005,
+  "maxSimulationSpeedMps": 18.0,
+  "maxSimulationAngularSpeedDegps": 240.0,
+  "enableGravity": true,
+  "enableBuoyancy": false,
+  "enableHydrodynamicDrag": false,
+  "enableCollision": true,
+  "enableTetherSimulation": false
+}
