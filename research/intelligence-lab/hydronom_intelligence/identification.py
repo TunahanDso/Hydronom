@@ -88,7 +88,7 @@ class Estimator:
         valid=bool(np.isfinite(self.beta).all() and a>0 and min(b,c)>=-1e-9)
         values=[1/a,max(0.,b/a),max(0.,c/a)] if ok and valid and self.method!='fixed' else None
         return dict(method=self.method,coefficients=self.beta.tolist() if ok else None,
-                    physical=values,bounds_ok=valid,diagnostics=self.diagnostics,
+                    physical=list(map(float,values)) if values else None,bounds_ok=valid,diagnostics=self.diagnostics,
                     hyperparameters=dict(ridge=self.ridge,forget=self.forget))
 
 
