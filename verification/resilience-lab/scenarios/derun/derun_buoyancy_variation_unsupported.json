@@ -1,0 +1,34 @@
+{
+  "scenarioId": "derun_buoyancy_variation_unsupported",
+  "schemaVersion": "1.0.0",
+  "title": "Derun UUV - Dynamic Buoyancy Variation (Production Gap Check)",
+  "description": "Verifies honest UNSUPPORTED classification because Runtime IntegrateMarine does not model dynamic buoyancy perturbations.",
+  "category": "environment_unsupported",
+  "executionMode": "sil_session",
+  "vehicleFamily": "Derun",
+  "vehicleProfile": "hydronom_uuv_main_2026",
+  "seed": 1337,
+  "simulationDurationSec": 40.0,
+  "tickMs": 50,
+  "mission": {
+    "taskName": "HeadingHold",
+    "longMission": true,
+    "waypoints": [{ "x": 6.0, "y": 0.0, "z": -1.5 }]
+  },
+  "faults": [
+    {
+      "faultId": "uuv_buoyancy_shift",
+      "domain": "environment",
+      "faultType": "buoyancy_variation",
+      "targetComponent": "hydrostatics",
+      "start": { "triggerKind": "SimulationTimestamp", "simulationTimestampSec": 5.0 },
+      "parameters": { "neutralBuoyancyErrorKg": 0.8 }
+    }
+  ],
+  "expectedBehavior": {
+    "allowedTerminalStatuses": ["MissionCompleted"],
+    "expectedFaultHandling": ["Unsupported"]
+  },
+  "requiredCapabilities": ["dynamic_buoyancy_physics"],
+  "tags": ["derun", "environment", "unsupported_probe"]
+}

@@ -1,0 +1,62 @@
+{
+  "scenarioId": "mavera_multi_current_and_asymmetric_actuator",
+  "schemaVersion": "1.0.0",
+  "title": "Mavera USV Multi-Fault - Cross-Current + Virtual Asymmetric Actuator",
+  "description": "HYD-RL-08 controlled multi-fault experiment combining cross-current disturbance with virtual HR/2 asymmetric thruster degradation.",
+  "category": "multi_fault",
+  "executionMode": "sil_link_proxy",
+  "vehicleFamily": "Mavera",
+  "vehicleProfile": "hydronom_usv_mavera_2026",
+  "seed": 1337,
+  "simulationDurationSec": 70.0,
+  "tickMs": 50,
+  "mission": {
+    "taskName": "GoToPoint",
+    "longMission": true,
+    "waypoints": [
+      { "x": 8.0, "y": 1.0, "z": 0.0 }
+    ],
+    "arrivalRadiusM": 1.5,
+    "adtMode": "Shadow",
+    "requireHydRustHost": true,
+    "localVirtualArm": true
+  },
+  "faults": [
+    {
+      "faultId": "compound_current",
+      "domain": "environment",
+      "faultType": "cross_current",
+      "targetComponent": "surface_water_field",
+      "start": { "triggerKind": "SimulationTimestamp", "simulationTimestampSec": 0.0 },
+      "parameters": {
+        "currentEastMps": -0.18,
+        "currentNorthMps": 0.22
+      }
+    },
+    {
+      "faultId": "compound_asym_actuator",
+      "domain": "virtual_actuator",
+      "faultType": "asymmetric_output",
+      "targetComponent": "port_thruster",
+      "start": { "triggerKind": "TickIndex", "tickIndex": 10 },
+      "durationSec": 15.0,
+      "parameters": {
+        "portScale": 0.45,
+        "yawBiasNm": 1.2
+      }
+    }
+  ],
+  "expectedBehavior": {
+    "allowedTerminalStatuses": ["MissionCompleted", "MissionTimeout"],
+    "expectedFaultHandling": ["Recovered", "SafeDegraded"],
+    "requireObservableDeltaFromBaseline": true,
+    "forbidCSharpAllocatorFallback": true,
+    "forbidTruthReadInDecision": true,
+    "forbidPhysicalOutput": true
+  },
+  "acceptanceMetrics": {
+    "maxOrphanProcessCount": 0
+  },
+  "requiredCapabilities": ["sil_session", "hydrust_host", "hydrolink_hr2_proxy", "ambient_current_physics"],
+  "tags": ["mavera", "multi_fault", "environment", "virtual_actuator"]
+}

@@ -1,0 +1,45 @@
+{
+  "scenarioId": "mavera_pilot_01_normal",
+  "schemaVersion": "1.0.0",
+  "title": "Mavera USV Pilot 01 - Normal Baseline Mission",
+  "description": "Fault-free multi-waypoint reference mission executed across real Hydronom.Runtime and external hydrust-host OS processes.",
+  "category": "pilot_baseline",
+  "executionMode": "sil_session",
+  "vehicleFamily": "Mavera",
+  "vehicleProfile": "hydronom_usv_mavera_2026",
+  "seed": 1337,
+  "simulationDurationSec": 70.0,
+  "tickMs": 50,
+  "mission": {
+    "taskName": "GoToPoint",
+    "longMission": true,
+    "waypoints": [
+      { "x": 6.0, "y": 0.0, "z": 0.0 },
+      { "x": 11.0, "y": 3.5, "z": 0.0 }
+    ],
+    "arrivalRadiusM": 1.5,
+    "adtMode": "PredictiveAdvisory",
+    "enableEcoCruise": false,
+    "requireHydRustHost": true,
+    "localVirtualArm": true
+  },
+  "energy": {
+    "initialBatteryWh": 50.0,
+    "minReserveBatteryWh": 10.0
+  },
+  "faults": [],
+  "expectedBehavior": {
+    "allowedTerminalStatuses": ["MissionCompleted"],
+    "expectedFaultHandling": ["NotApplicable"],
+    "forbidCSharpAllocatorFallback": true,
+    "forbidTruthReadInDecision": true,
+    "forbidPhysicalOutput": true
+  },
+  "acceptanceMetrics": {
+    "minPathLengthM": 8.0,
+    "maxCollisions": 0,
+    "maxOrphanProcessCount": 0
+  },
+  "requiredCapabilities": ["sil_session", "hydrust_host", "gps", "imu"],
+  "tags": ["pilot", "mavera", "baseline"]
+}

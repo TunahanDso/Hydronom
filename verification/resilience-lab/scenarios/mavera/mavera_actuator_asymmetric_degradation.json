@@ -1,0 +1,51 @@
+{
+  "scenarioId": "mavera_actuator_asymmetric_degradation",
+  "schemaVersion": "1.0.0",
+  "title": "Mavera USV - Virtual Actuator Asymmetric Output Degradation",
+  "description": "Injects virtual asymmetric thruster output on the HR/2 VirtualSimulation boundary at frame 12 via LinkProxy and verifies closed-loop deviation vs baseline without touching physical actuators.",
+  "category": "virtual_actuator",
+  "executionMode": "sil_link_proxy",
+  "vehicleFamily": "Mavera",
+  "vehicleProfile": "hydronom_usv_mavera_2026",
+  "seed": 1337,
+  "simulationDurationSec": 70.0,
+  "tickMs": 50,
+  "mission": {
+    "taskName": "GoToPoint",
+    "longMission": true,
+    "waypoints": [
+      { "x": 8.0, "y": 0.0, "z": 0.0 }
+    ],
+    "arrivalRadiusM": 1.5,
+    "adtMode": "Shadow",
+    "requireHydRustHost": true,
+    "localVirtualArm": true
+  },
+  "faults": [
+    {
+      "faultId": "port_thruster_asymmetry",
+      "domain": "virtual_actuator",
+      "faultType": "asymmetric_output",
+      "targetComponent": "port_thruster",
+      "start": { "triggerKind": "TickIndex", "tickIndex": 12 },
+      "durationSec": 15.0,
+      "parameters": {
+        "portScale": 0.40,
+        "yawBiasNm": 1.5
+      }
+    }
+  ],
+  "expectedBehavior": {
+    "allowedTerminalStatuses": ["MissionCompleted", "MissionTimeout"],
+    "expectedFaultHandling": ["Recovered", "SafeDegraded"],
+    "requireObservableDeltaFromBaseline": true,
+    "forbidCSharpAllocatorFallback": true,
+    "forbidTruthReadInDecision": true,
+    "forbidPhysicalOutput": true
+  },
+  "acceptanceMetrics": {
+    "maxOrphanProcessCount": 0
+  },
+  "requiredCapabilities": ["sil_session", "hydrust_host", "hydrolink_hr2_proxy"],
+  "tags": ["mavera", "virtual_actuator"]
+}

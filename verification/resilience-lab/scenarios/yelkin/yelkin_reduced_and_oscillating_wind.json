@@ -1,0 +1,54 @@
+{
+  "scenarioId": "yelkin_reduced_and_oscillating_wind",
+  "schemaVersion": "1.0.0",
+  "title": "Yelkin Autonomous Sailboat - Reduced & Oscillating Wind",
+  "description": "HYD-RL-07 Yelkin sailboat mission comparing nominal wind against reduced oscillating wind via Simulation:WindNorthMps + WindOscillationAmpMps.",
+  "category": "environment",
+  "executionMode": "sil_session",
+  "vehicleFamily": "Yelkin",
+  "vehicleProfile": "hydronom_sailboat_yelkin_2026",
+  "seed": 1337,
+  "simulationDurationSec": 70.0,
+  "tickMs": 50,
+  "mission": {
+    "taskName": "GoToPoint",
+    "longMission": true,
+    "waypoints": [
+      { "x": 8.0, "y": 4.0, "z": 0.0 }
+    ],
+    "arrivalRadiusM": 2.0,
+    "enableSailTacking": true,
+    "adtMode": "Shadow",
+    "requireHydRustHost": true,
+    "localVirtualArm": true
+  },
+  "environment": {
+    "windNorthMps": 6.5
+  },
+  "faults": [
+    {
+      "faultId": "sail_reduced_osc_wind",
+      "domain": "environment",
+      "faultType": "reduced_wind",
+      "targetComponent": "wind_field",
+      "start": { "triggerKind": "SimulationTimestamp", "simulationTimestampSec": 0.0 },
+      "parameters": {
+        "windNorthMps": 3.5,
+        "windOscillationAmpMps": 0.9
+      }
+    }
+  ],
+  "expectedBehavior": {
+    "allowedTerminalStatuses": ["MissionCompleted", "MissionTimeout"],
+    "expectedFaultHandling": ["Recovered", "SafeDegraded"],
+    "requireObservableDeltaFromBaseline": true,
+    "forbidCSharpAllocatorFallback": true,
+    "forbidTruthReadInDecision": true,
+    "forbidPhysicalOutput": true
+  },
+  "acceptanceMetrics": {
+    "maxOrphanProcessCount": 0
+  },
+  "requiredCapabilities": ["sil_session", "hydrust_host", "sail_wind_physics"],
+  "tags": ["yelkin", "environment"]
+}

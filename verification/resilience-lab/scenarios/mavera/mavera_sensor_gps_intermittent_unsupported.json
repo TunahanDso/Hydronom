@@ -1,0 +1,35 @@
+{
+  "scenarioId": "mavera_sensor_gps_intermittent_unsupported",
+  "schemaVersion": "1.0.0",
+  "title": "Mavera USV - Mid-Mission Intermittent GPS Loss (Production Gap Check)",
+  "description": "Explicitly tests whether production --sil-session supports stochastic mid-mission GPS dropout. Must honestly classify as UNSUPPORTED until SensorFaultInjector is wired into SimGpsSensor.",
+  "category": "sensor_fault_unsupported",
+  "executionMode": "sil_session",
+  "vehicleFamily": "Mavera",
+  "vehicleProfile": "hydronom_usv_mavera_2026",
+  "seed": 1337,
+  "simulationDurationSec": 40.0,
+  "tickMs": 50,
+  "mission": {
+    "taskName": "GoToPoint",
+    "longMission": true,
+    "waypoints": [{ "x": 10.0, "y": 0.0, "z": 0.0 }]
+  },
+  "faults": [
+    {
+      "faultId": "gps_intermittent",
+      "domain": "sensor_gps",
+      "faultType": "intermittent_loss",
+      "targetComponent": "usv_gnss",
+      "start": { "triggerKind": "SimulationTimestamp", "simulationTimestampSec": 3.0 },
+      "durationSec": 10.0,
+      "parameters": { "dropProbability": 0.45 }
+    }
+  ],
+  "expectedBehavior": {
+    "allowedTerminalStatuses": ["MissionAborted", "MissionCompleted"],
+    "expectedFaultHandling": ["Unsupported"]
+  },
+  "requiredCapabilities": ["sim_gps_fault_injector"],
+  "tags": ["mavera", "sensor_fault", "unsupported_probe"]
+}

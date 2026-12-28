@@ -1,0 +1,52 @@
+{
+  "scenarioId": "mavera_pilot_07_shutdown_restart",
+  "schemaVersion": "1.0.0",
+  "title": "Mavera USV Pilot 07 - Graceful Shutdown and Clean Restart",
+  "description": "Launches live Hydronom.Runtime + hydrust-host processes, runs active closed-loop mission ticks, commands Stop + Disarm + EOF graceful shutdown, verifies 0 orphan processes, then restarts a fresh session and verifies fresh PIDs and clean motion.",
+  "category": "pilot_lifecycle",
+  "executionMode": "live_process_supervision",
+  "vehicleFamily": "Mavera",
+  "vehicleProfile": "hydronom_usv_mavera_2026",
+  "seed": 1337,
+  "simulationDurationSec": 30.0,
+  "tickMs": 40,
+  "mission": {
+    "taskName": "GoToPoint",
+    "longMission": true,
+    "waypoints": [
+      { "x": 6.0, "y": 0.0, "z": 0.0 }
+    ],
+    "arrivalRadiusM": 1.5,
+    "adtMode": "Shadow",
+    "requireHydRustHost": true,
+    "localVirtualArm": true
+  },
+  "faults": [
+    {
+      "faultId": "graceful_shutdown_restart",
+      "domain": "process_link",
+      "faultType": "clean_shutdown_restart",
+      "targetComponent": "runtime_and_hydrust",
+      "start": { "triggerKind": "RuntimeEvent", "runtimeEventName": "ActiveMotionVerified" },
+      "durationSec": null,
+      "parameters": {}
+    }
+  ],
+  "recoveryCondition": {
+    "expectRecovery": true,
+    "requireZeroOrphanProcesses": true
+  },
+  "expectedBehavior": {
+    "allowedTerminalStatuses": ["MissionCompleted"],
+    "expectedFaultHandling": ["Recovered"],
+    "forbidCSharpAllocatorFallback": true,
+    "forbidTruthReadInDecision": true,
+    "forbidPhysicalOutput": true
+  },
+  "acceptanceMetrics": {
+    "maxOrphanProcessCount": 0,
+    "maxShutdownDurationSec": 10.0
+  },
+  "requiredCapabilities": ["live_runtime_process", "hydrust_host", "tcp_command_server"],
+  "tags": ["pilot", "mavera", "process_link", "lifecycle"]
+}

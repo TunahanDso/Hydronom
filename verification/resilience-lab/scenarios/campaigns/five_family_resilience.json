@@ -1,0 +1,22 @@
+{
+  "campaignId": "five_family_resilience",
+  "schemaVersion": "1.0.0",
+  "description": "Cross-family resilience expansion covering Mavera USV, Derun UUV, ARAZI UGV, Demirag VTOL, Yelkin Sailboat, plus honest UNSUPPORTED gap probes.",
+  "seeds": [1337],
+  "scenarioFiles": [
+    "../mavera/mavera_pilot_06_cross_current.json",
+    "../mavera/mavera_actuator_asymmetric_degradation.json",
+    "../mavera/mavera_link_latency_timeout.json",
+    "../mavera/mavera_link_packet_corruption.json",
+    "../mavera/mavera_sensor_gps_intermittent_unsupported.json",
+    "../mavera/mavera_sensor_imu_frozen_unsupported.json",
+    "../mavera/mavera_sensor_lidar_partial_unsupported.json",
+    "../derun/derun_underwater_current.json",
+    "../derun/derun_buoyancy_variation_unsupported.json",
+    "../arazi/arazi_ground_slip.json",
+    "../arazi/arazi_lateral_grip_unsupported.json",
+    "../demirag/demirag_crosswind_and_payload.json",
+    "../yelkin/yelkin_reduced_and_oscillating_wind.json",
+    "../yelkin/yelkin_wind_direction_change_unsupported.json"
+  ]
+}

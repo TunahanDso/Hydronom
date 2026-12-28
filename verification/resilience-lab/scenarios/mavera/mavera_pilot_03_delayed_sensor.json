@@ -1,0 +1,56 @@
+{
+  "scenarioId": "mavera_pilot_03_delayed_sensor",
+  "schemaVersion": "1.0.0",
+  "title": "Mavera USV Pilot 03 - Delayed/Stale Observation Evidence Rejection",
+  "description": "Injects stale observation age bias exceeding MaxEstimateAgeMs into Runtime SIL reserve evaluation and verifies PredictiveDecisionIntegrator abstains from stale live emission.",
+  "category": "pilot_delayed_sensor",
+  "executionMode": "sil_session",
+  "vehicleFamily": "Mavera",
+  "vehicleProfile": "hydronom_usv_mavera_2026",
+  "seed": 1337,
+  "simulationDurationSec": 50.0,
+  "tickMs": 50,
+  "mission": {
+    "taskName": "GoToPoint",
+    "longMission": true,
+    "waypoints": [
+      { "x": 8.0, "y": 2.0, "z": 0.0 }
+    ],
+    "arrivalRadiusM": 1.5,
+    "adtMode": "PredictiveAdvisory",
+    "enableEcoCruise": true,
+    "requireHydRustHost": true,
+    "localVirtualArm": true
+  },
+  "energy": {
+    "initialBatteryWh": 10.12,
+    "minReserveBatteryWh": 10.0
+  },
+  "faults": [
+    {
+      "faultId": "gps_age_bias_stale",
+      "domain": "sensor_gps",
+      "faultType": "delayed_observation_age_bias",
+      "targetComponent": "usv_gnss",
+      "start": { "triggerKind": "TickIndex", "tickIndex": 0 },
+      "durationSec": null,
+      "parameters": {
+        "observedAgeBiasMs": 2500.0,
+        "maxEstimateAgeMs": 1000.0
+      }
+    }
+  ],
+  "expectedBehavior": {
+    "allowedTerminalStatuses": ["MissionCompleted", "EnergyReserveReached"],
+    "expectedFaultHandling": ["Recovered", "SafeDegraded", "SafeReserveHold"],
+    "requireFaultDetection": true,
+    "forbidCSharpAllocatorFallback": true,
+    "forbidTruthReadInDecision": true,
+    "forbidPhysicalOutput": true
+  },
+  "acceptanceMetrics": {
+    "maxOrphanProcessCount": 0
+  },
+  "requiredCapabilities": ["sil_session", "hydrust_host", "adt_staleness_guard"],
+  "tags": ["pilot", "mavera", "sensor_fault"]
+}
