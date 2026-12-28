@@ -1,7 +1,12 @@
-# Phase D · 15 tests passed including AC20 and CLI. Schema checked in PowerShell. HTML, JSON, CSV, SVG, Markdown and manifest generated.
-HYD-IL-01 to 12 PARTIALLY_IMPLEMENTED overall. Verified CSV ingestion, quality checks, paired statistics, report and CLI on AC20.
-Long mission field coverage, canonical manifest verification, full physical metrics, learning curves, break-even, common-window trajectory comparisons, transfer gaps and additional charts remain open.
-Causal evidence and long mission reproduction BLOCKED_BY_MISSING_DATA. Next obtain enriched records per docs/contract.md and validate paired long missions.
-Branch development/intelligence-lab in TunahanDso/Hydronom. See GitHub for review status.
+# Intelligence Lab review 2
 
-Previous upstream branch commit 1aee04bc2f3b4ae926150be8234c37d84c2b9af6. Base 503438b6c73c386579fb2b11fc0c68139209f3ba.
+Previous upstream commit 9eebbd58929ff3cea9e1bb7d25bb8145eb3ccec2 on development/intelligence-lab.
+Verified locally: 19 unittest cases, AC20 450 rows and 180 inconclusive comparisons,
+PowerShell schema check and Node minimal DOM smoke test (not a browser rendering test).
+Implemented separate metadata/terminal diagnostics, planned hold fraction, energy accounting,
+paired test explanations, offline bilingual dashboard, trace-based idle and stall flags.
+Synthetic C# log fixture only. Missing raw identities exclude these logs from inference.
+BLOCKED_BY_MISSING_DATA: real long mission evidence, motion intent, learning curves,
+causal decision chains, out-of-domain evaluation. See docs/GEMINI_TELEMETRY_v1.0.md.
+PARTIALLY_IMPLEMENTED overall. Next validate production records and calibrate stalls.
+Full archive verification, common-window comparisons, transfer and break-even remain open.

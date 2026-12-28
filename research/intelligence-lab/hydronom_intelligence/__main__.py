@@ -7,6 +7,7 @@ from .data import load, match, MODES, ARMS, CONTEXT, VERSION
 from .analysis import compare, telemetry
 from .trace import matrix, trace
 from .report import save
+from .evidence import enrich, audit, AC20
 
 
 def main(argv=None):
@@ -40,6 +41,9 @@ def main(argv=None):
             r['computed'] = computed
             for k,v in computed.items():
                 r.setdefault(k,v)
+    for r in rows:
+        source = r['source'].split('@',1)[-1].split(':')[0]
+        enrich(r, inputs.get(source)==AC20)
     triples,gaps = match(valid)
     modes,mode_gaps = match(valid,'adt_mode',MODES)
     pairs,missing = match(valid,axis,levels)
@@ -70,6 +74,7 @@ def main(argv=None):
                 observed=observed, matrix=matrix(valid), failures=[r['source'] for r in valid if r.get('passed') is False],
                 traces=[dict(sources=[a['source'],b['source']],**trace(a,b)) for a,b in pairs if a.get('samples') and b.get('samples')],
                 config=dict(axis=axis,levels=levels,seed=args.seed,thresholds=thresholds,decimal=args.decimal,label=args.label))
+    audit(data)
     print(json.dumps(summary))
     if args.command not in ('inspect','validate'):
         save(data,args.output)

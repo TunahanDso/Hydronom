@@ -132,14 +132,27 @@ def load(path, decimal='.'):
 
     files = sorted(path.rglob('*')) if path.is_dir() else [path]
     for p in files:
-        if not p.is_file() or p.suffix.lower() not in ('.csv','.json','.ndjson','.jsonl'):
+        if not p.is_file() or p.suffix.lower() not in ('.csv','.json','.ndjson','.jsonl','.log','.txt'):
             continue
         if p.name in ('events.ndjson','decisions.ndjson','telemetry.ndjson') and (p.parent/'manifest.json').exists() and path.is_dir():
             continue
         loc = p.relative_to(root).as_posix()
         try:
             raw = read(p)
-            if p.suffix.lower() == '.csv':
+            if p.suffix.lower() in ('.log','.txt'):
+                from .evidence import long_line
+                found = False
+                for i,line in enumerate(raw.splitlines(),1):
+                    if 'status=' not in line and not re.search(r'\|\s*(Fixed|Passive|Active)\s*\]',line):
+                        continue
+                    found = True
+                    try:
+                        add(long_line(line),f'{loc}:{i}')
+                    except ValueError as e:
+                        issues.append([f'{loc}:{i}',str(e)])
+                if not found:
+                    issues.append([loc,'no long mission records'])
+            elif p.suffix.lower() == '.csv':
                 reader = csv.reader(io.StringIO(raw), delimiter=';' if ';' in raw.partition('\n')[0] else ',', strict=True)
                 header = next(reader, [])
                 if not header or len(set(header)) != len(header):
@@ -220,7 +233,7 @@ def load(path, decimal='.'):
                 errors.append('negative ' + k)
         if (r.get('mission_progress_ratio') or 0) > 1:
             errors.append('invalid progress')
-        if r.get('terminal_status'):
+        if r.get('terminal_status') not in (None,'Unknown','unknown'):
             status = r['terminal_status']
             if status not in ('MissionCompleted','MissionFailed','MissionAborted','MissionTimeout','EnergyReserveReached','FixedTicksComplete') or r.get('mission_completed') != (status == 'MissionCompleted'):
                 errors.append('invalid terminal state')

@@ -62,3 +62,28 @@ Logged travel, mean XTE, final distance and energy matched across all Fixed/Acti
 No proof of equivalent trajectories or completed long missions. Four failures were Fixed Yelkin_Sailboat
 seeds 1943 and 2044 in Disabled and Shadow. The bootstrap and hypothesis tests do not establish a mission benefit.
 No live controls or hardware involved.
+
+## Evidence dashboard v2
+
+Open report.html with JavaScript enabled, offline. Switch TR/EN with the top button.
+Field names, test identifiers and upstream enums are stable across locales. Five selection
+filters drive the descriptive tables and cards. Search only affects the 12-row condition
+table. All averages use available observations. Filters never refit tests. The original
+Holm family is every computable primary p-value across strata and metrics for the CLI
+contrast. A paired t diagnostic is not used for selection. With 10 independent pairs
+even 2/1024 exceeds .05/180. A six-seed floor does not imply adequate power.
+
+Only the exact archived AC20 CSV digest activates scheduled 45-tick denominators and
+short-window classification. Source: AutonomousCommissioningAc15To20AcceptanceTests.cs.
+Terminal coverage is independent of window outcome. AC20 EnergyWh is run.TotalEnergyWh,
+LearningCostWh separate. Sum both per cell, not as independent training sessions.
+Other datasets must declare energy_basis "separate" or supply the recognized xUnit log.
+Use inspect or report --input synthetic.log --label synthetic to audit long-mission lines.
+Incomplete identities stay excluded, visible in the audit. Text output rounds E and netE
+to 4 decimals so derived learning cost has up to 0.0001 Wh rounding uncertainty.
+Estimated XY speed <=0.01 m/s counts as idle. At least 5 continuous seconds of idle
+while motionExpected is true signals a possible stall. These exploratory thresholds
+need vehicle-specific calibration. No motion intent means no stall verdict.
+Learning curves require heldOutRmseM on an aligned fixed evaluation set.
+Run node tests/dashboard_smoke.cjs reports/report.html on AC20 for DOM logic checks.
+See docs/GEMINI_TELEMETRY_v1.0.md for the proposed data contract.
