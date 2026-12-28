@@ -23,7 +23,8 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
     private const int MaxLog = 500, MaxUndo = 100;
     private readonly Action<Action> _post;
     private readonly string _runtimeDll;
-    private readonly SimulationController _controller;
+    /// <summary>The session in the picture, or an idle controller for the next one.</summary>
+    private SimulationController _controller;
     private readonly Stopwatch _frameClock = Stopwatch.StartNew();
     private readonly CancellationTokenSource _closing = new();
     private readonly LinkedList<StudioProject> _undo = new(), _redo = new();
@@ -56,14 +57,17 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         Twin = new TwinWorkspaceViewModel(this);
         Designer = CreateDesigner();
         Video = new VideoExportViewModel(this, post, AppContext.BaseDirectory);
-        _controller = new SimulationController(openSession ?? (mission => new SilRouteSession(runtimeDll, mission)));
+        _sessions = new(openSession is null
+            ? (request, folder) => request.Mode == Simulation.SimulationMode.StandaloneSil ? new SilRouteSession(runtimeDll, request.Mission)
+                : new IntegratedSilSession(runtimeDll, HydRustHost ?? throw new FileNotFoundException(Text["log.hostMissing"]), request.Mission, request.VehicleId!, folder!, request.MaxSimulatedSeconds)
+            : (request, _) => openSession(request.Mission));
+        _controller = _sessions.Create();
         if (openSession is null && File.Exists(runtimeDll)) InspectProfile = new RuntimeProfileInspector(runtimeDll).InspectAsync;
-        _controller.StateChanged += state => _post(() => OnSimulationState(state));
         Text.PropertyChanged += OnLanguageChanged;
 
         StartCommand = new(StartOrResume, () => CanStart || SimulationState == SimulationState.Paused);
-        PauseCommand = new(_controller.Pause, () => SimulationState == SimulationState.Running);
-        StepCommand = new(StepSimulation, () => CanStart || SimulationState is SimulationState.Running or SimulationState.Paused);
+        PauseCommand = new(() => _controller.Pause(), () => SimulationState == SimulationState.Running && _controller.IsInteractive);
+        StepCommand = new(StepSimulation, () => CanStart ? !IntegratedMode : _controller.IsInteractive && SimulationState is SimulationState.Running or SimulationState.Paused);
         StopCommand = new(() => _ = _controller.StopAsync(), () => _controller.IsActive);
         UndoCommand = new(() => { if (InDesigner) Designer.UndoCommand.Execute(); else Travel(_undo, _redo); }, () => InDesigner ? Designer.UndoCommand.CanExecute() : !IsMissionLocked && _undo.Count > 0);
         RedoCommand = new(() => { if (InDesigner) Designer.RedoCommand.Execute(); else Travel(_redo, _undo); }, () => InDesigner ? Designer.RedoCommand.CanExecute() : !IsMissionLocked && _redo.Count > 0);
@@ -88,11 +92,12 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         [
             StartCommand, PauseCommand, StepCommand, StopCommand, UndoCommand, RedoCommand, AddWaypointCommand, RemoveWaypointCommand, MoveWaypointUpCommand,
             MoveWaypointDownCommand, RemoveObjectCommand, DuplicateObjectCommand, DeleteSelectionCommand, PlayCommand, BackCommand, ForwardCommand, LiveCommand, OpenRecordingCommand,
-            ExportCsvCommand, ExportVideoCommand, ShowDesignCommand
+            ExportCsvCommand, ExportVideoCommand, ShowDesignCommand, .. CreateSessionCommands()
         ];
 
         if (damaged != null) Log(LogLevel.Warning, "log.preferences", damaged);
         LoadCatalog(profilesRoot ?? Path.Combine(Path.GetDirectoryName(runtimeDll)!, "Vehicles", "Profiles"));
+        Guard(RecoverRecordings);
         RefreshRecordings();
         if (ExperimentCampaign.FindInCheckout(AppContext.BaseDirectory) is { } campaign) Guard(() => Experiments.Open(campaign));
     }
@@ -205,7 +210,8 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
     private bool CanStart => HasProject && !_controller.IsActive;
     public string StateKey => _controller.IsActive ? $"state.{SimulationState}" : _viewingRecording ? "state.Replay"
         : SimulationState == SimulationState.Failed ? "state.Failed" : _run is null ? _gatewayScene is null ? "state.Idle" : "state.Gateway" : "state.Finished";
-    public string StateText => Text[StateKey];
+    public string StateText => StateKey is "state.Starting" or "state.Running" or "state.Finished" or "state.Failed" && _controller.Record is { } r ? Text["session." + r.State] : Text[StateKey];
+    public bool CanChooseSpeed => !IntegratedMode;
     public bool IsRunning => SimulationState is SimulationState.Running or SimulationState.Starting;
     public bool IsPaused => SimulationState == SimulationState.Paused;
     public bool IsFailed => SimulationState == SimulationState.Failed && !_viewingRecording;
@@ -392,7 +398,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         {
             nameof(Project), nameof(HasProject), nameof(Title), nameof(IsDirty), nameof(MissionSummary), nameof(MissionProblem), nameof(HasMissionProblem),
             nameof(MissionWarning), nameof(HasMissionWarning),
-            nameof(GeofenceRadiusM), nameof(MinZ), nameof(MaxZ), nameof(TimeLimitSeconds), nameof(CurrentEastMps), nameof(CurrentNorthMps), nameof(WindNorthMps), nameof(Seed), nameof(TwinMode),
+            nameof(GeofenceRadiusM), nameof(MinZ), nameof(MaxZ), nameof(TimeLimitSeconds), nameof(CurrentEastMps), nameof(CurrentNorthMps), nameof(WindNorthMps), nameof(Seed), nameof(TwinMode), nameof(SimulationMode), nameof(CanChooseSpeed),
             nameof(WaveAmplitudeM), nameof(VisibilityM), nameof(SunElevationDeg), nameof(SunAzimuthDeg), nameof(CanEditMission)
         }) Raise(name);
         RefreshCommands();
@@ -426,28 +432,37 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         if (_project.Problems() is { Count: > 0 } problems) { Log(LogLevel.Error, problems[0]); return; }
         if (!File.Exists(_runtimeDll)) { Log(LogLevel.Error, "log.runtimeMissing", _runtimeDll); return; }
         EditRoute = false;
-        _controller.Start(_project.ToMission(_vehicle.ProfilesRoot), _vehicle.CollisionRadiusM, _project.TimeLimitSeconds, paused, _project.World);
+        if (_controller.Record != null) UseController(_sessions.Create());
+        _sessions.Start(_controller, Request(paused));
         ShowRun(_controller.Run, false);
         Log(LogLevel.Info, "log.simStarted", _project.ProfileId, _project.Seed);
         Document = StudioDocument.Simulation;
     });
 
-    private void OnSimulationState(SimulationState state)
+    private void OnSimulationState(SimulationController session, SimulationState state)
     {
-        if (state is SimulationState.Finished or SimulationState.Failed && _controller.Run is { } run && ReferenceEquals(run, _run))
+        OnSessionChanged(session);
+        if (session != _controller)
+        {
+            if (state is SimulationState.Finished or SimulationState.Failed && session.Record is { } other)
+            {
+                Log(state == SimulationState.Failed ? LogLevel.Error : LogLevel.Info, "log.backgroundEnded", other.SessionId, Text["session." + other.State], other.TerminalReason);
+                RefreshRecordings();
+            }
+            return;
+        }
+        if (state is SimulationState.Finished or SimulationState.Failed && session.Run is { } run && ReferenceEquals(run, _run))
         {
             Tick();
             var level = state == SimulationState.Failed ? LogLevel.Error : run.Outcome == SimulationOutcome.MissionCompleted ? LogLevel.Info : LogLevel.Warning;
             Log(level, "log.simEnded", Text["result." + run.Outcome] + (run.Error is null ? "" : $" — {run.Error}"));
             BuildResult();
-            if (run.Count > 0)
-                Guard(() =>
-                {
-                    string saved = SimulationRunArchive.Save(run, Paths.Recordings);
-                    Log(LogLevel.Info, "log.recorded", saved);
-                    RefreshRecordings();
-                    SelectedRecording = Recordings.FirstOrDefault(r => r.Entry.Directory == saved) ?? SelectedRecording;
-                });
+            if (session.RecordingDirectory is { } saved)
+            {
+                Log(LogLevel.Info, "log.recorded", saved);
+                RefreshRecordings();
+                SelectedRecording = Recordings.FirstOrDefault(r => r.Entry.Directory == saved) ?? SelectedRecording;
+            }
         }
         RaiseSimulation();
     }
@@ -585,6 +600,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         AdvanceHead();
         LogTransitions();
         UpdateValues();
+        RefreshSessions();
         Raise(nameof(TimelineEnd)); Raise(nameof(TimelineSeconds)); Raise(nameof(TimelineText)); Raise(nameof(MeasuredSpeed)); Raise(nameof(IsLive));
         Ticked?.Invoke();
     }
@@ -609,7 +625,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
     private void UpdateValues()
     {
         Twin.Refresh();
-        void Put(ObservableCollection<ValueRow> rows, int i, string value, string unit = "") { rows[i].Value = value; rows[i].Unit = unit; }
+        void Put(ObservableCollection<ValueRow> rows, int i, string value, string unit = "") { rows[i].Value = value; rows[i].Unit = value == "—" ? "" : unit; }
         var run = _run;
         if (run is not { Count: > 0 })
         {
@@ -623,13 +639,13 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         Put(LiveValues, 0, Show.N(s.Seconds), "s");
         Put(LiveValues, 1, s.ControlMode);
         Put(LiveValues, 2, d is null ? "—" : $"{d.IntentKind} · {d.IntentReason}");
-        Put(LiveValues, 3, d is null ? "—" : $"{d.Task.Phase} · {d.Task.Reason}");
+        Put(LiveValues, 3, d is null || Missing(d, "ActiveWaypoint") ? "—" : $"{d.Task.Phase} · {d.Task.Reason}");
         Put(LiveValues, 4, d is null ? "—" : d.Task.Completed ? $"{run.Mission.Legs.Length} / {run.Mission.Legs.Length}" : d.Task.WaypointIndex >= 0 ? $"{d.Task.WaypointIndex + 1} / {run.Mission.Legs.Length}" : "—");
         Put(LiveValues, 5, d is { Task.Completed: false } ? Show.N(d.Task.DistanceToWaypointM) : "—", "m");
         Put(LiveValues, 6, d is null ? "—" : Show.N(SimulationRun.Speed(d)), "m/s");
         Put(LiveValues, 7, Show.V(s.Position), "m");
-        Put(LiveValues, 8, Show.V(new(s.RollDeg, s.PitchDeg, s.YawDeg), "0.0"), "°");
-        Put(LiveValues, 9, d is null ? "—" : Show.N(d.AngularVelocityDegSec.Z, "0.0"), "°/s");
+        Put(LiveValues, 8, $"{(Missing(d, "Roll") ? "—" : Show.N(s.RollDeg, "0.0"))}, {(Missing(d, "Pitch") ? "—" : Show.N(s.PitchDeg, "0.0"))}, {Show.N(s.YawDeg, "0.0")}", "°");
+        Put(LiveValues, 9, d is null ? "—" : Show.N(d.AngularVelocityDegSec?.Z, "0.0"), "°/s");
         Put(LiveValues, 10, d is null ? "—" : Show.V(d.ForceBodyN, "0.0"), "N");
         Put(LiveValues, 11, d?.Estimate is { } e ? Show.N(SimulationRun.Distance(e.Position, s.Position)) : "—", "m");
         Put(LiveValues, 12, d is null ? "—" : Show.N(d.SaturationRatio * 100, "0"), "%");
@@ -650,6 +666,9 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         Put(TwinValues, 9, Text[t.IsFresh ? "yes" : "no"]);
         Put(TwinValues, 10, t.ModelHash.Length > 16 ? t.ModelHash[..16] + "…" : t.ModelHash);
     }
+
+    /// <summary>The producer said that it does not report the quantity.</summary>
+    private static bool Missing(SilDetailV1? d, string quantity) => d?.Unreported?.Contains(quantity) == true;
 
     private void SetTwin(bool present) { if (HasTwin != present) { HasTwin = present; Raise(nameof(HasTwin)); } }
 
@@ -698,6 +717,16 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
     {
         if (_controller.IsActive) { Log(LogLevel.Warning, "log.stopFirst"); return; }
         var run = SimulationRunArchive.Load(directory);
+        AdoptMission(run);
+        ShowRun(run, true);
+        Document = StudioDocument.Simulation;
+        Log(LogLevel.Info, "log.recordingOpened", run.Count);
+        if (run.Integrity == RunIntegrity.Changed) Log(LogLevel.Warning, "log.recordingChanged", directory);
+    }
+
+    /// <summary>Shows the vehicle and mission of a run when the open project has another vehicle.</summary>
+    private void AdoptMission(SimulationRun run)
+    {
         var vehicle = Vehicles.FirstOrDefault(v => v.ProfileId == run.Mission.ProfileId) ?? throw new InvalidDataException(Text.Format("log.profileBroken", run.Mission.ProfileId));
         if (_project is null || _project.ProfileId != vehicle.ProfileId)
         {
@@ -705,11 +734,8 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
             _redo.Clear();
             _projectFile = null;
             _savedProject = null;
-            Apply(FromMission(run.Mission, vehicle.DisplayName) with { World = run.World.Count > 0 ? run.World : (run.Mission.Obstacles ?? []).Select(WorldObject.From).ToArray() });
+            Apply(FromMission(run.Mission, vehicle.DisplayName) with { World = run.World.Count > 0 ? run.World : (run.Mission.Obstacles ?? []).Select(WorldObject.From).ToArray(), Mode = run.Session?.Mode ?? 0 });
         }
-        ShowRun(run, true);
-        Document = StudioDocument.Simulation;
-        Log(LogLevel.Info, "log.recordingOpened", run.Count);
     }
 
     private static StudioProject FromMission(SilMissionV2 r, string name) => new()
@@ -739,9 +765,9 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         {
             var s = run[i];
             var d = s.Detail;
-            text.AppendJoin(',', F(s.Seconds), F(s.Position.X), F(s.Position.Y), F(s.Position.Z), F(s.RollDeg), F(s.PitchDeg), F(s.YawDeg),
+            text.AppendJoin(',', F(s.Seconds), F(s.Position.X), F(s.Position.Y), F(s.Position.Z), F(Missing(d, "Roll") ? null : s.RollDeg), F(Missing(d, "Pitch") ? null : s.PitchDeg), F(s.YawDeg),
                 F(d?.VelocityWorldMps.X), F(d?.VelocityWorldMps.Y), F(d?.VelocityWorldMps.Z), F(d?.Estimate?.Position.X), F(d?.Estimate?.Position.Y),
-                F(d?.Estimate?.Position.Z), s.ControlMode, d?.IntentKind, d?.Task.WaypointIndex, d?.Task.Completed);
+                F(d?.Estimate?.Position.Z), s.ControlMode, d?.IntentKind, Missing(d, "ActiveWaypoint") ? null : d?.Task.WaypointIndex, Missing(d, "ActiveWaypoint") ? null : d?.Task.Completed);
             foreach (string id in thrusters) text.Append(',').Append(F(d?.Thrusters.FirstOrDefault(t => t.Id == id)?.ThrustN));
             foreach (var (_, read) in extra) text.Append(',').Append(F(read(run, i)));
             text.Append('\n');
@@ -785,7 +811,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         if (node?.Kind == StudioNodeKind.Environment) InspectorIndex = 2;
     }
 
-    private const int VideoPanel = 5;
+    private const int VideoPanel = 5, SessionPanel = 6;
     private int _inspectorIndex, _bottomIndex;
     public int InspectorIndex { get => _inspectorIndex; set => Set(ref _inspectorIndex, value); }
     public int BottomIndex { get => _bottomIndex; set { if (Set(ref _bottomIndex, value) && value == VideoPanel) Video.Refresh(); } }
@@ -874,6 +900,9 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         RebuildSupport();
         Designer.Relabel();
         Twin.Relabel();
+        foreach (var s in Sessions) s.Refresh(force: true);
+        BuildSessionDetails();
+        Raise(nameof(SimulationMode));
         foreach (var w in Waypoints) w.RaiseAll();
         foreach (var o in World) o.RaiseAll();
         Raise(nameof(Tools)); Raise(nameof(Tool));
@@ -911,6 +940,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         _inspection?.Dispose();
         Designer.Dispose();
         await _controller.DisposeAsync().ConfigureAwait(false);
+        await _sessions.DisposeAsync().ConfigureAwait(false);
         _closing.Dispose();
     }
 }

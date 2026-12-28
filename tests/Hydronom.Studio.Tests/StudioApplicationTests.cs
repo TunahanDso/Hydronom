@@ -33,12 +33,12 @@ public sealed class StudioApplicationTests : IDisposable
         public int Ticks;
         public bool Disposed;
 
-        public Task<SilObservationV1> StepAsync(CancellationToken ct)
+        public Task<SilObservationV1?> StepAsync(CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
             int n = ++Ticks;
             if (n >= failAt) throw new IOException("Runtime exited");
-            return Task.FromResult(Observation(route, n, n >= completeAt));
+            return Task.FromResult<SilObservationV1?>(Observation(route, n, n >= completeAt));
         }
 
         public ValueTask DisposeAsync() { Disposed = true; return ValueTask.CompletedTask; }
@@ -423,5 +423,67 @@ public sealed class StudioApplicationTests : IDisposable
         Assert.Null(scene.Overlay!.Estimate);
         Assert.Null(scene.Overlay.Thrusters);
         Assert.DoesNotContain("\"route\"", new VizSceneDeltaV1 { Epoch = 1, BaseRevision = 0, Sequence = 1, IsFullSnapshot = true, SimTimeSeconds = 0 }.ToCanonicalJson());
+    }
+
+    // ---- Sessions ---------------------------------------------------------------------------------------------
+    [Fact]
+    public async Task ACrash_LeavesTheSamples_AndTheNextStartClosesTheRecording()
+    {
+        string root = Path.Combine(_home, "crash");
+        var run = new SimulationRun(Route, 0.6, DateTimeOffset.UtcNow);
+        var recorder = RunRecorder.Begin(run, root);
+        for (int i = 1; i <= 45; i++) recorder.Append(Observation(Route, i));
+        // Another Studio is still writing: the folder stays as it is.
+        Assert.Empty(SimulationRunArchive.Recover(root));
+        Assert.Empty(SimulationRunArchive.List(root));
+
+        // The state on disk after a crash: flushed lines and half of the next one.
+        string copy = Path.Combine(_home, "after", Path.GetFileName(recorder.Folder));
+        Directory.CreateDirectory(copy);
+        File.Copy(Path.Combine(recorder.Folder, SimulationRunArchive.ManifestName), Path.Combine(copy, SimulationRunArchive.ManifestName));
+        using (var from = new FileStream(Path.Combine(recorder.Folder, SimulationRunArchive.ObservationsName), FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        using (var to = File.Create(Path.Combine(copy, SimulationRunArchive.ObservationsName)))
+        {
+            from.CopyTo(to);
+            to.Write("{\"Version\":1,\"Prof"u8);
+        }
+        string saved = Assert.Single(SimulationRunArchive.Recover(Path.Combine(_home, "after")));
+        var back = SimulationRunArchive.Load(saved);
+        Assert.InRange(back.Count, 40, 45);
+        Assert.Equal((SimulationOutcome.Interrupted, RunIntegrity.Intact), (back.Outcome, back.Integrity));
+        Assert.Empty(SimulationRunArchive.Recover(Path.Combine(_home, "after")));
+        recorder.Complete(run);
+        await Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task Manager_KeepsSessionsApart_AndLimitsHowManyRun()
+    {
+        var opened = new List<ScriptedSession>();
+        await using var manager = new SimulationSessionManager((r, _) => { var s = new ScriptedSession(r.Mission, failAt: r.Mission.Seed == 2 ? 5 : int.MaxValue); lock (opened) opened.Add(s); return s; });
+        SessionRequest Ask(int seed) => new(Route with { Seed = seed }, 0.6);
+        var (a, b) = (manager.Create(), manager.Create());
+        manager.Start(a, Ask(1));
+        manager.Start(b, Ask(2));
+        await Until(() => !b.IsActive);
+        Assert.True(a.IsActive);
+        Assert.Equal((SessionState.Failed, "Runtime exited"), (b.Record!.State, b.Record.TerminalReason));
+        Assert.NotEqual(a.Record!.SessionId, b.Record.SessionId);
+        Assert.Equal(a.Record.ScenarioId, b.Record.ScenarioId);
+        while (manager.ActiveCount < SimulationSessionManager.MaxActive) manager.Start(manager.Create(), Ask(1));
+        Assert.Throws<InvalidOperationException>(() => manager.Start(manager.Create(), Ask(1)));
+        await manager.StopAllAsync();
+        Assert.All(opened, s => Assert.True(s.Disposed));
+        Assert.All(manager.Sessions.Where(s => s != b), s => Assert.Equal(SessionState.Aborted, s.Record!.State));
+    }
+
+    [Fact]
+    public void MissingEvidence_IsNotZero()
+    {
+        Assert.Equal(EvidenceStatus.Missing, new IntegratedEvidence(10, 20, 5, null, 0, 0).Verdict);
+        Assert.Equal(EvidenceStatus.Violated, new IntegratedEvidence(10, 10, 5, 0, 0, 0).Verdict);
+        Assert.Equal(EvidenceStatus.Violated, new IntegratedEvidence(10, 20, 5, 0, 1, 0).Verdict);
+        Assert.Equal(EvidenceStatus.Violated, new IntegratedEvidence(10, 20, 5, 0, 0, 0, StartedRuntimePid: 11).Verdict);
+        Assert.Equal(EvidenceStatus.Proven, new IntegratedEvidence(10, 20, 5, 0, 0, 0, 10, 20).Verdict);
     }
 }

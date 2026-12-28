@@ -62,6 +62,8 @@ public sealed record TelemetryChartModel(string TitleKey, IReadOnlyList<Telemetr
         static TelemetrySeries Run(string name, Func<SimulationRun, int, double?> read) => new(name, name.StartsWith("series.", StringComparison.Ordinal), read);
         static TelemetrySeries[] Axes(Func<SilObservationV1, Vector3SiV1?> read) => [Line("X", s => read(s)?.X), Line("Y", s => read(s)?.Y), Line("Z", s => read(s)?.Z)];
 
+        static bool Told(SilObservationV1 s, string quantity) => s.Detail?.Unreported?.Contains(quantity) != true;
+
         var thrusters = vehicle?.Actuators ?? [];
         string Short(string id) => id.EndsWith("_thruster", StringComparison.Ordinal) ? id[..^9] : id.StartsWith("thruster_", StringComparison.Ordinal) ? id[9..] : id;
         // More actuators than colours are shown in groups, so that every line keeps its own colour.
@@ -73,7 +75,7 @@ public sealed record TelemetryChartModel(string TitleKey, IReadOnlyList<Telemetr
         [
             new("chart.speed", [Line("series.speed", s => s.Detail is { } d ? SimulationRun.Speed(d) : null)]),
             new("chart.position", Axes(s => s.Position)),
-            new("chart.attitude", [Line("series.roll", s => s.RollDeg), Line("series.pitch", s => s.PitchDeg), Line("series.yaw", s => s.YawDeg, true)]),
+            new("chart.attitude", [Line("series.roll", s => Told(s, "Roll") ? s.RollDeg : null), Line("series.pitch", s => Told(s, "Pitch") ? s.PitchDeg : null), Line("series.yaw", s => s.YawDeg, true)]),
             new("chart.velocity", Axes(s => s.Detail?.VelocityWorldMps)),
             new("chart.rates", Axes(s => s.Detail?.AngularVelocityDegSec)),
             new("chart.targetXy",

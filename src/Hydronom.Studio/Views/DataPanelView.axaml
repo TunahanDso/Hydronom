@@ -93,6 +93,49 @@
         </StackPanel>
       </ScrollViewer>
     </TabItem>
+    <TabItem Header="{c:Tr panel.sessions}">
+      <Grid Margin="12,8" ColumnDefinitions="370,*,Auto" ColumnSpacing="16">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="0,0,0,6">
+            <Button Command="{Binding ShowSessionCommand}" Content="{c:Tr session.show}"/>
+            <Button Command="{Binding StopSessionCommand}" Content="{c:Tr session.stop}"/>
+            <Button Command="{Binding BackgroundCommand}" Content="{c:Tr session.background}" ToolTip.Tip="{c:Tr session.background.note}"/>
+          </StackPanel>
+          <Panel>
+            <TextBlock Classes="muted" Text="{c:Tr session.none}" TextWrapping="Wrap" IsVisible="{Binding !HasSessions}"/>
+            <ListBox ItemsSource="{Binding Sessions}" SelectedItem="{Binding SelectedSession}" Background="Transparent">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:SessionRow">
+                  <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+                    <TextBlock Classes="value" Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Column="1" Classes="value" Classes.good="{Binding IsGood}" Classes.bad="{Binding IsBad}" Text="{Binding State}"/>
+                    <TextBlock Grid.Row="1" Classes="muted" Text="{Binding Mode}"/>
+                    <TextBlock Grid.Row="1" Grid.Column="1" Classes="muted" Text="{Binding Time}"/>
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Panel>
+        </DockPanel>
+        <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Disabled"><ItemsControl HorizontalAlignment="Left" ItemsSource="{Binding SessionValues}" ItemTemplate="{StaticResource ValueCell}" ItemsPanel="{StaticResource Wrap}"/></ScrollViewer>
+        <ScrollViewer Grid.Column="2" IsVisible="{Binding HasEvidence}">
+          <StackPanel Spacing="4" Width="320">
+            <TextBlock Classes="section" Text="{Binding EvidenceVerdict}" TextWrapping="Wrap"/>
+            <ItemsControl ItemsSource="{Binding Evidence}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:EvidenceRow">
+                  <Grid ColumnDefinitions="*,70,80" ColumnSpacing="8">
+                    <TextBlock Classes="muted" Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}"/>
+                    <TextBlock Grid.Column="1" Classes="value" Text="{Binding Value}" HorizontalAlignment="Right"/>
+                    <TextBlock Grid.Column="2" Classes="value" Classes.good="{Binding IsProven}" Classes.bad="{Binding IsViolated}" Text="{Binding Verdict}"/>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+    </TabItem>
     <TabItem Header="{c:Tr panel.console}">
       <ListBox Name="Log" ItemsSource="{Binding Console}" Background="Transparent">
         <ListBox.ItemTemplate>

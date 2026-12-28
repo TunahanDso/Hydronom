@@ -37,9 +37,9 @@
     </Border>
     <Border Classes="hud" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10" IsHitTestVisible="False" IsVisible="{Binding HasProject}">
       <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="2">
-        <TextBlock Classes="muted" Text="{c:Tr value.speed}"/><TextBlock Grid.Column="1" Classes="value" HorizontalAlignment="Right" Text="{Binding LiveValues[6].Value, StringFormat='{}{0} m/s'}"/>
+        <TextBlock Classes="muted" Text="{c:Tr value.speed}"/><TextBlock Grid.Column="1" Classes="value" HorizontalAlignment="Right" ><Run Text="{Binding LiveValues[6].Value}"/><Run Text=" "/><Run Text="{Binding LiveValues[6].Unit}"/></TextBlock>
         <TextBlock Grid.Row="1" Classes="muted" Text="{c:Tr value.waypoint}"/><TextBlock Grid.Row="1" Grid.Column="1" Classes="value" HorizontalAlignment="Right" Text="{Binding LiveValues[4].Value}"/>
-        <TextBlock Grid.Row="2" Classes="muted" Text="{c:Tr value.distance}"/><TextBlock Grid.Row="2" Grid.Column="1" Classes="value" HorizontalAlignment="Right" Text="{Binding LiveValues[5].Value, StringFormat='{}{0} m'}"/>
+        <TextBlock Grid.Row="2" Classes="muted" Text="{c:Tr value.distance}"/><TextBlock Grid.Row="2" Grid.Column="1" Classes="value" HorizontalAlignment="Right" ><Run Text="{Binding LiveValues[5].Value}"/><Run Text=" "/><Run Text="{Binding LiveValues[5].Unit}"/></TextBlock>
         <TextBlock Grid.Row="3" Classes="muted" Text="{c:Tr value.mode}"/><TextBlock Grid.Row="3" Grid.Column="1" Classes="value" HorizontalAlignment="Right" Text="{Binding LiveValues[1].Value}"/>
       </Grid>
     </Border>

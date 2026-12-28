@@ -35,6 +35,7 @@ public sealed record StudioProject
     public SilEnvironmentV1 Environment { get; init; } = new(0, 0);
     public ViewportAtmosphere Atmosphere { get; init; } = new();
     public string TwinMode { get; init; } = "Shadow";
+    public Simulation.SimulationMode Mode { get; init; }
     public int Seed { get; init; } = 1337;
     public double TimeLimitSeconds { get; init; } = 600;
 

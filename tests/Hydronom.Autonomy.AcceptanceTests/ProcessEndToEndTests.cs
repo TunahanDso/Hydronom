@@ -302,7 +302,7 @@ public sealed class ProcessEndToEndTests
         bool sawAuto = false;
         for (int i = 1; i <= 101; i++)
         {
-            var step = await session.StepAsync(deadline.Token);
+            var step = (await session.StepAsync(deadline.Token))!;
             Assert.Equal(i, step.Sequence);
             sawAuto |= step.ControlMode == "AUTO";
             var frame = vm.ObserveLocal(step, VizSceneDomainV1.SurfaceSea);
@@ -335,7 +335,7 @@ public sealed class ProcessEndToEndTests
             await using var session = new Hydronom.Studio.Client.SilRouteSession(runtime, new SilMissionV2(2, "hydronom_uuv_main_2026", 20, -10, 1, legs));
             using var deadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(60));
             var seen = new List<SilObservationV1>();
-            while (seen.Count < 1200 && seen.LastOrDefault()?.Detail!.Task.Completed != true) seen.Add(await session.StepAsync(deadline.Token));
+            while (seen.Count < 1200 && seen.LastOrDefault()?.Detail!.Task.Completed != true) seen.Add((await session.StepAsync(deadline.Token))!);
             return seen.ToArray();
         }
         var runs = await Task.WhenAll(Dive(), Dive());
@@ -363,7 +363,7 @@ public sealed class ProcessEndToEndTests
             var run = new Hydronom.Studio.Client.Simulation.SimulationRun(project.ToMission(), 0.1, DateTimeOffset.UnixEpoch) { World = project.World };
             await using var session = new Hydronom.Studio.Client.SilRouteSession(runtime, run.Mission);
             using var deadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(100));
-            while (run.EndSeconds < project.TimeLimitSeconds && run.Last?.Detail!.Task.Completed != true) run.Append(await session.StepAsync(deadline.Token));
+            while (run.EndSeconds < project.TimeLimitSeconds && run.Last?.Detail!.Task.Completed != true) run.Append((await session.StepAsync(deadline.Token))!);
             Assert.True(run.Last!.Detail!.Task.Completed, Path.GetFileName(file));
             var world = Hydronom.Studio.Client.Simulation.WorldEvaluation.Of(run);
             Assert.True(world.GatesPassed == world.GateCount && world.StartedInZone != false && world.EndedInFinish != false, $"{Path.GetFileName(file)}: {world}");
