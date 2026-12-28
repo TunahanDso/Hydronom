@@ -34,8 +34,17 @@ public sealed record VizVehicleNodeV1(
 
 public sealed record VizPointV1(double X, double Y, double Z);
 
-/// <summary>Static circular obstacle as known to the producer of the scene. HeightM is display only.</summary>
-public sealed record VizObstacleNodeV1(string ObstacleId, double X, double Y, double Z, double RadiusM, double HeightM = 1.0);
+/// <summary>Static scene object as known to the producer of the scene. HeightM, WidthM and YawDeg are display only.</summary>
+/// <param name="Kind">One of <see cref="VizObjectKindV1"/>. A renderer that does not know the kind draws a buoy.</param>
+/// <param name="WidthM">Opening of a gate.</param>
+public sealed record VizObstacleNodeV1(string ObstacleId, double X, double Y, double Z, double RadiusM, double HeightM = 1.0,
+    string Kind = VizObjectKindV1.Buoy, double WidthM = 0, double YawDeg = 0);
+
+public static class VizObjectKindV1
+{
+    public const string Obstacle = "obstacle", Buoy = "buoy", NoGoZone = "no_go_zone", Gate = "gate", StartZone = "start_zone",
+        FinishZone = "finish_zone", MissionObject = "mission_object";
+}
 
 public sealed record VizThrustV1(string Id, double ThrustN);
 
@@ -52,6 +61,13 @@ public sealed record VizOverlayV1
     public VizPointV1? VelocityWorldMps { get; init; }
     public VizPointV1? ForceBodyN { get; init; }
     public IReadOnlyList<VizThrustV1>? Thrusters { get; init; }
+    /// <summary>Digital twin state at its own simulation time, which may lie behind the scene time.</summary>
+    public VizEstimateV1? Twin { get; init; }
+    public IReadOnlyList<VizPointV1>? TwinPath { get; init; }
+    /// <summary>Arrow length per newton. Null selects the renderer default.</summary>
+    public double? ForceScaleMPerN { get; init; }
+    /// <summary>Reported rudder angle; positive turns the vehicle to port.</summary>
+    public double? RudderDeg { get; init; }
 }
 
 /// <summary>
