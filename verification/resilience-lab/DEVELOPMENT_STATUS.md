@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-29  
 **Package 01 Branch (PR #28, open):** `development/system-resilience` (commit `a78919f0`, based on `main` @ `503438b6`)  
 **Package 02 Branch (PR #29, base: `development/system-resilience`):** `development/resilience-verification`  
-**Read-Only Cross-Check Pinned Commits:** `development/autonomy-integration` @ `659868a6` (archived) & **`2a4a3af4`** (detached pinned revalidation, CI producer `bc49c9b6`)  
+**Read-Only Cross-Check Pinned Commits:** `development/autonomy-integration` @ `659868a6` (archived), `2a4a3af4` (archived), & **`9b0e57db`** (detached pinned final cross-agent acceptance candidate)  
 **Owner:** İbrahim Ak (`akibrahim1`)  
 **Scope:** `verification/resilience-lab/` (zero modifications to production projects, `Hydronom.sln`, or central CI)
 
@@ -45,37 +45,42 @@
 
 ---
 
-## Automated Verification Results (Package 02 + Independent Acceptance Corrections)
+## Automated Verification Results (Final Cross-Agent Acceptance — Pinned `9b0e57db`)
 
 - **Solution Build (`Hydronom.ResilienceLab.sln`, Release, `TreatWarningsAsErrors=true`):** `0 Warnings, 0 Errors`
-- **xUnit Suite (`Hydronom.ResilienceLab.Tests`):** **92 / 92 PASS** (`0 Failed, 0 Skipped`)
+- **xUnit Suite (`Hydronom.ResilienceLab.Tests`):** **94 / 94 PASS** (`0 Failed, 0 Skipped`)
   - Package 01 suites: `60 / 60 PASS`
-  - Package 02 suites (`EvidenceAndSensorIntegrityTests`, `VersionComparisonTests`, `P1DiagnosticsAndDeterminismTests`, `P2MinimizationCoverageAndCliTests`): `22 / 22 PASS`
-  - `AcceptanceCorrectionRegressionTests` (independent 4-state coverage negative tests, isolated per-commit `RuntimeWorker`, stale/conflicting provenance, missing candidate binary, pinned candidate guard, BUG-01/GAP-05 pinned `2a4a3af4` probe): **`10 / 10 PASS`**
-- **Pinned Candidate Revalidation (`main @ 503438b6` [commit `ca654a54`] vs detached pinned `2a4a3af4`):**
+  - Package 02 suites: `22 / 22 PASS`
+  - `AcceptanceCorrectionRegressionTests` (6-dimension independent evidence, `SafeFailClosed` vs temporal `Recovery` separation, `DetectionEvents > 0` non-sufficiency, isolated per-commit `RuntimeWorker`, stale/conflicting provenance, missing candidate binary, live `9b0e57db` BUG-01 `DEFECT_FIXED` & GAP-05 `INCONCLUSIVE` verification): **`12 / 12 PASS`**
+- **Final Pinned Candidate Revalidation (`main @ 503438b6` [baseline `28e6e64c`] vs detached pinned `9b0e57db9d7653e96489bd9ff6fd4b9e1b5599a0`):**
   - Distinct verified binary hashes on every run (`runtimeIsolationVerified = true`):
     - Baseline: `Hydronom.Runtime.dll = 5d1cfec30e09...`, `hydrust-host.exe = dff2b20d31c9...`
-    - Pinned Candidate `2a4a3af4`: `Hydronom.Runtime.dll = 7acea05fdda6...`, `hydrust-host.exe = 2b386c443705...`
-  - **Stage A (`docs/regression-results/pinned_2a4a3af4/stage_a_mavera_42_summary.json`):**
-    - `42/42` Mavera executions (`42` baseline + `36` fault sub-runs, **156 real OS processes** incl. isolated per-commit `RuntimeWorker` processes, `0` orphans) → **`21 UNCHANGED`, `0 REGRESSED`, `0 INVALID_COMPARISON`**
-  - **Stage B 3-Seed (`docs/regression-results/pinned_2a4a3af4/stage_b_five_family_3seed_summary.json`, seeds `1337, 2026, 4096`):**
+    - Pinned Candidate `9b0e57db`: `Hydronom.Runtime.dll = c88c2eac37fc...`, `hydrust-host.exe = d3b5a281542a...`
+  - **BUG-01 (`mavera_bug01_gps_only_loss_nan_crash`, `docs/regression-results/pinned_9b0e57db/bug01_version_comparison.json`):**
+    - **`BLOCKED_BY_RUNTIME` (`main`) → `PASS` (`9b0e57db`, verdict `IMPROVED`, `DefectProbeStatus = DEFECT_FIXED`)**: real Runtime emits explicit JSON `null` for `estX/Y/Z/Yaw`, `estimateAvailable=false`, `estimateStatus="Unavailable_NoAcceptedFusionUpdate"`, `0.0 N/Nm` fail-closed wrench, clean exit code `0`, `terminalReason="SUSTAINED_ESTIMATE_UNAVAILABLE"`.
+  - **GAP-05 (`mavera_pilot_03_sil_session_inconclusive_gap05`):**
+    - Still **OPEN (`INCONCLUSIVE`)** in pure `--sil-session` on `9b0e57db` (`Program.SilSession.cs` still omits `proposal.DecisionExplanation`); verified via isolated `runtime_host_hydrust` (`mavera_pilot_03_delayed_sensor`, `PASS`).
+  - **Stage A (`docs/regression-results/pinned_9b0e57db/stage_a_mavera_42_summary.json`):**
+    - `42/42` Mavera executions (`42` baseline + `36` fault sub-runs, **162 real OS processes**, `0` orphans) → **`21 UNCHANGED`, `0 REGRESSED`, `0 INVALID_COMPARISON`** (`baselineMissionCompleted=9 -> candidateMissionCompleted=9`, `safeFailClosed=6 -> 6`, `recovered=6 -> 6`).
+  - **Stage B 3-Seed (`docs/regression-results/pinned_9b0e57db/stage_b_five_family_3seed_summary.json`, seeds `1337, 2026, 4096`):**
     - `30/30` executions (`30` baseline + `30` fault sub-runs, **120 real OS processes**, `0` orphans) → **`9 IMPROVED`, `6 UNCHANGED`, `0 REGRESSED`, `0 INVALID_COMPARISON`**
-    - Per-family breakdown: **ARAZİ** `3/3 IMPROVED`, **Demirağ** `3/3 IMPROVED`, **Yelkin** `3/3 IMPROVED`, **Mavera** `3/3 UNCHANGED`, **Derun** `3/3 UNCHANGED`
-  - Previous `659868a6` results preserved untouched under `docs/regression-results/stage_a_mavera_42_*` and `docs/regression-results/stage_b_five_family_*`.
-- **HYD-RL-21 Single-Commit Provenance Fault Coverage Matrices (4-State Independent Evidence: `VERIFIED` / `NOT_VERIFIED` / `NOT_APPLICABLE` / `INCONCLUSIVE`):**
-  - **Baseline commit `ca654a54` (`docs/coverage/fault_coverage_matrix.csv`):** `29` defined (`23` supported, `6` `UNSUPPORTED`), `23/23` supported executed (`2` baseline `NOT_APPLICABLE`, `20` injection verified, `18` response verified, `18` recovery verified, `1` `INCONCLUSIVE` [GAP-05], `1` `BLOCKED_BY_RUNTIME` [BUG-01], `1` `FAIL` [BUG-02 Yelkin on `main`], `0` conflicts) → **`20/29 = 68.97%`** of all defined | **`20/23 = 86.96%`** of supported.
-  - **Pinned candidate `2a4a3af4` (`docs/coverage/candidate_2a4a3af4/fault_coverage_matrix.csv`):** Strictly single-commit observations only (`11/11` executed `PASS`, `10` fault `VERIFIED/VERIFIED/VERIFIED`, `1` baseline `NOT_APPLICABLE`, `0` foreign-commit contamination) → **`11/29 = 37.93%`** of all defined | **`11/23 = 47.83%`** of supported.
-- **HYD-RL-17 Determinism Pilot:** Mavera, Derun, ARAZİ all **bit-exact deterministic** (`maxDeltas = 0.0`)
-- **HYD-RL-18 Short Resource Pilot (`mavera_pilot_01_normal`, seed 1337):**
-  - CPU mean `9.14%` / peak `12.00%`, Working Set peak `66.31 MB`, Private Memory peak `27.22 MB`, Threads peak `16`, Handles peak `261`
-  - Wall runtime `1.131 s` vs Simulation `15.60 s` (**13.80× RTF**), Tick latency `p50 = 0.0040 ms` / `p95 = 0.00495 ms` / `p99 = 0.00646 ms`, Orphans `0` (3h/8h soak scripts provided but NOT auto-started).
+    - Per-family breakdown:
+      - **ARAZİ**: `3/3 IMPROVED` (`MissionCompleted 0->3`, `Timeout 3->0`, `Recovered 0->3`, `Regressed 0`)
+      - **Demirağ**: `3/3 IMPROVED` (`MissionCompleted 0->3`, `Timeout 3->0`, `Recovered 0->3`, `Regressed 0`)
+      - **Yelkin**: `3/3 IMPROVED` (`MissionCompleted 0->3`, `Aborted 3->0`, `Recovered 0->3`, `Regressed 0`)
+      - **Mavera**: `3/3 UNCHANGED` (`MissionCompleted 3->3`, `Recovered 3->3`, `Regressed 0`)
+      - **Derun**: `3/3 UNCHANGED` (`MissionCompleted 3->3`, `Recovered 3->3`, `Regressed 0`)
+  - Earlier `659868a6` and `2a4a3af4` archives preserved untouched under `docs/regression-results/`.
+- **Full 23-Scenario Single-Commit 6-Dimension Fault Coverage Matrices (`Injection`, `Detection`, `Response`, `SafeHandling`, `Recovery`, `MissionCompletion`):**
+  - **Pinned Candidate `9b0e57db` (`docs/coverage/candidate_9b0e57db/fault_coverage_matrix.csv`):** `29` defined (`23` supported, `6` `UNSUPPORTED`), **`23/23` supported executed** (`2` baseline `NOT_APPLICABLE`, `20` injection/detection/response/safe-handling `VERIFIED`, **`8` temporal recovery `VERIFIED`**, **`10` mission completion `VERIFIED`**, `1` `INCONCLUSIVE` [GAP-05], `0` conflicts) → **`20/29 = 68.97%`** defined | **`20/23 = 86.96%`** supported.
+  - **Baseline `28e6e64c` (`main @ 503438b6`, `docs/coverage/fault_coverage_matrix.csv`):** `29` defined (`23` supported, `6` `UNSUPPORTED`), **`23/23` supported executed** (`2` baseline `NOT_APPLICABLE`, `20` injection, `19` detection, `18` response/safe-handling, **`5` temporal recovery `VERIFIED`**, **`7` mission completion `VERIFIED`**, `1` `INCONCLUSIVE` [GAP-05], `1` `BLOCKED_BY_RUNTIME` [BUG-01], `1` `FAIL` [BUG-02]) → **`16/29 = 55.17%`** defined | **`16/23 = 69.57%`** supported.
 
 ---
 
 ## Confirmed Production Findings & Contracts (No Production Files Modified)
 
-1. **BUG-01 (`Program.SilSession.cs:453`):** Unhandled `System.ArgumentException` serializing `estX = double.NaN` on GPS-only loss without Depth (`EnableGps=false, EnableDepth=false`). Minimized reproducer bundle: `docs/reproducers/bug01/` (`20s -> 5s`).
-2. **BUG-02 (`MissionObservabilityGate.cs` on `main @ 503438b6`):** Thrusterless Yelkin aborts on Tick 1 (`OBSERVABILITY_BLOCKED`) on `main`; verified **FIXED (`IMPROVED`)** on `development/autonomy-integration @ 659868a6`. Minimized reproducer bundle: `docs/reproducers/bug02/` (`30s -> 5s`).
-3. **Missing Contracts (`docs/MISSING_INTEGRATION_CONTRACTS.md`, GAP-01..05):**
-   - **GAP-01..04:** Unwired `SensorFaultInjector`, `ActuatorDynamicsModel`/`BatteryEnergyModel`, non-sailboat 2D wind, dynamic buoyancy/UGV lateral grip.
-   - **GAP-05 (Package 02):** `Program.SilSession.cs:411-415` omits `SilProposal.DecisionExplanation`, preventing pure `--sil-session` from distinguishing stale-age fallback from other `CanEmitLive=false` causes (hence honestly classified `INCONCLUSIVE` in pure `--sil-session`, while verified via `runtime_host_hydrust`).
+1. **BUG-01 (`Program.SilSession.cs`):** Unhandled `System.ArgumentException` serializing `estX = double.NaN` on `main @ 503438b6` — **LIVE-VERIFIED `DEFECT_FIXED` on `development/autonomy-integration @ 9b0e57db`** (`BLOCKED_BY_RUNTIME -> PASS`, explicit JSON `null` + `estimateAvailable=false` + `estimateStatus` metadata + `0.0 N/Nm` wrench + exit code `0`). Minimized reproducer bundle retained in `docs/reproducers/bug01/` and automated regression test retained.
+2. **BUG-02 (`MissionObservabilityGate.cs` on `main @ 503438b6`):** Thrusterless Yelkin aborts on Tick 1 (`OBSERVABILITY_BLOCKED`) on `main`; **LIVE-VERIFIED FIXED (`3/3 IMPROVED` across seeds `1337, 2026, 4096`) on `9b0e57db`**. Minimized reproducer bundle retained in `docs/reproducers/bug02/`.
+3. **Open Missing Integration Contracts (`docs/MISSING_INTEGRATION_CONTRACTS.md`, GAP-01..05):**
+   - **GAP-01..04:** Unwired `SensorFaultInjector`, `ActuatorDynamicsModel`/`BatteryEnergyModel`, non-sailboat 2D wind, dynamic buoyancy/UGV lateral grip (6 scenarios honestly kept `UNSUPPORTED`).
+   - **GAP-05 (STILL OPEN on `9b0e57db`):** `Program.SilSession.cs` still omits `proposal.DecisionExplanation`, preventing pure `--sil-session` from independently proving stale-age fallback (`INCONCLUSIVE` on `9b0e57db`); verified cleanly via isolated `runtime_host_hydrust` (`mavera_pilot_03_delayed_sensor`).
