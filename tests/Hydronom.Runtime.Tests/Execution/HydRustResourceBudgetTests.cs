@@ -27,6 +27,8 @@ public sealed record HostStepTimingDistribution(
 /// </summary>
 public sealed class HydRustResourceBudgetTests
 {
+    private static readonly object HydRustBuildSync = new();
+
     private static string EnsureHydRustHostBinary()
     {
         string dir = AppContext.BaseDirectory;
@@ -36,9 +38,15 @@ public sealed class HydRustResourceBudgetTests
                 File.Exists(Path.Combine(dir, "hydrust", "Cargo.toml")))
             {
                 string exeName = OperatingSystem.IsWindows() ? "hydrust-host.exe" : "hydrust-host";
-                string binPath = Path.Combine(dir, "hydrust", "target", "debug", exeName);
-                if (!File.Exists(binPath))
+                string releasePath = Path.Combine(dir, "hydrust", "target", "release", exeName);
+                string debugPath = Path.Combine(dir, "hydrust", "target", "debug", exeName);
+                lock (HydRustBuildSync)
                 {
+                    if (File.Exists(releasePath))
+                        return releasePath;
+                    if (File.Exists(debugPath))
+                        return debugPath;
+
                     var psi = new ProcessStartInfo
                     {
                         FileName = "cargo",
@@ -52,12 +60,14 @@ public sealed class HydRustResourceBudgetTests
                     psi.ArgumentList.Add(Path.Combine("hydrust", "Cargo.toml"));
                     psi.ArgumentList.Add("-p");
                     psi.ArgumentList.Add("hydrust-host");
+                    psi.ArgumentList.Add("--release");
                     psi.ArgumentList.Add("--locked");
                     using var p = Process.Start(psi)!;
-                    p.WaitForExit(120_000);
-                    Assert.Equal(0, p.ExitCode);
+                    string stderr = p.StandardError.ReadToEnd();
+                    p.WaitForExit(180_000);
+                    Assert.True(p.ExitCode == 0, $"cargo build hydrust-host failed: {stderr}");
+                    return releasePath;
                 }
-                return binPath;
             }
             dir = Directory.GetParent(dir)?.FullName ?? throw new DirectoryNotFoundException();
         }

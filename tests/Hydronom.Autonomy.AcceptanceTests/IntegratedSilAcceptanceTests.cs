@@ -95,41 +95,8 @@ public sealed class IntegratedSilAcceptanceTests
         throw new DirectoryNotFoundException("Could not locate Hydronom repo root.");
     }
 
-    private static readonly object HydRustBuildSync = new();
-    private static string? _cachedHydRustHostPath;
-
-    private static string EnsureHydRustHostBinary(string repoRoot)
-    {
-        lock (HydRustBuildSync)
-        {
-            if (_cachedHydRustHostPath is not null && File.Exists(_cachedHydRustHostPath))
-                return _cachedHydRustHostPath;
-
-            string exeName = OperatingSystem.IsWindows() ? "hydrust-host.exe" : "hydrust-host";
-            string binPath = Path.Combine(repoRoot, "hydrust", "target", "debug", exeName);
-            var psi = new ProcessStartInfo
-            {
-                FileName = "cargo",
-                WorkingDirectory = repoRoot,
-                UseShellExecute = false,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            };
-            psi.ArgumentList.Add("build");
-            psi.ArgumentList.Add("--manifest-path");
-            psi.ArgumentList.Add(Path.Combine("hydrust", "Cargo.toml"));
-            psi.ArgumentList.Add("-p");
-            psi.ArgumentList.Add("hydrust-host");
-            psi.ArgumentList.Add("--locked");
-            using var p = Process.Start(psi)!;
-            string err = p.StandardError.ReadToEnd();
-            Assert.True(p.WaitForExit(120_000), "Timed out waiting for cargo build hydrust-host.");
-            Assert.True(p.ExitCode == 0, $"cargo build hydrust-host failed: {err}");
-            Assert.True(File.Exists(binPath));
-            _cachedHydRustHostPath = binPath;
-            return binPath;
-        }
-    }
+    private static string EnsureHydRustHostBinary(string repoRoot) =>
+        HydRustHostBinaryResolver.ResolveOrBuild(repoRoot);
 
     private static string ToWireVehicleId(string vehicleId)
     {
