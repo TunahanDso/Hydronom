@@ -143,7 +143,7 @@ public sealed partial class MainWindow : Window
         if (await PickFile(new FilePickerFileType("CSV") { Patterns = ["*.csv"] }) is { } file) _studio.Guard(() => _studio.Experiments.Open(file));
     }
 
-    private async Task<string?> PickFile(FilePickerFileType type)
+    internal async Task<string?> PickFile(FilePickerFileType type)
     {
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { FileTypeFilter = [type], AllowMultiple = false });
         return files.Count > 0 ? files[0].TryGetLocalPath() : null;

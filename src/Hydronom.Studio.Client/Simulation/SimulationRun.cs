@@ -256,15 +256,4 @@ public static class SimulationRunArchive
         }
         return run.Count == m.ObservationCount ? run : throw new InvalidDataException("Recording is incomplete");
     }
-
-    /// <summary>Writes renderer scenes for the video worker. The file must not exist.</summary>
-    public static void ExportScene(SimulationRun run, VizSceneDomainV1 domain, string file, double waveAmplitudeM)
-    {
-        using var stream = new BufferedStream(new FileStream(file, FileMode.CreateNew, FileAccess.Write), 1 << 16);
-        for (int i = 0; i < run.Count; i++)
-        {
-            stream.Write(SimulationScene.Build(run[i], run.Mission, domain, i + 1, waveAmplitudeM, run.World).ToCanonicalUtf8());
-            stream.WriteByte((byte)'\n');
-        }
-    }
 }

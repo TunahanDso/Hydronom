@@ -65,5 +65,17 @@ public sealed partial class DataPanelView : UserControl
         foreach (var chart in Charts.Children.OfType<TelemetryChart>()) chart.Show(_studio!.Run, _studio.Head.Seconds);
     }
 
+    private async void ChooseEncoder(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is MainWindow window && await window.PickFile(new Avalonia.Platform.Storage.FilePickerFileType("FFmpeg") { Patterns = ["ffmpeg", "ffmpeg.exe"] }) is { } file)
+            _studio!.Video.EncoderPath = file;
+    }
+
+    /// <summary>Opens the folder of the last finished export.</summary>
+    private void ShowVideoFile(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_studio is { } studio) studio.Guard(() => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.GetDirectoryName(studio.Video.File)!) { UseShellExecute = true })?.Dispose());
+    }
+
     private void OpenRecording(object? sender, TappedEventArgs e) => _studio?.OpenRecordingCommand.Execute();
 }

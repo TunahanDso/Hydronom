@@ -191,6 +191,14 @@ public sealed class ViewportCamera
         return new(x, y, s.Z + lift, EyeYaw(s.YawDeg), PitchDeg, DistanceM, FovDeg);
     }
 
+    /// <summary>A copy that starts without a history of the tracked pose.</summary>
+    public ViewportCamera Detach()
+    {
+        var copy = (ViewportCamera)MemberwiseClone();
+        (copy._smooth, copy._latest, copy._rig, copy._from, copy._blend) = (null, null, null, null, 1);
+        return copy;
+    }
+
     public VizNativeView ToNative(ViewportLayers layers, ViewportAtmosphere atmosphere, double timeSeconds)
     {
         var view = new VizNativeView

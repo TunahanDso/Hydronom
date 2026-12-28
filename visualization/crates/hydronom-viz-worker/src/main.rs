@@ -10,6 +10,9 @@ use std::{
 };
 fn main() -> Result<(), String> {
     let args: Vec<_> = env::args().collect();
+    if args.get(1).map(String::as_str) == Some("record") {
+        return record_from_stdin(&args[2..]);
+    }
     if !matches!(args.len(), 4 | 5) || !matches!(args[3].as_str(), "frames" | "mp4") {
         return Err("usage: hydronom-viz-worker scene.ndjson NEW_DIRECTORY frames|mp4 [vehicle-model.json]".into());
     }
@@ -53,5 +56,25 @@ fn main() -> Result<(), String> {
     ) {
         return Err("Export incomplete".into());
     }
+    Ok(())
+}
+
+/// `record OUTPUT WIDTH HEIGHT FPS FRAMES MODEL|- [FFMPEG]`. Without FFmpeg the output is a directory of PNG files.
+fn record_from_stdin(args: &[String]) -> Result<(), String> {
+    use record::{Format, Request};
+    let [output, width, height, fps, frames, model, encoder @ ..] = args else {
+        return Err("usage: hydronom-viz-worker record OUTPUT WIDTH HEIGHT FPS FRAMES MODEL|- [FFMPEG]".into());
+    };
+    let number = |s: &String| s.parse::<u32>().map_err(|e| format!("{s}: {e}"));
+    let model = if model == "-" { None } else {
+        let json = std::fs::read_to_string(model).map_err(|e| e.to_string())?;
+        Some(VehicleModel::parse(&json).map_err(|e| format!("Vehicle model: {e:?}"))?)
+    };
+    let request = Request {
+        output: output.into(), width: number(width)?, height: number(height)?, fps: number(fps)?, frames: number(frames)?, model,
+        format: encoder.first().map_or(Format::Png, |f| Format::Mp4 { ffmpeg: f.into() }),
+    };
+    let codec = record::record(&request, &mut std::io::stdin().lock(), &mut |n| println!("frame {n}"))?;
+    println!("done {codec}");
     Ok(())
 }

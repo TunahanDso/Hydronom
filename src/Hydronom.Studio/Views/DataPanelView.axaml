@@ -64,6 +64,35 @@
         </Panel>
       </DockPanel>
     </TabItem>
+    <TabItem Header="{c:Tr panel.video}">
+      <ScrollViewer DataContext="{Binding Video}">
+        <StackPanel x:DataType="vm:VideoExportViewModel" Margin="12,8" Spacing="8">
+          <WrapPanel IsEnabled="{Binding !IsBusy}">
+            <WrapPanel.Styles><Style Selector="WrapPanel > StackPanel"><Setter Property="Margin" Value="0,0,12,6"/><Setter Property="Width" Value="150"/></Style></WrapPanel.Styles>
+            <StackPanel><TextBlock Classes="muted" Text="{c:Tr video.format}"/>
+              <ComboBox HorizontalAlignment="Stretch" SelectedIndex="{Binding FormatIndex}"><ComboBoxItem Content="{c:Tr video.mp4}"/><ComboBoxItem Content="{c:Tr video.png}"/></ComboBox></StackPanel>
+            <StackPanel><TextBlock Classes="muted" Text="{c:Tr video.size}"/><ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Sizes}" SelectedItem="{Binding Size}"/></StackPanel>
+            <StackPanel><TextBlock Classes="muted" Text="{c:Tr video.fps}"/><ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Rates}" SelectedItem="{Binding Fps}"/></StackPanel>
+            <StackPanel><TextBlock Classes="muted" Text="{c:Tr video.from}"/><NumericUpDown Value="{Binding FromS}" Minimum="0" Watermark="0"/></StackPanel>
+            <StackPanel><TextBlock Classes="muted" Text="{c:Tr video.to}"/><NumericUpDown Value="{Binding ToS}" Minimum="0" Watermark="{c:Tr video.end}"/></StackPanel>
+          </WrapPanel>
+          <TextBlock Classes="muted" TextWrapping="Wrap"><Run Text="{Binding LengthText, Mode=OneWay}"/><Run Text="  "/><Run Text="{Binding CameraText, Mode=OneWay}"/></TextBlock>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Classes="accent" Command="{Binding ExportCommand}" Content="{c:Tr video.export}"/>
+            <Button Command="{Binding CancelCommand}" Content="{c:Tr video.cancel}"/>
+            <Button Click="ChooseEncoder" Content="{c:Tr video.choose}" IsEnabled="{Binding !IsBusy}"/>
+            <Button Click="ShowVideoFile" Content="{c:Tr video.show}" IsVisible="{Binding File, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+          </StackPanel>
+          <TextBlock Text="{Binding EncoderText}" TextWrapping="Wrap" Classes.problem="{Binding NeedsEncoder}"/>
+          <ProgressBar Height="4" MaxWidth="620" HorizontalAlignment="Left" Width="620" Maximum="100" Value="{Binding Progress}" IsVisible="{Binding IsBusy}"/>
+          <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Classes.problem="{Binding Failed}"/>
+          <StackPanel.Styles>
+            <Style Selector="TextBlock"><Setter Property="Foreground" Value="{StaticResource HsTextMuted}"/></Style>
+            <Style Selector="TextBlock.problem"><Setter Property="Foreground" Value="{StaticResource HsWarning}"/></Style>
+          </StackPanel.Styles>
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
     <TabItem Header="{c:Tr panel.console}">
       <ListBox Name="Log" ItemsSource="{Binding Console}" Background="Transparent">
         <ListBox.ItemTemplate>

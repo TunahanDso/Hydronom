@@ -36,7 +36,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
     private WaypointRow? _selectedWaypoint;
     private WorldRow? _selectedObject;
     private RecordingRow? _selectedRecording;
-    private bool _editRoute, _viewingRecording, _loadingRows, _busyExport;
+    private bool _editRoute, _viewingRecording, _loadingRows;
     private double[] _trail = [];
     private VizPointV1[]? _twinPath;
     private int _trailIndex = -1, _loggedIndex;
@@ -55,6 +55,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         if (Preferences.Language.Length > 0) Text.Use(Preferences.Language);
         Twin = new TwinWorkspaceViewModel(this);
         Designer = CreateDesigner();
+        Video = new VideoExportViewModel(this, post, AppContext.BaseDirectory);
         _controller = new SimulationController(openSession ?? (mission => new SilRouteSession(runtimeDll, mission)));
         if (openSession is null && File.Exists(runtimeDll)) InspectProfile = new RuntimeProfileInspector(runtimeDll).InspectAsync;
         _controller.StateChanged += state => _post(() => OnSimulationState(state));
@@ -80,7 +81,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         OpenRecordingCommand = new(() => Guard(OpenSelectedRecording), () => SelectedRecording?.CanOpen == true && !_controller.IsActive);
         RefreshRecordingsCommand = new(RefreshRecordings);
         ExportCsvCommand = new(() => Guard(ExportCsv), () => _run is { Count: > 0 } && !_controller.IsActive);
-        ExportVideoCommand = new(() => _ = ExportVideoAsync(), () => _run is { Count: > 1 } && !_controller.IsActive && !_busyExport);
+        ExportVideoCommand = new(() => BottomIndex = VideoPanel, () => CanExportVideo);
         ShowDesignCommand = new(ShowDesign, () => _run != null && !_controller.IsActive);
         BackToVehicleCommand = new(() => SelectedDevice = null);
         _commands =
@@ -464,6 +465,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         _twinPath = null;
         _trailIndex = -1;
         ChartWindow.Reset();
+        Video.Reset();
         _trailVersion++;
         _loggedIndex = 0;
         _loggedMode = _loggedIntent = null;
@@ -758,36 +760,11 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         _ => throw new InvalidOperationException($"No column name for {chart}/{series}")
     };
 
-    private async Task ExportVideoAsync()
-    {
-        if (_run is not { } run || _vehicle is not { } vehicle) return;
-        string output = RunFile(Paths.Videos, ""), scratch = Path.Combine(Path.GetTempPath(), $"hydronom-video-{Guid.NewGuid():N}");
-        double waves = WaveAmplitudeM;
-        _busyExport = true;
-        RefreshCommands();
-        Log(LogLevel.Info, "log.exporting");
-        try
-        {
-            string video = await Task.Run(async () =>
-            {
-                Directory.CreateDirectory(scratch);
-                Directory.CreateDirectory(Path.GetDirectoryName(output)!);
-                string scene = Path.Combine(scratch, "scene.ndjson"), model = Path.Combine(scratch, "vehicle-model.json");
-                SimulationRunArchive.ExportScene(run, vehicle.Domain, scene, waves);
-                await File.WriteAllBytesAsync(model, vehicle.RenderModelUtf8, _closing.Token);
-                return await VideoExporter.ExportAsync(VideoExporter.WorkerPath(AppContext.BaseDirectory), scene, output, model, _closing.Token);
-            });
-            _post(() => Log(LogLevel.Info, "log.exported", video));
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception e) { _post(() => LogText(LogLevel.Error, e.Message)); }
-        finally
-        {
-            try { if (Directory.Exists(scratch)) Directory.Delete(scratch, true); }
-            catch (IOException e) { _post(() => LogText(LogLevel.Warning, e.Message)); }
-            _post(() => { _busyExport = false; RefreshCommands(); });
-        }
-    }
+    // ---- Video ------------------------------------------------------------------------------------------------
+    public VideoExportViewModel Video { get; }
+    internal bool CanExportVideo => _run is { Count: > 1 } && _vehicle != null && !_controller.IsActive;
+    /// <summary>File name without an extension, or null while there is nothing to export.</summary>
+    internal string? VideoSource(VideoSize size, int fps) => CanExportVideo ? RunFile(Paths.Videos, $"_{size.Width}x{size.Height}_{fps}fps") : null;
 
     // ---- Tree and inspector ----------------------------------------------------------------------------------
     public void SelectNode(StudioTreeNode? node)
@@ -803,9 +780,10 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         if (node?.Kind == StudioNodeKind.Environment) InspectorIndex = 2;
     }
 
+    private const int VideoPanel = 5;
     private int _inspectorIndex, _bottomIndex;
     public int InspectorIndex { get => _inspectorIndex; set => Set(ref _inspectorIndex, value); }
-    public int BottomIndex { get => _bottomIndex; set => Set(ref _bottomIndex, value); }
+    public int BottomIndex { get => _bottomIndex; set { if (Set(ref _bottomIndex, value) && value == VideoPanel) Video.Refresh(); } }
 
     private void BuildTree()
     {
@@ -885,6 +863,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         if (e.PropertyName != "Item") return;
         Preferences = Preferences with { Language = Text.Language };
         foreach (var row in LiveValues.Concat(TwinValues)) row.Relabel();
+        Video.Refresh();
         BuildResult();
         RebuildInspector();
         RebuildSupport();
@@ -917,12 +896,13 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         RefreshCommands();
     }
 
-    private void RefreshCommands() { foreach (var c in _commands) c.Refresh(); }
+    private void RefreshCommands() { foreach (var c in _commands) c.Refresh(); Video.Refresh(); }
 
     public async ValueTask DisposeAsync()
     {
         Text.PropertyChanged -= OnLanguageChanged;
         _closing.Cancel();
+        Video.Close();
         _inspection?.Dispose();
         Designer.Dispose();
         await _controller.DisposeAsync().ConfigureAwait(false);

@@ -141,11 +141,13 @@ public sealed record StudioPreferences
     /// <summary>Title keys of the charts that the operator chose to see.</summary>
     public IReadOnlyList<string> Charts { get; init; } = ViewModels.TelemetryChartModel.DefaultKeys;
     public IReadOnlyList<string> RecentProjects { get; init; } = [];
+    /// <summary>FFmpeg that encodes videos. Empty looks beside Studio and in PATH.</summary>
+    public string FfmpegPath { get; init; } = "";
 
     public StudioPreferences WithRecent(string file) =>
         this with { RecentProjects = RecentProjects.Where(p => !string.Equals(p, file, StringComparison.OrdinalIgnoreCase)).Prepend(file).Take(8).ToArray() };
 
-    public StudioPreferences WithDefaultLayout() => new() { Language = Language, RecentProjects = RecentProjects };
+    public StudioPreferences WithDefaultLayout() => new() { Language = Language, RecentProjects = RecentProjects, FfmpegPath = FfmpegPath };
 
     public void Save(string file) => AtomicFile.WriteAllText(file, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
 

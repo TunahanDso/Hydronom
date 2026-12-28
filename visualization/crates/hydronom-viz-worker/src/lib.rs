@@ -6,6 +6,8 @@
 //! - Preserves deterministic frame sequence on disk when external video encoder (FFmpeg) is unavailable.
 //! - Clean cooperative cancellation (`AtomicBool`): cancelled exports NEVER report `Completed`!
 
+pub mod record;
+
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
