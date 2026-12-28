@@ -1,8 +1,14 @@
+using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using Hydronom.Contracts;
 using Hydronom.Core.Domain;
+using Hydronom.Core.Modules;
 using Hydronom.Core.Time;
 using Hydronom.Core.Vehicles;
+using Hydronom.Core.Vehicles.Actuation;
+using Hydronom.Core.World.Models;
+using Hydronom.Runtime.Actuators;
 using Hydronom.Runtime.Hosting;
 using Microsoft.Extensions.Configuration;
 
@@ -16,11 +22,18 @@ partial class Program
         {
             var line = await Console.In.ReadLineAsync();
             if (line == null || line.Length > 65536) throw new InvalidDataException("Missing or oversized route");
-            var route = JsonSerializer.Deserialize<SilRouteV1>(line);
-            if (route?.IsValid() != true) throw new InvalidDataException("Invalid planar SIL route");
             string root = AppContext.BaseDirectory;
-            string profiles = Path.Combine(root, "Vehicles", "Profiles");
-            var profile = new VehicleProfileJsonLoader().LoadProfilesFromRoot(profiles, failOnInvalid: true)
+            string shipped = Path.Combine(root, "Vehicles", "Profiles");
+            using var request = JsonDocument.Parse(line);
+            if (request.RootElement.TryGetProperty("Query", out _))
+            {
+                await pipe.WriteLineAsync(JsonSerializer.Serialize(DescribeProfile(JsonSerializer.Deserialize<SilProfileQueryV2>(line)!, shipped)));
+                await pipe.FlushAsync();
+                return 0;
+            }
+            var route = ReadMission(request.RootElement, line);
+            string profiles = route.ProfilesRoot is { } own ? Path.GetFullPath(own) : shipped;
+            var profile = new VehicleProfileJsonLoader().LoadProfilesFromRoot(profiles, failOnInvalid: route.ProfilesRoot is null)
                 .Single(p => p.Identity.ProfileId == route.ProfileId);
             var settings = new Dictionary<string, string?>
             {
@@ -39,30 +52,48 @@ partial class Program
                 ["Runtime:EnforceMissionObservability"] = "true",
                 ["Runtime:TelemetrySummary:Enabled"] = "true",
                 ["Runtime:TelemetrySummary:Every"] = "1",
-                ["Runtime:TelemetrySummary:RandomSeed"] = "1337",
+                ["Runtime:TelemetrySummary:RandomSeed"] = (route.Seed ?? 1337).ToString(CultureInfo.InvariantCulture),
                 ["Runtime:TelemetrySummary:VehicleId"] = profile.Identity.VehicleId,
                 ["Runtime:TelemetrySummary:EnableDefaultSimSensors"] = "true",
-                ["ActiveDigitalTwin:Mode"] = "Shadow"
+                ["ActiveDigitalTwin:Mode"] = route.TwinMode ?? "Shadow"
             };
+            if (route.Environment is { } env)
+            {
+                settings["Simulation:CurrentEastMps"] = env.CurrentEastMps.ToString("R", CultureInfo.InvariantCulture);
+                settings["Simulation:CurrentNorthMps"] = env.CurrentNorthMps.ToString("R", CultureInfo.InvariantCulture);
+                settings["Simulation:WindNorthMps"] = env.WindNorthMps.ToString("R", CultureInfo.InvariantCulture);
+            }
             var config = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
             var clock = new DeterministicSimulationClock(DeterministicSimulationClock.DefaultEpochUtc, TimeSpan.FromMilliseconds(50));
             await using var host = new RuntimeAutonomyHost(config, clock, root, startNetworkServers: false);
             await host.InitializeAsync();
             if (host.ActiveVehicleContext.ProfileId != route.ProfileId || !host.CommandServer.TryArmDirect())
                 throw new InvalidOperationException("SIL initialization rejected");
-            host.Tasks.SetTask(TaskDefinition.Route("StudioRoute", route.Points.Select(p => new Vec3(p.X,p.Y,p.Z))));
+            foreach (var o in route.Obstacles ?? [])
+                host.WorldModel.Upsert(new HydronomWorldObject
+                {
+                    Id = o.Id, Kind = o.Kind, Name = o.Id, Layer = "mission", X = o.X, Y = o.Y, Z = 0,
+                    Radius = o.RadiusM, Width = o.RadiusM * 2, Height = o.RadiusM * 2, IsActive = true, IsBlocking = true
+                });
+            var legs = new SilLegSequence(host, route.Legs);
+            legs.Start();
+            var energy = new SilEnergyMeter(profile);
             long sequence = 0;
             while (await Console.In.ReadLineAsync() is { } command && command != "stop")
             {
                 if (command != "step") throw new InvalidDataException("Only step and stop are supported");
+                long started = Stopwatch.GetTimestamp();
                 var result = await host.StepOnceAsync();
+                double computeMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                var progress = legs.Advance();
+                energy.Add(result, host.LastSailRudderDeflectionDeg);
                 if (result.ExternalApplied || result.ExternalHydRustResult != null)
                     throw new InvalidOperationException("External input/output in isolated SIL");
                 var pos = result.State.Position;
                 var o = result.State.Orientation;
                 await pipe.WriteLineAsync(JsonSerializer.Serialize(new SilObservationV1(1, result.ActiveProfileId,
                     result.VehicleId, ++sequence, clock.Elapsed.TotalSeconds, new(pos.X,pos.Y,pos.Z),
-                    o.RollDeg, o.PitchDeg, o.YawDeg, result.ControlMode)));
+                    o.RollDeg, o.PitchDeg, o.YawDeg, result.ControlMode, DescribeStep(host, result, computeMs, progress, energy))));
                 await pipe.FlushAsync();
             }
             return 0;
@@ -71,6 +102,216 @@ partial class Program
         {
             await Console.Error.WriteLineAsync(e.Message);
             return 1;
+        }
+    }
+
+    private static SilDetailV1 DescribeStep(RuntimeAutonomyHost host, RuntimeAutonomyStepResult result, double computeMs,
+        SilTaskProgressV1 progress, SilEnergyMeter energy)
+    {
+        static Vector3SiV1 V(Vec3 v) => new(v.X, v.Y, v.Z);
+        SilEstimateV1? estimate = null;
+        if (host.TelemetryPipeline?.StateStore is { AcceptedUpdateCount: > 0 } store)
+        {
+            var c = store.Current;
+            estimate = new(new(c.Pose.X, c.Pose.Y, c.Pose.Z), c.Attitude.RollDeg, c.Attitude.PitchDeg, c.Attitude.YawDeg,
+                new(c.Twist.Vx, c.Twist.Vy, c.Twist.Vz));
+        }
+        SilTwinStateV1? twin = result.LastTwinSnapshot is { } t
+            ? new(t.Mode.ToString(), t.SimulationTimeSeconds, new(t.PosX, t.PosY, t.PosZ), t.YawDeg,
+                t.PositionUncertaintyStdM, t.VelocityUncertaintyStdMps, t.IsFresh, t.ModelHashSha256)
+            : null;
+        var intent = host.LastConsumedIntent;
+        return new SilDetailV1(V(result.State.LinearVelocity), V(result.State.AngularVelocity), V(result.ForceBody), V(result.TorqueBody),
+            estimate, progress,
+            host.ActuatorManager.Thrusters.Select(x => new SilThrusterV1(x.Id, x.Current, x.ComputeThrustN(x.Current), x.IsHealthy)).ToArray(),
+            twin, intent?.Kind.ToString() ?? "None", intent?.Reason ?? "NONE", result.AllocationReport.SaturationRatio, computeMs,
+            result.LastObservabilityDecision is { } g
+                ? new(g.ObjectiveKind.ToString(), g.IsAuthorized, g.AggregateConfidence, g.AxisChecks.Select(a => new SilAxisEvidenceV1(a.AxisName,
+                    a.Required, a.ProfileCapable, a.ObservationValid, a.Mode.ToString(), a.ObservationAgeMs is { } age && double.IsFinite(age) ? age : null, a.Reason)).ToArray(), g.Summary)
+                : null,
+            energy.HasSail ? new(host.LastSailRudderDeflectionDeg, host.LastWindNorthMps) : null, energy.Total)
+        {
+            Commanded = Wrench(result.LimitReport.Input), Requested = Wrench(result.AllocationReport.RequestedForceBody, result.AllocationReport.RequestedTorqueBody),
+            Limits = LimitNames(result.LimitReport.Flags), Allocation = DescribeAllocation(result.AllocationReport),
+            Sensors = DescribeSensors(host), Fusion = DescribeFusion(host),
+            Intent = intent is null ? null : new(V(intent.TargetPosition), Real(intent.TargetHeadingDeg), Real(intent.DesiredForwardSpeedMps), Real(intent.DesiredDepthMeters),
+                Real(intent.DesiredAltitudeMeters), intent.HoldHeading, intent.HoldDepth, intent.AllowReverse, Real(intent.RiskLevel)),
+            Chain = DescribeChain(result),
+            Proposal = host.LastSilProposal is { } p
+                ? new(p.SelectedCandidateId, p.CausallyChangedFromReference, p.UsedClassicReferenceFallback, p.FirstDivergentPredictionReason, p.DecisionExplanation) : null
+        };
+    }
+
+    // ---- Read-outs of what the host already computed. None of them reads a sensor or advances anything. ----
+
+    private static double Real(double v) => double.IsFinite(v) ? v : 0;
+    private static SilWrenchV1 Wrench(Vec3 f, Vec3 t) => new(f.X, f.Y, f.Z, t.X, t.Y, t.Z);
+    private static SilWrenchV1 Wrench(DecisionCommand c) => new(c.Fx, c.Fy, c.Fz, c.Tx, c.Ty, c.Tz);
+
+    private static readonly System.Reflection.FieldInfo[] LimitFields = typeof(LimitFlags).GetFields().Where(f => f.FieldType == typeof(bool)).ToArray();
+    private static string[] LimitNames(LimitFlags flags)
+    {
+        if (!flags.Any) return [];
+        object boxed = flags;
+        return LimitFields.Where(f => (bool)f.GetValue(boxed)!).Select(f => f.Name).ToArray();
+    }
+
+    private static SilAllocationV1 DescribeAllocation(ActuatorAllocationReport a) => new(a.Success, a.Reason, Wrench(a.AchievedForceBody, a.AchievedTorqueBody),
+        Wrench(a.ForceErrorBody, a.TorqueErrorBody), Real(a.NormalizedError), a.ActiveThrusterCount, a.HealthyThrusterCount, a.HadSaturation, a.AuthorityLimited, a.ReverseClampCount);
+
+    /// <summary>
+    /// Health and time of the last measurement. The telemetry pipeline does not keep the measurements, and reading a sensor again would draw
+    /// new noise and change the simulation, so <see cref="SilSensorV1.Measurement"/> stays absent.
+    /// </summary>
+    private static SilSensorV1[]? DescribeSensors(RuntimeAutonomyHost host)
+    {
+        if (host.TelemetryPipeline is not { } pipeline) return null;
+        var used = pipeline.FusionHost.LastFusionDiagnostics.UsedSensorIds;
+        return pipeline.SensorRuntime.GetHealth().Sensors.Select(s => new SilSensorV1(s.SensorId, s.DataKind.ToString(), s.State.ToString(),
+            s.LastGoodSampleUtc == default ? null : (s.LastGoodSampleUtc - DeterministicSimulationClock.DefaultEpochUtc).TotalSeconds,
+            Real(s.TargetRateHz), s.ErrorCount, string.IsNullOrWhiteSpace(s.LastError) ? null : s.LastError, used.Contains(s.SensorId))).ToArray();
+    }
+
+    private static SilFusionV1? DescribeFusion(RuntimeAutonomyHost host) => host.TelemetryPipeline?.FusionHost.LastFusionDiagnostics is { } f
+        ? new(f.FusionEngineName, f.InputSampleCount, f.UsedSampleCount, f.RejectedSampleCount, Real(f.Confidence)) : null;
+
+    private static SilDecisionChainV1? DescribeChain(RuntimeAutonomyStepResult result)
+    {
+        var (chain, state) = (result.LastDecisionChainValidation, result.LastDecisionStateProvenance);
+        if (chain is null && state is null) return null;
+        var seen = chain?.ObservedRevisions ?? default;
+        return new(chain?.IsAuthorized, chain?.ReasonCode ?? "NOT_EVALUATED", chain?.MismatchedRevisions.ToArray() ?? [], seen.AuthorityEpoch, seen.TaskRevision,
+            seen.PlanRevision, seen.WorldRevision, seen.EstimateRevision, state?.SourceKind, state?.ReasonCode, state?.DecisionTruthReadCount);
+    }
+
+    private static SilMissionV2 ReadMission(JsonElement request, string line)
+    {
+        SilMissionV2? mission = request.TryGetProperty("Version", out var v) && v.TryGetInt32(out int version) ? version switch
+        {
+            1 when JsonSerializer.Deserialize<SilRouteV1>(line) is { } planar && planar.IsValid() => planar,
+            2 => JsonSerializer.Deserialize<SilMissionV2>(line),
+            _ => null
+        } : null;
+        return mission?.IsValid() == true ? mission : throw new InvalidDataException("Invalid SIL route");
+    }
+
+    /// <summary>Loads and validates one package and tells which legs the mission gate can authorize for it.</summary>
+    private static SilProfileReportV2 DescribeProfile(SilProfileQueryV2 query, string shipped)
+    {
+        if (query is not { Version: 2, Query: SilProfileQueryV2.ProfileReport } || string.IsNullOrWhiteSpace(query.ProfileId))
+            throw new InvalidDataException("Unknown SIL query");
+        string root = query.ProfilesRoot is { } own ? Path.GetFullPath(own) : shipped;
+        SilProfileReportV2 Broken(string error) => new(2, query.ProfileId, false, [error], [], []);
+        VehicleProfile? profile = null;
+        string? failure = null;
+        foreach (string directory in Directory.EnumerateDirectories(root))
+        {
+            if (!File.Exists(Path.Combine(directory, "manifest.json"))) continue;
+            try
+            {
+                var p = new VehicleProfileJsonLoader().LoadProfile(directory);
+                if (p.Identity.ProfileId == query.ProfileId) { profile = p; break; }
+            }
+            catch (Exception e) when (Path.GetFileName(directory) == query.ProfileId) { failure = e.Message; }
+            catch (Exception) { } // Another package in the folder is broken. It does not concern this query.
+        }
+        if (profile is null) return Broken(failure ?? $"Profile '{query.ProfileId}' was not found in {root}");
+        var verdict = VehicleProfileValidator.Validate(profile);
+
+        // These are the static conditions of MissionObservabilityGate. Freshness is judged while the mission runs.
+        var capability = VehicleCapabilityProfileFactory.FromVehicleProfile(profile);
+        var missing = new List<string>();
+        var sensors = profile.Sensors;
+        if (!sensors.Enabled || !sensors.HasImu) missing.Add("NO_IMU");
+        if (!capability.CanGenerateYawMoment) missing.Add("NO_YAW_AUTHORITY");
+        var horizontal = new List<string>(missing);
+        if (!sensors.Enabled || !sensors.HasGps) horizontal.Add("NO_HORIZONTAL_POSITION_SENSOR");
+        if (capability.PositiveSurgeAuthority <= 1e-6) horizontal.Add("NO_FORWARD_THRUST");
+        var vertical = new List<string>(missing);
+        if (!sensors.Enabled || !sensors.HasDepthSensor) vertical.Add("NO_DEPTH_OR_PRESSURE_SENSOR");
+        if (!profile.Actuation.Enabled || !profile.Actuation.ActiveThrusters.Any(t => Math.Abs(t.Direction.Z) > 1e-3 && t.MaxForwardThrustN > 0)) vertical.Add("NO_VERTICAL_THRUST");
+        bool aerial = profile.Simulation.Medium == Hydronom.Core.Simulation.Environment.SimMediumKind.Air;
+        SilLegSupportV2 Leg(SilLegKindV2 kind, List<string> lacks, string note) => new(kind, lacks.Count == 0, lacks.Count == 0 ? note : string.Join(", ", lacks));
+        string note = aerial ? "VERTICAL_LEG_NO_DEDICATED_SEQUENCE" : "ONLY_FOR_AIRCRAFT";
+        var air = aerial ? vertical : ["ONLY_FOR_AIRCRAFT"];
+        return new(2, query.ProfileId, verdict.IsValid, verdict.Errors.ToArray(), verdict.Warnings.ToArray(),
+        [
+            Leg(SilLegKindV2.Waypoint, horizontal, vertical.Count == 0 ? "XYZ" : "XY_ONLY"), Leg(SilLegKindV2.Vertical, vertical, "Z"),
+            Leg(SilLegKindV2.Takeoff, air, note), Leg(SilLegKindV2.Land, air, note)
+        ]);
+    }
+
+    /// <summary>
+    /// Gives the mission legs to the task authority in order. Consecutive waypoints of one kind and tolerance without a hold stay one route,
+    /// so a planar mission is the same single task as before. The task name selects the gate objective in the Runtime.
+    /// </summary>
+    private sealed class SilLegSequence(RuntimeAutonomyHost host, SilLegV2[] legs)
+    {
+        private int _first, _next, _completedBefore, _heldTicks;
+        private bool _done;
+
+        public void Start()
+        {
+            _first = _next;
+            _heldTicks = 0;
+            _completedBefore = host.Tasks.LastReport.CompletedTaskCount;
+            var leg = legs[_next++];
+            TaskDefinition task;
+            if (leg.IsVertical)
+            {
+                var here = host.TelemetryPipeline?.StateStore is { AcceptedUpdateCount: > 0 } store
+                    ? new Vec3(store.Current.Pose.X, store.Current.Pose.Y, leg.Z) : new Vec3(0, 0, leg.Z);
+                task = TaskDefinition.Route("StudioDepth", [here]);
+            }
+            else
+            {
+                bool spatial = leg.Z != 0;
+                while (leg.HoldSeconds == 0 && _next < legs.Length && legs[_next] is { IsVertical: false, HoldSeconds: 0 } n && n.Z != 0 == spatial && n.ToleranceM == leg.ToleranceM) _next++;
+                task = TaskDefinition.Route(spatial ? "StudioRoute3D" : "StudioRoute", legs[_first.._next].Select(p => new Vec3(p.X, p.Y, p.Z)));
+            }
+            // The task manager measures waits with the wall clock. This sequence owns the end of a held leg and counts simulated ticks.
+            if (leg.HoldSeconds > 0) task.Completion = task.Completion with { RequiresExternalAck = true };
+            if (leg.ToleranceM is { } tolerance) task.Completion = task.Completion with { AcceptanceRadiusM = tolerance };
+            host.Tasks.SetTask(task);
+        }
+
+        /// <summary>Reads the task report after a step and starts the next leg when the current one has ended.</summary>
+        public SilTaskProgressV1 Advance()
+        {
+            var report = host.Tasks.LastReport;
+            double hold = legs[_first].HoldSeconds;
+            _heldTicks = report.Phase == TaskPhase.Arrived ? _heldTicks + 1 : 0;
+            bool ended = !_done && (hold > 0 ? _heldTicks * 0.05 >= hold : report.CompletedTaskCount > _completedBefore);
+            int index = _done || ended ? _next - 1 : _first + Math.Max(0, report.CurrentWaypointIndex);
+            if (ended)
+            {
+                if (_next == legs.Length) _done = true;
+                else { index = _next; Start(); }
+            }
+            return new(report.Phase.ToString(), report.Reason, index, legs.Length,
+                double.IsFinite(report.DistanceToWaypointM) ? report.DistanceToWaypointM : 0, _done);
+        }
+    }
+
+    /// <summary>Power model of the SIL session runner (Program.SilSession.cs), summed over the ticks of this run.</summary>
+    private sealed class SilEnergyMeter(VehicleProfile profile)
+    {
+        private readonly bool _steers = profile.Actuation.HasSailAuthority || profile.Actuation.HasRudderAuthority;
+        private readonly double _avionicsW = 8.0 + 1.5 * profile.Sensors.Sensors.Count(s => s.IsEnabled);
+        private double _propulsion, _servo, _avionics, _rudder;
+
+        public bool HasSail { get; } = profile.Actuation.HasSailAuthority;
+        public SilEnergyV1 Total => new(_propulsion, _servo, _avionics);
+
+        public void Add(RuntimeAutonomyStepResult step, double rudderDeg)
+        {
+            static double Sum(Vec3 v) => Math.Abs(v.X) + Math.Abs(v.Y) + Math.Abs(v.Z);
+            double hours = step.DtSeconds / 3600.0;
+            double rate = step.DtSeconds > 1e-6 ? Math.Abs(rudderDeg - _rudder) / step.DtSeconds : 0;
+            _rudder = rudderDeg;
+            _propulsion += (Sum(step.ForceBody) * 3.5 + Sum(step.TorqueBody) * 5.0) * hours;
+            _servo += (_steers ? 3.0 + 0.35 * Math.Abs(rudderDeg) + 0.25 * rate : 0) * hours;
+            _avionics += _avionicsW * hours;
         }
     }
 }

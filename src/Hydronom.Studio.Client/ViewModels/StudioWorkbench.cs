@@ -50,6 +50,9 @@ public sealed partial class StudioShellViewModel
 
     public VizSceneDeltaV1 ObserveSimulation(JsonElement root, DateTimeOffset now, VizSceneDomainV1 domain)
     {
+        // A Gateway without a Runtime reports these members as null.
+        if (new[] { "vehicleTelemetry", "runtimeSensorState", "lastVehicleTelemetryUtc" }.Any(name => root.GetProperty(name).ValueKind == JsonValueKind.Null))
+            throw new InvalidDataException("Waiting for matching live SIL telemetry");
         var v = root.GetProperty("vehicleTelemetry");
         var s = root.GetProperty("runtimeSensorState");
         var time = root.GetProperty("lastVehicleTelemetryUtc").GetDateTimeOffset();

@@ -1,5 +1,9 @@
 //! Typed decoding shared by the C ABI and the isolated worker.
-use crate::{CameraMode, SceneDomainKind, Vec3f, VehicleNodeV1, VizError, VizSceneDeltaV1};
+use crate::{
+    CameraMode, EstimateOverlayV1, ForecastPointV1, ObstacleNodeV1, PositionFixV1, RoutePointV1, ScanV1, SceneDomainKind,
+    SceneOverlayV1, SensorStateV1, Vec3f, VehicleNodeV1,
+    VizError, VizSceneDeltaV1,
+};
 use serde::Deserialize;
 use std::collections::HashSet;
 
@@ -24,6 +28,198 @@ struct WireScene {
     underwater_fog_density: f64,
     lidar_ray_count: u32,
     vehicles: Vec<WireVehicle>,
+    // Additive V1 members. Producers that omit them stay valid.
+    #[serde(default)]
+    obstacles: Option<Vec<WireObstacle>>,
+    #[serde(default)]
+    route: Option<Vec<WireVec>>,
+    #[serde(default)]
+    overlay: Option<WireOverlay>,
+}
+
+#[derive(Deserialize, Clone, Copy)]
+struct WireVec {
+    x: f64,
+    y: f64,
+    z: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireObstacle {
+    obstacle_id: String,
+    x: f64,
+    y: f64,
+    z: f64,
+    radius_m: f64,
+    height_m: f64,
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    width_m: f64,
+    #[serde(default)]
+    yaw_deg: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireEstimate {
+    position: WireVec,
+    roll_deg: f64,
+    pitch_deg: f64,
+    yaw_deg: f64,
+    #[serde(default)]
+    position_std_m: Option<f64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireThrust {
+    id: String,
+    thrust_n: f64,
+    #[serde(default)]
+    saturated: bool,
+    #[serde(default)]
+    failed: bool,
+}
+
+#[derive(Deserialize)]
+struct WireSensor {
+    id: String,
+    level: u8,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireFix {
+    position: WireVec,
+    age_seconds: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireScan {
+    position: WireVec,
+    yaw_deg: f64,
+    first_angle_deg: f64,
+    step_deg: f64,
+    ranges_m: Vec<Option<f64>>,
+    age_seconds: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireForecast {
+    position: WireVec,
+    #[serde(default)]
+    position_std_m: Option<f64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireOverlay {
+    #[serde(default)]
+    geofence_radius_m: Option<f64>,
+    #[serde(default)]
+    acceptance_radius_m: Option<f64>,
+    #[serde(default)]
+    active_waypoint: Option<u32>,
+    #[serde(default)]
+    route_completed: bool,
+    #[serde(default)]
+    estimate: Option<WireEstimate>,
+    #[serde(default)]
+    velocity_world_mps: Option<WireVec>,
+    #[serde(default)]
+    force_body_n: Option<WireVec>,
+    #[serde(default)]
+    thrusters: Option<Vec<WireThrust>>,
+    #[serde(default)]
+    twin: Option<WireEstimate>,
+    #[serde(default)]
+    twin_path: Option<Vec<WireVec>>,
+    #[serde(default)]
+    force_scale_m_per_n: Option<f64>,
+    #[serde(default)]
+    rudder_deg: Option<f64>,
+    #[serde(default)]
+    torque_body_nm: Option<WireVec>,
+    #[serde(default)]
+    requested_force_body_n: Option<WireVec>,
+    #[serde(default)]
+    requested_torque_body_nm: Option<WireVec>,
+    #[serde(default)]
+    wind_world_mps: Option<WireVec>,
+    #[serde(default)]
+    apparent_wind_world_mps: Option<WireVec>,
+    #[serde(default)]
+    current_world_mps: Option<WireVec>,
+    #[serde(default)]
+    sensors: Option<Vec<WireSensor>>,
+    #[serde(default)]
+    fixes: Option<Vec<WireFix>>,
+    #[serde(default)]
+    scans: Option<Vec<WireScan>>,
+    #[serde(default)]
+    forecast: Option<Vec<WireForecast>>,
+}
+
+fn overlay(w: WireOverlay) -> SceneOverlayV1 {
+    let a = |v: WireVec| [v.x, v.y, v.z];
+    let at = |v: WireVec| Vec3f { x: v.x, y: v.y, z: v.z };
+    let thrusters = w.thrusters.unwrap_or_default();
+    let named = |pick: fn(&WireThrust) -> bool| thrusters.iter().filter(|t| pick(t)).map(|t| t.id.clone()).collect::<Vec<_>>();
+    let (saturated, failed) = (named(|t| t.saturated), named(|t| t.failed));
+    let pose = |e: WireEstimate| EstimateOverlayV1 {
+        position: Vec3f { x: e.position.x, y: e.position.y, z: e.position.z },
+        roll_deg: e.roll_deg,
+        pitch_deg: e.pitch_deg,
+        yaw_deg: e.yaw_deg,
+        position_std_m: e.position_std_m.unwrap_or(0.),
+    };
+    SceneOverlayV1 {
+        geofence_radius_m: w.geofence_radius_m.unwrap_or(0.),
+        acceptance_radius_m: w.acceptance_radius_m.unwrap_or(0.),
+        active_waypoint: w.active_waypoint,
+        route_completed: w.route_completed,
+        estimate: w.estimate.map(pose),
+        twin: w.twin.map(pose),
+        twin_path: w.twin_path.unwrap_or_default().into_iter().map(|p| Vec3f { x: p.x, y: p.y, z: p.z }).collect(),
+        force_scale_m_per_n: w.force_scale_m_per_n.unwrap_or(0.),
+        rudder_deg: w.rudder_deg,
+        velocity_world_mps: w.velocity_world_mps.map(a),
+        force_body_n: w.force_body_n.map(a),
+        thrust_n: thrusters.into_iter().map(|t| (t.id, t.thrust_n)).collect(),
+        saturated,
+        failed,
+        torque_body_nm: w.torque_body_nm.map(a),
+        requested_force_body_n: w.requested_force_body_n.map(a),
+        requested_torque_body_nm: w.requested_torque_body_nm.map(a),
+        wind_world_mps: w.wind_world_mps.map(a),
+        apparent_wind_world_mps: w.apparent_wind_world_mps.map(a),
+        current_world_mps: w.current_world_mps.map(a),
+        sensors: w.sensors.unwrap_or_default().into_iter().map(|s| SensorStateV1 { id: s.id, level: s.level }).collect(),
+        fixes: w.fixes.unwrap_or_default().into_iter().map(|f| PositionFixV1 { position: at(f.position), age_s: f.age_seconds }).collect(),
+        scans: w
+            .scans
+            .unwrap_or_default()
+            .into_iter()
+            .map(|s| ScanV1 {
+                position: at(s.position),
+                yaw_deg: s.yaw_deg,
+                first_angle_deg: s.first_angle_deg,
+                step_deg: s.step_deg,
+                ranges_m: s.ranges_m,
+                age_s: s.age_seconds,
+            })
+            .collect(),
+        forecast: w
+            .forecast
+            .unwrap_or_default()
+            .into_iter()
+            .map(|f| ForecastPointV1 { position: at(f.position), position_std_m: f.position_std_m.unwrap_or(0.) })
+            .collect(),
+    }
 }
 
 #[derive(Deserialize)]
@@ -99,8 +295,27 @@ pub fn decode_viz_scene_delta_json(raw: &str) -> Result<VizSceneDeltaV1, VizErro
         underwater_fog_density: scene.underwater_fog_density,
         lidar_ray_count: scene.lidar_ray_count,
         vehicles,
-        obstacles: Vec::new(),
-        route_points: Vec::new(),
+        obstacles: scene
+            .obstacles
+            .unwrap_or_default()
+            .into_iter()
+            .map(|o| ObstacleNodeV1 {
+                obstacle_id: o.obstacle_id,
+                position_world_m: Vec3f { x: o.x, y: o.y, z: o.z },
+                radius_m: o.radius_m,
+                height_m: o.height_m,
+                kind: o.kind.unwrap_or_else(|| "buoy".into()),
+                width_m: o.width_m,
+                yaw_deg: o.yaw_deg,
+            })
+            .collect(),
+        route_points: scene
+            .route
+            .unwrap_or_default()
+            .into_iter()
+            .map(|p| RoutePointV1 { x: p.x, y: p.y, z: p.z })
+            .collect(),
+        overlay: scene.overlay.map(overlay).unwrap_or_default(),
     };
     delta.validate()?;
     Ok(delta)
@@ -122,5 +337,11 @@ mod tests {
         ] {
             assert!(decode_viz_scene_delta_json(&bad).is_err());
         }
+        assert_eq!(decoded.overlay, SceneOverlayV1::default());
+        let rich = frame.replace("\"vehicles\":", r#""route":[{"x":1,"y":2,"z":0}],"obstacles":[{"obstacleId":"b","x":3,"y":4,"z":0,"radiusM":0.5,"heightM":1}],"overlay":{"activeWaypoint":0,"estimate":null,"velocityWorldMps":{"x":1,"y":0,"z":0},"thrusters":[{"id":"t","thrustN":-2.5}]},"vehicles":"#);
+        let rich = decode_viz_scene_delta_json(&rich).unwrap();
+        assert_eq!((rich.route_points.len(), rich.obstacles.len(), rich.overlay.active_waypoint), (1, 1, Some(0)));
+        assert_eq!(rich.overlay.thrust_n, [("t".to_string(), -2.5)]);
+        assert!(rich.overlay.estimate.is_none());
     }
 }
