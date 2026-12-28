@@ -10,3 +10,6 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 [tool.setuptools]
 packages = ["hydronom_intelligence"]
+
+[project.optional-dependencies]
+learning = ['numpy==2.3.5']
