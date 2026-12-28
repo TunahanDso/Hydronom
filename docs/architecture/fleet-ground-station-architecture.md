@@ -1,3 +1,5 @@
+> Tarihsel tasarım notu. Canlı filo entegrasyonunun güncel durumu [R3–R7 kabul denetiminde](roadmap-v2/R3_R7_AUDIT.md) kayıtlıdır.
+
 **Hydronom Fleet & Ground Station Architecture**
 
 **(Hydronom Filo ve Yer İstasyonu Mimarisi)**
@@ -23,8 +25,7 @@ zorunda kalmaz.
 
 **2. Yeni büyük mimari görünüm**
 
-![](./resimler/media/image1.png){width="6.3in"
-height="5.86264435695538in"}
+(İlk belgedeki görsel kaynak depoda bulunmuyor.)
 
 Burada üç ilişki var:
 

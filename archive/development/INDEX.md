@@ -55,4 +55,6 @@
 | [0027](0027-2026-12-16-movement-acceptance.md) | 2026-12-16 | Movement acceptance / Hareket kaynağı kabulü | Passed / Başarılı |
 | [0044](0044-2026-12-27-f01-sensor-provenance-config-acceptance.md) | 2026-12-27 | F01 sensor lifecycle, lossless provenance/temporal evidence and config integrity / F01 sensör, provenance ve yapılandırma bütünlüğü | Local Windows verification passed (`development`); Linux CI and `HYD-F02-01` pending / Yerel Windows doğrulandı, Linux CI ve `HYD-F02-01` bekliyor |
 
+| [0045](0045-2026-12-28-main-documentation-cleanup.md) | 2026-12-28 | Main documentation cleanup / Ana dizin belge düzeni | Documentation checks passed / Belge kontrolleri geçti |
+
 New entries must accompany code updates (see [archive rules](../README.md)).

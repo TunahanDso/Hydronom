@@ -1,16 +1,35 @@
 # Hydronom Studio
 
-Cross-platform desktop operations observation, .NET 8 / Avalonia 11.3.9. First increment: actual read-only Gateway status.
+Cross-platform desktop workspace using .NET 8, Avalonia and the Rust/wgpu visualization engine. Current verified paths include loopback Gateway observations, isolated Mavera route execution, viewport playback, scene history and replay. Full editor, operator command, device-GPU and distribution acceptance remain open.
 
-Start Gateway locally, then Studio:
+## Local simulation
+
+Run these commands from the repository root.
+
+```sh
+dotnet build Hydronom.sln -c Release -warnaserror
+dotnet build src/Hydronom.Studio -c Release -p:BuildViz=true
+dotnet run --project src/Hydronom.Studio -c Release --no-build
+```
+
+In **Scenario & Mission**, enter a route with one waypoint per line (for example `8,1,0`) and a geofence radius of `20`. Keep the default Mavera profile. Select **Preview** and **Run local SIL**. Use Play, Pause and Step in **3D Viewport**. Save scene history from **Simulation & Replay** and open it again or export to MP4. Export needs FFmpeg with libx264.
+
+Yerel SIL ayrı Runtime sürecini çalıştırır. Fiziksel sürücü veya motor komutu başlatmaz.
+
+## Gateway observations
+
+Start Gateway in a separate terminal.
 
 ```sh
 dotnet run --project src/HydronomOps.Gateway -- --urls http://127.0.0.1:5186
-dotnet run --project src/Hydronom.Studio
 ```
 
-Monitor the local Gateway. The default address is a local origin, not an assumed running service. All displayed data comes from the versioned status endpoint. The last reported sensor health is not a physical safety assertion. Gateway failure clears values. Five-second freshness is display policy; no actuation or command authority is present. Linux requires a supported graphical desktop (X11/XWayland). The current Gateway has no authentication boundary; only loopback origins are accepted. Do not expose its ports to an untrusted network.
+Use **Overview / Ops → Monitor**. Missing or stale data is explicitly reported. Do not expose the Gateway to an untrusted network. The current Studio command history is observational, and end-to-end operator command authority remains outside the verified scope.
 
-Windows ve Linux masaüstünde aynı kod tabanı. Gateway'i yerelde başlat, Studio'yu aç ve Monitor düğmesine bas. Veri gelmiyorsa değer uydurulmaz; bağlantı hatasında eski değerler temizlenir. Mevcut aşamada komut gönderme ve fiziksel kontrol yoktur. Gerçek kart veya grafik oturumu kabul testi ayrıca gereklidir.
+## Verification
 
-Avalonia platform support: https://docs.avaloniaui.net/docs/supported-platforms
+[Production paths and gaps](../../docs/architecture/roadmap-v2/R3_R7_AUDIT.md) · [SIL, replay and encoder checks](../../docs/architecture/roadmap-v2/SIL_MEASUREMENTS.md)
+
+A supported graphical desktop and wgpu-compatible adapter are required for live rendering. The recorded Linux render experiment uses a Mesa software adapter. Real GPU performance, general interactive desktop acceptance and advanced scene realism remain open.
+
+[Back to Hydronom](../../README.md)

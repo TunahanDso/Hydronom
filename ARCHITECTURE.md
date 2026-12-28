@@ -1,31 +1,62 @@
 # Hydronom system architecture / Sistem mimarisi
 
-Hydronom is a platform-neutral civilian autonomy stack. Implemented components are distinguished from design targets.
+Hydronom is a platform-neutral civilian autonomy ecosystem. The architecture separates high-level decisions, simulated execution, physical execution, visualization and operations. See the [V2.1 roadmap](docs/architecture/roadmap-v2/README.md) and [current acceptance evidence](docs/architecture/roadmap-v2/R3_R7_AUDIT.md) for implemented scope and remaining requirements.
 
-```text
-Studio (Windows / Linux)      Existing Ops / GroundStation
-       | read-only v1 status             |
-       +---------- Gateway --------------+
-                         |
-Hydronom Runtime (.NET)  |   fusion, world, mission, decision, control, simulation
-                         |
-            HR/1 shared codec (foundation; live transport pending)
-                         |
-HydRust (Rust no_std)        embedded supervision foundation
-                         |
-       Target-specific Rust device/RTOS adapters (not implemented)
-                         |
-                 Physical sensors and outputs
+```mermaid
+flowchart TB
+    Studio["Studio · local SIL and observations"]
+    Web["Web Ops · Gateway"]
+    Host["Runtime · decisions and motion targets"]
+    State["Estimated state · sensor fusion"]
+    Twin["Active Digital Twin · bounded prediction"]
+    Sim["Simulation · isolated actuation"]
+    Viz["Rust / wgpu · visualization"]
+    Gateway["Gateway · telemetry and API"]
+    Link["HydroLink · versioned messages"]
+    HydRust["HydRust · local execution and veto"]
+    Devices["Physical target I/O"]
+    Studio --> Host
+    Studio --> Viz
+    Studio --> Gateway
+    Web --> Gateway
+    Host --> Gateway
+    State --> Host
+    Host --> Twin
+    Twin --> Host
+    Host --> Sim
+    Sim --> State
+    Host -.-> Link
+    Link -.-> HydRust
+    HydRust -.-> Devices
 ```
+
+Solid connections summarize software responsibilities. Dashed connections show the target physical execution boundary, which requires independent hardware acceptance. This diagram does not establish complete production integration.
 
 ## Ownership rules / Sorumluluklar
 
-- HydRust: future physical I/O, embedded watchdogs, deterministic timing and device safety; hardware-specific code belongs in Rust target adapters. No C, Python or Pico production targets.
-- Hydronom Runtime: high-level autonomy and simulated inputs; no new direct GPIO/PWM/native sensor control. Existing generic host transport is audited separately.
-- Contracts: versioned data only, no dependencies on UI or Gateway.
-- Gateway: state observations and compatibility APIs. Studio: presentation and supervision; initial release is strictly read-only.
-- D315-1 / Jetson AGX Orin 64 GB is a reference only. Linux and SPE/FreeRTOS remain separate execution domains; board BSP and IVC must be verified before live operation.
+| Layer | Ownership |
+|---|---|
+| Runtime / Core | High-level mission, fusion, world, safety policy and platform-independent motion intent |
+| Simulation | Dynamics, synthetic sensors, faults and isolated simulated actuation |
+| Digital Twin / AI | Bounded predictions and advisory or policy-governed decision support |
+| Contracts / HydroLink | Versioned communication, identity, validity, time, provenance and message integrity |
+| HydRust | Local embedded supervision, transport and target-specific sensor/actuator execution with independent veto |
+| Gateway / Studio / Web | Observations, validated operator requests and presentation |
+| Rust visualization | Scene decoding and graphical rendering. No authority over motion |
+| Data | Run evidence, replay and comparisons |
 
-Studio'nun gerçek Gateway verisi olmayan bir değer göstermesi yasaktır. Fiziksel I/O HydRust'ta olacak; gerçek cihaz bağdaştırıcıları henüz uygulanmadı. Mevcut sentetik ve fiziksel yolların ayrımı sonraki kabul adımıdır. Yeni işlev ancak çalışan kod ve testle aktif ağaca girer.
+No UI or AI component receives direct physical output authority. Simulation truth and estimates remain separate. Shadow predictions must not alter decisions. Predictive SIL must show a traceable causal effect within its acceptance scope. Replay must not produce physical outputs.
 
-See [HydRust](hydrust/README.md), [reference target](hydrust/docs/reference-d315.md), [HR/1](hydrust/docs/hr1.md), [Studio](src/Hydronom.Studio/README.md), and [development archive](archive/development/INDEX.md).
+Gerçek PWM/CAN/UART/SPI/I²C ve diğer donanım işlemleri HydRust hedef adaptörlerine aittir. Hydronom hareket hedefi üretir ve fiziksel sürücüyü bilmeden simülasyon yapabilir. HydroLink taşıma bağımsız ortak sözleşmeyi tanımlar. D315-1/Jetson AGX Orin yalnız referans hedef olup çekirdek için zorunlu değildir.
+
+## Evidence and boundaries / Kanıt ve sınırlar
+
+- [Local Studio route, replay and render](docs/architecture/roadmap-v2/R3_R7_AUDIT.md#doğrulanabilir-girişler)
+- [SIL performance measurements and remaining gates](docs/architecture/roadmap-v2/SIL_MEASUREMENTS.md)
+- [Cognitive architecture and C01–C10](docs/architecture/COGNITION.md)
+- [HydRust](hydrust/README.md) · [HR/1](hydrust/docs/hr1.md) · [Reference target](hydrust/docs/reference-d315.md)
+- [Fleet and ground station design](docs/architecture/fleet-ground-station-architecture.md)
+- [Architecture decision records](docs/architecture/adr)
+- [Historical M00–M09 acceptance gates](docs/architecture/MILESTONE_ACCEPTANCE_M00_M09.md)
+
+The software release gate remains open. Physical output, HIL and field readiness are separate X01–X05 decisions.
