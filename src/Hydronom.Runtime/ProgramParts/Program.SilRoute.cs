@@ -8,6 +8,7 @@ using Hydronom.Core.Time;
 using Hydronom.Core.Vehicles;
 using Hydronom.Core.Vehicles.Actuation;
 using Hydronom.Core.World.Models;
+using Hydronom.Runtime.Actuators;
 using Hydronom.Runtime.Hosting;
 using Microsoft.Extensions.Configuration;
 
@@ -128,7 +129,59 @@ partial class Program
                 ? new(g.ObjectiveKind.ToString(), g.IsAuthorized, g.AggregateConfidence, g.AxisChecks.Select(a => new SilAxisEvidenceV1(a.AxisName,
                     a.Required, a.ProfileCapable, a.ObservationValid, a.Mode.ToString(), a.ObservationAgeMs is { } age && double.IsFinite(age) ? age : null, a.Reason)).ToArray(), g.Summary)
                 : null,
-            energy.HasSail ? new(host.LastSailRudderDeflectionDeg, host.LastWindNorthMps) : null, energy.Total);
+            energy.HasSail ? new(host.LastSailRudderDeflectionDeg, host.LastWindNorthMps) : null, energy.Total)
+        {
+            Commanded = Wrench(result.LimitReport.Input), Requested = Wrench(result.AllocationReport.RequestedForceBody, result.AllocationReport.RequestedTorqueBody),
+            Limits = LimitNames(result.LimitReport.Flags), Allocation = DescribeAllocation(result.AllocationReport),
+            Sensors = DescribeSensors(host), Fusion = DescribeFusion(host),
+            Intent = intent is null ? null : new(V(intent.TargetPosition), Real(intent.TargetHeadingDeg), Real(intent.DesiredForwardSpeedMps), Real(intent.DesiredDepthMeters),
+                Real(intent.DesiredAltitudeMeters), intent.HoldHeading, intent.HoldDepth, intent.AllowReverse, Real(intent.RiskLevel)),
+            Chain = DescribeChain(result),
+            Proposal = host.LastSilProposal is { } p
+                ? new(p.SelectedCandidateId, p.CausallyChangedFromReference, p.UsedClassicReferenceFallback, p.FirstDivergentPredictionReason, p.DecisionExplanation) : null
+        };
+    }
+
+    // ---- Read-outs of what the host already computed. None of them reads a sensor or advances anything. ----
+
+    private static double Real(double v) => double.IsFinite(v) ? v : 0;
+    private static SilWrenchV1 Wrench(Vec3 f, Vec3 t) => new(f.X, f.Y, f.Z, t.X, t.Y, t.Z);
+    private static SilWrenchV1 Wrench(DecisionCommand c) => new(c.Fx, c.Fy, c.Fz, c.Tx, c.Ty, c.Tz);
+
+    private static readonly System.Reflection.FieldInfo[] LimitFields = typeof(LimitFlags).GetFields().Where(f => f.FieldType == typeof(bool)).ToArray();
+    private static string[] LimitNames(LimitFlags flags)
+    {
+        if (!flags.Any) return [];
+        object boxed = flags;
+        return LimitFields.Where(f => (bool)f.GetValue(boxed)!).Select(f => f.Name).ToArray();
+    }
+
+    private static SilAllocationV1 DescribeAllocation(ActuatorAllocationReport a) => new(a.Success, a.Reason, Wrench(a.AchievedForceBody, a.AchievedTorqueBody),
+        Wrench(a.ForceErrorBody, a.TorqueErrorBody), Real(a.NormalizedError), a.ActiveThrusterCount, a.HealthyThrusterCount, a.HadSaturation, a.AuthorityLimited, a.ReverseClampCount);
+
+    /// <summary>
+    /// Health and time of the last measurement. The telemetry pipeline does not keep the measurements, and reading a sensor again would draw
+    /// new noise and change the simulation, so <see cref="SilSensorV1.Measurement"/> stays absent.
+    /// </summary>
+    private static SilSensorV1[]? DescribeSensors(RuntimeAutonomyHost host)
+    {
+        if (host.TelemetryPipeline is not { } pipeline) return null;
+        var used = pipeline.FusionHost.LastFusionDiagnostics.UsedSensorIds;
+        return pipeline.SensorRuntime.GetHealth().Sensors.Select(s => new SilSensorV1(s.SensorId, s.DataKind.ToString(), s.State.ToString(),
+            s.LastGoodSampleUtc == default ? null : (s.LastGoodSampleUtc - DeterministicSimulationClock.DefaultEpochUtc).TotalSeconds,
+            Real(s.TargetRateHz), s.ErrorCount, string.IsNullOrWhiteSpace(s.LastError) ? null : s.LastError, used.Contains(s.SensorId))).ToArray();
+    }
+
+    private static SilFusionV1? DescribeFusion(RuntimeAutonomyHost host) => host.TelemetryPipeline?.FusionHost.LastFusionDiagnostics is { } f
+        ? new(f.FusionEngineName, f.InputSampleCount, f.UsedSampleCount, f.RejectedSampleCount, Real(f.Confidence)) : null;
+
+    private static SilDecisionChainV1? DescribeChain(RuntimeAutonomyStepResult result)
+    {
+        var (chain, state) = (result.LastDecisionChainValidation, result.LastDecisionStateProvenance);
+        if (chain is null && state is null) return null;
+        var seen = chain?.ObservedRevisions ?? default;
+        return new(chain?.IsAuthorized, chain?.ReasonCode ?? "NOT_EVALUATED", chain?.MismatchedRevisions.ToArray() ?? [], seen.AuthorityEpoch, seen.TaskRevision,
+            seen.PlanRevision, seen.WorldRevision, seen.EstimateRevision, state?.SourceKind, state?.ReasonCode, state?.DecisionTruthReadCount);
     }
 
     private static SilMissionV2 ReadMission(JsonElement request, string line)
