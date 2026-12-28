@@ -1,0 +1,61 @@
+{
+  "source": {
+    "family": "synthetic",
+    "mass_kg": 8,
+    "inertia_kg_m2": [
+      1,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      1
+    ],
+    "dimensions_m": [
+      1,
+      1,
+      1
+    ],
+    "actuator_layout": "dual",
+    "sensor_configuration": "S",
+    "propulsion": "electric",
+    "medium": "water",
+    "units": "SI",
+    "OperatingEnvelope": {
+      "wind": [
+        0,
+        3
+      ]
+    }
+  },
+  "target": {
+    "family": "synthetic",
+    "mass_kg": 8,
+    "inertia_kg_m2": [
+      1,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      1
+    ],
+    "dimensions_m": [
+      1,
+      1,
+      1
+    ],
+    "actuator_layout": "dual",
+    "sensor_configuration": "S",
+    "propulsion": "electric",
+    "medium": "water",
+    "units": "SI",
+    "conditions": {
+      "wind": 2
+    }
+  }
+}

@@ -10,3 +10,8 @@ BLOCKED_BY_MISSING_DATA: real long mission evidence, motion intent, learning cur
 causal decision chains, out-of-domain evaluation. See docs/GEMINI_TELEMETRY_v1.0.md.
 PARTIALLY_IMPLEMENTED overall. Next validate production records and calibrate stalls.
 Full archive verification, common-window comparisons, transfer and break-even remain open.
+
+
+## Package 03 · draft
+
+Registry and ledger verified locally, 22 tests passed including prior coverage at e745966. Pilot arithmetic checked independently. Remaining lifecycle modules and CLI subprocess tests pending Python execution after workspace disconnect. Next run tests and full schema validation per docs/LIFECYCLE.md. No Runtime changes.

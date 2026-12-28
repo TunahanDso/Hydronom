@@ -87,3 +87,6 @@ need vehicle-specific calibration. No motion intent means no stall verdict.
 Learning curves require heldOutRmseM on an aligned fixed evaluation set.
 Run node tests/dashboard_smoke.cjs reports/report.html on AC20 for DOM logic checks.
 See docs/GEMINI_TELEMETRY_v1.0.md for the proposed data contract.
+
+
+[Package 03 · offline model lifecycle, CLI examples and pilot](docs/LIFECYCLE.md)

@@ -1,0 +1,13 @@
+{
+  "primary": [
+    "pos_rmse_m"
+  ],
+  "secondary": [
+    "mean_xte_m"
+  ],
+  "alpha": 0.05,
+  "power": 0.8,
+  "mde": 0.05,
+  "family_size": 180,
+  "cost_per_run": 1
+}
