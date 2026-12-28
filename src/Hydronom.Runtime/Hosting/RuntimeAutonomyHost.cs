@@ -1,3 +1,4 @@
+using Hydronom.Contracts;
 using Hydronom.Core.Control;
 using Hydronom.Core.Domain;
 using Hydronom.Core.Modules;
@@ -5,6 +6,7 @@ using Hydronom.Core.State;
 using Hydronom.Core.Time;
 using Hydronom.Runtime.Actuators;
 using Hydronom.Runtime.Control;
+using Hydronom.Runtime.DigitalTwin;
 using Hydronom.Runtime.Execution;
 using Hydronom.Runtime.Lifecycle;
 using Hydronom.Runtime.Scenarios.Runtime;
@@ -40,7 +42,8 @@ public sealed record RuntimeAutonomyStepResult(
     RuntimeTelemetryPipelineTickResult? TelemetryTickResult,
     bool SyntheticIntegrated,
     bool ExternalApplied,
-    HydRustHostExecutionResult? ExternalHydRustResult = null);
+    HydRustHostExecutionResult? ExternalHydRustResult = null,
+    TwinSnapshotV1? LastTwinSnapshot = null);
 
 /// <summary>
 /// Production-grade, steppable Hydronom autonomy execution host (HYD-F04-02).
@@ -99,6 +102,9 @@ public sealed class RuntimeAutonomyHost : IAsyncDisposable
     public long CSharpAllocatorCallCount => _engine.CSharpAllocatorCallCount;
     public long ExternalHydRustCommandCount => _engine.ExternalHydRustCommandCount;
     public HydRustHostExecutionResult? LastExternalHydRustResult => _engine.LastExternalHydRustResult;
+    public LiveDigitalTwinRuntime DigitalTwinRuntime => _engine.DigitalTwinRuntime;
+    public LiveDigitalTwinSession? DigitalTwinSession => _engine.DigitalTwinSession;
+    public TwinSnapshotV1? LastTwinSnapshot => _engine.LastTwinSnapshot;
 
     public ValueTask InitializeAsync(CancellationToken ct = default) =>
         _engine.InitializeAsync(ct);

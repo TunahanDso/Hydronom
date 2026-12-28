@@ -2,7 +2,9 @@ using System;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
+using Hydronom.Contracts;
 using Hydronom.Runtime.Planning;
+using Hydronom.Runtime.DigitalTwin;
 using Hydronom.Runtime.Lifecycle;
 using Hydronom.Runtime.Actuators;
 using Hydronom.Runtime.Control;
@@ -138,6 +140,9 @@ partial class Program
         private DecisionChainValidationResult? _lastDecisionChainValidation;
         private MissionObservabilityDecision? _lastObservabilityDecision;
         private DecisionStateProvenanceRecord? _lastDecisionStateProvenance;
+        private readonly LiveDigitalTwinRuntime _digitalTwinRuntime = new();
+        private LiveDigitalTwinSession? _digitalTwinSession;
+        private TwinSnapshotV1? _lastTwinSnapshot;
         private DualStateSourceRegistry _dualStateSources = new();
         private RuntimeAutonomyStepResult? _lastStepResult;
 
@@ -181,6 +186,9 @@ partial class Program
         public long CSharpAllocatorCallCount => _actuationGate?.CSharpAllocatorCallCount ?? 0;
         public long ExternalHydRustCommandCount => _actuationGate?.ExternalHydRustCommandCount ?? 0;
         public Hydronom.Runtime.Execution.HydRustHostExecutionResult? LastExternalHydRustResult => _actuationGate?.LastExternalHydRustResult;
+        public LiveDigitalTwinRuntime DigitalTwinRuntime => _digitalTwinRuntime;
+        public LiveDigitalTwinSession? DigitalTwinSession => _digitalTwinSession;
+        public TwinSnapshotV1? LastTwinSnapshot => _lastTwinSnapshot;
 
         private DateTime NowUtc() => _timeSource.UtcNow;
 
@@ -398,6 +406,19 @@ partial class Program
             _lastLimitFlags = initialLimitReport.Flags;
             _lastLimitReport = initialLimitReport;
             _lastAllocationReport = _actuatorManager.LastAllocationReport;
+
+            var twinModeRaw = _config["ActiveDigitalTwin:Mode"]?.Trim();
+            var twinMode = Enum.TryParse<TwinModeV1>(twinModeRaw, ignoreCase: true, out var parsedTwinMode)
+                ? parsedTwinMode
+                : TwinModeV1.Shadow;
+            string modelHash = _activeVehicleContext.Profile?.Simulation.PhysicsModel ?? "nominal_6dof_v1";
+            _digitalTwinSession = _digitalTwinRuntime.RegisterVehicleSession(
+                vehicleId: _controlState.Current.VehicleId,
+                expectedProfileId: _activeVehicleContext.ProfileId,
+                expectedProfileHashSha256: _activeVehicleContext.ProfileDigest,
+                expectedModelHashSha256: modelHash,
+                timeSource: _timeSource,
+                mode: twinMode);
 
             RegisterSchedulerModules();
             if (!_timeSource.IsRealWallClock && _runtime.SimMode && _controlState.Current.SampleUtc is null)
@@ -1083,6 +1104,63 @@ partial class Program
             _loopState.PeriodTicks = ComputePeriodTicks(_tickMs);
             _loopState.NextLoopTicks += _loopState.PeriodTicks;
 
+            // HYD-ADT-01: Feed Live Digital Twin strictly post-decision in isolated bounded mode (zero classic loop impact).
+            if (_digitalTwinSession is { Mode: not TwinModeV1.Disabled } twinSession)
+            {
+                try
+                {
+                    Vec3 estPos = _state.Position;
+                    Vec3 estVel = _state.LinearVelocity;
+                    Orientation estOri = _state.Orientation;
+                    if (_runtimeTelemetryRuntime?.Pipeline is { StateStore.AcceptedUpdateCount: > 0 } p)
+                    {
+                        var op = p.StateStore.Current;
+                        estPos = new Vec3(op.Pose.X, op.Pose.Y, op.Pose.Z);
+                        estVel = new Vec3(op.Twist.Vx, op.Twist.Vy, op.Twist.Vz);
+                        estOri = new Orientation(op.Attitude.RollDeg, op.Attitude.PitchDeg, op.Attitude.YawDeg);
+                    }
+
+                    var sourceDomain = twinSession.Mode == TwinModeV1.ReplayReadOnly
+                        ? DataSourceDomainV1.Replay
+                        : (_runtime.SimMode ? DataSourceDomainV1.SimulationEstimated : DataSourceDomainV1.Physical);
+                    Vec3? measuredForce = _actuationGate.LastExternalHydRustResult is { Succeeded: true } hr
+                        ? hr.AchievedForceBody
+                        : null;
+                    var twinInput = new TwinObservationInput(
+                        VehicleId: _controlState.Current.VehicleId,
+                        Epoch: twinSession.ActiveEpoch,
+                        Sequence: currentTickIndex + 1,
+                        SampleTimestampUtc: NowUtc(),
+                        SimulationTimeSeconds: (currentTickIndex + 1) * _currentDtSeconds,
+                        FrameId: twinSession.Budget.ExpectedFrameId,
+                        AxisConvention: twinSession.Budget.ExpectedAxisConvention,
+                        ProfileId: _activeVehicleContext.ProfileId,
+                        ProfileHashSha256: _activeVehicleContext.ProfileDigest,
+                        ModelHashSha256: twinSession.ExpectedModelHashSha256,
+                        SourceDomain: sourceDomain,
+                        EstimatedPositionWorldM: estPos,
+                        EstimatedVelocityWorldMps: estVel,
+                        EstimatedOrientation: estOri,
+                        PositionUncertaintyStdM: 0.15,
+                        VelocityUncertaintyStdMps: 0.05,
+                        CommandedForceBodyN: _lastForceBody,
+                        MeasuredForceBodyN: measuredForce);
+
+                    if (twinSession.TryEnqueue(twinInput) == TwinIngestionStatusV1.Accepted)
+                    {
+                        var drained = twinSession.DrainBounded(1, ct);
+                        if (drained.Count > 0 && drained[^1].Snapshot is { } snap)
+                        {
+                            _lastTwinSnapshot = snap;
+                        }
+                    }
+                }
+                catch
+                {
+                    // Twin fault isolation invariant: never disrupt the classic autonomy tick.
+                }
+            }
+
             var stepResult = new RuntimeAutonomyStepResult(
                 TickIndex: currentTickIndex,
                 TimestampUtc: NowUtc(),
@@ -1102,7 +1180,8 @@ partial class Program
                 TelemetryTickResult: telemetryResult,
                 SyntheticIntegrated: syntheticIntegrated,
                 ExternalApplied: externalApplied,
-                ExternalHydRustResult: _actuationGate.LastExternalHydRustResult);
+                ExternalHydRustResult: _actuationGate.LastExternalHydRustResult,
+                LastTwinSnapshot: _lastTwinSnapshot);
 
             _lastStepResult = stepResult;
             return stepResult;
