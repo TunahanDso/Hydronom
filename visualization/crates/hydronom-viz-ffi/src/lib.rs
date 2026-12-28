@@ -290,6 +290,37 @@ unsafe fn write_pair(value: Option<[f64; 2]>, out: *mut f64) -> i32 {
     }
 }
 
+/// Line of sight through a pixel. Writes the start point and the unit direction, six values.
+#[no_mangle]
+pub unsafe extern "C" fn viz_ray(ctx: *mut VizContext, px: f64, py: f64, out_six: *mut f64) -> i32 {
+    if out_six.is_null() {
+        return VIZ_ERR_NULL_PTR;
+    }
+    with_context(ctx, |world| match view::ray(world, px, py) {
+        Some((from, dir)) => {
+            std::ptr::copy_nonoverlapping(from.as_ptr(), out_six, 3);
+            std::ptr::copy_nonoverlapping(dir.as_ptr(), out_six.add(3), 3);
+            VIZ_OK
+        }
+        None => VIZ_ERR_INVALID_ARGS,
+    })
+}
+
+/// World point of the vehicle surface under a pixel, three values. `VIZ_ERR_INVALID_ARGS` when the pixel shows no vehicle.
+#[no_mangle]
+pub unsafe extern "C" fn viz_pick_vehicle(ctx: *mut VizContext, px: f64, py: f64, out_xyz: *mut f64) -> i32 {
+    if out_xyz.is_null() {
+        return VIZ_ERR_NULL_PTR;
+    }
+    with_context(ctx, |world| match view::pick_vehicle(world, px, py) {
+        Some(p) => {
+            std::ptr::copy_nonoverlapping(p.as_ptr(), out_xyz, 3);
+            VIZ_OK
+        }
+        None => VIZ_ERR_INVALID_ARGS,
+    })
+}
+
 /// Copies the UTF-8 adapter name and returns its byte length. Zero means no frame has been drawn yet.
 #[no_mangle]
 pub unsafe extern "C" fn viz_adapter_name(out: *mut u8, capacity: usize) -> usize {

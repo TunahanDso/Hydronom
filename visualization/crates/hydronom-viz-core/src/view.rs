@@ -219,6 +219,56 @@ pub fn unproject(world: &SceneWorld, px: f64, py: f64, plane_z: f64) -> Option<[
     Some([a[0] + (b[0] - a[0]) * t + o.x, a[1] + (b[1] - a[1]) * t + o.y])
 }
 
+/// Line of sight through a pixel: start and unit direction in the world.
+pub fn ray(world: &SceneWorld, px: f64, py: f64) -> Option<([f64; 3], [f64; 3])> {
+    let cam = resolve_camera(world)?;
+    let x = (px / world.width as f64 * 2. - 1.) as f32;
+    let y = (1. - py / world.height as f64 * 2.) as f32;
+    let at = |z: f32| {
+        let v = transform(&cam.inv_view_proj, [x, y, z, 1.]);
+        [(v[0] / v[3]) as f64, (v[1] / v[3]) as f64, (v[2] / v[3]) as f64]
+    };
+    let (a, b) = (at(1.), at(0.25));
+    let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let n = d.iter().map(|v| v * v).sum::<f64>().sqrt();
+    if !n.is_finite() || n < 1e-9 {
+        return None;
+    }
+    let o = world.local_origin_world_m;
+    Some(([a[0] + o.x, a[1] + o.y, a[2] + o.z], d.map(|v| v / n)))
+}
+
+/// Nearest point of the drawn vehicle body under a pixel, in the world.
+pub fn pick_vehicle(world: &SceneWorld, px: f64, py: f64) -> Option<[f64; 3]> {
+    let (from, dir) = ray(world, px, py)?;
+    let node = world.vehicles.values().next()?;
+    let p = node.position_world_m;
+    let m = pose([0.; 3], node.roll_deg, node.pitch_deg, node.yaw_deg);
+    // The rotation is orthonormal, so its transpose brings the ray into the body frame.
+    let to_body = |v: [f64; 3]| [0, 1, 2].map(|c| (0..3).map(|r| m[c][r] as f64 * v[r]).sum::<f64>());
+    let (o, d) = (to_body([from[0] - p.x, from[1] - p.y, from[2] - p.z]), to_body(dir));
+    let cross = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let body = crate::model::build(world.model_for(&node.profile_id)).body;
+    let nearest = body.chunks_exact(3).filter_map(|t| {
+        let [a, b, c] = [0, 1, 2].map(|i| [t[i][0] as f64, t[i][1] as f64, t[i][2] as f64]);
+        let (e1, e2) = (sub(b, a), sub(c, a));
+        let h = cross(d, e2);
+        let det = dot(e1, h);
+        if det.abs() < 1e-14 {
+            return None;
+        }
+        let s = sub(o, a);
+        let u = dot(s, h) / det;
+        let q = cross(s, e1);
+        let v = dot(d, q) / det;
+        let t = dot(e2, q) / det;
+        (u >= -1e-9 && v >= -1e-9 && u + v <= 1. + 1e-9 && t > 0.).then_some(t)
+    }).min_by(f64::total_cmp)?;
+    Some([0, 1, 2].map(|i| from[i] + dir[i] * nearest))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,6 +289,26 @@ mod tests {
                 assert!((back[0] - p[0]).abs() < 0.02 && (back[1] - p[1]).abs() < 0.02, "{camera:?} {back:?}");
             }
         }
+    }
+
+    #[test]
+    fn picking_finds_the_surface_that_faces_the_camera() {
+        let mut world = SceneWorld::new(1280, 720, 64).unwrap();
+        world.vehicles.insert("v".into(), crate::VehicleNodeV1 {
+            vehicle_id: "v".into(), profile_id: "generic".into(), position_world_m: crate::Vec3f { x: 5., y: 2., z: 0. },
+            roll_deg: 0., pitch_deg: 0., yaw_deg: 90., thruster_rpm_norm: 0., is_simulated: true, is_referee_overlay: false,
+        });
+        world.view = ViewSettings { camera: ViewCamera::Top, track_vehicle: false, target: [5., 2., 0.], distance_m: 6., ..Default::default() };
+        let center = project(&world, [5., 2., 0.]).unwrap();
+        let hit = pick_vehicle(&world, center[0], center[1]).unwrap();
+        assert!((hit[0] - 5.).abs() < 1e-2 && (hit[1] - 2.).abs() < 1e-2 && hit[2] > 0., "{hit:?}");
+        // The bow of the 1.2 m vehicle points north, so there is hull 0.5 m to the north and only water 0.5 m to the east.
+        let north = project(&world, [5., 2.5, 0.]).unwrap();
+        let east = project(&world, [5.5, 2., 0.]).unwrap();
+        assert!(pick_vehicle(&world, north[0], north[1]).is_some());
+        assert!(pick_vehicle(&world, east[0], east[1]).is_none());
+        let (from, dir) = ray(&world, center[0], center[1]).unwrap();
+        assert!(from[2] > 5. && dir[2] < -0.999, "{from:?} {dir:?}");
     }
 
     #[test]

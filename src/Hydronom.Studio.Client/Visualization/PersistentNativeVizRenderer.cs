@@ -23,6 +23,8 @@ public interface INativeVizBackend
     int SetTrail(IntPtr ctx, double[] xyz, nuint count) => NotSupported;
     int Project(IntPtr ctx, double x, double y, double z, double[] pixel) => NotSupported;
     int Unproject(IntPtr ctx, double px, double py, double planeZ, double[] world) => NotSupported;
+    int Ray(IntPtr ctx, double px, double py, double[] startAndDirection) => NotSupported;
+    int PickVehicle(IntPtr ctx, double px, double py, double[] world) => NotSupported;
     string AdapterName() => string.Empty;
     /// <summary>Writes a JSON report on a glTF file. Needs no context.</summary>
     nint InspectMesh(byte[] utf8Path, byte[] report) => NotSupported;
@@ -76,6 +78,12 @@ public sealed class PInvokeNativeVizBackend : INativeVizBackend
     private static extern int viz_unproject(IntPtr ctx, double px, double py, double planeZ, [Out] double[] world);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int viz_ray(IntPtr ctx, double px, double py, [Out] double[] startAndDirection);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int viz_pick_vehicle(IntPtr ctx, double px, double py, [Out] double[] world);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     private static extern nuint viz_adapter_name([Out] byte[] utf8, nuint capacity);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
@@ -93,6 +101,9 @@ public sealed class PInvokeNativeVizBackend : INativeVizBackend
     public int SetTrail(IntPtr ctx, double[] xyz, nuint count) => viz_set_trail(ctx, xyz, count);
     public int Project(IntPtr ctx, double x, double y, double z, double[] pixel) => viz_project(ctx, x, y, z, pixel);
     public int Unproject(IntPtr ctx, double px, double py, double planeZ, double[] world) => viz_unproject(ctx, px, py, planeZ, world);
+
+    public int Ray(IntPtr ctx, double px, double py, double[] startAndDirection) => viz_ray(ctx, px, py, startAndDirection);
+    public int PickVehicle(IntPtr ctx, double px, double py, double[] world) => viz_pick_vehicle(ctx, px, py, world);
 
     public nint InspectMesh(byte[] utf8Path, byte[] report) => viz_inspect_mesh(utf8Path, (nuint)utf8Path.Length, report, (nuint)report.Length);
 
@@ -187,6 +198,21 @@ public sealed class PersistentNativeVizRenderer : IDisposable
 
     public bool TryProject(double worldX, double worldY, double worldZ, out double px, out double py) =>
         TryMap((ctx, pair) => _backend.Project(ctx, worldX, worldY, worldZ, pair), out px, out py);
+
+    /// <summary>Line of sight through a pixel.</summary>
+    public SceneRay? Ray(double px, double py)
+    {
+        var v = new double[6];
+        lock (_sync) if (_ctx == IntPtr.Zero || _backend.Ray(_ctx, px, py, v) != 0) return null;
+        return new(new(v[0], v[1], v[2]), new(v[3], v[4], v[5]));
+    }
+
+    /// <summary>Point of the drawn vehicle under a pixel.</summary>
+    public Hydronom.Contracts.Vector3SiV1? PickVehicle(double px, double py)
+    {
+        var v = new double[3];
+        lock (_sync) return _ctx != IntPtr.Zero && _backend.PickVehicle(_ctx, px, py, v) == 0 ? new(v[0], v[1], v[2]) : null;
+    }
 
     public string AdapterName() => _backend.AdapterName();
 
