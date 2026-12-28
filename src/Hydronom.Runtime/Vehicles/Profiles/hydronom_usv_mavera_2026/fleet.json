@@ -1,0 +1,15 @@
+{
+  "role": "surface_vessel",
+  "canLeadMission": true,
+  "canReceiveMission": true,
+  "canRelayMessages": false,
+  "canCarryChildVehicle": false,
+  "canBeCarriedByParent": false,
+  "priority": 85,
+  "supportedMissionTypes": [
+    "surface_navigation",
+    "slalom_gate_course",
+    "u_turn_and_return"
+  ],
+  "tags": { "fleetRole": "lead_usv", "platform": "surface" }
+}

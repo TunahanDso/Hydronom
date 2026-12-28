@@ -1,0 +1,18 @@
+{
+  "schema": "hydronom.vehicle-communication.v1",
+  "vehicleId": "mavera-usv-2026",
+  "links": [
+    {
+      "id": "usv_wifi",
+      "kind": "WiFi",
+      "displayName": "USV Primary Wi-Fi",
+      "isPrimary": true,
+      "supportsVideo": true,
+      "supportsTelemetry": true,
+      "supportsCommand": true,
+      "maxPayloadBytes": 65535,
+      "expectedLatencyMs": 25
+    }
+  ],
+  "routing": { "canRelayChildVehicle": false, "childVehicleIds": [] }
+}

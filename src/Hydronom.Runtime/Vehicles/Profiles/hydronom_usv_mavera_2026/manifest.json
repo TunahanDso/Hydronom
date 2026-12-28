@@ -1,0 +1,23 @@
+{
+  "schema": "hydronom.vehicle-profile.v1",
+  "profileId": "hydronom_usv_mavera_2026",
+  "name": "Mavera USV 2026",
+  "version": "1.0.0",
+  "platformKind": "SurfaceVessel",
+  "includes": [
+    "identity.json",
+    "physical.json",
+    "actuation.json",
+    "sensors.json",
+    "simulation.json",
+    "communication.json",
+    "safety.json",
+    "fleet.json"
+  ],
+  "tags": {
+    "domain": "surface_water",
+    "platform": "usv",
+    "role": "autonomous_surface_vessel",
+    "package": "vehicle_profile"
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "enabled": true,
+  "sensors": [
+    {
+      "id": "usv_gnss",
+      "name": "USV RTK GNSS",
+      "kind": "Gps",
+      "positionM": { "x": 0.0, "y": 0.0, "z": 0.32 },
+      "rotationDeg": { "x": 0.0, "y": 0.0, "z": 0.0 },
+      "fieldOfViewDeg": 0.0,
+      "rangeM": 0.0,
+      "updateRateHz": 10.0,
+      "isPrimary": true,
+      "isRequiredForAutonomy": true,
+      "isEnabled": true,
+      "sourceName": "usv.gnss",
+      "tags": { "coordinateConvention": "FLU" }
+    },
+    {
+      "id": "usv_imu",
+      "name": "USV 9-Axis IMU",
+      "kind": "Imu",
+      "positionM": { "x": 0.0, "y": 0.0, "z": 0.08 },
+      "rotationDeg": { "x": 0.0, "y": 0.0, "z": 0.0 },
+      "fieldOfViewDeg": 0.0,
+      "rangeM": 0.0,
+      "updateRateHz": 100.0,
+      "isPrimary": true,
+      "isRequiredForAutonomy": true,
+      "isEnabled": true,
+      "sourceName": "usv.imu",
+      "tags": { "coordinateConvention": "FLU" }
+    },
+    {
+      "id": "usv_lidar",
+      "name": "USV Surface LiDAR",
+      "kind": "Lidar",
+      "positionM": { "x": 0.48, "y": 0.0, "z": 0.28 },
+      "rotationDeg": { "x": 0.0, "y": 0.0, "z": 0.0 },
+      "fieldOfViewDeg": 240.0,
+      "rangeM": 35.0,
+      "updateRateHz": 10.0,
+      "isPrimary": true,
+      "isRequiredForAutonomy": false,
+      "isEnabled": true,
+      "sourceName": "usv.lidar",
+      "tags": { "coordinateConvention": "FLU" }
+    },
+    {
+      "id": "usv_battery",
+      "name": "USV Battery Monitor",
+      "kind": "BatteryMonitor",
+      "positionM": { "x": 0.0, "y": 0.0, "z": 0.0 },
+      "rotationDeg": { "x": 0.0, "y": 0.0, "z": 0.0 },
+      "fieldOfViewDeg": 0.0,
+      "rangeM": 0.0,
+      "updateRateHz": 2.0,
+      "isPrimary": true,
+      "isRequiredForAutonomy": false,
+      "isEnabled": true,
+      "sourceName": "usv.battery",
+      "tags": { "coordinateConvention": "FLU" }
+    }
+  ],
+  "tags": { "sensorSet": "usv_full_surface" }
+}

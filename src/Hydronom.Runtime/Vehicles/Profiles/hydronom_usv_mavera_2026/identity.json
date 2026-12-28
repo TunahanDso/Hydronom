@@ -1,0 +1,11 @@
+{
+  "profileId": "hydronom_usv_mavera_2026",
+  "vehicleId": "mavera-usv-2026",
+  "displayName": "Mavera USV 2026",
+  "manufacturer": "Hydronom",
+  "model": "Mavera-USV",
+  "revision": "2026.1",
+  "platformKind": "SurfaceVessel",
+  "role": "surface_vessel",
+  "description": "Twin-thruster catamaran USV profile with provenance-tracked hydrodynamic parameters (separate from legacy surface_mk1 reference)."
+}
