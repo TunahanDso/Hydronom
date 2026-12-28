@@ -248,7 +248,7 @@
   "log.gpu": "Renderer: {0}",
   "log.renderFailed": "Viewport: {0}",
   "log.preferences": "Preferences were reset: {0}",
-  "log.runtimeMissing": "Runtime not found. Build Hydronom.Runtime in the same configuration: {0}",
+  "log.runtimeMissing": "The Runtime was not found: {0}. It belongs in the sil folder of Studio. From source, build Hydronom.Runtime in the same configuration.",
   "viewport.noVehicle": "Open a project to see its vehicle.",
   "viewport.unavailable": "3D view unavailable. Simulation and data panels keep working.",
   "help.text": "F5 start or resume · F6 pause · F10 step · Shift+F5 stop · F11 full screen · Space play recording · Ctrl+B bookmark · Ctrl+←/→ previous or next mark · Ctrl+S save · Ctrl+Z undo · 1–5 cameras · F focus · Left drag rotates, right drag pans, wheel zooms",
@@ -640,7 +640,7 @@
   "result.MissionFailed": "Mission failed",
   "result.MissionAborted": "Ended by the Runtime",
   "result.Interrupted": "Interrupted recording",
-  "log.hostMissing": "hydrust-host was not found. Build it with cargo in the hydrust folder, or set HYDRONOM_HYDRUST_HOST.",
+  "log.hostMissing": "hydrust-host was not found, so the integrated mode cannot run. It belongs in the sil folder of Studio. From source, build it with cargo in the hydrust folder.",
   "log.background": "Session {0} continues in the background",
   "log.backgroundEnded": "Session {0}: {1} — {2}",
   "log.recovered": "A recording was left open by a crash and has been closed: {0}",
@@ -951,5 +951,6 @@
   "scenario.gateMissed": "The straight route does not pass {0} in its direction.",
   "scenario.timeShort": "The time limit of {0} s is too short: {1} m at the top speed of {2} m/s, with the waits, need at least {3} s.",
   "menu.frameTimes": "Write frame times to the console",
-  "log.frameTimes": "Frame times at {0}×{1} over {2} frames: rendering p50 {3:0.0}, p95 {4:0.0}, p99 {5:0.0} ms; between frames p50 {6:0.0}, p95 {7:0.0}, p99 {8:0.0} ms; {9} frames came late because the renderer was still busy. {10}"
+  "log.frameTimes": "Frame times at {0}×{1} over {2} frames: rendering p50 {3:0.0}, p95 {4:0.0}, p99 {5:0.0} ms; between frames p50 {6:0.0}, p95 {7:0.0}, p99 {8:0.0} ms; {9} frames came late because the renderer was still busy. {10}",
+  "log.projectUnreadable": "{0} is not a readable project file. Nothing was opened. Detail: {1}"
 }

@@ -304,6 +304,29 @@ public sealed class StudioApplicationTests : IDisposable
     }
 
     [Fact]
+    public async Task App_NamesMissingParts_AndUnreadableProjects_BeforeARun()
+    {
+        await using var app = CreateApp(completeAt: 5);
+        app.OpenSample();
+        Assert.False(app.HasMissionProblem);
+        app.SimulationMode = app.SimulationModes.Single(m => m.Mode == SimulationMode.HydRustIntegratedSil);
+        Assert.Null(app.HydRustHost);
+        Assert.True(app.HasMissionProblem);
+        Assert.Equal(Localizer.Instance["log.hostMissing"], app.MissionProblem);
+        app.StartCommand.Execute();
+        Assert.False(app.IsSimulationActive);
+        Assert.Equal(Localizer.Instance["log.hostMissing"], app.LastLog);
+
+        string damaged = Path.Combine(_home, "damaged.hydronom.json");
+        File.WriteAllText(damaged, "{\"version\":3,\"waypoints\":\"no list\"}");
+        var before = app.Project;
+        app.OpenProjectFile(damaged);
+        Assert.True(app.LastLogIsError);
+        Assert.Contains(damaged, app.LastLog);
+        Assert.Same(before, app.Project);
+    }
+
+    [Fact]
     public void Campaign_SeparatesThresholdPassesFromCompletedMissionsAndMotion()
     {
         string file = Client.Experiments.ExperimentCampaign.FindInCheckout(AppContext.BaseDirectory)!;

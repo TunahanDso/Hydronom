@@ -248,7 +248,7 @@
   "log.gpu": "Görselleştirici: {0}",
   "log.renderFailed": "Görünüm: {0}",
   "log.preferences": "Tercihler sıfırlandı: {0}",
-  "log.runtimeMissing": "Runtime bulunamadı. Hydronom.Runtime'ı aynı yapılandırmada derleyin: {0}",
+  "log.runtimeMissing": "Runtime bulunamadı: {0}. Studio'nun sil klasöründe durmalı. Kaynaktan çalışıyorsanız Hydronom.Runtime projesini aynı yapılandırmayla derleyin.",
   "viewport.noVehicle": "Aracı görmek için bir proje açın.",
   "viewport.unavailable": "3B görünüm kullanılamıyor. Simülasyon ve veri panelleri çalışmayı sürdürür.",
   "help.text": "F5 başlat veya sürdür · F6 duraklat · F10 adımla · Shift+F5 durdur · F11 tam ekran · Boşluk kaydı oynat · Ctrl+B yer imi · Ctrl+←/→ önceki veya sonraki işaret · Ctrl+S kaydet · Ctrl+Z geri al · 1–5 kameralar · F odakla · Sol sürükleme döndürür, sağ sürükleme kaydırır, tekerlek yakınlaştırır",
@@ -640,7 +640,7 @@
   "result.MissionFailed": "Görev başarısız",
   "result.MissionAborted": "Runtime tarafından sonlandırıldı",
   "result.Interrupted": "Yarıda kalan kayıt",
-  "log.hostMissing": "hydrust-host bulunamadı. hydrust klasöründe cargo ile derleyin veya HYDRONOM_HYDRUST_HOST değerini ayarlayın.",
+  "log.hostMissing": "hydrust-host bulunamadı, bütünleşik kip çalışamaz. Studio'nun sil klasöründe durmalı. Kaynaktan çalışıyorsanız hydrust klasöründe cargo ile derleyin.",
   "log.background": "{0} oturumu arka planda sürüyor",
   "log.backgroundEnded": "{0} oturumu: {1} — {2}",
   "log.recovered": "Çökme nedeniyle açık kalan bir kayıt kapatıldı: {0}",
@@ -951,5 +951,6 @@
   "scenario.gateMissed": "Düz rota {0} içinden yönünde geçmiyor.",
   "scenario.timeShort": "{0} s süre sınırı kısa: {1} m, {2} m/s azami hızla ve beklemelerle en az {3} s sürer.",
   "menu.frameTimes": "Kare sürelerini konsola yaz",
-  "log.frameTimes": "{0}×{1} boyutunda {2} karenin süreleri: çizim p50 {3:0.0}, p95 {4:0.0}, p99 {5:0.0} ms; kareler arası p50 {6:0.0}, p95 {7:0.0}, p99 {8:0.0} ms; çizim bitmediği için geciken kare {9}. {10}"
+  "log.frameTimes": "{0}×{1} boyutunda {2} karenin süreleri: çizim p50 {3:0.0}, p95 {4:0.0}, p99 {5:0.0} ms; kareler arası p50 {6:0.0}, p95 {7:0.0}, p99 {8:0.0} ms; çizim bitmediği için geciken kare {9}. {10}",
+  "log.projectUnreadable": "{0} okunabilir bir proje dosyası değil. Hiçbir şey açılmadı. Ayrıntı: {1}"
 }

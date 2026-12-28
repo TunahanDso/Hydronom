@@ -182,8 +182,13 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
     public bool CanEditMission => HasProject && !IsMissionLocked;
     public bool EditRoute { get => _editRoute && CanEditMission; set { if (!Set(ref _editRoute, value && CanEditMission)) return; if (value) ShowDesign(); RefreshCommands(); } }
     public string MissionSummary => _project is null ? "" : Text.Format("mission.length", MissionGeometry.Length(_project.Waypoints.Select(w => w.ToLeg())));
-    public string MissionProblem => _project is null ? "" : _project.Problems() is { Count: > 0 } p ? Text[p[0]] : Text["problem.none"];
-    public bool HasMissionProblem => _project?.Problems().Count > 0;
+    public string MissionProblem => _project is null ? "" : RunProblem is { } p ? Text[p] : Text["problem.none"];
+    public bool HasMissionProblem => RunProblem != null;
+    /// <summary>First reason why the mission cannot run in the chosen mode.</summary>
+    private string? RunProblem => _project is not { } project ? null
+        : project.Problems() is { Count: > 0 } found ? found[0]
+        : !IntegratedMode ? null
+        : HydRustHost is null ? "log.hostMissing" : IntegratedSilRequest.Problems(project.ToMission()).FirstOrDefault();
 
     public double GeofenceRadiusM { get => _project?.GeofenceRadiusM ?? 0; set => Change(p => p with { GeofenceRadiusM = value }); }
     public double MinZ { get => _project?.MinZ ?? 0; set => Change(p => p with { MinZ = Math.Min(0, value) }); }
@@ -260,7 +265,13 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
     private static string SamplesFolder => Path.Combine(AppContext.BaseDirectory, "Samples");
     /// <summary>Opens a copy without a file, so that saving never changes the shipped one.</summary>
     public void OpenSampleFile(string file) => Guard(() => OpenProject(StudioProject.Load(file), null));
-    public void OpenProjectFile(string file) => Guard(() => OpenProject(StudioProject.Load(file), Path.GetFullPath(file)));
+    public void OpenProjectFile(string file) => Guard(() =>
+    {
+        StudioProject project;
+        try { project = StudioProject.Load(file); }
+        catch (Exception e) when (e is System.Text.Json.JsonException or InvalidDataException) { throw new InvalidDataException(Text.Format("log.projectUnreadable", file, e.Message), e); }
+        OpenProject(project, Path.GetFullPath(file));
+    });
 
     public void OpenProject(StudioProject project, string? file)
     {
@@ -431,7 +442,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
     private void Begin(bool paused) => Guard(() =>
     {
         if (_project is null || _vehicle is null) return;
-        if (_project.Problems() is { Count: > 0 } problems) { Log(LogLevel.Error, problems[0]); return; }
+        if (RunProblem is { } problem) { Log(LogLevel.Error, problem); return; }
         if (!File.Exists(_runtimeDll)) { Log(LogLevel.Error, "log.runtimeMissing", _runtimeDll); return; }
         EditRoute = false;
         if (_controller.Record != null) UseController(_sessions.Create());
