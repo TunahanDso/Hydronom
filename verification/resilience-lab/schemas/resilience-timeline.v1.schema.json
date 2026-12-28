@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hydronom.dev/schemas/resilience-timeline.v1.schema.json",
+  "title": "Hydronom Resilience Failure Timeline v1.0.0 (Studio Engineering Inspector Contract)",
+  "type": "object",
+  "required": ["schemaId", "schemaVersion", "experimentRunId", "scenarioId", "vehicleFamily", "seed", "classification", "events"],
+  "properties": {
+    "schemaId": { "type": "string", "const": "hydronom.resilience_timeline.v1" },
+    "schemaVersion": { "type": "string", "const": "1.0.0" },
+    "experimentRunId": { "type": "string" },
+    "scenarioId": { "type": "string" },
+    "vehicleFamily": { "type": "string" },
+    "vehicleProfile": { "type": "string" },
+    "seed": { "type": "integer" },
+    "gitCommitSha": { "type": "string" },
+    "classification": { "type": "string" },
+    "missionOutcome": { "type": "string" },
+    "faultHandlingOutcome": { "type": "string" },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["component", "eventType", "reason", "correlationId", "evidenceSource"],
+        "properties": {
+          "tick": { "type": ["integer", "null"] },
+          "simulationTimestampSec": { "type": ["number", "null"] },
+          "wallClockUtc": { "type": ["string", "null"], "format": "date-time" },
+          "component": { "type": "string" },
+          "eventType": {
+            "type": "string",
+            "enum": [
+              "FaultRequested",
+              "FaultApplied",
+              "FirstAffectedObservation",
+              "FirstHealthDegradation",
+              "StateRejection",
+              "DecisionChange",
+              "MotionTargetChange",
+              "VirtualOutputChange",
+              "RecoveryStart",
+              "RecoveryComplete",
+              "MissionTerminalState"
+            ]
+          },
+          "reason": { "type": "string" },
+          "correlationId": { "type": "string" },
+          "evidenceSource": { "type": "string" }
+        }
+      }
+    }
+  }
+}

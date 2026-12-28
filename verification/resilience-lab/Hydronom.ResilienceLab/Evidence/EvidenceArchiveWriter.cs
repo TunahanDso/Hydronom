@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Hydronom.Contracts;
 using Hydronom.Data.Archive;
+using Hydronom.ResilienceLab.Analysis;
 using Hydronom.ResilienceLab.Domain;
 
 namespace Hydronom.ResilienceLab.Evidence;
@@ -108,6 +109,10 @@ public static class EvidenceArchiveWriter
         WriteTextArtifact("detection_events.json", JsonSerializer.Serialize(primaryRun?.DetectionEvents ?? Array.Empty<RecoveryEventRecord>(), ResilienceJson.Pretty));
         WriteTextArtifact("recovery_events.json", JsonSerializer.Serialize(primaryRun?.RecoveryEvents ?? Array.Empty<RecoveryEventRecord>(), ResilienceJson.Pretty));
         WriteTextArtifact("fault_proofs.json", JsonSerializer.Serialize(result.FaultProofs, ResilienceJson.Pretty));
+
+        // 3b. HYD-RL-16 Studio Engineering Inspector compatible Failure Timeline
+        var timeline = FailureTimelineBuilder.Build(result);
+        WriteTextArtifact("failure_timeline.json", JsonSerializer.Serialize(timeline, ResilienceJson.Pretty));
 
         // 4. Metric summaries & terminal state
         WriteTextArtifact("metrics_summary.json", JsonSerializer.Serialize(result.Metrics, ResilienceJson.Pretty));

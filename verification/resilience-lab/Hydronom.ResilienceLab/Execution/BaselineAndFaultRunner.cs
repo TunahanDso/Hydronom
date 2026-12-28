@@ -6,6 +6,7 @@ using Hydronom.Core.Vehicles.Views;
 using Hydronom.ResilienceLab.Domain;
 using Hydronom.ResilienceLab.Evidence;
 using Hydronom.ResilienceLab.Metrics;
+using Hydronom.ResilienceLab.Monitoring;
 
 namespace Hydronom.ResilienceLab.Execution;
 
@@ -254,6 +255,7 @@ public sealed class BaselineAndFaultRunner
 
             using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start Hydronom.Runtime.dll.");
             supervisor.TrackProcess(proc);
+            using var resourceMonitor = new ProcessResourceMonitor(proc, samplingIntervalMs: 100);
 
             var outTask = proc.StandardOutput.ReadToEndAsync(ct);
             var errTask = proc.StandardError.ReadToEndAsync(ct);
@@ -293,7 +295,15 @@ public sealed class BaselineAndFaultRunner
             if (orphans > 0)
                 supervisor.TerminateAllTracked();
 
-            return parsed with { OrphanProcessCount = orphans };
+            var resMetrics = await resourceMonitor.StopAndSummarizeAsync(
+                startupSec: 0.0,
+                wallRuntimeSec: wallSw.Elapsed.TotalSeconds,
+                simulationDurationSec: parsed.MissionDurationSec,
+                shutdownSec: wallSw.Elapsed.TotalSeconds,
+                orphanCount: orphans,
+                trace: parsed.Trace);
+
+            return parsed with { OrphanProcessCount = orphans, ResourceMetrics = resMetrics };
         }
         finally
         {
