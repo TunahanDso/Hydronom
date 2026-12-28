@@ -70,6 +70,7 @@ struct Pipelines {
     shadow: w::RenderPipeline,
     flat: w::RenderPipeline,
     line: w::RenderPipeline,
+    line_through: w::RenderPipeline,
 }
 
 struct Renderer {
@@ -366,6 +367,7 @@ impl Renderer {
             ghost: make(Spec { module: &mesh, layout: &object_pipeline_layout, vs: "vs_mesh", fs: Some("fs_mesh"), buffers: &mesh_buffers, blend: true, depth_write: true, compare: GreaterEqual }),
             shadow: make(Spec { module: &shadow, layout: &shadow_layout, vs: "vs_shadow", fs: None, buffers: &mesh_buffers, blend: false, depth_write: true, compare: GreaterEqual }),
             flat: make(Spec { module: &flat, layout: &scene_layout, vs: "vs_flat", fs: Some("fs_flat"), buffers: &mesh_buffers, blend: true, depth_write: false, compare: GreaterEqual }),
+            line_through: make(Spec { module: &flat, layout: &scene_layout, vs: "vs_line", fs: Some("fs_flat"), buffers: &[line_buffer.clone()], blend: true, depth_write: false, compare: w::CompareFunction::Less }),
             line: make(Spec { module: &flat, layout: &scene_layout, vs: "vs_line", fs: Some("fs_flat"), buffers: &[line_buffer], blend: true, depth_write: false, compare: GreaterEqual }),
         };
         if let Some(err) = device.pop_error_scope().await {
@@ -630,7 +632,9 @@ pub fn render(world: &mut SceneWorld, out: &mut [u8]) -> Result<(), VizError> {
 
     let uniform = globals(world).ok_or(VizError::NonFiniteValue)?;
     let draws = collect_draws(world, |key| gpu.meshes.get(&key).and_then(|m| m.rudder.as_ref()).map(|r| r.0));
-    let shapes = overlay::build(world);
+    let mut shapes = overlay::build(world);
+    let visible_lines = shapes.lines.len() as u32;
+    shapes.lines.append(&mut shapes.through);
     let mut object_bytes = vec![0u8; draws.len() * OBJECT_STRIDE as usize];
     for (chunk, d) in object_bytes.chunks_exact_mut(OBJECT_STRIDE as usize).zip(&draws) {
         chunk[..std::mem::size_of::<ObjectUniform>()].copy_from_slice(bytemuck::bytes_of(&d.uniform));
@@ -686,7 +690,9 @@ pub fn render(world: &mut SceneWorld, out: &mut [u8]) -> Result<(), VizError> {
         if !shapes.lines.is_empty() {
             pass.set_pipeline(&scene.pipelines.line);
             pass.set_vertex_buffer(0, scene.lines.buffer.slice(..));
-            pass.draw(0..6, 0..shapes.lines.len() as u32);
+            pass.draw(0..6, 0..visible_lines);
+            pass.set_pipeline(&scene.pipelines.line_through);
+            pass.draw(0..6, visible_lines..shapes.lines.len() as u32);
         }
         pass.set_pipeline(&scene.pipelines.ghost);
         draw_objects(&mut pass, scene, &draws, true);

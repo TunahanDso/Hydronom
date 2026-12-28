@@ -12,6 +12,8 @@ pub type FlatVertex = [f32; 10];
 pub struct OverlayGeometry {
     pub lines: Vec<LineInstance>,
     pub flats: Vec<FlatVertex>,
+    /// Parts of force, axis and centre marks that also show, fainter, through the vehicle body.
+    pub through: Vec<LineInstance>,
 }
 
 const PATH_PAST: [f32; 4] = [0.28, 0.56, 1.0, 0.95];
@@ -199,6 +201,7 @@ pub fn build(world: &SceneWorld) -> OverlayGeometry {
                 g.circle(add(p, [0., 0., z * r]), r * (1. - z * z).sqrt(), [1., 0.45, 0.75, 0.8], 1.5);
             }
         }
+        let marks = g.lines.len();
         if view.has(layer::CENTERS) {
             let mark = |g: &mut OverlayGeometry, at: [f64; 3], c: [f32; 4]| {
                 let q = transform_point(&m, at.map(|v| v as f32));
@@ -248,6 +251,7 @@ pub fn build(world: &SceneWorld) -> OverlayGeometry {
                 g.arrow(add(at, [0., 0., model.height_m as f32 * 0.8]), scale(transform_dir(&m, f.map(|v| v as f32)), per_newton), [1., 0.8, 0.25, 1.], 4.);
             }
         }
+        g.through.extend(g.lines[marks..].iter().map(|l| { let mut l = *l; l[9] *= 0.5; l }));
         if view.has(layer::ESTIMATE) {
             if let Some(e) = &o.estimate {
                 g.line(add(p, [0., 0., 0.02]), add(local(world, e.position), [0., 0., 0.02]), ESTIMATE, 2.);
