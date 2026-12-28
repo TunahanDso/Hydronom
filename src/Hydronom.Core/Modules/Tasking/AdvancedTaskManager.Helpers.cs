@@ -127,12 +127,10 @@ namespace Hydronom.Core.Modules
             if (!double.IsFinite(taskThreshold) || taskThreshold <= 0.0)
                 taskThreshold = _arriveThresholdM;
 
-            // For indefinite station-keeping / HoldOnArrive final waypoints (e.g. 3D VTOL hover or UUV station-hold),
-            // do not inflate arrival radius by speed * tau (fly-by lookahead would trigger Arrived meters before target).
-            bool isFinalHoldPoint =
-                (_routePoints.Count <= 1 || _currentIndex == _routePoints.Count - 1) &&
-                ShouldHoldIndefinitelyOnFinal(normalized);
-            double baseThreshold = isFinalHoldPoint ? _arriveThresholdM : dynamicThreshold;
+            // Speed-inflated fly-by acceptance radius applies only to intermediate multi-waypoint legs,
+            // never to single-point or final waypoints (including vertical Takeoff / Land / Depth legs).
+            bool isFinalPoint = _routePoints.Count <= 1 || _currentIndex == _routePoints.Count - 1;
+            double baseThreshold = isFinalPoint ? _arriveThresholdM : dynamicThreshold;
 
             double upper = Math.Max(_maxArrivalThresholdM, taskThreshold);
 
