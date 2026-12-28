@@ -1,3 +1,5 @@
+using Hydronom.Core.Domain;
+using Hydronom.Core.Planning.Dynamic;
 using Hydronom.Core.Time;
 using Hydronom.Core.World.Diagnostics;
 using Hydronom.Core.World.Models;
@@ -7,11 +9,13 @@ namespace Hydronom.Runtime.World.Runtime;
 /// <summary>
 /// Single simulation world store. A content revision is independent of scheduler
 /// cadence; readers can retain an isolated revision while producers publish another.
+/// Separates static world objects from perception-fed dynamic sensor obstacles (HYD-F05-03).
 /// </summary>
 public sealed class RuntimeWorldModel
 {
     private readonly object _gate = new();
     private readonly ITimeSource _timeSource;
+    private readonly PerceptionObstacleMap _dynamicObstacleMap = new();
     private Dictionary<string, HydronomWorldObject> _objects = new(StringComparer.OrdinalIgnoreCase);
     private RuntimeWorldSnapshot _current;
 
@@ -22,6 +26,45 @@ public sealed class RuntimeWorldModel
     }
 
     public ITimeSource TimeSource => _timeSource;
+    public PerceptionObstacleMap DynamicObstacleMap => _dynamicObstacleMap;
+
+    /// <summary>
+    /// Publishes a sensor-observed dynamic obstacle into the perception layer and increments world revision.
+    /// </summary>
+    public void UpsertDynamicSensorObstacle(DynamicObstacleEntry obstacle)
+    {
+        _dynamicObstacleMap.UpsertDynamicObstacle(obstacle);
+        lock (_gate)
+        {
+            _current = new RuntimeWorldSnapshot(
+                checked(_current.Revision + 1),
+                new DateTimeOffset(_timeSource.UtcNow, TimeSpan.Zero),
+                _objects.Values);
+        }
+    }
+
+    /// <summary>
+    /// Confirms an obstacle-free region via a fresh sensor sweep (never assumes expired obstacles are free).
+    /// </summary>
+    public int ConfirmSensorClearedRegion(
+        Vec3 regionCenterWorldM,
+        double clearRadiusM,
+        ObstacleObservationSource source,
+        DateTime observationUtc)
+    {
+        int cleared = _dynamicObstacleMap.RecordClearingObservation(regionCenterWorldM, clearRadiusM, source, observationUtc);
+        if (cleared > 0)
+        {
+            lock (_gate)
+            {
+                _current = new RuntimeWorldSnapshot(
+                    checked(_current.Revision + 1),
+                    new DateTimeOffset(_timeSource.UtcNow, TimeSpan.Zero),
+                    _objects.Values);
+            }
+        }
+        return cleared;
+    }
 
     public DateTimeOffset UpdatedUtc => Capture().Diagnostics.UpdatedUtc;
     public int Count => Capture().Diagnostics.ObjectCount;
