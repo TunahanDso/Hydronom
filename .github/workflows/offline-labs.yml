@@ -29,6 +29,23 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+      - name: Prepare moving HEAD fixture and pinned pre-fix Runtime
+        shell: pwsh
+        run: |
+          git switch -c lab-ci-current
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $old = '2a4a3af44042b144d9d5f402310e2580e47f3454'
+          git fetch --no-tags --depth=1 origin $old
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $dir = Join-Path $HOME 'Hydronom-Autonomy-Integration-2a4a3af4-RO'
+          git worktree add --detach $dir $old
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Push-Location $dir
+          cargo build --manifest-path hydrust/Cargo.toml -p hydrust-host --release --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet build src/Hydronom.Runtime -c Release -warnaserror
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Pop-Location
       - run: cargo build --manifest-path hydrust/Cargo.toml -p hydrust-host --release --locked
       - run: dotnet build src/Hydronom.Runtime -c Release -warnaserror
       - run: dotnet test verification/resilience-lab/Hydronom.ResilienceLab.sln -c Release --logger "console;verbosity=detailed"

@@ -112,7 +112,7 @@ public sealed class RealProcessResilienceTests
         var scenario = LoadScenario(paths, "mavera/mavera_bug01_gps_only_loss_nan_crash.json");
         var probe = await DefectProbeRunner.ProbeBug01GpsLossNanCrashAsync(paths, scenario, seed: 1337);
         _output.WriteLine($"[BUG-01 Probe] {probe.Summary}");
-        Assert.NotEqual(DefectProbeStatus.INCONCLUSIVE, probe.Status);
+        Assert.Equal(DefectProbeStatus.DEFECT_FIXED, probe.Status);
     }
 
     [Fact]

@@ -110,3 +110,20 @@ dotnet $cli coverage --scenarios .\verification\resilience-lab\scenarios --resul
 - [Minimized Defect Reproducer Bundles (BUG-01, BUG-02)](docs/reproducers/)
 - [Fault Coverage Matrix (JSON / CSV)](docs/coverage/)
 - [Development Status](DEVELOPMENT_STATUS.md)
+
+### Reproducing the historical crash test
+
+Run the suite on a named branch for the moving-ref rejection test. From the repository root, prepare the detached historical fixture once in PowerShell. Use a clean worktree. The minimizer tests the original crash there while the current production probe requires DEFECT_FIXED.
+
+```powershell
+$old = '2a4a3af44042b144d9d5f402310e2580e47f3454'
+$dir = Join-Path $HOME 'Hydronom-Autonomy-Integration-2a4a3af4-RO'
+git worktree add --detach $dir $old
+Push-Location $dir
+cargo build --manifest-path hydrust/Cargo.toml -p hydrust-host --release --locked
+dotnet build src/Hydronom.Runtime -c Release
+Pop-Location
+cargo build --manifest-path hydrust/Cargo.toml -p hydrust-host --release --locked
+dotnet build src/Hydronom.Runtime -c Release
+dotnet test verification/resilience-lab/Hydronom.ResilienceLab.sln -c Release
+```

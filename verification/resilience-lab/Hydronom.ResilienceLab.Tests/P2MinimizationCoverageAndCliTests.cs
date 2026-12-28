@@ -21,7 +21,12 @@ public sealed class P2MinimizationCoverageAndCliTests
     [Fact]
     public async Task HydRl20_FailureMinimizer_ReducesBloatedBug01ScenarioWhilePreservingExactCrashSignature()
     {
-        var paths = RepoLocator.Resolve();
+        // Minimize the real historical crash. The current Runtime must pass the independent post-fix probe.
+        var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            "Hydronom-Autonomy-Integration-2a4a3af4-RO");
+        var paths = RepoLocator.Resolve(directory);
+        Assert.True(paths.IsDetachedHead);
+        Assert.Equal("2a4a3af44042b144d9d5f402310e2580e47f3454", paths.GitCommitSha);
         // Construct a bloated version of BUG-01 with extra waypoints, obstacles, current, and 45s duration
         var bloated = new ScenarioDefinition
         {
