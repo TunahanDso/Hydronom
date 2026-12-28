@@ -470,7 +470,9 @@ partial class Program
             var twinMode = Enum.TryParse<TwinModeV1>(twinModeRaw, ignoreCase: true, out var parsedTwinMode)
                 ? parsedTwinMode
                 : TwinModeV1.Shadow;
-            string modelHash = _activeVehicleContext.Profile?.Simulation.PhysicsModel ?? "nominal_6dof_v1";
+            string modelHash = _activeVehicleContext.Profile is { } activeProfileForTwin
+                ? ResolveActiveTwinDynamicsModel(activeProfileForTwin).ModelHashSha256
+                : "nominal_6dof_v1";
             _digitalTwinSession = _digitalTwinRuntime.RegisterVehicleSession(
                 vehicleId: _controlState.Current.VehicleId,
                 expectedProfileId: _activeVehicleContext.ProfileId,

@@ -15,6 +15,7 @@ using Xunit.Abstractions;
 
 namespace Hydronom.Autonomy.AcceptanceTests;
 
+[Collection("RuntimeAutonomyHost")]
 public sealed class RuntimePerformanceProfileTests
 {
     private readonly ITestOutputHelper _output;
@@ -120,12 +121,15 @@ public sealed class RuntimePerformanceProfileTests
         host.CommandServer.TryArmDirect();
         host.Tasks.SetTask(new TaskDefinition("GoToPoint", new Vec3(30, 10, 0)));
 
-        // Warmup 20 ticks
+        // Warmup 20 ticks, then clear any residual Gen2 garbage from earlier tests in the process before measuring
         for (int i = 0; i < 20; i++)
         {
             clock.Step();
             await host.StepOnceAsync();
         }
+        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+        GC.WaitForPendingFinalizers();
+        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
 
         const int sampleTicks = 200;
         using var listener = new GcAllocListener();

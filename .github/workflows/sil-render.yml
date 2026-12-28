@@ -4,6 +4,12 @@ on:
     branches: ['development/*', main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      soak_seconds:
+        description: 'Paced Mavera SIL+wgpu soak duration in seconds (default 10800=3h; use local/self-hosted scripts/measure-sil.sh <dir> 28800 for full 8h soak)'
+        required: false
+        default: '10800'
+        type: string
 permissions:
   contents: read
 jobs:
@@ -38,8 +44,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
       - run: dotnet build tests/Hydronom.Autonomy.AcceptanceTests -c Release -warnaserror
       - run: cargo build --locked --release --manifest-path visualization/Cargo.toml -p hydronom-viz-ffi --example measure
-      - name: Measure three hours of paced Runtime alongside the wgpu renderer
-        run: bash scripts/measure-sil.sh sil-results 10800
+      - name: Measure paced Runtime alongside the wgpu renderer
+        run: bash scripts/measure-sil.sh sil-results "${{ inputs.soak_seconds || '10800' }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -5,6 +5,7 @@ using Hydronom.Contracts;
 using Hydronom.Core.Control;
 using Hydronom.Core.Domain;
 using Hydronom.Core.State;
+using Hydronom.Core.Vehicles;
 using Hydronom.Runtime.DigitalTwin;
 using Hydronom.Simulation.Core;
 using Hydronom.Simulation.DigitalTwin;
@@ -14,6 +15,93 @@ partial class Program
     internal sealed partial class RuntimeHostEngine
     {
         public ControlIntent? LastConsumedIntent { get; private set; }
+        public TwinDynamicsOverride? ActiveTwinDynamicsModel { get; private set; }
+        public double LastPredictedTrackEnergyWh { get; private set; }
+        public double LastSailRudderDeflectionDeg { get; private set; }
+        public double LastWindNorthMps { get; private set; }
+
+        private TwinDynamicsOverride ResolveActiveTwinDynamicsModel(VehicleProfile profile)
+        {
+            if (ActiveTwinDynamicsModel is { } cached &&
+                string.Equals(cached.ProfileId, profile.Identity.ProfileId, StringComparison.OrdinalIgnoreCase))
+            {
+                return cached;
+            }
+
+            var hydro = profile.Physical.Hydrodynamics;
+            var sim = profile.Simulation;
+            bool useHydroDrag = hydro is not null && hydro.Enabled && sim.EnableHydrodynamicDrag;
+            var nomMass = profile.Physical.Mass.MassKg;
+            var nomI = profile.Physical.Mass.InertiaKgM2;
+            var nomLin = useHydroDrag && hydro is not null ? hydro.LinearDrag : Vec3.Zero;
+            var nomQuad = useHydroDrag && hydro is not null ? hydro.QuadraticDrag : Vec3.Zero;
+            var nomAngLin = useHydroDrag && hydro is not null ? hydro.AngularLinearDrag : Vec3.Zero;
+            var nomAngQuad = useHydroDrag && hydro is not null ? hydro.AngularQuadraticDrag : Vec3.Zero;
+
+            bool hasOverride = ReadBool(_config, "ActiveDigitalTwin:LearnedModel:Enabled", false);
+            if (!hasOverride)
+            {
+                string nomHash = TwinDynamicsOverride.ComputeCanonicalHash(
+                    profile.Identity.VehicleId, profile.Identity.ProfileId, "Fixed",
+                    nomMass, nomI, nomLin, nomQuad, nomAngLin, nomAngQuad);
+                ActiveTwinDynamicsModel = new TwinDynamicsOverride(
+                    nomHash, "nominal_v1", "Fixed", profile.Identity.VehicleId, profile.Identity.ProfileId,
+                    nomMass, nomI, nomLin, nomQuad, nomAngLin, nomAngQuad);
+                return ActiveTwinDynamicsModel;
+            }
+
+            string ovVehicleId = _config["ActiveDigitalTwin:LearnedModel:VehicleId"]?.Trim() ?? string.Empty;
+            string ovProfileId = _config["ActiveDigitalTwin:LearnedModel:ProfileId"]?.Trim() ?? string.Empty;
+            if (!string.Equals(ovVehicleId, profile.Identity.VehicleId, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(ovProfileId, profile.Identity.ProfileId, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    $"LEARNED_MODEL_IDENTITY_MISMATCH: ActiveDigitalTwin:LearnedModel targets ({ovVehicleId}/{ovProfileId}) but active vehicle is ({profile.Identity.VehicleId}/{profile.Identity.ProfileId}).");
+            }
+
+            double ReadPos(string k, double fallback)
+            {
+                var raw = _config[$"ActiveDigitalTwin:LearnedModel:{k}"];
+                if (string.IsNullOrWhiteSpace(raw)) return fallback;
+                if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || !double.IsFinite(v) || v <= 0.0)
+                    throw new InvalidOperationException($"Invalid ActiveDigitalTwin:LearnedModel:{k}='{raw}'.");
+                return v;
+            }
+            double ReadNonNeg(string k, double fallback)
+            {
+                var raw = _config[$"ActiveDigitalTwin:LearnedModel:{k}"];
+                if (string.IsNullOrWhiteSpace(raw)) return fallback;
+                if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || !double.IsFinite(v) || v < 0.0)
+                    throw new InvalidOperationException($"Invalid ActiveDigitalTwin:LearnedModel:{k}='{raw}'.");
+                return v;
+            }
+
+            string arm = _config["ActiveDigitalTwin:LearnedModel:LearningArm"]?.Trim() ?? "Learned";
+            string version = _config["ActiveDigitalTwin:LearnedModel:ModelVersion"]?.Trim() ?? $"{arm}_v1";
+            double mass = ReadPos("MassKg", nomMass);
+            var inertia = new Vec3(ReadPos("InertiaX", nomI.X), ReadPos("InertiaY", nomI.Y), ReadPos("InertiaZ", nomI.Z));
+            var lin = new Vec3(ReadNonNeg("LinearDragX", nomLin.X), ReadNonNeg("LinearDragY", nomLin.Y), ReadNonNeg("LinearDragZ", nomLin.Z));
+            var quad = new Vec3(ReadNonNeg("QuadraticDragX", nomQuad.X), ReadNonNeg("QuadraticDragY", nomQuad.Y), ReadNonNeg("QuadraticDragZ", nomQuad.Z));
+            var angLin = new Vec3(ReadNonNeg("AngularLinearDragX", nomAngLin.X), ReadNonNeg("AngularLinearDragY", nomAngLin.Y), ReadNonNeg("AngularLinearDragZ", nomAngLin.Z));
+            var angQuad = new Vec3(ReadNonNeg("AngularQuadraticDragX", nomAngQuad.X), ReadNonNeg("AngularQuadraticDragY", nomAngQuad.Y), ReadNonNeg("AngularQuadraticDragZ", nomAngQuad.Z));
+            double sailScale = ReadPos("SailDriveEfficiencyScale", 1.0);
+            double rudScale = ReadPos("RudderYawEffectivenessScale", 1.0);
+
+            string computedHash = TwinDynamicsOverride.ComputeCanonicalHash(
+                ovVehicleId, ovProfileId, arm, mass, inertia, lin, quad, angLin, angQuad, sailScale, rudScale);
+            string expectedHash = _config["ActiveDigitalTwin:LearnedModel:ModelHashSha256"]?.Trim() ?? computedHash;
+            if (!string.Equals(expectedHash, computedHash, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    $"LEARNED_MODEL_HASH_MISMATCH: expected '{expectedHash}' != computed '{computedHash}'.");
+            }
+
+            ActiveTwinDynamicsModel = new TwinDynamicsOverride(
+                computedHash, version, arm, ovVehicleId, ovProfileId,
+                mass, inertia, lin, quad, angLin, angQuad, sailScale, rudScale);
+            return ActiveTwinDynamicsModel;
+        }
+
         private PhysicsOptions ApplySailEnvironment(SimulationActuationResult gated, ref Vec3 force, ref Vec3 torque)
         {
             if (!_runtime.SimMode ||
@@ -22,7 +110,19 @@ partial class Program
                 !double.TryParse(_config["Simulation:WindNorthMps"], NumberStyles.Float, CultureInfo.InvariantCulture, out var north) ||
                 !double.IsFinite(north) || Math.Abs(north) > 30)
                 return _physics;
-            var model = new SailboatDynamicsModel(SailboatPhysicalSpec.FromProfile(p));
+            LastWindNorthMps = north;
+            var baseSpec = SailboatPhysicalSpec.FromProfile(p);
+            double sailEffScale = ReadBoundedScale(_config, "Simulation:HiddenPlant:SailEfficiencyScale", 0.25, 3.0);
+            double rudderEffScale = ReadBoundedScale(_config, "Simulation:HiddenPlant:RudderEfficiencyScale", 0.25, 3.0);
+            double linDragScale = ReadBoundedScale(_config, "Simulation:HiddenPlant:LinearDragScale", 0.1, 10.0);
+            var hiddenSpec = baseSpec with
+            {
+                MassKg = _physics.MassKg,
+                SailAreaM2 = baseSpec.SailAreaM2 * sailEffScale,
+                RudderAreaM2 = baseSpec.RudderAreaM2 * rudderEffScale,
+                HullSurgeDragLinear = baseSpec.HullSurgeDragLinear * linDragScale
+            };
+            var model = new SailboatDynamicsModel(hiddenSpec);
             var state = new RigidBody6DofState(_state.Position, _state.Orientation, _state.LinearVelocity, _state.AngularVelocity);
             // Only the final gated request can deflect the virtual rudder. Wind and passive drift persist at neutral.
             // When external hydrust-host is active, rudder authority requires non-faulted, non-neutralized HR/2 ACK.
@@ -32,7 +132,9 @@ partial class Program
                     : gated.Reason is "HYDRUST_HOST_APPLIED" or "HYDRUST_OUTPUT_HELD"
                       && _actuationGate.LastExternalHydRustResult is { Succeeded: true, FaultLatched: false, Neutralized: false });
             var yawRequest = rudderAuthorized ? gated.LimitReport.Output.Tz : 0;
-            var wrench = model.ComputeWrench(state, new Vec3(0, north, 0), 40, Math.Clamp(yawRequest * 5, -35, 35)).WrenchWorld;
+            double rudderDeflDeg = Math.Clamp(yawRequest * 5, -35, 35);
+            LastSailRudderDeflectionDeg = rudderDeflDeg;
+            var wrench = model.ComputeWrench(state, new Vec3(0, north, 0), 40, rudderDeflDeg).WrenchWorld;
             force = _state.Orientation.WorldToBody(wrench.ForceWorldN);
             torque = wrench.TorqueBodyNm;
             // The sail model has already applied hull, keel and yaw damping.
@@ -116,18 +218,51 @@ partial class Program
             var envFlowWorld = new Vec3(currentEast, currentNorth, 0.0);
             double disturbanceSpeed = envFlowWorld.Length;
 
-            // Short nominal energy comparison incorporating ambient flow/disturbance burden.
+            // Load the active Digital Twin dynamics model (nominal for Fixed, learned for Passive/Active).
+            // Simulator hidden plant _physics is NEVER touched; ONLY the Digital Twin prediction model updates!
+            var activeTwinModel = ResolveActiveTwinDynamicsModel(profile);
+            double nomMass = Math.Max(0.1, profile.Physical.Mass.MassKg);
+            double nomIz = Math.Max(0.05, profile.Physical.Mass.InertiaKgM2.Z);
+            double massRatio = Math.Clamp(activeTwinModel.MassKg / nomMass, 0.25, 3.0);
+            double inertiaRatio = Math.Clamp(activeTwinModel.InertiaKgM2.Z / nomIz, 0.25, 3.0);
+            double vDes = Math.Clamp(intent.DesiredForwardSpeedMps, 0.0, profile.Simulation.MaxSimulationSpeedMps);
+            var nomHydro = profile.Physical.Hydrodynamics;
+            bool useNomHydro = nomHydro is not null && nomHydro.Enabled && profile.Simulation.EnableHydrodynamicDrag;
+            double nomDragDenom = useNomHydro && nomHydro is not null
+                ? Math.Max(0.5, nomHydro.LinearDrag.X + nomHydro.QuadraticDrag.X * vDes)
+                : 0.0;
+            double dragRatio = nomDragDenom > 0.0
+                ? Math.Clamp((activeTwinModel.LinearDragBody.X + activeTwinModel.QuadraticDragBody.X * vDes) / nomDragDenom, 0.25, 3.0)
+                : massRatio;
+            // Equals exact 1.0 when activeTwinModel == nominal (preserves existing baseline tests bit-for-bit!).
+            double effectiveDragMassFactor = 0.55 * dragRatio + 0.45 * massRatio;
+
+            // Physics-grounded energy prediction incorporating active Digital Twin dynamics + ambient flow burden.
             var headingError = Math.IEEERemainder(intent.TargetHeadingDeg - estimate.Orientation.YawDeg, 360);
-            var yaw = Math.Clamp(headingError / 10, -4, 4);
-            double disturbancePenaltyN = profile.Actuation.HasAnyActiveThruster ? disturbanceSpeed * 12.0 : 0.0;
-            var surge = profile.Actuation.HasAnyActiveThruster ? Math.Min(20, intent.DesiredForwardSpeedMps * 10) + disturbancePenaltyN : 0;
-            var reference = new RolloutCandidateHypothesis("track", true, new Vec3(surge, 0, 0), new Vec3(0, 0, yaw), SteeringPowerWPerNm: 5);
+            var yawBase = Math.Clamp(headingError / 10, -4, 4);
+            double yaw = profile.Actuation.HasAnyActiveThruster
+                ? yawBase * inertiaRatio
+                : yawBase * (inertiaRatio / Math.Clamp(activeTwinModel.RudderYawEffectivenessScale, 0.25, 3.0));
+            double disturbancePenaltyN = profile.Actuation.HasAnyActiveThruster ? disturbanceSpeed * 12.0 * dragRatio : 0.0;
+            var surge = profile.Actuation.HasAnyActiveThruster
+                ? Math.Min(20, intent.DesiredForwardSpeedMps * 10) * effectiveDragMassFactor + disturbancePenaltyN
+                : 0;
+            double heave = 0.0;
+            if (profile.Actuation.HasVerticalAuthority && Math.Abs(intent.TargetPosition.Z - estimate.Position.Z) > 0.25)
+            {
+                double nomHeaveD = useNomHydro && nomHydro is not null ? Math.Max(0.5, nomHydro.LinearDrag.Z) : 1.0;
+                double heaveRatio = useNomHydro ? Math.Clamp(activeTwinModel.LinearDragBody.Z / nomHeaveD, 0.25, 3.0) : massRatio;
+                heave = Math.Clamp((intent.TargetPosition.Z - estimate.Position.Z) * 4.0, -10.0, 10.0) * (0.5 * heaveRatio + 0.5 * massRatio);
+            }
+            var reference = new RolloutCandidateHypothesis("track", true, new Vec3(surge, 0, heave), new Vec3(0, 0, yaw), SteeringPowerWPerNm: 5);
             var coast = new RolloutCandidateHypothesis("hold", false, Vec3.Zero, Vec3.Zero);
             var options = new[] { reference, coast };
             var state = new RigidBody6DofState(estimate.Position, estimate.Orientation, estimate.LinearVelocity, estimate.AngularVelocity);
             var observed = store.Current.TimestampUtc;
             var manifest = new PredictiveRolloutEngine().EvaluateRollouts(profile, state, envFlowWorld, uncertaintyStdM,
-                energy, options, null, new PredictiveRolloutBudget(DeadlineBudgetMs: deadlineMs));
+                energy, options, null, new PredictiveRolloutBudget(DeadlineBudgetMs: deadlineMs),
+                dynamicsOverride: ReadBool(_config, "ActiveDigitalTwin:LearnedModel:Enabled", false) ? activeTwinModel : null);
+            LastPredictedTrackEnergyWh = manifest.Candidates.FirstOrDefault(c => c.IsReferencePlan)?.PredictedEnergyWh ?? 0.0;
             if (manifest.ComputeElapsedMs > deadlineMs)
                 manifest = manifest with { Status = RolloutRunStatus.AbstainedDeadlineExceeded };
             if (uncertaintyStdM > maxUncertaintyM)

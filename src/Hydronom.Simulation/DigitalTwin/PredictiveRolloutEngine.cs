@@ -59,6 +59,52 @@ public sealed record PredictiveRolloutBudget(
 }
 
 /// <summary>
+/// Optional learned or candidate dynamics model loaded into the Active Digital Twin prediction engine.
+/// Strictly bound to a single VehicleId + ProfileId + SHA-256 hash; NEVER modifies simulator hidden plant physics.
+/// </summary>
+public sealed record TwinDynamicsOverride(
+    string ModelHashSha256,
+    string ModelVersion,
+    string LearningArm,
+    string VehicleId,
+    string ProfileId,
+    double MassKg,
+    Vec3 InertiaKgM2,
+    Vec3 LinearDragBody,
+    Vec3 QuadraticDragBody,
+    Vec3 AngularLinearDragBody,
+    Vec3 AngularQuadraticDragBody,
+    double SailDriveEfficiencyScale = 1.0,
+    double RudderYawEffectivenessScale = 1.0)
+{
+    public static string ComputeCanonicalHash(
+        string vehicleId,
+        string profileId,
+        string learningArm,
+        double massKg,
+        Vec3 inertia,
+        Vec3 linDrag,
+        Vec3 quadDrag,
+        Vec3 angLinDrag,
+        Vec3 angQuadDrag,
+        double sailScale = 1.0,
+        double rudderScale = 1.0)
+    {
+        string canonical = string.Format(
+            CultureInfo.InvariantCulture,
+            "{0}|{1}|{2}|m={3:F6}|I={4:F6},{5:F6},{6:F6}|dl={7:F6},{8:F6},{9:F6}|dq={10:F6},{11:F6},{12:F6}|al={13:F6},{14:F6},{15:F6}|aq={16:F6},{17:F6},{18:F6}|sail={19:F6}|rud={20:F6}",
+            vehicleId, profileId, learningArm, massKg,
+            inertia.X, inertia.Y, inertia.Z,
+            linDrag.X, linDrag.Y, linDrag.Z,
+            quadDrag.X, quadDrag.Y, quadDrag.Z,
+            angLinDrag.X, angLinDrag.Y, angLinDrag.Z,
+            angQuadDrag.X, angQuadDrag.Y, angQuadDrag.Z,
+            sailScale, rudderScale);
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant();
+    }
+}
+
+/// <summary>
 /// A virtual candidate action hypothesis evaluated in an isolated state fork (NEVER commands physical actuators).
 /// </summary>
 public sealed record RolloutCandidateHypothesis(
@@ -119,7 +165,8 @@ public sealed class PredictiveRolloutEngine
         PredictiveRolloutBudget? budget = null,
         int deterministicSeed = 1337,
         CancellationToken cancellationToken = default,
-        Func<double>? elapsedMsProvider = null)
+        Func<double>? elapsedMsProvider = null,
+        TwinDynamicsOverride? dynamicsOverride = null)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(candidates);
@@ -179,11 +226,56 @@ public sealed class PredictiveRolloutEngine
                 $"Step count {steps} exceeds MaxTrajectoryPointsPerFork ({effBudget.MaxTrajectoryPointsPerFork}).");
         }
 
+        if (dynamicsOverride is not null)
+        {
+            if (!string.Equals(dynamicsOverride.VehicleId, profile.Identity.VehicleId, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(dynamicsOverride.ProfileId, profile.Identity.ProfileId, StringComparison.OrdinalIgnoreCase))
+            {
+                return new PredictiveRolloutManifest(
+                    RolloutRunStatus.RejectedInvalidInitialState,
+                    profile.Identity.ProfileId,
+                    profile.Identity.VehicleId,
+                    deterministicSeed,
+                    effBudget.HorizonSeconds,
+                    effBudget.DtSeconds,
+                    GetElapsedMs(),
+                    ForkHasDeviceAuthority: false,
+                    Array.Empty<RolloutCandidateOutcome>(),
+                    string.Empty,
+                    $"LEARNED_MODEL_IDENTITY_MISMATCH: model=({dynamicsOverride.VehicleId}/{dynamicsOverride.ProfileId}) vs active=({profile.Identity.VehicleId}/{profile.Identity.ProfileId}).");
+            }
+            if (!double.IsFinite(dynamicsOverride.MassKg) || dynamicsOverride.MassKg <= 0.0 ||
+                !double.IsFinite(dynamicsOverride.InertiaKgM2.X) || dynamicsOverride.InertiaKgM2.X <= 0.0 ||
+                !double.IsFinite(dynamicsOverride.InertiaKgM2.Y) || dynamicsOverride.InertiaKgM2.Y <= 0.0 ||
+                !double.IsFinite(dynamicsOverride.InertiaKgM2.Z) || dynamicsOverride.InertiaKgM2.Z <= 0.0)
+            {
+                return new PredictiveRolloutManifest(
+                    RolloutRunStatus.RejectedInvalidInitialState,
+                    profile.Identity.ProfileId,
+                    profile.Identity.VehicleId,
+                    deterministicSeed,
+                    effBudget.HorizonSeconds,
+                    effBudget.DtSeconds,
+                    GetElapsedMs(),
+                    ForkHasDeviceAuthority: false,
+                    Array.Empty<RolloutCandidateOutcome>(),
+                    string.Empty,
+                    "LEARNED_MODEL_INVALID_PHYSICAL_PARAMETERS");
+            }
+        }
+
         var capability = VehicleCapabilityProfileFactory.FromVehicleProfile(profile);
-        var bodyParams = BuildNominalParameters(profile);
-        var linDrag = profile.Physical.Hydrodynamics?.LinearDrag ?? new Vec3(4.0, 8.0, 8.0);
-        var quadDrag = profile.Physical.Hydrodynamics?.QuadraticDrag ?? new Vec3(2.0, 4.0, 4.0);
-        var angDrag = profile.Physical.Hydrodynamics?.AngularLinearDrag ?? new Vec3(2.0, 2.0, 2.0);
+        var bodyParams = dynamicsOverride is not null
+            ? new RigidBody6DofParameters(
+                MassKg: dynamicsOverride.MassKg,
+                InertiaBody: InertiaTensor3x3.FromDiagonal(dynamicsOverride.InertiaKgM2.X, dynamicsOverride.InertiaKgM2.Y, dynamicsOverride.InertiaKgM2.Z),
+                AddedMassBodyKg: profile.Physical.Hydrodynamics is { } h
+                    ? new Vec3(h.AddedMassSurgeKg, h.AddedMassSwayKg, h.AddedMassHeaveKg)
+                    : Vec3.Zero)
+            : BuildNominalParameters(profile);
+        var linDrag = dynamicsOverride?.LinearDragBody ?? profile.Physical.Hydrodynamics?.LinearDrag ?? new Vec3(4.0, 8.0, 8.0);
+        var quadDrag = dynamicsOverride?.QuadraticDragBody ?? profile.Physical.Hydrodynamics?.QuadraticDrag ?? new Vec3(2.0, 4.0, 4.0);
+        var angDrag = dynamicsOverride?.AngularLinearDragBody ?? profile.Physical.Hydrodynamics?.AngularLinearDrag ?? new Vec3(2.0, 2.0, 2.0);
         double vehicleRadius = Math.Max(0.2, profile.Physical.CollisionRadiusM);
         var obstacleList = obstacles ?? Array.Empty<Collider3D>();
 
@@ -338,7 +430,7 @@ public sealed class PredictiveRolloutEngine
                 Reason: reason));
         }
 
-        string digest = ComputeManifestDigest(profile.Identity.ProfileId, deterministicSeed, effBudget, outcomes);
+        string digest = ComputeManifestDigest(profile.Identity.ProfileId, deterministicSeed, effBudget, outcomes, dynamicsOverride?.ModelHashSha256);
         return new PredictiveRolloutManifest(
             RolloutRunStatus.Completed,
             profile.Identity.ProfileId,
@@ -394,9 +486,12 @@ public sealed class PredictiveRolloutEngine
         string profileId,
         int seed,
         PredictiveRolloutBudget budget,
-        IReadOnlyList<RolloutCandidateOutcome> outcomes)
+        IReadOnlyList<RolloutCandidateOutcome> outcomes,
+        string? modelHashSha256 = null)
     {
         var sb = new StringBuilder();
+        if (!string.IsNullOrWhiteSpace(modelHashSha256))
+            sb.AppendFormat(CultureInfo.InvariantCulture, "model={0}|", modelHashSha256);
         sb.AppendFormat(CultureInfo.InvariantCulture, "{0}|{1}|{2:F3}|{3:F4}|", profileId, seed, budget.HorizonSeconds, budget.DtSeconds);
         foreach (var o in outcomes)
         {

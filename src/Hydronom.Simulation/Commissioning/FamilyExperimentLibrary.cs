@@ -88,7 +88,7 @@ public sealed class FamilyExperimentLibrary
             : (!hasSail ? "NO_SAIL_AUTHORITY" : (Math.Abs(ambientWindMps) < 1.0 ? "INSUFFICIENT_AMBIENT_WIND" : "ELIGIBLE"));
         list.Add(new CandidateExperimentDefinition(
             "exp_sail_wind_polar_step", "Identify apparent wind angle response and keel/rudder yaw authority",
-            "HeadingHold", 0.0, 30.0, 0.0,
+            "HeadingHold", 20.0, 20.0, 0.0,
             DurationSeconds: 2.5, EstimatedEnergyWh: 0.01, UncertaintyRiskScore: 0.12,
             TargetParameterGroup: "sail_aerodynamics", Eligible: sailEligible, EligibilityReason: sailReason, PassiveLogsCheckedFirst: true));
 
@@ -108,7 +108,7 @@ public sealed class FamilyExperimentLibrary
             : (!isAerial ? "NOT_AERIAL_VTOL" : (!vtolInHoverOrCruiseEnvelope ? "OUTSIDE_APPROVED_FLIGHT_REGIME" : "ELIGIBLE"));
         list.Add(new CandidateExperimentDefinition(
             "exp_vtol_cruise_regime_probe", "Verify quad-plane pusher/lift regime response inside SIL flight envelope",
-            "GoToPoint", 25.0, 0.0, 0.0,
+            "GoToPoint", 20.0, 15.0, 3.0,
             DurationSeconds: 2.0, EstimatedEnergyWh: 0.18, UncertaintyRiskScore: 0.30,
             TargetParameterGroup: "vtol_regime", Eligible: vtolEligible, EligibilityReason: vtolReason, PassiveLogsCheckedFirst: true));
 

@@ -15,6 +15,7 @@ using Hydronom.Runtime.Tasks;
 using Hydronom.Runtime.Telemetry;
 using Hydronom.Runtime.Vehicles;
 using Hydronom.Runtime.World.Runtime;
+using Hydronom.Simulation.DigitalTwin;
 using Microsoft.Extensions.Configuration;
 
 namespace Hydronom.Runtime.Hosting;
@@ -109,6 +110,10 @@ public sealed class RuntimeAutonomyHost : IAsyncDisposable
     public ControlIntent? LastConsumedIntent => _engine.LastConsumedIntent;
     public PredictiveMotionTargetProposal? LastSilProposal => _engine.LastSilProposal;
     public TwinSnapshotV1? LastTwinSnapshot => _engine.LastTwinSnapshot;
+    public TwinDynamicsOverride? ActiveTwinDynamicsModel => _engine.ActiveTwinDynamicsModel;
+    public double LastPredictedTrackEnergyWh => _engine.LastPredictedTrackEnergyWh;
+    public double LastSailRudderDeflectionDeg => _engine.LastSailRudderDeflectionDeg;
+    public double LastWindNorthMps => _engine.LastWindNorthMps;
 
     public ValueTask InitializeAsync(CancellationToken ct = default) =>
         _engine.InitializeAsync(ct);

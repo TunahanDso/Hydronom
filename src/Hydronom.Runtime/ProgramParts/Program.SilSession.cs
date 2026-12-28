@@ -60,7 +60,8 @@ partial class Program
             {
                 var step = await host.StepOnceAsync();
                 var hr = step.ExternalHydRustResult;
-                double estX = double.NaN, estY = double.NaN, estZ = double.NaN, estYawDeg = double.NaN;
+                double estX = double.NaN, estY = double.NaN, estZ = double.NaN;
+                double estRollDeg = 0.0, estPitchDeg = 0.0, estYawDeg = double.NaN;
                 double estVx = double.NaN, estVy = double.NaN, estVz = double.NaN, estYawRateDeg = double.NaN;
                 if (host.TelemetryPipeline?.StateStore is { AcceptedUpdateCount: > 0 } st)
                 {
@@ -68,6 +69,8 @@ partial class Program
                     estX = cur.Pose.X;
                     estY = cur.Pose.Y;
                     estZ = cur.Pose.Z;
+                    estRollDeg = cur.Attitude.RollDeg;
+                    estPitchDeg = cur.Attitude.PitchDeg;
                     estYawDeg = cur.Attitude.YawDeg;
                     estVx = cur.Twist.Vx;
                     estVy = cur.Twist.Vy;
@@ -80,6 +83,7 @@ partial class Program
                 double energyStepWh = powerW * step.DtSeconds / 3600.0;
                 var proposal = host.LastSilProposal;
                 var intent = host.LastConsumedIntent;
+                var twinMod = host.ActiveTwinDynamicsModel;
 
                 var record = new
                 {
@@ -100,6 +104,17 @@ partial class Program
                     hydRustChannelCount = hr?.ChannelCount ?? (byte)0,
                     hydRustStepNs = hr?.StepElapsedNanoseconds ?? 0UL,
                     hydRustReason = hr?.DiagnosticReason ?? "NONE",
+                    activeTwinModelHash = twinMod?.ModelHashSha256 ?? "NONE",
+                    activeTwinModelVersion = twinMod?.ModelVersion ?? "nominal_v1",
+                    activeTwinModelArm = twinMod?.LearningArm ?? "Fixed",
+                    activeTwinModelVehicleId = twinMod?.VehicleId ?? step.VehicleId,
+                    activeTwinModelMassKg = twinMod?.MassKg ?? 0.0,
+                    activeTwinModelDragX = twinMod?.LinearDragBody.X ?? 0.0,
+                    activeTwinModelDragZ = twinMod?.LinearDragBody.Z ?? 0.0,
+                    activeTwinModelIzz = twinMod?.InertiaKgM2.Z ?? 0.0,
+                    predictedTrackEnergyWh = host.LastPredictedTrackEnergyWh,
+                    sailRudderDeg = host.LastSailRudderDeflectionDeg,
+                    windNorthMps = host.LastWindNorthMps,
                     silProposalEvaluated = proposal is not null,
                     silProposalChanged = proposal?.CausallyChangedFromReference ?? false,
                     silProposalCanEmitLive = proposal?.CanEmitLiveCommand ?? false,
@@ -114,6 +129,8 @@ partial class Program
                     achievedFx = step.ForceBody.X,
                     achievedFy = step.ForceBody.Y,
                     achievedFz = step.ForceBody.Z,
+                    achievedTx = step.TorqueBody.X,
+                    achievedTy = step.TorqueBody.Y,
                     achievedTz = step.TorqueBody.Z,
                     posX = step.State.Position.X,
                     posY = step.State.Position.Y,
@@ -125,6 +142,8 @@ partial class Program
                     estX,
                     estY,
                     estZ,
+                    estRollDeg,
+                    estPitchDeg,
                     estYawDeg,
                     estVx,
                     estVy,

@@ -4863,7 +4863,7 @@
                       "implementation":  "Beş profilde sabit, pasif ve aktif kolları gerçek süreçlerle çalıştır. OFF, Shadow ve Predictive etkisini ayrı eksen olarak raporla.",
                       "acceptance":  "Her aile ayrı karara sahip. Başarısız, atlanan veya geçersiz koşu toplamdan silinmez. Fiziksel kabul üretilmez.",
                       "tests":  "Aşağıdaki deney matrisi, bağımsız tekrar ve uzun süreli koşu.",
-                      "evidence":  "1-seed 45-cell real multi-process learning pilot (5 families x Fixed/Passive/Active x OFF/Shadow/Predictive, hidden-plant 3x3 Bayesian MAP sensor-only ID, unseen held-out RMSE, negative threshold check) passed 45/45 in commit c5a1a8a0. 3h CI llvmpipe endurance (run 52263954071) recorded separately. OPEN: 10-seed 450-run full campaign and 8-hour Mavera real-time SIL soak remain pending.",
+                      "evidence":  "Real closed-loop adaptive Runtime integration (ActiveDigitalTwin:LearnedModel SHA-256 hash/version/VehicleId bound in RuntimeAutonomyHost -\u003e PredictiveRolloutEngine -\u003e Decision -\u003e HydroLink -\u003e HydRust -\u003e Physics -\u003e Sensor), Mavera causal decision/actuation proof, 5/5 per-family strict pilot verdicts (including Derun 3D heave, Demirag 6-DoF active recovery, Yelkin wind-sail/rudder ID), and -81.1% Runtime allocation / 0 LOH / 0 Gen2 GC fix verified. Campaign scripts (scripts/run-ac20-campaign.ps1/.sh) and 8h soak (scripts/measure-sil.sh \u003cdir\u003e 28800) ready. OPEN: 10-seed 450-run full campaign execution and 8-hour Mavera soak execution.",
                       "status":  "partial_verified",
                       "order":  188,
                       "unlocks":  [

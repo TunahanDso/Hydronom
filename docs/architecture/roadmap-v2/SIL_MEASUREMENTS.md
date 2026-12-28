@@ -95,3 +95,30 @@ Simülatörün gizli gerçek parametreleri (`MassScale=1.40`, `InertiaScale=1.45
 | Yelkin Yelkenli | `exp_yaw_heading_step` | `0,1377 m` / `0,06°` / `1,000` | `0,1377 m` / `0,06°` / `1,000` | `0,1377 m` / `0,06°` / `1,000` | `0,00000 Wh` | `9/9` |
 
 Mavera tek-seed ayrıntısı (gerçek gizli değerler `mass=23,10 kg`, `Izz=3,26 kg·m²`, `dragX=9,92`): Fixed (`16,50 / 2,25 / 6,20`, velRMSE `0,1542 m/s`) → Passive (`23,25 / 3,26 / 9,79`, velRMSE `0,0375 m/s`) → Active (`23,05 / 3,26 / 10,14`, velRMSE `0,0105 m/s`). Motorsuz Yelkin'de itici bulunmadığı için motor dinamiği bilinmeyen (`unc=1,000`) olarak korunur. 10-seed 450 koşuluk tam kampanya ve 8 saatlik Mavera koşusu bu pilot doğrulamasından sonra planlanacaktır.
+
+### Runtime tahsis / Gen2 GC profili ve optimizasyon karşılaştırması (200 Mavera Shadow tick)
+
+`52263954071` 3 saatlik koşusunda gözlenen `245,34 GB` tahsis ve `53.986` Gen2 GC kök nedeni `.NET EventListener` (`GCAllocationTick_V4` + `GCStart_V2`) ile ölçüldü: `VehicleStateStore.GetSnapshot()` ve `VehicleStateStoreSnapshot.Sanitized()` her tick’te ~8 kez 32 elemanlı `StateUpdateResult[]` (~117 KiB > 85 KiB LOH) ayırarak `AllocLarge` nedeniyle her ~4 tick’te bir tam Gen2 GC tetikliyordu; buna `PredictiveRolloutEngine` içindeki `SimulationStepSnapshot`/`RigidBodyStepReport` ve `SensorCapabilitySet`/`RuntimeSensorCapabilitySnapshot` LINQ `GroupBy` tahsisleri ekleniyordu.
+
+| Metrik (200 kararlı Mavera Shadow tick) | Önce (`1603f9c0`) | Sonra (LOH + Zero-Alloc Rollout + LINQ) | Değişim |
+|---|---:|---:|---:|
+| Runtime tahsis / tick | `1.353.284 B` (`1.321,57 KiB`) | `255.887 B` (`249,89 KiB`) | **−81,1%** |
+| Ölçüm aracı (harness) tahsis / tick | *(ayrıştırılmamıştı)* | `946 B` (`0,92 KiB`, Runtime’ın %0,37’si) | Ayrıştırıldı |
+| LOH tahsis olayları | `1.557` | `0` | **−100%** |
+| GC sayıları (`Gen0 / Gen1 / Gen2`) | `56 / 56 / 56` (`55 AllocLarge`) | `4 / 0 / 0` | **Gen2 −100%** |
+| Toplam GC duraklama (`GC.GetTotalPauseDuration`) | — | `5,85 ms` (`0,029 ms/tick`) | Ölçüldü |
+| CPU süresi / RSS / Heap | `1.359,4 ms` / — / — | `593,8 ms` / `109,4 MiB` / `7,56 MiB` | **CPU −56,3%** |
+| Adım gecikmesi (`p50 / p95 / p99`) | `4,049 / 9,558 / 10,829 ms` | `2,049 / 2,579 / 4,942 ms` | **p95 −73,0%** |
+
+### Gerçek kapalı döngü adaptif Runtime entegrasyonu ve aile bazlı AC-20 kabulü
+
+Öğrenilmiş modeller (`ActiveDigitalTwin:LearnedModel`, SHA-256 hash + sürüm + `VehicleId`/`ProfileId` bağlamalı) doğrudan üretim `RuntimeAutonomyHost` → `PredictiveRolloutEngine` → `PredictiveDecisionIntegrator` → `HydroLink` → `HydRust Host` → `Virtual Actuator` → `Simulation Physics` → `Sensor Feedback` zincirine yüklendi; simülatörün gizli gerçek fiziği değiştirilmeden bırakıldı:
+
+- **Mavera kapalı döngü nedenselliği (`boundaryBattery=10,10901 Wh`):** Nominal model (`hash=d253a46a899b`, `rtPid` ayrı) `0,09747 Wh` öngörerek `Navigate` sürdürdü (`decChanges=0`, `meanF=16,00 N`, `energy=0,04261 Wh`, `pos=(1,08, 0,15)`). Active öğrenilmiş model (`hash=600282c4c768`, ayrı `rtPid`) `0,12055 Wh` öngörerek `HoldPosition` (`SIL_ENERGY_RESERVE`) kararına geçti (`decChanges=22`, `meanF=0,00 N`, `energy=0,00000 Wh`, `pos=(0,00, 0,00)`). Yanlış `VehicleId` taşıyan öğrenilmiş model başlangıçta sıfır olmayan çıkış koduyla reddedildi (`LEARNED_MODEL_IDENTITY_MISMATCH`).
+- **Beş ailelik sıkı aile-bazlı kabul (`5/5` aile kabul, `39/45` eşik içi, başarısız baz/pasif hücreler gizlenmeden raporlandı):**
+  - `Mavera_USV` (`9/9`): Fixed `0,1652 m` → Passive `0,0343 m` → Active `0,0237 m` (`unc 1,000→0,162`, `predWh 0,0975→0,1192`).
+  - `Derun_UUV` (`9/9`): `exp_uuv_depth_heave_step` ile 3D heave `dragZ` kestirimi (`unc 1,000→0,251→0,237`, `yaw 1,14°→0,00°`, `predWh 0,1059→0,2276`).
+  - `Arazi_UGV` (`9/9`): `exp_ugv_skid_slip_check` (`0,1368 m→0,0439 m→0,0375 m`, `yaw 8,77°→0,00°`, `predWh 0,0943→0,1287`).
+  - `Demirag_VTOL` (`3/9` — Active `3/3` geçti): Öğrenmemiş Fixed (`2,7038 m`) ve uyarımsız Passive (`11,8270 m`) dürüstçe başarısız sayılırken Active `exp_surge_drag_step` hatayı `1,1180 m` (`< 1,50 m`, `unc 0,584`, `predWh 0,1109→0,2222`) seviyesine indirdi.
+  - `Yelkin_Sailboat` (`9/9`): Motorsuz rüzgâr/dümen tanımlaması ile Fixed `0,1905 m / 9,65°` → Passive `0,0558 m / 0,42°` → Active `0,0558 m / 0,42°` (`unc 1,000→0,345→0,323`, `sail=0,51`, `predWh 0,0500→0,1167`).
+- **Uzun süreli kampanya hazırlığı:** 10-seed 450 koşuluk kampanya için `scripts/run-ac20-campaign.ps1` / `scripts/run-ac20-campaign.sh` (`HYDRONOM_AC20_SEEDS=10`), 8 saatlik Mavera koşusu için `scripts/measure-sil.sh <dir> 28800` ve `.github/workflows/sil-render.yml` `workflow_dispatch` `soak_seconds` girdisi hazırlandı.
