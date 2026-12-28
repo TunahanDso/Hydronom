@@ -61,6 +61,7 @@ partial class Program
                 var step = await host.StepOnceAsync();
                 var hr = step.ExternalHydRustResult;
                 double estX = double.NaN, estY = double.NaN, estZ = double.NaN, estYawDeg = double.NaN;
+                double estVx = double.NaN, estVy = double.NaN, estVz = double.NaN, estYawRateDeg = double.NaN;
                 if (host.TelemetryPipeline?.StateStore is { AcceptedUpdateCount: > 0 } st)
                 {
                     var cur = st.Current;
@@ -68,7 +69,15 @@ partial class Program
                     estY = cur.Pose.Y;
                     estZ = cur.Pose.Z;
                     estYawDeg = cur.Attitude.YawDeg;
+                    estVx = cur.Twist.Vx;
+                    estVy = cur.Twist.Vy;
+                    estVz = cur.Twist.Vz;
+                    estYawRateDeg = cur.Twist.YawRateDegSec;
                 }
+                double powerW =
+                    (Math.Abs(step.ForceBody.X) + Math.Abs(step.ForceBody.Y) + Math.Abs(step.ForceBody.Z)) * 3.5 +
+                    (Math.Abs(step.TorqueBody.X) + Math.Abs(step.TorqueBody.Y) + Math.Abs(step.TorqueBody.Z)) * 5.0;
+                double energyStepWh = powerW * step.DtSeconds / 3600.0;
                 var proposal = host.LastSilProposal;
                 var intent = host.LastConsumedIntent;
 
@@ -116,7 +125,12 @@ partial class Program
                     estX,
                     estY,
                     estZ,
-                    estYawDeg
+                    estYawDeg,
+                    estVx,
+                    estVy,
+                    estVz,
+                    estYawRateDeg,
+                    energyStepWh
                 };
 
                 await pipe.WriteLineAsync(JsonSerializer.Serialize(record));

@@ -1088,7 +1088,8 @@ partial class Program
             }
 
             bool syntheticIntegrated = false;
-            bool isSurfaceWaterMedium = _activeVehicleContext.DigitalTwinView?.Simulation.IsSurfaceWater == true;
+            bool isPlanarSurfaceOrGround = _activeVehicleContext.DigitalTwinView?.Simulation is { } simView &&
+                (simView.IsSurfaceWater || simView.Medium == Hydronom.Core.Simulation.Environment.SimMediumKind.Ground);
             ApplyControlGate(false, _actualLoopDt, gated =>
             {
                 var force = gated.WrenchState.LinearForce;
@@ -1098,7 +1099,7 @@ partial class Program
                 var candidate = IntegrateSyntheticStateIfNeeded(
                     _state, force, torque,
                     _currentDtSeconds, physics, _world, _runtime, externalApplied,
-                    ref _loopState, out syntheticIntegrated, isSurfaceWaterMedium);
+                    ref _loopState, out syntheticIntegrated, isPlanarSurfaceOrGround);
                 if (syntheticIntegrated)
                     _controlState.CommitSynthetic(candidate, NowUtc());
             });

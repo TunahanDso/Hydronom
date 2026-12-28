@@ -218,11 +218,12 @@ partial class Program
         ActiveVehicleContext? activeVehicleContext)
     {
         var physicsSource = config["VehicleProfile:PhysicsSource"];
+        PhysicsOptions basePhysics;
         if (activeVehicleContext?.Profile is { } profile &&
             !string.Equals(physicsSource, "Config", StringComparison.OrdinalIgnoreCase))
         {
             var resolved = VehicleProfilePhysicsResolver.Resolve(profile);
-            return new PhysicsOptions(
+            basePhysics = new PhysicsOptions(
                 MassKg: resolved.MassKg,
                 Inertia: resolved.Inertia,
                 LinearDragBody: resolved.LinearDragBody,
@@ -233,8 +234,46 @@ partial class Program
                 MaxSyntheticAngularSpeedDeg: resolved.MaxAngularSpeedDegPerSec
             );
         }
+        else
+        {
+            basePhysics = configPhysics;
+        }
 
-        return configPhysics;
+        // V2.2 System Identification separation: optional hidden plant perturbation applies strictly to the
+        // simulator's physics integrator in Sim mode; ActiveVehicleContext.Profile (Hydronom's known model) stays nominal!
+        if (!string.Equals(config["Simulation:Mode"], "Sim", StringComparison.OrdinalIgnoreCase))
+            return basePhysics;
+
+        double massScale = ReadBoundedScale(config, "Simulation:HiddenPlant:MassScale", 0.25, 4.0);
+        double inertiaScale = ReadBoundedScale(config, "Simulation:HiddenPlant:InertiaScale", 0.25, 4.0);
+        double linDragScale = ReadBoundedScale(config, "Simulation:HiddenPlant:LinearDragScale", 0.1, 10.0);
+        double quadDragScale = ReadBoundedScale(config, "Simulation:HiddenPlant:QuadraticDragScale", 0.1, 10.0);
+        double angDragScale = ReadBoundedScale(config, "Simulation:HiddenPlant:AngularDragScale", 0.1, 10.0);
+
+        if (massScale == 1.0 && inertiaScale == 1.0 && linDragScale == 1.0 && quadDragScale == 1.0 && angDragScale == 1.0)
+            return basePhysics;
+
+        return basePhysics with
+        {
+            MassKg = basePhysics.MassKg * massScale,
+            Inertia = basePhysics.Inertia * inertiaScale,
+            LinearDragBody = basePhysics.LinearDragBody * linDragScale,
+            QuadraticDragBody = basePhysics.QuadraticDragBody * quadDragScale,
+            AngularLinearDragBody = basePhysics.AngularLinearDragBody * angDragScale,
+            AngularQuadraticDragBody = basePhysics.AngularQuadraticDragBody * angDragScale
+        };
+    }
+
+    private static double ReadBoundedScale(IConfiguration config, string key, double min, double max)
+    {
+        var raw = config[key];
+        if (string.IsNullOrWhiteSpace(raw)) return 1.0;
+        if (!double.TryParse(raw, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var val) ||
+            !double.IsFinite(val) || val < min || val > max)
+        {
+            throw new InvalidOperationException($"Invalid hidden plant scale '{key}'='{raw}'. Must be in [{min}, {max}].");
+        }
+        return val;
     }
 
     /// <summary>
