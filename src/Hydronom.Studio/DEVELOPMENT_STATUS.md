@@ -26,7 +26,7 @@ Branch `development/studio-integration`, started from `96a8187b` (`development/s
 
 ## Missions of the vehicles
 
-`--sil-route`, up to 150 simulated seconds, 2026-12-29. "Merged" is this branch together with `development/autonomy-integration` at `2a4a3af4`, in a temporary worktree. The merge had no conflicts and all tests passed there.
+`--sil-route`, up to 150 simulated seconds, 2026-12-29. "Merged" is this branch together with `development/autonomy-integration` at `2a4a3af4`, in a temporary worktree. The merge had no conflicts. All .NET tests passed there except the tolerance test, which expected the old arrival rule; it now accepts both and passes on both trees. The Rust tests were not run there.
 
 | Vehicle | Mission | This branch | Merged |
 |---|---|---|---|
