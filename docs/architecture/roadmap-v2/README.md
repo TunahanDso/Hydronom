@@ -12,6 +12,8 @@
 
 ## Başlangıç ve devam
 
+**Aktif dal `main`.** 28 Aralık 2026 tarihinde `development/f01-f02-core` geçmişiyle birlikte `main` dalına fast-forward aktarıldı. Önceki geliştirme dalları birleştirildi ve kaldırıldı. Haziran 2025 tarihli yedi `codex/*` dalı `archive/legacy-codex/*` etiketleri ile korunuyor. R3–R7 için güncel kabul kaydı yukarıdaki denetimdir. Yeni çalışmaya `origin/main` üzerinden devam et.
+
 [İlk V2 kesiti](https://github.com/TunahanDso/Hydronom/tree/9f9ab0509024538491730c0a27e4d9f078dcccab). [R2 kabul commit'i](https://github.com/TunahanDso/Hydronom/commit/6f22d4c98ff847911baa2ccf66449b3468ad68d6), [CI 52237144405](https://github.com/TunahanDso/Hydronom/actions/runs/52237144405): Windows, Ubuntu, Web success. 54 kayıtlı kapalı yazılım görevi (11 tarihsel + 43 R1/R2 CI kabul kaydı), 109 açık yazılım ve 5 dış kabul. Yerel rapor 53 proje/184 xUnit/34 Rust/32 smoke; tüm deneyler bağımsız tekrar edilmedi.
 
 **Sıradaki HYD-F13-03.** Git durumunu ve uzak dalı doğrula; R2'yi yeniden yazma. Yeni ADT görevleri R3/R4/R5/R7'ye bağlı, ADT-08 F15-03 sürüm kapısına bağlı zorunlu yazılım öncülüdür. Hydronom üst seviye otonomi, HydroLink ortak sözleşme, HydRust gerçek zamanlı yerel kontrol ve fiziksel cihaz I/O sahibi; Studio .NET/Avalonia, Rust wgpu görselleştirme. Shadow sıfır etki; fiziksel kabul X01–05 ile ayrı. Yeni ADT kartları planlanmıştır; uygulanmış oldukları iddia edilmez.

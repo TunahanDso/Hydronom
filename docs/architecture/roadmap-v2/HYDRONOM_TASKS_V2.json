@@ -2,7 +2,7 @@
   "version": "2.1",
   "date": "2026-12-28",
   "repository": "TunahanDso/Hydronom",
-  "branch": "development/f01-f02-core",
+  "branch": "main",
   "baseline": "9f9ab0509024538491730c0a27e4d9f078dcccab",
   "guide": "HYDRONOM_MASTER_V2.md",
   "recommendedFirst": "HYD-F13-03",
