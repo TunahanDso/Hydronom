@@ -1,5 +1,5 @@
 {
-  "version": "2.1",
+  "version": "2.2",
   "date": "2026-12-28",
   "repository": "TunahanDso/Hydronom",
   "branch": "main",
@@ -293,7 +293,8 @@
         "HYD-F06-01",
         "HYD-F06-03",
         "HYD-F08-02",
-        "HYD-F14-01"
+        "HYD-F14-01",
+        "HYD-AC-01"
       ],
       "verification": "T0 + T1 + T2",
       "origin": "F01–F15"
@@ -318,7 +319,8 @@
       "unlocks": [
         "HYD-B05",
         "HYD-F07-02",
-        "HYD-L01"
+        "HYD-L01",
+        "HYD-AC-04"
       ],
       "verification": "T0 + T1 + T2",
       "origin": "F01–F15"
@@ -505,7 +507,8 @@
         "HYD-F13-03",
         "HYD-F08-05",
         "HYD-F09-05",
-        "HYD-F11-01"
+        "HYD-F11-01",
+        "HYD-AC-01"
       ],
       "verification": "T0 + T1 + T4",
       "origin": "F01–F15"
@@ -592,7 +595,8 @@
         "HYD-D01",
         "HYD-Y01",
         "HYD-F08-04",
-        "HYD-F11-03"
+        "HYD-F11-03",
+        "HYD-AC-12"
       ],
       "verification": "T0 + T2 + T3",
       "origin": "F01–F15"
@@ -620,7 +624,8 @@
         "HYD-F06-05",
         "HYD-P05",
         "HYD-ADT-03",
-        "HYD-F11-02"
+        "HYD-F11-02",
+        "HYD-AC-10"
       ],
       "verification": "T0 + T2 + T3",
       "origin": "F01–F15"
@@ -647,7 +652,8 @@
         "HYD-S05",
         "HYD-ADT-01",
         "HYD-F11-03",
-        "HYD-F14-02"
+        "HYD-F14-02",
+        "HYD-AC-15"
       ],
       "verification": "T0 + T1 + T4",
       "origin": "F01–F15"
@@ -698,7 +704,8 @@
       "unlocks": [
         "HYD-L03",
         "HYD-L04",
-        "HYD-H02"
+        "HYD-H02",
+        "HYD-AC-03"
       ],
       "verification": "T0 + T1 + T2",
       "origin": "V2"
@@ -856,7 +863,8 @@
         "HYD-S03",
         "HYD-F10-01",
         "HYD-F10-03",
-        "HYD-F12-01"
+        "HYD-F12-01",
+        "HYD-AC-09"
       ],
       "verification": "T0 + T1 + T2",
       "origin": "F01–F15"
@@ -907,7 +915,8 @@
       "status": "verified_ci",
       "order": 34,
       "unlocks": [
-        "HYD-H05"
+        "HYD-H05",
+        "HYD-AC-06"
       ],
       "verification": "T0 + T1 + T2",
       "origin": "V2"
@@ -932,7 +941,8 @@
       "order": 35,
       "unlocks": [
         "HYD-L06",
-        "HYD-H03"
+        "HYD-H03",
+        "HYD-AC-08"
       ],
       "verification": "T0 + T1 + T2",
       "origin": "V2"
@@ -1034,7 +1044,8 @@
       "order": 39,
       "unlocks": [
         "HYD-H05",
-        "HYD-H07"
+        "HYD-H07",
+        "HYD-AC-09"
       ],
       "verification": "T0 + T1 + T2",
       "origin": "V2"
@@ -1083,7 +1094,8 @@
       "status": "verified_ci",
       "order": 41,
       "unlocks": [
-        "HYD-L08"
+        "HYD-L08",
+        "HYD-AC-04"
       ],
       "verification": "T0 + T1 + T2",
       "origin": "V2"
@@ -1108,7 +1120,8 @@
       "status": "verified_ci",
       "order": 42,
       "unlocks": [
-        "HYD-H06"
+        "HYD-H06",
+        "HYD-AC-18"
       ],
       "verification": "T0 + T1 + T2",
       "origin": "V2"
@@ -1183,7 +1196,8 @@
       "order": 45,
       "unlocks": [
         "HYD-H08",
-        "HYD-X01"
+        "HYD-X01",
+        "HYD-AC-05"
       ],
       "verification": "T0 + T1 + T2",
       "origin": "V2"
@@ -1207,7 +1221,8 @@
       "status": "verified_ci",
       "order": 46,
       "unlocks": [
-        "HYD-H07"
+        "HYD-H07",
+        "HYD-AC-18"
       ],
       "verification": "T0 + T1 + T2",
       "origin": "V2"
@@ -1256,7 +1271,8 @@
       "status": "verified_ci",
       "order": 48,
       "unlocks": [
-        "HYD-H08"
+        "HYD-H08",
+        "HYD-AC-09"
       ],
       "verification": "T0 + T1 + T2",
       "origin": "V2"
@@ -1283,7 +1299,8 @@
       "unlocks": [
         "HYD-H09",
         "HYD-S03",
-        "HYD-F05-04"
+        "HYD-F05-04",
+        "HYD-AC-14"
       ],
       "verification": "T0 + T1 + T2",
       "origin": "V2"
@@ -1307,7 +1324,8 @@
       "order": 50,
       "unlocks": [
         "HYD-S06",
-        "HYD-X01"
+        "HYD-X01",
+        "HYD-AC-02"
       ],
       "verification": "T0 + T1 + T2",
       "origin": "V2"
@@ -1335,7 +1353,8 @@
       "order": 51,
       "unlocks": [
         "HYD-S04",
-        "HYD-S05"
+        "HYD-S05",
+        "HYD-AC-14"
       ],
       "verification": "T0 + T2 + T3",
       "origin": "V2"
@@ -1441,7 +1460,8 @@
         "HYD-P07",
         "HYD-U01",
         "HYD-A01",
-        "HYD-Q02"
+        "HYD-Q02",
+        "HYD-AC-16"
       ],
       "verification": "T0 + T1 + T4",
       "origin": "F01–F15"
@@ -1467,7 +1487,8 @@
       "unlocks": [
         "HYD-F05-04",
         "HYD-G01",
-        "HYD-V01"
+        "HYD-V01",
+        "HYD-AC-12"
       ],
       "verification": "T0 + T2 + T3",
       "origin": "F01–F15"
@@ -1494,7 +1515,8 @@
       "unlocks": [
         "HYD-P06",
         "HYD-F11-04",
-        "HYD-F14-02"
+        "HYD-F14-02",
+        "HYD-AC-20"
       ],
       "verification": "T0 + T2 + T3",
       "origin": "F01–F15"
@@ -1545,7 +1567,8 @@
       "unlocks": [
         "HYD-P08",
         "HYD-ADT-01",
-        "HYD-A06"
+        "HYD-A06",
+        "HYD-AC-11"
       ],
       "verification": "T0 + T2 + T3",
       "origin": "V2"
@@ -1649,7 +1672,8 @@
       "unlocks": [
         "HYD-P02",
         "HYD-ADT-01",
-        "HYD-A02"
+        "HYD-A02",
+        "HYD-AC-08"
       ],
       "verification": "T0 + T2 + T3",
       "origin": "V2"
@@ -1675,7 +1699,8 @@
       "unlocks": [
         "HYD-P03",
         "HYD-ADT-01",
-        "HYD-Z01"
+        "HYD-Z01",
+        "HYD-AC-08"
       ],
       "verification": "T0 + T2 + T3",
       "origin": "V2"
@@ -1787,7 +1812,8 @@
         "HYD-V01",
         "HYD-Y01",
         "HYD-ADT-01",
-        "HYD-T01"
+        "HYD-T01",
+        "HYD-AC-07"
       ],
       "verification": "T0 + T2 + T3",
       "origin": "V2"
@@ -2310,7 +2336,8 @@
       "status": "planned",
       "order": 90,
       "unlocks": [
-        "HYD-ADT-03"
+        "HYD-ADT-03",
+        "HYD-AC-15"
       ],
       "verification": "T0 + T1 + T2 + T3",
       "origin": "V2.1"
@@ -2336,7 +2363,8 @@
       "status": "planned",
       "order": 91,
       "unlocks": [
-        "HYD-ADT-04"
+        "HYD-ADT-04",
+        "HYD-AC-13"
       ],
       "verification": "T0 + T1 + T2 + T3",
       "origin": "V2.1"
@@ -2365,7 +2393,8 @@
       "order": 92,
       "unlocks": [
         "HYD-ADT-07",
-        "HYD-ADT-05"
+        "HYD-ADT-05",
+        "HYD-AC-16"
       ],
       "verification": "T0 + T1 + T2 + T3",
       "origin": "V2.1"
@@ -2420,7 +2449,8 @@
       "status": "planned",
       "order": 94,
       "unlocks": [
-        "HYD-F08-03"
+        "HYD-F08-03",
+        "HYD-AC-19"
       ],
       "verification": "T0 + T1 + T4",
       "origin": "F01–F15"
@@ -2672,7 +2702,8 @@
       "status": "planned",
       "order": 104,
       "unlocks": [
-        "HYD-F10-04"
+        "HYD-F10-04",
+        "HYD-AC-19"
       ],
       "verification": "T0 + T1 + T4",
       "origin": "F01–F15"
@@ -3127,7 +3158,8 @@
       "unlocks": [
         "HYD-A14",
         "HYD-F15-01",
-        "HYD-ADT-08"
+        "HYD-ADT-08",
+        "HYD-AC-19"
       ],
       "verification": "T0 + T1 + T2 + T3 + T4",
       "origin": "V2.1"
@@ -3178,7 +3210,8 @@
       "order": 124,
       "unlocks": [
         "HYD-A02",
-        "HYD-ADT-05"
+        "HYD-ADT-05",
+        "HYD-AC-17"
       ],
       "verification": "T0 + T1 + T4",
       "origin": "F01–F15"
@@ -3234,7 +3267,8 @@
       "order": 126,
       "unlocks": [
         "HYD-A06",
-        "HYD-ADT-05"
+        "HYD-ADT-05",
+        "HYD-AC-11"
       ],
       "verification": "T0 + T1 + T4",
       "origin": "F01–F15"
@@ -3646,7 +3680,8 @@
       "unlocks": [
         "HYD-A14",
         "HYD-F15-01",
-        "HYD-ADT-08"
+        "HYD-ADT-08",
+        "HYD-AC-16"
       ],
       "verification": "T0 + T1 + T2 + T3 + T4",
       "origin": "V2.1"
@@ -3900,7 +3935,8 @@
       "status": "planned",
       "order": 152,
       "unlocks": [
-        "HYD-F14-02"
+        "HYD-F14-02",
+        "HYD-AC-07"
       ],
       "verification": "T0 + T1 + T4",
       "origin": "F01–F15"
@@ -3925,7 +3961,8 @@
       "status": "planned",
       "order": 153,
       "unlocks": [
-        "HYD-F14-03"
+        "HYD-F14-03",
+        "HYD-AC-19"
       ],
       "verification": "T0 + T1 + T4",
       "origin": "F01–F15"
@@ -4160,7 +4197,8 @@
       "order": 162,
       "unlocks": [
         "HYD-F15-03",
-        "HYD-X04"
+        "HYD-X04",
+        "HYD-AC-18"
       ],
       "verification": "T0 + T1 + T2 + T3 + T4 + T5",
       "origin": "V2.1"
@@ -4211,7 +4249,8 @@
       "status": "external_pending",
       "order": 164,
       "unlocks": [
-        "HYD-X02"
+        "HYD-X02",
+        "HYD-AC-21"
       ],
       "verification": "TX",
       "origin": "V2"
@@ -4234,7 +4273,8 @@
       "status": "external_pending",
       "order": 165,
       "unlocks": [
-        "HYD-X03"
+        "HYD-X03",
+        "HYD-AC-22"
       ],
       "verification": "TX",
       "origin": "V2"
@@ -4258,7 +4298,8 @@
       "status": "external_pending",
       "order": 166,
       "unlocks": [
-        "HYD-X04"
+        "HYD-X04",
+        "HYD-AC-23"
       ],
       "verification": "TX",
       "origin": "V2"
@@ -4282,7 +4323,8 @@
       "status": "external_pending",
       "order": 167,
       "unlocks": [
-        "HYD-X05"
+        "HYD-X05",
+        "HYD-AC-23"
       ],
       "verification": "TX",
       "origin": "V2"
@@ -4305,9 +4347,625 @@
       "evidence": "Araç başına izin ve kısıt dosyası",
       "status": "external_pending",
       "order": 168,
-      "unlocks": [],
+      "unlocks": [
+        "HYD-AC-24"
+      ],
       "verification": "TX",
       "origin": "V2"
+    },
+    {
+      "id": "HYD-AC-01",
+      "release": "AC-SIL",
+      "title": "Kurulum oturumu ve kanıt modeli",
+      "owner": "Runtime / Data",
+      "modules": "Runtime / Data",
+      "priority": "P0",
+      "requires": [
+        "HYD-F03-04",
+        "HYD-F13-01"
+      ],
+      "purpose": "Aynı araca yeniden bağlandığında yarım kalan işi tanı.",
+      "implementation": "Araç, kart, profil, yazılım özeti ve oturum kimliğini bağla. Her geçişi önceki durum, neden, zaman alanı ve isteğiyle kaydet.",
+      "acceptance": "Yeniden başlatma çift işlem üretmez. Kimlik değişince eski yetki taşınmaz.",
+      "tests": "Her geçişte süreci kes, ikinci araçla devamı dene.",
+      "evidence": "Oturum günlüğü ve geçiş tablosu",
+      "status": "planned",
+      "order": 169,
+      "unlocks": [
+        "HYD-AC-02",
+        "HYD-AC-05"
+      ],
+      "verification": "AC-SIL",
+      "origin": "V2.2"
+    },
+    {
+      "id": "HYD-AC-02",
+      "release": "AC-SIL",
+      "title": "Hedef ve donanım kataloğu",
+      "owner": "HydRust / SDK",
+      "modules": "HydRust / SDK",
+      "priority": "P0",
+      "requires": [
+        "HYD-AC-01",
+        "HYD-H09"
+      ],
+      "purpose": "Uyumlu hedefi tekrarlanabilir biçimde seç.",
+      "implementation": "Kart revizyonu, MCU, bellek haritası, yükleyici, pin işlevleri, saat, sürücü, kaynak bütçesi ve destek seviyesini sürümlü manifestte tanımla.",
+      "acceptance": "Aynı MCU kullanan farklı kartlar ayrı çözülür. Belirsiz hedefe yazma planı çıkmaz.",
+      "tests": "İki benzer revizyon, eksik bellek ve çakışan pin örnekleri.",
+      "evidence": "Uyumluluk matrisi ve şema",
+      "status": "planned",
+      "order": 170,
+      "unlocks": [
+        "HYD-AC-03",
+        "HYD-AC-06"
+      ],
+      "verification": "AC-SIL",
+      "origin": "V2.2"
+    },
+    {
+      "id": "HYD-AC-03",
+      "release": "AC-SIL",
+      "title": "Pasif keşif ve kimlik eşleme",
+      "owner": "Provisioning / CLI",
+      "modules": "Provisioning / CLI",
+      "priority": "P0",
+      "requires": [
+        "HYD-AC-02",
+        "HYD-L02"
+      ],
+      "purpose": "Bağlı kartları kullanıcıya listele.",
+      "implementation": "Ana bilgisayarda izin verilen USB, seri ve ağ uçlarını listele. Yükleyici ile çalışan HydRust kimliklerini ayır. Port adını kalıcı anahtar yapma.",
+      "acceptance": "Bilinmeyen uçta otomatik yazma yok. Aynı kart iki yoldan görünürse tek kayıt veya açık çakışma üret.",
+      "tests": "Port değişimi, izin reddi, çift bağlantı ve seri numarasız ikiz kart.",
+      "evidence": "Envanter JSON ve taşıma izi",
+      "status": "planned",
+      "order": 171,
+      "unlocks": [
+        "HYD-AC-04"
+      ],
+      "verification": "AC-SIL",
+      "origin": "V2.2"
+    },
+    {
+      "id": "HYD-AC-04",
+      "release": "AC-SIL",
+      "title": "Firmware seçim ve kurtarma planı",
+      "owner": "Provisioning / HydRust",
+      "modules": "Provisioning / HydRust",
+      "priority": "P0",
+      "requires": [
+        "HYD-AC-03",
+        "HYD-L07",
+        "HYD-F07-01"
+      ],
+      "purpose": "Desteklenen karta doğru HydRust sürümünü hazırla.",
+      "implementation": "Güvenilen paket imzası, kart revizyonu, sürüm, HydroLink uyumu, yapılandırma yedeği ve kurtarma yeteneğini karşılaştır. Yazma planı ile yürütmeyi ayır.",
+      "acceptance": "Aynı sürümde işlem yok. Yetkisiz sürüm düşürme, uyumsuz imaj ve kurtarma yolu olmayan gözetimsiz işlem reddedilir.",
+      "tests": "Sanal yükleyicide bozuk paket, kesinti, geri dönüş ve yeniden bağlanma.",
+      "evidence": "Paket özeti, karar raporu ve kurtarma izi",
+      "status": "planned",
+      "order": 172,
+      "unlocks": [
+        "HYD-AC-19",
+        "HYD-AC-21"
+      ],
+      "verification": "AC-SIL",
+      "origin": "V2.2"
+    },
+    {
+      "id": "HYD-AC-05",
+      "release": "AC-SIL",
+      "title": "HydroLink yetenek bildirimi",
+      "owner": "HydroLink / Rust ve .NET",
+      "modules": "HydroLink / Rust ve .NET",
+      "priority": "P0",
+      "requires": [
+        "HYD-AC-01",
+        "HYD-L08"
+      ],
+      "purpose": "Kartın desteklediği ve o anda hazır olan işlevleri ayır.",
+      "implementation": "Mevcut HR/2 el sıkışmasını sürümlü uzantıyla kullan. Bileşen kimliği, birim, eksen, ölçüm hızı, sağlık, kaynak ve izinleri sınırlandırılmış sayfalarda taşı.",
+      "acceptance": "İki dil aynı vektörleri çözer. Eski eş bilinmeyen işlevi kullanamaz. Eksik sayfa hazır sayılmaz.",
+      "tests": "Kayıp, tekrar, ters sıra, büyük yük ve eski eş.",
+      "evidence": "Çift yönlü altın vektörler",
+      "status": "planned",
+      "order": 173,
+      "unlocks": [
+        "HYD-AC-06",
+        "HYD-AC-09"
+      ],
+      "verification": "AC-SIL",
+      "origin": "V2.2"
+    },
+    {
+      "id": "HYD-AC-06",
+      "release": "AC-SIL",
+      "title": "Sensör ve aktüatör envanteri",
+      "owner": "HydRust / cihaz adaptörleri",
+      "modules": "HydRust / cihaz adaptörleri",
+      "priority": "P0",
+      "requires": [
+        "HYD-AC-02",
+        "HYD-AC-05",
+        "HYD-H04"
+      ],
+      "purpose": "Fiziksel bağlantı ile bildirilen kabiliyeti ayır.",
+      "implementation": "HydRust kart manifestinin izin verdiği tanılama işlemlerini uygular. Kimlikli cihaz, beyan edilen kanal, gözlenen etki ve bilinmeyen durumlarını ayrı tutar.",
+      "acceptance": "PWM kanalı motor varlığına kanıt sayılmaz. Veri yokluğu cihaz yokluğu olarak yazılmaz.",
+      "tests": "Aynı adres, eksik yanıt, cihaz değişimi ve sessiz çıkış.",
+      "evidence": "Kaynak ve güven bilgili bileşen listesi",
+      "status": "planned",
+      "order": 174,
+      "unlocks": [
+        "HYD-AC-07",
+        "HYD-AC-21"
+      ],
+      "verification": "AC-SIL",
+      "origin": "V2.2"
+    },
+    {
+      "id": "HYD-AC-07",
+      "release": "AC-SIL",
+      "title": "Profil taslağı ve görev uygunluğu",
+      "owner": "Core / VehicleProfile",
+      "modules": "Core / VehicleProfile",
+      "priority": "P0",
+      "requires": [
+        "HYD-AC-06",
+        "HYD-P08",
+        "HYD-F14-01"
+      ],
+      "purpose": "Envanterden incelemeye açık araç taslağı çıkar.",
+      "implementation": "Bileşenleri koordinat ağacı ve görev ihtiyaçlarıyla eşleştir. Bildirilen montajı, ölçülmüş dönüşümü ve tahmini ayrı kaydet. Eksik bilgi için en küçük kullanıcı sorusunu üret.",
+      "acceptance": "Bilinmeyen yön veya kol uzunluğuna sıfır atanmaz. Eksik yetenek yalnız ilgili işlevi engeller.",
+      "tests": "Ters eksen, iki IMU, desteklenmeyen hedef ve profil dönüş testi.",
+      "evidence": "Profil farkı ve görev uygunluk raporu",
+      "status": "planned",
+      "order": 175,
+      "unlocks": [
+        "HYD-AC-08",
+        "HYD-AC-12"
+      ],
+      "verification": "AC-SIL",
+      "origin": "V2.2"
+    },
+    {
+      "id": "HYD-AC-08",
+      "release": "AC-SIL",
+      "title": "Pasif kalibrasyon",
+      "owner": "Füzyon / Data",
+      "modules": "Füzyon / Data",
+      "priority": "P0",
+      "requires": [
+        "HYD-AC-07",
+        "HYD-P01",
+        "HYD-P02",
+        "HYD-L05"
+      ],
+      "purpose": "Hareket istemeden ölçüm kalitesini belirle.",
+      "implementation": "Saat kayması, örnek aralığı, veri kaybı, hareketsiz pencere, ofset ve gürültü ölç. Gözlenemeyen yön veya ölçek için referans iste.",
+      "acceptance": "Kalibrasyon cihaz kimliği ve geçerlilik koşuluyla saklanır. Hareketli pencere statik sayılmaz.",
+      "tests": "Bilinen sapma, titreşim, saat sıçraması ve referanssız yönelim.",
+      "evidence": "Ham kayıt ve kalibrasyon belirsizliği",
+      "status": "planned",
+      "order": 176,
+      "unlocks": [
+        "HYD-AC-10",
+        "HYD-AC-11",
+        "HYD-AC-22"
+      ],
+      "verification": "AC-SIL",
+      "origin": "V2.2"
+    },
+    {
+      "id": "HYD-AC-09",
+      "release": "AC-SIL",
+      "title": "Deney yetkisi ve iptal",
+      "owner": "Runtime / HydRust",
+      "modules": "Runtime / HydRust",
+      "priority": "P0",
+      "requires": [
+        "HYD-AC-05",
+        "HYD-H03",
+        "HYD-H07",
+        "HYD-F07-03"
+      ],
+      "purpose": "Deneyi görev yürütmesinden ayır.",
+      "implementation": "Tek araç ve süreye bağlı deney izni, geçerli ölçüm koşulları, kaynak bütçesi, operatör iptali ve bağımsız HydRust vetosunu uygula. Yeniden bağlantıda otomatik hareketi kapat.",
+      "acceptance": "İzin dışı tüm hedefler reddedilir. İptalden sonra aynı oturum çıkış üretemez.",
+      "tests": "Kopma, yeniden başlama, bayat hedef, operatör devralma ve eşzamanlı görev.",
+      "evidence": "Zaman sıralı ret ve iptal kayıtları",
+      "status": "planned",
+      "order": 177,
+      "unlocks": [
+        "HYD-AC-10",
+        "HYD-AC-12"
+      ],
+      "verification": "AC-SIL",
+      "origin": "V2.2"
+    },
+    {
+      "id": "HYD-AC-10",
+      "release": "AC-SIL",
+      "title": "Kanal etkisi ve gecikme",
+      "owner": "HydRust / Simulation",
+      "modules": "HydRust / Simulation",
+      "priority": "P0",
+      "requires": [
+        "HYD-AC-08",
+        "HYD-AC-09",
+        "HYD-F06-04"
+      ],
+      "purpose": "Hangi kanalın hangi hareketi etkilediğini ölç.",
+      "implementation": "Sanal cihazda HydRust yerel tanılama oturumuyla uygulanan etkileri, ölçülen ivme ve dönüşle eşleştir. Hydronom'a yalnız deney niyeti ve sonuç sözleşmesi aç.",
+      "acceptance": "Yön, gecikme ve etkinlik güven aralığıyla döner. Ayırt edilemeyen kanallar eşdeğer grup kalır.",
+      "tests": "Ters bağlantı, zayıf yanıt, ölü bölge, ortak etki ve dış bozucu.",
+      "evidence": "Etki matrisi ve açıklanamayan bileşenler",
+      "status": "planned",
+      "order": 178,
+      "unlocks": [
+        "HYD-AC-14"
+      ],
+      "verification": "AC-SIL",
+      "origin": "V2.2"
+    },
+    {
+      "id": "HYD-AC-11",
+      "release": "AC-SIL",
+      "title": "Tanımlanabilirlik analizi",
+      "owner": "AI / System identification",
+      "modules": "AI / System identification",
+      "priority": "P0",
+      "requires": [
+        "HYD-AC-08",
+        "HYD-P07",
+        "HYD-F11-03"
+      ],
+      "purpose": "Deneyden hangi bilgilerin çıkarılabildiğini belirle.",
+      "implementation": "Parametre duyarlılıklarını, ölçeklenmiş matrisin rankını ve koşulunu değerlendir. Kütle ve itki gibi eş ölçekli belirsizliklerde oran veya bağımsız ölçüm iste.",
+      "acceptance": "Tekil problemde benzersiz tahmin yayınlanmaz. Sonuç veri aralığıyla sınırlıdır.",
+      "tests": "Aynı hareketi veren iki parametre seti ve bağımsız referanslı karşı deney.",
+      "evidence": "Parametre bazlı öğrenilebilirlik tablosu",
+      "status": "planned",
+      "order": 179,
+      "unlocks": [
+        "HYD-AC-13"
+      ],
+      "verification": "AC-SIL",
+      "origin": "V2.2"
+    },
+    {
+      "id": "HYD-AC-12",
+      "release": "AC-SIL",
+      "title": "Aday deney kütüphanesi",
+      "owner": "Simulation / aile adaptörleri",
+      "modules": "Simulation / aile adaptörleri",
+      "priority": "P0",
+      "requires": [
+        "HYD-AC-07",
+        "HYD-AC-09",
+        "HYD-F06-03",
+        "HYD-F06-02"
+      ],
+      "purpose": "Araç ailesinin yapabileceği deneyleri seç.",
+      "implementation": "Her deney için amaç, gereken kabiliyet, beklenen gözlem, geçerli ortam, bitiş ve iptal koşullarını tanımla. Önce kayıtlı veriyi kullan.",
+      "acceptance": "Beş ailede en az bir geçerli ve bir uygunsuz deney ayrılır. Desteklenmeyen model açıkça işaretlenir.",
+      "tests": "Yelkensiz profil, konumsuz UUV, uçuş rejimi dışı VTOL.",
+      "evidence": "Aile ve deney matrisi",
+      "status": "planned",
+      "order": 180,
+      "unlocks": [
+        "HYD-AC-13"
+      ],
+      "verification": "AC-SIL",
+      "origin": "V2.2"
+    },
+    {
+      "id": "HYD-AC-13",
+      "release": "AC-SIL",
+      "title": "Bilgi kazancına göre deney seçimi",
+      "owner": "AI / Active Digital Twin",
+      "modules": "AI / Active Digital Twin",
+      "priority": "P0",
+      "requires": [
+        "HYD-AC-11",
+        "HYD-AC-12",
+        "HYD-ADT-03"
+      ],
+      "purpose": "En faydalı sonraki gözlemi seç.",
+      "implementation": "Adayları ikizde belirsizlik örnekleriyle çalıştır. Beklenen bilgi artışını süre, enerji ve belirsizlik maliyetiyle karşılaştır. Eşit puanı kararlı kimlikle çöz.",
+      "acceptance": "Geçerli aday yoksa durur. Bilgi kazanımı doyunca veya bütçe tükenince yeni deney istemez.",
+      "tests": "Sabit sıralı plan ile eş bütçeli karşılaştırma ve sıfır bilgi örneği.",
+      "evidence": "Aday sıralaması, eleme gerekçesi ve durma sebebi",
+      "status": "planned",
+      "order": 181,
+      "unlocks": [
+        "HYD-AC-14"
+      ],
+      "verification": "AC-SIL",
+      "origin": "V2.2"
+    },
+    {
+      "id": "HYD-AC-14",
+      "release": "AC-SIL",
+      "title": "Üretim Runtime deney döngüsü",
+      "owner": "Runtime / HydroLink",
+      "modules": "Runtime / HydroLink",
+      "priority": "P0",
+      "requires": [
+        "HYD-AC-10",
+        "HYD-AC-13",
+        "HYD-H08",
+        "HYD-S03"
+      ],
+      "purpose": "SIL içinde gözle, seç, uygula, yeniden öğren döngüsünü tamamla.",
+      "implementation": "Üretim Runtime ile ayrı HydRust host sürecini bağla. Seçilen deney, hedef, kabul, uygulama ve ölçümü aynı korelasyonla arşivle. Simülasyon gerçeğini değerlendiricide tut.",
+      "acceptance": "Ölçüm değiştiğinde sonraki deney değişir. Yalnız ACK alınması hareket kanıtı sayılmaz.",
+      "tests": "Gerçekte uygulanmamış kabul, kayıp ölçüm, sabit tohumla tekrar ve gizli gerçeklik testi.",
+      "evidence": "İki süreç izi ve yeniden hesaplanabilir deney arşivi",
+      "status": "planned",
+      "order": 182,
+      "unlocks": [
+        "HYD-AC-15"
+      ],
+      "verification": "AC-SIL",
+      "origin": "V2.2"
+    },
+    {
+      "id": "HYD-AC-15",
+      "release": "AC-SIL",
+      "title": "Model kestirimi ve bağımsız doğrulama",
+      "owner": "AI / Data",
+      "modules": "AI / Data",
+      "priority": "P0",
+      "requires": [
+        "HYD-AC-14",
+        "HYD-ADT-02",
+        "HYD-F13-02"
+      ],
+      "purpose": "Öğrenilen fizik modelini yeni koşullarda sınayabil.",
+      "implementation": "Koşu bazında eğitim ve saklı doğrulama ayır. Fiziksel sınırları uygula. Başlangıç, pasif ve aktif modeli aynı saklı koşulda karşılaştır.",
+      "acceptance": "Önceden belirlenmiş hata ve belirsizlik ölçütlerini geçmeyen aday yayımlanmaz.",
+      "tests": "Görülmemiş yük, akıntı, gürültü ve veri sızıntısı kontrolleri.",
+      "evidence": "Model kartı ve karşılaştırma tablosu",
+      "status": "planned",
+      "order": 183,
+      "unlocks": [
+        "HYD-AC-16"
+      ],
+      "verification": "AC-SIL",
+      "origin": "V2.2"
+    },
+    {
+      "id": "HYD-AC-16",
+      "release": "AC-SIL",
+      "title": "İkiz terfisi ve geri alma",
+      "owner": "Active Digital Twin / Runtime",
+      "modules": "Active Digital Twin / Runtime",
+      "priority": "P0",
+      "requires": [
+        "HYD-AC-15",
+        "HYD-ADT-04",
+        "HYD-ADT-06",
+        "HYD-F13-03"
+      ],
+      "purpose": "Öğrenilen modeli izlenebilir sürüme dönüştür.",
+      "implementation": "Adayı gölgede çalıştır. Profil farkını oluştur. Yetkili onayla atomik sürüm geçişi yap. Önceki modele dönüldüğünde durumu yeniden eşle.",
+      "acceptance": "Shadow komut izi değişmez. Uyumsuz araç veya eski profil için geçiş engellenir.",
+      "tests": "Kesinti, reddedilen aday ve geri dönüşten sonraki ilk ölçüm.",
+      "evidence": "Önceki ve yeni model özetleri, geri alma izi",
+      "status": "planned",
+      "order": 184,
+      "unlocks": [
+        "HYD-AC-17",
+        "HYD-AC-18",
+        "HYD-AC-19"
+      ],
+      "verification": "AC-SIL",
+      "origin": "V2.2"
+    },
+    {
+      "id": "HYD-AC-17",
+      "release": "AC-SIL",
+      "title": "Ömür boyu değişim takibi",
+      "owner": "Diagnostics / AI",
+      "modules": "Diagnostics / AI",
+      "priority": "P1",
+      "requires": [
+        "HYD-AC-16",
+        "HYD-F11-02"
+      ],
+      "purpose": "Yük, aşınma, arıza ve ortam değişimlerini ayır.",
+      "implementation": "Kalıntıları koşula göre izle. Kalıcı değişimde etkilenen model bölümünü işaretle ve yeniden ölçüm öner. Arızayı normal dinamik olarak öğrenmeyi engelle.",
+      "acceptance": "Geçici bozucu profil sürümünü değiştirmez. Nedeni belirsiz sapma belirsiz kalır.",
+      "tests": "Geçici akıntı, sensör kayması, yük değişimi ve itki kaybı.",
+      "evidence": "Yanlış alarm, tespit süresi ve yeniden kalibrasyon kaydı",
+      "status": "planned",
+      "order": 185,
+      "unlocks": [
+        "HYD-AC-20"
+      ],
+      "verification": "AC-SIL",
+      "origin": "V2.2"
+    },
+    {
+      "id": "HYD-AC-18",
+      "release": "AC-SIL",
+      "title": "Kontrol ayarı adayları",
+      "owner": "HydRust / AI / SIL",
+      "modules": "HydRust / AI / SIL",
+      "priority": "P1",
+      "requires": [
+        "HYD-AC-16",
+        "HYD-H05",
+        "HYD-H06",
+        "HYD-ADT-08"
+      ],
+      "purpose": "Öğrenilen tepkinin kontrol kalitesine katkısını ölç.",
+      "implementation": "HydRust desteklediği ayar şemasını bildirir. Adayları SIL ortamında aynı görev, yük ve bozucularla karşılaştır. Yerel sınırları ve fiziksel uygulama iznini ayrı tut.",
+      "acceptance": "Aday yalnız izinli aralıkta ve profil ölçütlerini geçtiğinde önerilir. Fiziksel otomatik yazma yok.",
+      "tests": "Aşım, yerleşme süresi, takip hatası, enerji ve doygunluk karşılaştırması.",
+      "evidence": "Ayar farkı ve reddedilen adaylar",
+      "status": "planned",
+      "order": 186,
+      "unlocks": [
+        "HYD-AC-20"
+      ],
+      "verification": "AC-SIL",
+      "origin": "V2.2"
+    },
+    {
+      "id": "HYD-AC-19",
+      "release": "AC-SIL",
+      "title": "Studio, Web Ops ve CLI",
+      "owner": "Studio / Ops / SDK",
+      "modules": "Studio / Ops / SDK",
+      "priority": "P0",
+      "requires": [
+        "HYD-AC-04",
+        "HYD-AC-16",
+        "HYD-F08-02",
+        "HYD-F10-03",
+        "HYD-F14-02",
+        "HYD-ADT-07"
+      ],
+      "purpose": "Tek iş akışını üç istemciden izle.",
+      "implementation": "Studio'da keşif, profil farkı, deney zaman çizgisi, belirsizlik ve geri alma ekranlarını bağla. Web Ops yetkili izleme ve iptal sunar. CLI aynı servis üzerinden JSON üretir.",
+      "acceptance": "Aynı oturumda sonuçlar eşleşir. Salt okunur rol değişiklik yapamaz. Bağlantı kaybı görünür.",
+      "tests": "İki istemci yarışı, iptal, rol reddi ve arşivden yeniden açma.",
+      "evidence": "Çalışan ekran kaydı ve CLI çıktısı",
+      "status": "planned",
+      "order": 187,
+      "unlocks": [
+        "HYD-AC-20"
+      ],
+      "verification": "AC-SIL",
+      "origin": "V2.2"
+    },
+    {
+      "id": "HYD-AC-20",
+      "release": "AC-SIL",
+      "title": "Beş aile yazılım kabulü",
+      "owner": "Acceptance / CI",
+      "modules": "Acceptance / CI",
+      "priority": "P0",
+      "requires": [
+        "HYD-AC-17",
+        "HYD-AC-18",
+        "HYD-AC-19",
+        "HYD-F06-05"
+      ],
+      "purpose": "Yeni sürümün kapsamını tekrarlanabilir deneylerle kanıtla.",
+      "implementation": "Beş profilde sabit, pasif ve aktif kolları gerçek süreçlerle çalıştır. OFF, Shadow ve Predictive etkisini ayrı eksen olarak raporla.",
+      "acceptance": "Her aile ayrı karara sahip. Başarısız, atlanan veya geçersiz koşu toplamdan silinmez. Fiziksel kabul üretilmez.",
+      "tests": "Aşağıdaki deney matrisi, bağımsız tekrar ve uzun süreli koşu.",
+      "evidence": "CI indeks dosyası, ham arşivler ve aile kararları",
+      "status": "planned",
+      "order": 188,
+      "unlocks": [
+        "HYD-AC-23"
+      ],
+      "verification": "AC-SIL",
+      "origin": "V2.2"
+    },
+    {
+      "id": "HYD-AC-21",
+      "release": "HIL",
+      "title": "Gerçek kart kurulumu",
+      "owner": "HydRust hedef ekibi",
+      "modules": "HydRust hedef ekibi",
+      "priority": "P0",
+      "requires": [
+        "HYD-AC-04",
+        "HYD-AC-06",
+        "HYD-X01"
+      ],
+      "purpose": "İlk desteklenen kartta kurulum yolunu doğrula.",
+      "implementation": "Karta özel yükleyici ve firmware adaptörünü izinli laboratuvar hedefinde doğrula. Yükleme sonrası kimlik, sürüm ve çıkışsız başlangıcı oku.",
+      "acceptance": "Yanlış hedefte yazma yapılmaz. Kurtarma ve yeniden bağlanma kanıtlanır.",
+      "tests": "Gerçek kart kimliği ve kontrollü kurtarma senaryosu.",
+      "evidence": "Kart revizyonuna bağlı yükleme raporu",
+      "status": "external_pending",
+      "order": 189,
+      "unlocks": [
+        "HYD-AC-22"
+      ],
+      "verification": "TX",
+      "origin": "V2.2"
+    },
+    {
+      "id": "HYD-AC-22",
+      "release": "HIL",
+      "title": "Gerçek sensör kabulü",
+      "owner": "HydRust / Ölçüm",
+      "modules": "HydRust / Ölçüm",
+      "priority": "P0",
+      "requires": [
+        "HYD-AC-21",
+        "HYD-AC-08",
+        "HYD-X02"
+      ],
+      "purpose": "Sahadaki ölçümü envanterle eşleştir.",
+      "implementation": "Bağımsız referans ile pasif ölçüm, zaman ve eksenleri karşılaştır. Profil farklarını incele.",
+      "acceptance": "Çıkışsız oturumda gerçek cihaz kimliği ve ölçüm belirsizliği doğrulanır.",
+      "tests": "Bağlantı kaybı, değiştirilen sensör, referans ölçümü.",
+      "evidence": "Kart ve sensör bazlı kalibrasyon dosyası",
+      "status": "external_pending",
+      "order": 190,
+      "unlocks": [
+        "HYD-AC-23"
+      ],
+      "verification": "TX",
+      "origin": "V2.2"
+    },
+    {
+      "id": "HYD-AC-23",
+      "release": "HIL",
+      "title": "Kontrollü donanım deneyi",
+      "owner": "HIL ekibi",
+      "modules": "HIL ekibi",
+      "priority": "P0",
+      "requires": [
+        "HYD-AC-22",
+        "HYD-AC-20",
+        "HYD-X03",
+        "HYD-X04"
+      ],
+      "purpose": "Deney döngüsünü gerçek hedef ve kontrollü test düzeneğiyle doğrula.",
+      "implementation": "Önce temsilî yükte oturum, veto, iptal ve tepkiyi kaydet. Düzeneğin temsil etmediği fizik için sonuç çıkarma.",
+      "acceptance": "Bağımsız ölçümle yerel davranış ve gecikme bütçesi doğrulanır.",
+      "tests": "Bağlantı kesintisi, çelişkili ölçüm ve operatör müdahalesi.",
+      "evidence": "HIL zaman izi ve sınır raporu",
+      "status": "external_pending",
+      "order": 191,
+      "unlocks": [
+        "HYD-AC-24"
+      ],
+      "verification": "TX",
+      "origin": "V2.2"
+    },
+    {
+      "id": "HYD-AC-24",
+      "release": "HIL",
+      "title": "Araç bazında devreye alma",
+      "owner": "Saha ekibi / araç sahibi",
+      "modules": "Saha ekibi / araç sahibi",
+      "priority": "P0",
+      "requires": [
+        "HYD-AC-23",
+        "HYD-X05"
+      ],
+      "purpose": "Öğrenilmiş modelin gerçek araçta geçerli olduğu aralığı belirle.",
+      "implementation": "Onaylı araç ve koşullarda önce gölge tahmini kaydet. Ayrı izinli deneyleri saklı saha verisiyle karşılaştır. Geçerlilik süresi ve yeniden test tetiklerini yaz.",
+      "acceptance": "Kabul yalnız kayıtlı araç, sürüm, ortam ve çalışma aralığına bağlıdır. Yeni araç kendi kanıtını gerektirir.",
+      "tests": "Bağımsız tekrar, profil geri alma ve destek dışı koşul.",
+      "evidence": "İmzalı araç dosyası ve geçerlilik sınırları",
+      "status": "external_pending",
+      "order": 192,
+      "unlocks": [],
+      "verification": "TX",
+      "origin": "V2.2"
     }
   ],
   "checkpoint": {
@@ -4327,5 +4985,15 @@
       "rust": 34,
       "smoke": 32
     }
+  },
+  "commissioning": {
+    "guide": "AUTONOMOUS_COMMISSIONING.md",
+    "first": "HYD-AC-01",
+    "softwareGate": "HYD-AC-20",
+    "externalGate": "HYD-AC-24",
+    "taskCount": 24,
+    "totalTasks": 192,
+    "totalDependencies": 461,
+    "baseline": "f3456c9b4e41c1a6c283bb87c0f97e6a72518482"
   }
 }

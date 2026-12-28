@@ -177,6 +177,7 @@ CI, Windows ve Ubuntu .NET, Web derleme, HydRust sözleşmeleri ve Linux SIL ren
 | Ayrı fiziksel kabul kartları X01–X05 | 5 |
 | **Toplam** | **168** |
 
+- [V2.2 · Otonom devreye alma ve model öğrenme](docs/architecture/roadmap-v2/AUTONOMOUS_COMMISSIONING.md) · 192 görev içinde 24 yeni plan kartı
 - [Ana yol haritası ve geliştirme talimatları](docs/architecture/roadmap-v2/HYDRONOM_MASTER_V2.md)
 - [Makine tarafından okunabilir görevler](docs/architecture/roadmap-v2/HYDRONOM_TASKS_V2.json) · [HTML rehberi](docs/architecture/roadmap-v2/HYDRONOM_MASTER_V2.html)
 - [R3–R7 görev bazında açık kanıtlar](docs/architecture/roadmap-v2/R3_R7_AUDIT.md) · [Sürüm kabul kararı](docs/architecture/roadmap-v2/HYDRONOM_SOFTWARE_RELEASE_ACCEPTANCE_V2_1.md)
@@ -198,4 +199,4 @@ Hydronom is an independent, platform-neutral civilian autonomy ecosystem. .NET o
 
 The five reference vehicle families are USV, UUV, UGV, VTOL and sailboat. Local tests demonstrate selected simulation, predictive decision and rendering paths. V2.1 software release acceptance remains open, and hardware/HIL/field readiness is assessed separately.
 
-[Architecture](ARCHITECTURE.md) · [V2.1 roadmap](docs/architecture/roadmap-v2/README.md) · [Evidence and limitations](docs/architecture/roadmap-v2/R3_R7_AUDIT.md) · [Security](SECURITY.md)
+[Architecture](ARCHITECTURE.md) · [V2.2 roadmap](docs/architecture/roadmap-v2/README.md) · [Evidence and limitations](docs/architecture/roadmap-v2/R3_R7_AUDIT.md) · [Security](SECURITY.md)
