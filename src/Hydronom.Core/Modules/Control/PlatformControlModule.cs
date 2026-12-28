@@ -142,19 +142,22 @@ namespace Hydronom.Core.Modules.Control
             return deg;
         }
 
-        private static DecisionCommand ClampCommand(DecisionCommand command)
+        private DecisionCommand ClampCommand(DecisionCommand command)
         {
+            double maxPosFz = DynamicsModel.Enabled && DynamicsModel.HoverGravityTrimN > 0.0
+                ? Math.Min(400.0, DynamicsModel.HoverGravityTrimN + MaxFzN)
+                : MaxFzN;
             return new DecisionCommand(
                 fx: Math.Clamp(Safe(command.Fx), -MaxFxN, MaxFxN),
                 fy: Math.Clamp(Safe(command.Fy), -MaxFyN, MaxFyN),
-                fz: Math.Clamp(Safe(command.Fz), -MaxFzN, MaxFzN),
+                fz: Math.Clamp(Safe(command.Fz), -MaxFzN, maxPosFz),
                 tx: Math.Clamp(Safe(command.Tx), -MaxTxNm, MaxTxNm),
                 ty: Math.Clamp(Safe(command.Ty), -MaxTyNm, MaxTyNm),
                 tz: Math.Clamp(Safe(command.Tz), -MaxTzNm, MaxTzNm)
             );
         }
 
-        private static DecisionCommand ApplyCapabilityLimits(
+        private DecisionCommand ApplyCapabilityLimits(
             DecisionCommand command,
             VehicleCapabilityProfile capability,
             bool avoidanceMode,

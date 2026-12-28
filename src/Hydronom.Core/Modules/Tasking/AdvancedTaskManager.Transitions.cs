@@ -145,7 +145,15 @@ namespace Hydronom.Core.Modules
             {
                 _waypointArriveTicks = nowTicks;
                 Phase = TaskPhase.Arrived;
-                LastStatusReason = $"Arrived at waypoint {_currentIndex + 1}/{_routePoints.Count}";
+                if (isLastPoint && ShouldHoldIndefinitelyOnFinal(task))
+                {
+                    _completedWaypointCount = _routePoints.Count;
+                    LastStatusReason = "Holding on final waypoint";
+                }
+                else
+                {
+                    LastStatusReason = $"Arrived at waypoint {_currentIndex + 1}/{_routePoints.Count}";
+                }
 
                 RefreshReport(
                     reason: LastStatusReason,
@@ -154,7 +162,8 @@ namespace Hydronom.Core.Modules
                     distanceToWaypoint: distToWaypoint,
                     distanceToFinal: distToFinal,
                     speedMps: speedMps,
-                    effectiveArrivalThresholdM: effectiveArrivalThresholdM
+                    effectiveArrivalThresholdM: effectiveArrivalThresholdM,
+                    progressPercentOverride: isLastPoint && ShouldHoldIndefinitelyOnFinal(task) ? 100.0 : null
                 );
 
                 return;

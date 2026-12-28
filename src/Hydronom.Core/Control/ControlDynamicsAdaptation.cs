@@ -20,7 +20,8 @@ public sealed record ControlDynamicsAdaptation(
     double QuadraticDragZ,
     double AngularLinearDragZ,
     double AngularQuadraticDragZ,
-    double RudderYawEffectivenessScale = 1.0)
+    double RudderYawEffectivenessScale = 1.0,
+    double HoverGravityTrimN = 0.0)
 {
     public static ControlDynamicsAdaptation Disabled { get; } = new(
         Enabled: false,
@@ -34,7 +35,8 @@ public sealed record ControlDynamicsAdaptation(
         QuadraticDragZ: 0.0,
         AngularLinearDragZ: 0.0,
         AngularQuadraticDragZ: 0.0,
-        RudderYawEffectivenessScale: 1.0);
+        RudderYawEffectivenessScale: 1.0,
+        HoverGravityTrimN: 0.0);
 
     public ControlDynamicsAdaptation Sanitized()
     {
@@ -56,7 +58,8 @@ public sealed record ControlDynamicsAdaptation(
             QuadraticDragZ: NonNeg(QuadraticDragZ),
             AngularLinearDragZ: NonNeg(AngularLinearDragZ),
             AngularQuadraticDragZ: NonNeg(AngularQuadraticDragZ),
-            RudderYawEffectivenessScale: Math.Clamp(Pos(RudderYawEffectivenessScale, 1.0), 0.25, 3.0));
+            RudderYawEffectivenessScale: Math.Clamp(Pos(RudderYawEffectivenessScale, 1.0), 0.25, 3.0),
+            HoverGravityTrimN: NonNeg(HoverGravityTrimN));
     }
 
     public double MassRatio =>

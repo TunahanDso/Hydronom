@@ -654,7 +654,15 @@ namespace Hydronom.Core.Modules
                 return;
             }
 
-            if (distToWaypoint <= effectiveArrivalThresholdM)
+            bool holdingFinal =
+                Phase == TaskPhase.Arrived &&
+                _currentIndex == _routePoints.Count - 1 &&
+                ShouldHoldIndefinitelyOnFinal(task);
+            double arrivalCheckThresholdM = holdingFinal
+                ? effectiveArrivalThresholdM * 1.5
+                : effectiveArrivalThresholdM;
+
+            if (distToWaypoint <= arrivalCheckThresholdM)
             {
                 HandleWaypointArrival(
                     nowTicks,

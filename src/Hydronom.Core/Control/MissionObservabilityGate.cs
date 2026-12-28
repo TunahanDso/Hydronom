@@ -178,7 +178,13 @@ namespace Hydronom.Core.Control
             }
 
             var capability = VehicleCapabilityProfileFactory.FromVehicleProfile(profile);
-            var hasForwardActuation = capability.PositiveSurgeAuthority > 1e-6;
+            var hasSailWindPropulsion =
+                profile.Actuation.Enabled &&
+                profile.Actuation.HasSailAuthority &&
+                profile.Actuation.HasRudderAuthority;
+            var hasForwardActuation = capability.PositiveSurgeAuthority > 1e-6 || hasSailWindPropulsion;
+            var hasYawActuation = capability.CanGenerateYawMoment ||
+                (profile.Actuation.Enabled && profile.Actuation.HasRudderAuthority);
             var hasVerticalActuation =
                 profile.Actuation.Enabled &&
                 profile.Actuation.ActiveThrusters.Any(t =>
@@ -212,7 +218,7 @@ namespace Hydronom.Core.Control
                 axisName: "Heading",
                 required: requirement.RequiredAxes.HasFlag(RequiredMotionAxes.Heading),
                 profileCapable: profile.Sensors.Enabled && profile.Sensors.HasImu &&
-                                (!requirement.RequireActuationCapability || capability.CanGenerateYawMoment),
+                                (!requirement.RequireActuationCapability || hasYawActuation),
                 component: evidence.Yaw,
                 allowHeld: false,
                 maxAgeMs: requirement.MaxObservationAgeMs,

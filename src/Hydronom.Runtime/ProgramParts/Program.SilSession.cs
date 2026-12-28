@@ -122,7 +122,14 @@ partial class Program
             void AssignTaskForCurrentWaypoint(Vec3 targetPos, string activeTaskName)
             {
                 if (!string.IsNullOrWhiteSpace(activeTaskName))
-                    host.Tasks.SetTask(new TaskDefinition(activeTaskName, targetPos));
+                {
+                    // In LongMission mode, keep HoldOnArrive=true so 3D vehicles (VTOL/UUV) maintain
+                    // active hover/depth control at target.Z if XY reaches stop radius before Z converges!
+                    host.Tasks.SetTask(new TaskDefinition(activeTaskName, targetPos)
+                    {
+                        HoldOnArrive = longMission
+                    });
+                }
             }
 
             var firstWp = waypoints[0];
@@ -169,6 +176,7 @@ partial class Program
             int tackSide = 1;
             double lastTackSwitchSec = 0.0;
             int executedTicks = 0;
+            int consecutiveObsBlockedTicks = 0;
             double lastFinalDistM = 0.0;
             int lastHydRustPid = 0;
             string lastTwinHash = "NONE", lastTwinArm = "Fixed", lastTwinVer = "nominal_v1";
@@ -463,8 +471,18 @@ partial class Program
                     }
                     if (step.ControlMode == "OBSERVABILITY_BLOCKED")
                     {
-                        terminalStatus = "MissionAborted";
-                        break;
+                        consecutiveObsBlockedTicks++;
+                        // Allow brief sensor startup / low-rate GNSS initial acquisition (e.g. 2 Hz sailboat GNSS)
+                        // before declaring sustained observability loss MissionAborted.
+                        if (consecutiveObsBlockedTicks >= 60)
+                        {
+                            terminalStatus = "MissionAborted";
+                            break;
+                        }
+                    }
+                    else
+                    {
+                        consecutiveObsBlockedTicks = 0;
                     }
                     if (initialBatteryWh.HasValue && remainingBatteryWh <= minReserveBatteryWh)
                     {

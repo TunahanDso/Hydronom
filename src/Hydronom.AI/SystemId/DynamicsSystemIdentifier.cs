@@ -591,7 +591,8 @@ public sealed class DynamicsSystemIdentifier
         IReadOnlyList<SystemIdObservationSample> heldOutTrace,
         bool isSurfaceWaterMedium = false,
         bool isWindSailboat = false,
-        bool hasHorizontalPositionObservability = true)
+        bool hasHorizontalPositionObservability = true,
+        bool enableAerialGravity = false)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(heldOutTrace);
@@ -673,6 +674,17 @@ public sealed class DynamicsSystemIdentifier
                     ? new Vec3(0.0, 0.0, obs.AppliedTorqueBodyZ)
                     : new Vec3(obs.AppliedTorqueBodyX, obs.AppliedTorqueBodyY, obs.AppliedTorqueBodyZ);
 
+                var linearDrag = model.LinearDragBody;
+                if (enableAerialGravity)
+                {
+                    var gravBody = simState.Orientation.WorldToBody(new Vec3(0.0, 0.0, -model.MassKg * 9.80665));
+                    fBody = new Vec3(fBody.X + gravBody.X, fBody.Y + gravBody.Y, fBody.Z + gravBody.Z);
+                    linearDrag = new Vec3(
+                        Math.Max(1.5, linearDrag.X),
+                        Math.Max(3.0, linearDrag.Y),
+                        Math.Max(4.0, linearDrag.Z));
+                }
+
                 var withForces = simState.ClearForces() with
                 {
                     LinearForce = simState.Orientation.BodyToWorld(fBody),
@@ -683,12 +695,24 @@ public sealed class DynamicsSystemIdentifier
                     dt: dt,
                     mass: model.MassKg,
                     inertia: model.Inertia,
-                    linearDragBody: model.LinearDragBody,
+                    linearDragBody: linearDrag,
                     quadraticDragBody: model.QuadraticDragBody,
                     angularLinearDragBody: model.AngularLinearDragBody,
                     angularQuadraticDragBody: model.AngularQuadraticDragBody,
                     maxLinearSpeed: model.MaxLinearSpeedMps,
                     maxAngularSpeedDeg: model.MaxAngularSpeedDegPerSec);
+
+                if (enableAerialGravity && simState.Position.Z < 0.0)
+                {
+                    simState = simState with
+                    {
+                        Position = new Vec3(simState.Position.X, simState.Position.Y, 0.0),
+                        LinearVelocity = new Vec3(
+                            simState.LinearVelocity.X,
+                            simState.LinearVelocity.Y,
+                            Math.Max(0.0, simState.LinearVelocity.Z))
+                    };
+                }
             }
 
             double dx = hasHorizontalPositionObservability ? (simState.Position.X - obs.EstX) : 0.0;
