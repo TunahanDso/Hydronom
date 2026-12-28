@@ -1,3 +1,3 @@
-# Phase A · 5 tests passed. AC20 CSV 450 rows, 150 triples. Partial archive support. Next metrics and statistics.
+# Phase B · 9 tests passed. Partial metrics. Next trace and generalization checks.
 
-Previous local commit . Local export only. Upstream snapshot 503438b6c73c386579fb2b11fc0c68139209f3ba. See git log for current SHA.
+Previous upstream branch commit 43bc6b8b0826601d649f2eb1491ed1d7424ed17e. Base 503438b6c73c386579fb2b11fc0c68139209f3ba.
