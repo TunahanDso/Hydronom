@@ -127,10 +127,15 @@ namespace Hydronom.Core.Modules
             if (!double.IsFinite(taskThreshold) || taskThreshold <= 0.0)
                 taskThreshold = _arriveThresholdM;
 
+            // Speed-inflated fly-by acceptance radius applies only to intermediate multi-waypoint legs,
+            // never to single-point or final waypoints (including vertical Takeoff / Land / Depth legs).
+            bool isFinalPoint = _routePoints.Count <= 1 || _currentIndex == _routePoints.Count - 1;
+            double baseThreshold = isFinalPoint ? _arriveThresholdM : dynamicThreshold;
+
             double upper = Math.Max(_maxArrivalThresholdM, taskThreshold);
 
             return Math.Clamp(
-                Math.Max(dynamicThreshold, taskThreshold),
+                Math.Max(baseThreshold, taskThreshold),
                 _arriveThresholdM,
                 upper);
         }

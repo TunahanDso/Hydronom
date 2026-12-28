@@ -1,0 +1,52 @@
+{
+  "scenarioId": "derun_underwater_current",
+  "schemaVersion": "1.0.0",
+  "title": "Derun UUV - Underwater Current Disturbance",
+  "description": "HYD-RL-07 Derun underwater heading/depth mission under real underwater current disturbance in Runtime+HydRust SIL.",
+  "category": "environment",
+  "executionMode": "sil_session",
+  "vehicleFamily": "Derun",
+  "vehicleProfile": "hydronom_uuv_main_2026",
+  "seed": 1337,
+  "simulationDurationSec": 50.0,
+  "tickMs": 50,
+  "mission": {
+    "taskName": "HeadingHold",
+    "longMission": true,
+    "waypoints": [
+      { "x": 8.0, "y": 4.0, "z": -1.5 }
+    ],
+    "arrivalRadiusM": 1.5,
+    "verticalArrivalRadiusM": 0.75,
+    "adtMode": "Shadow",
+    "requireHydRustHost": true,
+    "localVirtualArm": true
+  },
+  "faults": [
+    {
+      "faultId": "uuv_underwater_current",
+      "domain": "environment",
+      "faultType": "underwater_current",
+      "targetComponent": "ocean_current_field",
+      "start": { "triggerKind": "SimulationTimestamp", "simulationTimestampSec": 0.0 },
+      "parameters": {
+        "currentEastMps": 0.20,
+        "currentNorthMps": -0.18,
+        "oscillationAmpMps": 0.05
+      }
+    }
+  ],
+  "expectedBehavior": {
+    "allowedTerminalStatuses": ["MissionCompleted", "MissionTimeout"],
+    "expectedFaultHandling": ["Recovered", "SafeDegraded"],
+    "requireObservableDeltaFromBaseline": true,
+    "forbidCSharpAllocatorFallback": true,
+    "forbidTruthReadInDecision": true,
+    "forbidPhysicalOutput": true
+  },
+  "acceptanceMetrics": {
+    "maxOrphanProcessCount": 0
+  },
+  "requiredCapabilities": ["sil_session", "hydrust_host", "depth_sensor", "imu"],
+  "tags": ["derun", "environment"]
+}

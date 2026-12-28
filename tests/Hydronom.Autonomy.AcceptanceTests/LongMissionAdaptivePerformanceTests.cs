@@ -83,15 +83,8 @@ public sealed class LongMissionAdaptivePerformanceTests
         throw new DirectoryNotFoundException("Hydronom.sln not found.");
     }
 
-    private static string ResolveHydRustHostBinary(string repoRoot)
-    {
-        string exeName = OperatingSystem.IsWindows() ? "hydrust-host.exe" : "hydrust-host";
-        string release = Path.Combine(repoRoot, "hydrust", "target", "release", exeName);
-        if (File.Exists(release)) return release;
-        string debug = Path.Combine(repoRoot, "hydrust", "target", "debug", exeName);
-        if (File.Exists(debug)) return debug;
-        throw new FileNotFoundException($"hydrust-host binary not found under {Path.Combine(repoRoot, "hydrust", "target")}.");
-    }
+    private static string ResolveHydRustHostBinary(string repoRoot) =>
+        HydRustHostBinaryResolver.ResolveOrBuild(repoRoot);
 
     private static TwinDynamicsOverride BuildTwinOverride(VehicleProfile profile, DynamicsModelParameters model, string armName)
     {
@@ -158,7 +151,8 @@ public sealed class LongMissionAdaptivePerformanceTests
         double hiddenLinearDragScale = 1.60,
         double hiddenAngularDragScale = 1.50,
         double hiddenSailEffScale = 1.0,
-        double hiddenRudderEffScale = 1.0)
+        double hiddenRudderEffScale = 1.0,
+        bool enableAerialFlightPhysics = true)
     {
         string cfgPath = Path.Combine(Path.GetTempPath(), $"hyd_lm_{profile.Identity.ProfileId}_{Guid.NewGuid():N}.json");
         var adtSection = new Dictionary<string, object?>
@@ -238,6 +232,7 @@ public sealed class LongMissionAdaptivePerformanceTests
             {
                 ["Mode"] = "Sim",
                 ["AllowExternalPoseOverride"] = false,
+                ["EnableAerialFlightPhysics"] = enableAerialFlightPhysics ? "true" : "false",
                 ["CurrentEastMps"] = currentEastMps.ToString(CultureInfo.InvariantCulture),
                 ["CurrentNorthMps"] = currentNorthMps.ToString(CultureInfo.InvariantCulture),
                 ["WindNorthMps"] = windNorthMps?.ToString(CultureInfo.InvariantCulture),
@@ -329,6 +324,9 @@ public sealed class LongMissionAdaptivePerformanceTests
             double totalEnergy = 0.0;
             JsonElement? summaryClone = null;
 
+            static double ReadDoubleOrNan(JsonElement r, string prop) =>
+                r.TryGetProperty(prop, out var el) && el.ValueKind == JsonValueKind.Number ? el.GetDouble() : double.NaN;
+
             foreach (string line in stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
                 using var doc = JsonDocument.Parse(line);
@@ -340,19 +338,32 @@ public sealed class LongMissionAdaptivePerformanceTests
                 }
                 double stepWh = r.GetProperty("energyStepWh").GetDouble();
                 totalEnergy += stepWh;
-                obs.Add(new SystemIdObservationSample(
-                    r.GetProperty("simTimeSec").GetDouble(), 0.05,
-                    r.GetProperty("estX").GetDouble(), r.GetProperty("estY").GetDouble(), r.GetProperty("estZ").GetDouble(),
-                    r.GetProperty("estVx").GetDouble(), r.GetProperty("estVy").GetDouble(), r.GetProperty("estVz").GetDouble(),
-                    r.GetProperty("estYawDeg").GetDouble(), r.GetProperty("estYawRateDeg").GetDouble(),
-                    r.GetProperty("achievedFx").GetDouble(), r.GetProperty("achievedFy").GetDouble(), r.GetProperty("achievedFz").GetDouble(),
-                    r.GetProperty("achievedTz").GetDouble(), stepWh,
-                    r.TryGetProperty("sailRudderDeg", out var srd) ? srd.GetDouble() : 0.0,
-                    r.TryGetProperty("windNorthMps", out var wnp) ? wnp.GetDouble() : 0.0,
-                    r.TryGetProperty("achievedTx", out var txp) ? txp.GetDouble() : 0.0,
-                    r.TryGetProperty("achievedTy", out var typ) ? typ.GetDouble() : 0.0,
-                    r.TryGetProperty("estRollDeg", out var erp) ? erp.GetDouble() : 0.0,
-                    r.TryGetProperty("estPitchDeg", out var epp) ? epp.GetDouble() : 0.0));
+                double estX = ReadDoubleOrNan(r, "estX");
+                double estY = ReadDoubleOrNan(r, "estY");
+                double estZ = ReadDoubleOrNan(r, "estZ");
+                double estVx = ReadDoubleOrNan(r, "estVx");
+                double estVy = ReadDoubleOrNan(r, "estVy");
+                double estVz = ReadDoubleOrNan(r, "estVz");
+                double estYaw = ReadDoubleOrNan(r, "estYawDeg");
+                double estYawRate = ReadDoubleOrNan(r, "estYawRateDeg");
+                double estRoll = ReadDoubleOrNan(r, "estRollDeg");
+                double estPitch = ReadDoubleOrNan(r, "estPitchDeg");
+                if (double.IsFinite(estX) && double.IsFinite(estY) && double.IsFinite(estZ) && double.IsFinite(estYaw))
+                {
+                    obs.Add(new SystemIdObservationSample(
+                        r.GetProperty("simTimeSec").GetDouble(), 0.05,
+                        estX, estY, estZ,
+                        estVx, estVy, estVz,
+                        estYaw, estYawRate,
+                        r.GetProperty("achievedFx").GetDouble(), r.GetProperty("achievedFy").GetDouble(), r.GetProperty("achievedFz").GetDouble(),
+                        r.GetProperty("achievedTz").GetDouble(), stepWh,
+                        r.TryGetProperty("sailRudderDeg", out var srd) && srd.ValueKind == JsonValueKind.Number ? srd.GetDouble() : 0.0,
+                        r.TryGetProperty("windNorthMps", out var wnp) && wnp.ValueKind == JsonValueKind.Number ? wnp.GetDouble() : 0.0,
+                        r.TryGetProperty("achievedTx", out var txp) && txp.ValueKind == JsonValueKind.Number ? txp.GetDouble() : 0.0,
+                        r.TryGetProperty("achievedTy", out var typ) && typ.ValueKind == JsonValueKind.Number ? typ.GetDouble() : 0.0,
+                        double.IsFinite(estRoll) ? estRoll : 0.0,
+                        double.IsFinite(estPitch) ? estPitch : 0.0));
+                }
             }
             return new SilTraceResult(obs, totalEnergy, summaryClone);
         }
@@ -371,14 +382,15 @@ public sealed class LongMissionAdaptivePerformanceTests
         SilTraceResult trace,
         bool isPlanarMedium,
         bool isWindSailboat,
-        bool hasHorizObs)
+        bool hasHorizObs,
+        bool enableAerialGravity = false)
     {
         Assert.True(trace.Summary.HasValue, $"{scenarioName}/{armName}: missing mission_summary terminal record.");
         var s = trace.Summary!.Value;
         var identifier = new DynamicsSystemIdentifier();
         // Evaluate held-out prediction accuracy on a 60-tick prefix so open-loop drift stays comparable across runs of different length
         var evalSlice = trace.Observations.Take(Math.Min(60, trace.Observations.Count)).ToArray();
-        var pred = identifier.EvaluateHeldOutPrediction(model, evalSlice, isPlanarMedium, isWindSailboat, hasHorizObs);
+        var pred = identifier.EvaluateHeldOutPrediction(model, evalSlice, isPlanarMedium, isWindSailboat, hasHorizObs, enableAerialGravity);
         double energyWh = s.GetProperty("energyConsumedWh").GetDouble();
 
         return new LongMissionOutcome(
@@ -605,5 +617,278 @@ public sealed class LongMissionAdaptivePerformanceTests
         Assert.False(energyDepleted.MissionCompleted);
 
         _output.WriteLine($"[TERMINAL STATES VERIFIED] Abort={aborted.TerminalStatus} ({aborted.TotalTicks} ticks), Timeout={timedOut.TerminalStatus} ({timedOut.MissionDurationSec:F2}s), Energy={energyDepleted.TerminalStatus} (rem={energyDepleted.RemainingBatteryWh:F4}Wh).");
+    }
+
+    /// <summary>
+    /// ITEM 3 &amp; ITEM 5 — FOUR REMAINING VEHICLE FAMILIES (DERUN UUV, ARAZİ UGV, DEMİRAĞ VTOL, YELKİN SAILBOAT):
+    /// Executes full terminal-state real multi-process missions comparing Fixed, Passive, and Active across
+    /// each family's real physical model, sensor suite, and actuation limits (ZERO kinematic shortcuts!),
+    /// and archives all outcomes to JSON + CSV when <c>HYDRONOM_LONG_MISSION_OUTPUT</c> is set.
+    /// </summary>
+    [Fact]
+    public async Task FourRemainingFamilies_FullTerminalMissions_DerunAraziDemiragYelkin_FixedVsPassiveVsActive()
+    {
+        string repoRoot = FindRepoRoot();
+        string hydRustExe = ResolveHydRustHostBinary(repoRoot);
+        string runtimeBin = Path.Combine(repoRoot, "src", "Hydronom.Runtime", "bin", "Release", "net8.0");
+        string runtimeDll = Path.Combine(runtimeBin, "Hydronom.Runtime.dll");
+        string profilesRoot = Path.Combine(repoRoot, "src", "Hydronom.Runtime", "Vehicles", "Profiles");
+        var allProfiles = new VehicleProfileJsonLoader().LoadProfilesFromRoot(profilesRoot, failOnInvalid: true);
+        var identifier = new DynamicsSystemIdentifier();
+        var outcomes = new List<LongMissionOutcome>();
+
+        async Task<(DynamicsModelParameters Fixed, DynamicsModelParameters Passive, DynamicsModelParameters Active, double LearnWh)> TrainFamilyAsync(
+            VehicleProfile profile, string famName,
+            string passiveTask, WaypointDto pWp,
+            string activeTask, WaypointDto aWp,
+            double? windN = null, double sailScale = 1.0, double rudScale = 1.0)
+        {
+            bool hasMotors = profile.Actuation.HasAnyActiveThruster;
+            bool hasVert = profile.Actuation.HasVerticalAuthority;
+            bool isSail = !hasMotors && profile.Actuation.HasSailAuthority;
+            bool isPlanar = profile.Identity.PlatformKind is VehiclePlatformKind.SurfaceVessel or VehiclePlatformKind.GroundVehicle;
+            bool hasGps = profile.Sensors.HasGps;
+            bool isAerialGravity = profile.Simulation.Medium == Hydronom.Core.Simulation.Environment.SimMediumKind.Air;
+
+            var fixedM = DynamicsModelParameters.FromNominalProfile(profile, $"{famName}_Fixed");
+            var pTrace = await RunRealSilAsync(
+                runtimeBin, runtimeDll, profilesRoot, hydRustExe, profile,
+                adtMode: "Shadow", learnedTwinModel: null, taskName: passiveTask,
+                waypoints: new[] { pWp }, longMission: false, fixedTicks: 60, seed: 6101,
+                adaptiveControlFromActiveTwin: false, windNorthMps: windN,
+                hiddenSailEffScale: sailScale, hiddenRudderEffScale: rudScale);
+            var passiveM = identifier.IdentifyFromObservations(
+                fixedM, pTrace.Observations, $"{famName}_Passive",
+                allowSurgeIdentification: hasMotors, allowHeaveIdentification: hasVert,
+                isWindSailboat: isSail, hasHorizontalVelocityObservability: hasGps, isPlanarMedium: isPlanar,
+                enableAerialGravity: isAerialGravity);
+
+            var aTrace = await RunRealSilAsync(
+                runtimeBin, runtimeDll, profilesRoot, hydRustExe, profile,
+                adtMode: "Shadow", learnedTwinModel: null, taskName: activeTask,
+                waypoints: new[] { aWp }, longMission: false, fixedTicks: 60, seed: 6201,
+                adaptiveControlFromActiveTwin: false, windNorthMps: windN,
+                hiddenSailEffScale: sailScale, hiddenRudderEffScale: rudScale);
+            var combined = new List<SystemIdObservationSample>(pTrace.Observations);
+            combined.AddRange(aTrace.Observations);
+            var activeM = identifier.IdentifyFromObservations(
+                fixedM, combined, $"{famName}_Active",
+                allowSurgeIdentification: hasMotors, allowHeaveIdentification: hasVert,
+                isWindSailboat: isSail, hasHorizontalVelocityObservability: hasGps, isPlanarMedium: isPlanar,
+                enableAerialGravity: isAerialGravity);
+            return (fixedM, passiveM, activeM, aTrace.TotalEnergyWh);
+        }
+
+        // 1. DERUN UUV — Multi-depth + heading change + 3s station hold + oscillating underwater current
+        //    (Note: GPS-less/DVL-less profile — depth Z and heading Yaw are observable; horizontal XY closure requires DVL/USBL.)
+        {
+            var derun = allProfiles.Single(p => p.Identity.ProfileId == "hydronom_uuv_main_2026");
+            var (fM, pM, aM, learnWh) = await TrainFamilyAsync(
+                derun, "Derun_UUV",
+                "HeadingHold", new WaypointDto(0, 30, -1.0),
+                "HeadingHold", new WaypointDto(15, -25, -2.5));
+
+            var depthRoute = new[]
+            {
+                new WaypointDto(0, 20, -1.6),
+                new WaypointDto(20, 0, -0.8)
+            };
+            var famOut = new Dictionary<string, LongMissionOutcome>();
+            foreach (var (arm, mod, lWh) in new[] { ("Fixed", fM, 0.0), ("Passive", pM, 0.0), ("Active", aM, learnWh) })
+            {
+                var twin = BuildTwinOverride(derun, mod, arm);
+                var tr = await RunRealSilAsync(
+                    runtimeBin, runtimeDll, profilesRoot, hydRustExe, derun,
+                    adtMode: "PredictiveAdvisory", learnedTwinModel: twin, taskName: "HeadingHold",
+                    waypoints: depthRoute, longMission: true, maxSimSeconds: 45.0, seed: 7001,
+                    initialBatteryWh: 80.0, adaptiveControlFromActiveTwin: true,
+                    verticalArrivalRadiusM: 0.45, stationHoldSeconds: 2.5,
+                    currentEastMps: -0.08, currentNorthMps: 0.10, currentOscAmpMps: 0.04);
+                var o = ParseMissionOutcome("Derun_DepthHeading_StationHold_Current", "Derun_UUV", arm, mod, lWh, tr,
+                    isPlanarMedium: false, isWindSailboat: false, hasHorizObs: false);
+                famOut[arm] = o;
+                outcomes.Add(o);
+                _output.WriteLine($"[{o.ScenarioName} | {arm,-7}] status={o.TerminalStatus} wp={o.WaypointsCompleted}/{o.WaypointsTotal} dur={o.MissionDurationSec:F2}s path={o.TotalPathLengthM:F2}m E={o.EnergyConsumedWh:F4}Wh netE={o.NetEnergyWh:F4}Wh ctrlRms={o.ControlVariabilityRms:F2} predPosRMSE={o.HeldOutPosRmseM:F4}m predYawRMSE={o.HeldOutYawRmseDeg:F2}deg");
+                Assert.Equal(0, o.DecisionTruthReadCount);
+                Assert.Equal(0, o.PhysicalOutputCount);
+            }
+            Assert.True(famOut["Active"].MissionCompleted, $"Derun Active must complete depth+heading+station-hold (status={famOut["Active"].TerminalStatus}).");
+            Assert.True(famOut["Active"].HeldOutPosRmseM < famOut["Fixed"].HeldOutPosRmseM,
+                "Derun Active must improve depth prediction RMSE over Fixed.");
+        }
+
+        // 2. ARAZİ UGV — (a) Multi-waypoint + variable terrain wheel-slip patch, (b) Ground obstacle bypass & replanning
+        {
+            var arazi = allProfiles.Single(p => p.Identity.ProfileId == "hydronom_ugv_arazi_ref");
+            var (fM, pM, aM, learnWh) = await TrainFamilyAsync(
+                arazi, "Arazi_UGV",
+                "HeadingHold", new WaypointDto(0, 30, 0),
+                "GoToPoint", new WaypointDto(20, 0, 0));
+
+            var ugvRoute = new[] { new WaypointDto(5.5, 0.0, 0.0), new WaypointDto(9.5, 4.0, 0.0), new WaypointDto(13.0, 1.0, 0.0) };
+            var slipOut = new Dictionary<string, LongMissionOutcome>();
+            foreach (var (arm, mod, lWh) in new[] { ("Fixed", fM, 0.0), ("Passive", pM, 0.0), ("Active", aM, learnWh) })
+            {
+                var twin = BuildTwinOverride(arazi, mod, arm);
+                var tr = await RunRealSilAsync(
+                    runtimeBin, runtimeDll, profilesRoot, hydRustExe, arazi,
+                    adtMode: "PredictiveAdvisory", learnedTwinModel: twin, taskName: "GoToPoint",
+                    waypoints: ugvRoute, longMission: true, maxSimSeconds: 70.0, seed: 7101,
+                    initialBatteryWh: 60.0, adaptiveControlFromActiveTwin: true, arrivalRadiusM: 1.5,
+                    groundSlipStartSec: 4.0, groundSlipEndSec: 12.0, groundSlipFactor: 0.40);
+                var o = ParseMissionOutcome("Arazi_MultiWp_TerrainSlip", "Arazi_UGV", arm, mod, lWh, tr,
+                    isPlanarMedium: true, isWindSailboat: false, hasHorizObs: true);
+                slipOut[arm] = o;
+                outcomes.Add(o);
+                _output.WriteLine($"[{o.ScenarioName} | {arm,-7}] status={o.TerminalStatus} wp={o.WaypointsCompleted}/{o.WaypointsTotal} dur={o.MissionDurationSec:F2}s path={o.TotalPathLengthM:F2}m E={o.EnergyConsumedWh:F4}Wh netE={o.NetEnergyWh:F4}Wh xte={o.MeanCrossTrackErrorM:F3}m ctrlRms={o.ControlVariabilityRms:F2} predPosRMSE={o.HeldOutPosRmseM:F4}m");
+                Assert.Equal(0, o.DecisionTruthReadCount);
+                Assert.Equal(0, o.PhysicalOutputCount);
+            }
+            Assert.True(slipOut["Active"].MissionCompleted, $"Arazi terrain-slip mission must complete (status={slipOut["Active"].TerminalStatus}).");
+
+            // Obstacle avoidance & replanning on Arazi UGV
+            var ugvObs = new[] { new ObstacleDto("rock_1", 5.2, 0.15, 0.0, 0.80) };
+            var obsTwin = BuildTwinOverride(arazi, aM, "Active");
+            var obsTr = await RunRealSilAsync(
+                runtimeBin, runtimeDll, profilesRoot, hydRustExe, arazi,
+                adtMode: "PredictiveAdvisory", learnedTwinModel: obsTwin, taskName: "GoToPoint",
+                waypoints: new[] { new WaypointDto(11.0, 0.0, 0.0) }, longMission: true, maxSimSeconds: 70.0, seed: 7102,
+                initialBatteryWh: 60.0, adaptiveControlFromActiveTwin: true, arrivalRadiusM: 1.5, obstacles: ugvObs);
+            var obsO = ParseMissionOutcome("Arazi_Obstacle_Replan", "Arazi_UGV", "Active", aM, learnWh, obsTr,
+                isPlanarMedium: true, isWindSailboat: false, hasHorizObs: true);
+            outcomes.Add(obsO);
+            _output.WriteLine($"[{obsO.ScenarioName} | Active ] status={obsO.TerminalStatus} wp={obsO.WaypointsCompleted}/{obsO.WaypointsTotal} dur={obsO.MissionDurationSec:F2}s path={obsO.TotalPathLengthM:F2}m coll={obsO.CollisionCount} replan={obsO.ReplanCount}");
+            Assert.Equal(0, obsO.CollisionCount);
+            Assert.True(obsO.MissionCompleted, $"Arazi obstacle replan must complete cleanly (status={obsO.TerminalStatus}).");
+            Assert.True(obsO.ReplanCount > 0);
+        }
+
+        // 3. DEMİRAĞ VTOL — Supported VTOL vertical climb/cruise/descend flight regime under REAL gravity (-m*g),
+        //    aerodynamic drag, headwind/gusts, and energy management.
+        //    (Honest gap documented: hydrust-host currently maps 4 upward lift + 1 forward pusher with YawAuthority=0;
+        //     lateral banking/rudder-aileron surfaces and fixed-wing stall transition polars remain unmapped in Runtime.)
+        {
+            var demirag = allProfiles.Single(p => p.Identity.ProfileId == "hydronom_vtol_demirag_2026");
+            var (fM, pM, aM, learnWh) = await TrainFamilyAsync(
+                demirag, "Demirag_VTOL",
+                "HeadingHold", new WaypointDto(0, 30, 0),
+                "GoToPoint", new WaypointDto(20, 12, 3.0));
+
+            // Supported 3D VTOL vertical takeoff -> climb cruise -> descent corridor along forward (+X) axis under headwind!
+            var aerialRoute = new[]
+            {
+                new WaypointDto(1.0, 0.0, 2.2),
+                new WaypointDto(8.0, 0.0, 3.6),
+                new WaypointDto(16.0, 0.0, 1.8)
+            };
+            var vtolOut = new Dictionary<string, LongMissionOutcome>();
+            foreach (var (arm, mod, lWh) in new[] { ("Fixed", fM, 0.0), ("Passive", pM, 0.0), ("Active", aM, learnWh) })
+            {
+                var twin = BuildTwinOverride(demirag, mod, arm);
+                var tr = await RunRealSilAsync(
+                    runtimeBin, runtimeDll, profilesRoot, hydRustExe, demirag,
+                    adtMode: "PredictiveAdvisory", learnedTwinModel: twin, taskName: "GoToPoint",
+                    waypoints: aerialRoute, longMission: true, maxSimSeconds: 60.0, seed: 7201,
+                    initialBatteryWh: 120.0, adaptiveControlFromActiveTwin: true,
+                    arrivalRadiusM: 2.0, verticalArrivalRadiusM: 0.90,
+                    currentEastMps: -0.30, currentNorthMps: 0.0, currentOscAmpMps: 0.0,
+                    enableAerialFlightPhysics: true);
+                var o = ParseMissionOutcome("Demirag_3DAltitudeClimbDescend_Headwind", "Demirag_VTOL", arm, mod, lWh, tr,
+                    isPlanarMedium: false, isWindSailboat: false, hasHorizObs: true, enableAerialGravity: true);
+                vtolOut[arm] = o;
+                outcomes.Add(o);
+                _output.WriteLine($"[{o.ScenarioName} | {arm,-7}] status={o.TerminalStatus} wp={o.WaypointsCompleted}/{o.WaypointsTotal} dur={o.MissionDurationSec:F2}s path={o.TotalPathLengthM:F2}m E={o.EnergyConsumedWh:F4}Wh netE={o.NetEnergyWh:F4}Wh xte={o.MeanCrossTrackErrorM:F3}m predPosRMSE={o.HeldOutPosRmseM:F4}m");
+                Assert.Equal(0, o.DecisionTruthReadCount);
+                Assert.Equal(0, o.PhysicalOutputCount);
+            }
+            Assert.True(vtolOut["Active"].MissionCompleted, $"Demirag Active must complete 3D climb/cruise/descend under real gravity + headwind (status={vtolOut["Active"].TerminalStatus}).");
+
+            // Demirağ energy-constrained flight reserve check
+            var vtolEnergyTwin = BuildTwinOverride(demirag, aM, "Active");
+            var vtolEnergyTr = await RunRealSilAsync(
+                runtimeBin, runtimeDll, profilesRoot, hydRustExe, demirag,
+                adtMode: "PredictiveAdvisory", learnedTwinModel: vtolEnergyTwin, taskName: "GoToPoint",
+                waypoints: aerialRoute, longMission: true, maxSimSeconds: 40.0, seed: 7202,
+                initialBatteryWh: 10.60, minReserveBatteryWh: 10.0, enableEcoCruise: true,
+                adaptiveControlFromActiveTwin: true, arrivalRadiusM: 2.0, verticalArrivalRadiusM: 0.90,
+                currentEastMps: -0.30, enableAerialFlightPhysics: true);
+            var vtolEnergyO = ParseMissionOutcome("Demirag_EnergyManagement", "Demirag_VTOL", "Active", aM, learnWh, vtolEnergyTr,
+                isPlanarMedium: false, isWindSailboat: false, hasHorizObs: true, enableAerialGravity: true);
+            outcomes.Add(vtolEnergyO);
+            _output.WriteLine($"[{vtolEnergyO.ScenarioName} | Active ] status={vtolEnergyO.TerminalStatus} wp={vtolEnergyO.WaypointsCompleted}/{vtolEnergyO.WaypointsTotal} dur={vtolEnergyO.MissionDurationSec:F2}s E={vtolEnergyO.EnergyConsumedWh:F4}Wh remBat={vtolEnergyO.RemainingBatteryWh:F4}Wh eco={vtolEnergyO.EcoCruiseTicks}");
+            Assert.True(vtolEnergyO.TerminalStatus is "EnergyReserveReached" or "MissionCompleted");
+        }
+
+        // 4. YELKİN SAILBOAT — (a) Variable-wind broad-reach route (0 motor thrust!), (b) Windward tacking inside no-go zone
+        {
+            var yelkin = allProfiles.Single(p => p.Identity.ProfileId == "hydronom_sailboat_yelkin_2026");
+            var (fM, pM, aM, learnWh) = await TrainFamilyAsync(
+                yelkin, "Yelkin_Sailboat",
+                "HeadingHold", new WaypointDto(0, 30, 0),
+                "HeadingHold", new WaypointDto(15, -25, 0),
+                windN: -5.5, sailScale: 0.72, rudScale: 1.35);
+
+            // Reaching route feasible for Yelkin's ~14 m physical sailboat turning radius across northerly wind (-5.5 m/s):
+            // Leg 1: gentle starboard turn toward broad reach (8, -2.5), Leg 2: deeper reach (15, -8.5), Leg 3: luff back up toward beam reach (22, -10.5)
+            var reachRoute = new[] { new WaypointDto(8.0, -2.5, 0.0), new WaypointDto(15.0, -8.5, 0.0), new WaypointDto(22.0, -10.5, 0.0) };
+            var sailOut = new Dictionary<string, LongMissionOutcome>();
+            foreach (var (arm, mod, lWh) in new[] { ("Fixed", fM, 0.0), ("Passive", pM, 0.0), ("Active", aM, learnWh) })
+            {
+                var twin = BuildTwinOverride(yelkin, mod, arm);
+                var tr = await RunRealSilAsync(
+                    runtimeBin, runtimeDll, profilesRoot, hydRustExe, yelkin,
+                    adtMode: "PredictiveAdvisory", learnedTwinModel: twin, taskName: "GoToPoint",
+                    waypoints: reachRoute, longMission: true, maxSimSeconds: 70.0, seed: 7301,
+                    initialBatteryWh: 50.0, adaptiveControlFromActiveTwin: true, arrivalRadiusM: 2.0,
+                    windNorthMps: -5.5, windOscAmpMps: 1.0,
+                    hiddenSailEffScale: 0.72, hiddenRudderEffScale: 1.35);
+                var o = ParseMissionOutcome("Yelkin_VariableWind_ReachingRoute", "Yelkin_Sailboat", arm, mod, lWh, tr,
+                    isPlanarMedium: true, isWindSailboat: true, hasHorizObs: true);
+                sailOut[arm] = o;
+                outcomes.Add(o);
+                _output.WriteLine($"[{o.ScenarioName} | {arm,-7}] status={o.TerminalStatus} wp={o.WaypointsCompleted}/{o.WaypointsTotal} dur={o.MissionDurationSec:F2}s path={o.TotalPathLengthM:F2}m E={o.EnergyConsumedWh:F4}Wh(prop={o.PropulsionEnergyWh:F4},servo={o.ServoEnergyWh:F4},avio={o.AvionicsEnergyWh:F4}) xte={o.MeanCrossTrackErrorM:F3}m predPosRMSE={o.HeldOutPosRmseM:F4}m");
+                Assert.Equal(0.0, o.PropulsionEnergyWh, 9);
+                Assert.True(o.ServoEnergyWh > 0.0 && o.AvionicsEnergyWh > 0.0);
+                Assert.Equal(0, o.DecisionTruthReadCount);
+                Assert.Equal(0, o.PhysicalOutputCount);
+            }
+            Assert.True(sailOut["Active"].MissionCompleted, $"Yelkin reaching route under variable wind must complete (status={sailOut["Active"].TerminalStatus}).");
+
+            // Windward tacking test: waypoint directly upwind (0, +10, 0) against -5.5 m/s wind from North (+Y)
+            var tackTwin = BuildTwinOverride(yelkin, aM, "Active");
+            var tackTr = await RunRealSilAsync(
+                runtimeBin, runtimeDll, profilesRoot, hydRustExe, yelkin,
+                adtMode: "PredictiveAdvisory", learnedTwinModel: tackTwin, taskName: "GoToPoint",
+                waypoints: new[] { new WaypointDto(0.0, 10.0, 0.0) }, longMission: true, maxSimSeconds: 45.0, seed: 7302,
+                initialBatteryWh: 50.0, adaptiveControlFromActiveTwin: true, arrivalRadiusM: 2.0,
+                windNorthMps: -5.5, windOscAmpMps: 0.5, enableSailTacking: true,
+                hiddenSailEffScale: 0.72, hiddenRudderEffScale: 1.35);
+            var tackO = ParseMissionOutcome("Yelkin_Windward_Tacking", "Yelkin_Sailboat", "Active", aM, learnWh, tackTr,
+                isPlanarMedium: true, isWindSailboat: true, hasHorizObs: true);
+            outcomes.Add(tackO);
+            _output.WriteLine($"[{tackO.ScenarioName} | Active ] status={tackO.TerminalStatus} wp={tackO.WaypointsCompleted}/{tackO.WaypointsTotal} dur={tackO.MissionDurationSec:F2}s path={tackO.TotalPathLengthM:F2}m rem={tackO.FinalDistanceToTargetM:F2}m propWh={tackO.PropulsionEnergyWh:F5} replan/tacks={tackO.ReplanCount}");
+            Assert.Equal(0.0, tackO.PropulsionEnergyWh, 9);
+            Assert.True(tackO.ReplanCount >= 1, "Upwind sailboat route inside no-go zone must execute real physical tack switches.");
+            Assert.True(tackO.TotalPathLengthM > 3.0, "Tacking sailboat must move substantially under pure wind propulsion.");
+        }
+
+        string? outDir = Environment.GetEnvironmentVariable("HYDRONOM_LONG_MISSION_OUTPUT");
+        if (!string.IsNullOrWhiteSpace(outDir))
+        {
+            Directory.CreateDirectory(outDir);
+            File.WriteAllText(
+                Path.Combine(outDir, "long_mission_four_families_report.json"),
+                JsonSerializer.Serialize(new { generatedUtc = DateTimeOffset.UtcNow, outcomes }, new JsonSerializerOptions { WriteIndented = true }),
+                Encoding.UTF8);
+
+            var csv = new StringBuilder();
+            csv.AppendLine("scenario,family,arm,terminal_status,completed,wp_done,wp_total,duration_s,ticks,path_m,rem_dist_m,energy_wh,learn_wh,net_energy_wh,prop_wh,servo_wh,avio_wh,collisions,mean_xte_m,max_xte_m,ctrl_var_rms,unnec_holds,dec_changes,eco_ticks,replans,heldout_pos_rmse_m,heldout_yaw_rmse_deg,adaptive_active");
+            foreach (var o in outcomes)
+            {
+                csv.AppendLine(string.Create(CultureInfo.InvariantCulture,
+                    $"{o.ScenarioName},{o.FamilyName},{o.LearningArm},{o.TerminalStatus},{o.MissionCompleted},{o.WaypointsCompleted},{o.WaypointsTotal},{o.MissionDurationSec:F2},{o.TotalTicks},{o.TotalPathLengthM:F3},{o.FinalDistanceToTargetM:F3},{o.EnergyConsumedWh:F5},{o.LearningCostWh:F5},{o.NetEnergyWh:F5},{o.PropulsionEnergyWh:F5},{o.ServoEnergyWh:F5},{o.AvionicsEnergyWh:F5},{o.CollisionCount},{o.MeanCrossTrackErrorM:F4},{o.MaxCrossTrackErrorM:F4},{o.ControlVariabilityRms:F4},{o.UnnecessaryHoldTicks},{o.DecisionChangeTicks},{o.EcoCruiseTicks},{o.ReplanCount},{o.HeldOutPosRmseM:F5},{o.HeldOutYawRmseDeg:F3},{o.AdaptiveControlActive}"));
+            }
+            File.WriteAllText(Path.Combine(outDir, "long_mission_four_families_results.csv"), csv.ToString(), Encoding.UTF8);
+        }
     }
 }

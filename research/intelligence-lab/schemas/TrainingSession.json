@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TrainingSession v1",
+  "type": "object",
+  "properties": {
+    "TrainingSessionId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "kind": {
+      "enum": [
+        "one_time",
+        "online",
+        "retraining",
+        "shared",
+        "pretrained",
+        "in_mission"
+      ]
+    },
+    "LearningCostWh": {
+      "type": "number",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "TrainingSessionId",
+    "kind",
+    "LearningCostWh"
+  ]
+}

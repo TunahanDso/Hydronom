@@ -1,0 +1,6 @@
+scenario_id,family,seed,baseline_sha,candidate_sha,baseline_class,candidate_class,verdict,base_mission,cand_mission,pos_dev_m,energy_delta_wh,base_orphans,cand_orphans,os_processes,reason
+mavera_pilot_06_cross_current,Mavera,1337,d0d455f0,659868a6,PASS,PASS,UNCHANGED,MissionCompleted,MissionCompleted,0.0215,0.001440,0,0,8,"Equivalent PASS behavior across commits (MissionCompleted/Recovered, posDev=0.0215m)."
+derun_underwater_current,Derun,1337,d0d455f0,659868a6,PASS,PASS,UNCHANGED,MissionCompleted,MissionCompleted,0.0414,-0.005858,0,0,8,"Equivalent PASS behavior across commits (MissionCompleted/Recovered, posDev=0.0414m)."
+arazi_ground_slip,ARAZI,1337,d0d455f0,659868a6,PASS,PASS,IMPROVED,MissionTimeout,MissionCompleted,1.2949,-0.588175,0,0,8,Candidate completed mission (MissionTimeout -> MissionCompleted).
+demirag_crosswind_and_payload,Demirag,1337,d0d455f0,659868a6,PASS,PASS,IMPROVED,MissionTimeout,MissionCompleted,16.3729,0.305534,0,0,8,Candidate completed mission (MissionTimeout -> MissionCompleted).
+yelkin_reduced_and_oscillating_wind,Yelkin,1337,d0d455f0,659868a6,FAIL,PASS,IMPROVED,MissionAborted,MissionCompleted,0.0000,0.139836,0,0,8,Classification improved from FAIL (MissionAborted) to PASS (MissionCompleted).

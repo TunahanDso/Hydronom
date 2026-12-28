@@ -44,33 +44,8 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
         throw new DirectoryNotFoundException("Could not locate Hydronom.sln.");
     }
 
-    private static string ResolveHydRustHostBinary(string repoRoot)
-    {
-        string exe = OperatingSystem.IsWindows() ? "hydrust-host.exe" : "hydrust-host";
-        string rel = Path.Combine(repoRoot, "hydrust", "target", "release", exe);
-        if (File.Exists(rel)) return rel;
-        string dbg = Path.Combine(repoRoot, "hydrust", "target", "debug", exe);
-        if (File.Exists(dbg)) return dbg;
-
-        var psi = new ProcessStartInfo("cargo")
-        {
-            WorkingDirectory = repoRoot,
-            UseShellExecute = false,
-            RedirectStandardError = true,
-            CreateNoWindow = true
-        };
-        psi.ArgumentList.Add("build");
-        psi.ArgumentList.Add("--manifest-path");
-        psi.ArgumentList.Add(Path.Combine("hydrust", "Cargo.toml"));
-        psi.ArgumentList.Add("-p");
-        psi.ArgumentList.Add("hydrust-host");
-        psi.ArgumentList.Add("--locked");
-        using var p = Process.Start(psi)!;
-        string err = p.StandardError.ReadToEnd();
-        p.WaitForExit(120_000);
-        Assert.True(p.ExitCode == 0, $"cargo build hydrust-host failed: {err}");
-        return dbg;
-    }
+    private static string ResolveHydRustHostBinary(string repoRoot) =>
+        HydRustHostBinaryResolver.ResolveOrBuild(repoRoot);
 
     [Fact]
     public void HydAc15_HeldOutValidator_RejectsDataLeakageAndUnphysicalBounds_AndAcceptsImprovedHoldoutModel()
@@ -582,17 +557,20 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
                 twinArm = r.GetProperty("activeTwinModelArm").GetString() ?? "NONE";
                 twinVeh = r.GetProperty("activeTwinModelVehicleId").GetString() ?? "NONE";
 
+                static double ReadDoubleOrNan(JsonElement el, string prop) =>
+                    el.TryGetProperty(prop, out var p) && p.ValueKind == JsonValueKind.Number ? p.GetDouble() : double.NaN;
+
                 double simT = r.GetProperty("simTimeSec").GetDouble();
-                double estX = r.GetProperty("estX").GetDouble();
-                double estY = r.GetProperty("estY").GetDouble();
-                double estZ = r.GetProperty("estZ").GetDouble();
-                double estVx = r.GetProperty("estVx").GetDouble();
-                double estVy = r.GetProperty("estVy").GetDouble();
-                double estVz = r.GetProperty("estVz").GetDouble();
-                double estRoll = r.TryGetProperty("estRollDeg", out var erp) ? erp.GetDouble() : 0.0;
-                double estPitch = r.TryGetProperty("estPitchDeg", out var epp) ? epp.GetDouble() : 0.0;
-                double estYaw = r.GetProperty("estYawDeg").GetDouble();
-                double estYawRate = r.GetProperty("estYawRateDeg").GetDouble();
+                double estX = ReadDoubleOrNan(r, "estX");
+                double estY = ReadDoubleOrNan(r, "estY");
+                double estZ = ReadDoubleOrNan(r, "estZ");
+                double estVx = ReadDoubleOrNan(r, "estVx");
+                double estVy = ReadDoubleOrNan(r, "estVy");
+                double estVz = ReadDoubleOrNan(r, "estVz");
+                double estRoll = ReadDoubleOrNan(r, "estRollDeg");
+                double estPitch = ReadDoubleOrNan(r, "estPitchDeg");
+                double estYaw = ReadDoubleOrNan(r, "estYawDeg");
+                double estYawRate = ReadDoubleOrNan(r, "estYawRateDeg");
                 double fx = r.GetProperty("achievedFx").GetDouble();
                 double fy = r.GetProperty("achievedFy").GetDouble();
                 double fz = r.GetProperty("achievedFz").GetDouble();
@@ -764,13 +742,15 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
             learnedTwinModel: null, hiddenSailEfficiencyScale, hiddenRudderEfficiencyScale,
             currentEastMps: currentEastMps, currentNorthMps: currentNorthMps);
 
+        bool isAerialGravity = profile.Simulation.Medium == Hydronom.Core.Simulation.Environment.SimMediumKind.Air;
         var passiveModel = identifier.IdentifyFromObservations(
             fixedModel, passiveMission.Observations, $"{familyName}_Passive",
             allowSurgeIdentification: hasMotorThrusters,
             allowHeaveIdentification: hasVertical,
             isWindSailboat: isWindSailboat,
             hasHorizontalVelocityObservability: hasHorizVelObs,
-            isPlanarMedium: isPlanarMedium);
+            isPlanarMedium: isPlanarMedium,
+            enableAerialGravity: isAerialGravity);
 
         // 3. ACTIVE ARM: Compute axis-specific Fisher uncertainty (surge + heave + yaw + sail) -> select highest info-gain
         //    experiment (AC-13) -> authorize via AC-09 -> execute REAL separate Runtime + HydRust process -> pay REAL LearningCostWh!
@@ -847,7 +827,8 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
             allowHeaveIdentification: hasVertical,
             isWindSailboat: isWindSailboat,
             hasHorizontalVelocityObservability: hasHorizVelObs,
-            isPlanarMedium: isPlanarMedium);
+            isPlanarMedium: isPlanarMedium,
+            enableAerialGravity: isAerialGravity);
 
         // 4. REAL CLOSED-LOOP HELD-OUT EVALUATION OVER 9 INDEPENDENT MULTI-PROCESS RUNS:
         //    Each arm (Fixed, Passive, Active) loads its OWN TwinDynamicsOverride (with real SHA-256 hash,
@@ -898,7 +879,8 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
                     model, run.Observations,
                     isSurfaceWaterMedium: isPlanarMedium,
                     isWindSailboat: isWindSailboat,
-                    hasHorizontalPositionObservability: hasHorizVelObs);
+                    hasHorizontalPositionObservability: hasHorizVelObs,
+                    enableAerialGravity: isAerialGravity);
 
                 bool modelBindingVerified =
                     string.Equals(run.ActiveTwinModelHash, twinOverride.ModelHashSha256, StringComparison.OrdinalIgnoreCase) &&

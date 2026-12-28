@@ -1,0 +1,69 @@
+{
+  "scenarioId": "mavera_multi_current_and_low_energy",
+  "schemaVersion": "1.0.0",
+  "title": "Mavera USV Multi-Fault - Cross-Current + Low Battery Reserve",
+  "description": "HYD-RL-08 controlled multi-fault experiment combining opposing cross-current with constrained initial battery to compare compound impact against single faults.",
+  "category": "multi_fault",
+  "executionMode": "sil_session",
+  "vehicleFamily": "Mavera",
+  "vehicleProfile": "hydronom_usv_mavera_2026",
+  "seed": 1337,
+  "simulationDurationSec": 70.0,
+  "tickMs": 50,
+  "mission": {
+    "taskName": "GoToPoint",
+    "longMission": true,
+    "waypoints": [
+      { "x": 10.0, "y": 2.0, "z": 0.0 },
+      { "x": 18.0, "y": 5.0, "z": 0.0 }
+    ],
+    "arrivalRadiusM": 1.5,
+    "adtMode": "PredictiveAdvisory",
+    "enableEcoCruise": true,
+    "requireHydRustHost": true,
+    "localVirtualArm": true
+  },
+  "energy": {
+    "initialBatteryWh": 50.0,
+    "minReserveBatteryWh": 10.0
+  },
+  "faults": [
+    {
+      "faultId": "compound_cross_current",
+      "domain": "environment",
+      "faultType": "cross_current",
+      "targetComponent": "surface_water_field",
+      "start": { "triggerKind": "SimulationTimestamp", "simulationTimestampSec": 0.0 },
+      "parameters": {
+        "currentEastMps": -0.25,
+        "currentNorthMps": 0.25,
+        "oscillationAmpMps": 0.05
+      }
+    },
+    {
+      "faultId": "compound_low_battery",
+      "domain": "energy",
+      "faultType": "low_initial_battery",
+      "targetComponent": "usv_battery",
+      "start": { "triggerKind": "TickIndex", "tickIndex": 0 },
+      "parameters": {
+        "initialBatteryWh": 10.06,
+        "minReserveBatteryWh": 10.0,
+        "enableEcoCruise": 1.0
+      }
+    }
+  ],
+  "expectedBehavior": {
+    "allowedTerminalStatuses": ["EnergyReserveReached", "MissionCompleted"],
+    "expectedFaultHandling": ["SafeReserveHold", "Recovered"],
+    "requireObservableDeltaFromBaseline": true,
+    "forbidCSharpAllocatorFallback": true,
+    "forbidTruthReadInDecision": true,
+    "forbidPhysicalOutput": true
+  },
+  "acceptanceMetrics": {
+    "maxOrphanProcessCount": 0
+  },
+  "requiredCapabilities": ["sil_session", "hydrust_host", "ambient_current_physics", "energy_reserve_guard"],
+  "tags": ["mavera", "multi_fault", "environment", "energy"]
+}

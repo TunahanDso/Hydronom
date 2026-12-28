@@ -23,3 +23,12 @@ if PATH="$work" "$worker" "$work/short.ndjson" "$work/no-encoder" mp4; then
 fi
 test -s "$work/no-encoder/frame_00000.ppm"
 test ! -e "$work/no-encoder/replay.mp4"
+
+# The exporter of Studio: PNG, 30 and 60 frames per second, a broken encoder and a cancelled export.
+mkdir "$work/studio"
+export HYDRONOM_VIDEO_WORKER="$worker" HYDRONOM_VIDEO_KEEP="$work/studio"
+dotnet test tests/Hydronom.Studio.Tests -c Release --filter VideoExportTests
+for fps in 30 60; do
+    gst-launch-1.0 -q filesrc location="$work/studio/v$fps.mp4" ! qtdemux ! h264parse ! openh264dec ! video/x-raw,format=I420,width=640,height=360 ! filesink location="$work/studio.i420"
+    test "$(stat -c %s "$work/studio.i420")" -eq $((640*360*3/2*fps))
+done

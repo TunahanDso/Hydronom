@@ -1,0 +1,88 @@
+{
+  "schemaId": "hydronom.resilience_timeline.v1",
+  "schemaVersion": "1.0.0",
+  "experimentRunId": "mavera_pilot_02_gps_loss_s1337_20261228T223443099",
+  "scenarioId": "mavera_pilot_02_gps_loss",
+  "vehicleFamily": "Mavera",
+  "vehicleProfile": "hydronom_usv_mavera_2026",
+  "seed": 1337,
+  "gitCommitSha": "d0d455f06fe06b241330c11a65aa1b0b01808957",
+  "classification": "PASS",
+  "missionOutcome": "MissionAborted",
+  "faultHandlingOutcome": "SafeFailClosed",
+  "events": [
+    {
+      "tick": 0,
+      "simulationTimestampSec": 0,
+      "component": "sensor_gps/static_loss",
+      "eventType": "FaultRequested",
+      "reason": "Scenario \u0027mavera_pilot_02_gps_loss\u0027 requested sensor_gps/static_loss (trigger=TickIndex).",
+      "correlationId": "mavera_pilot_02_gps_loss_s1337_20261228T223443099:gps_static_loss",
+      "evidenceSource": "ScenarioContract"
+    },
+    {
+      "tick": 0,
+      "simulationTimestampSec": 0,
+      "component": "sensor_gps/static_loss",
+      "eventType": "FaultApplied",
+      "reason": "Runtime logged \u0027[RT-TEL] ... gps:False\u0027 confirming sensor disabled.",
+      "correlationId": "mavera_pilot_02_gps_loss_s1337_20261228T223443099:gps_static_loss",
+      "evidenceSource": "RuntimeLog"
+    },
+    {
+      "tick": 1,
+      "simulationTimestampSec": 0.1,
+      "component": "RuntimeHealth",
+      "eventType": "FirstHealthDegradation",
+      "reason": "mode=OBSERVABILITY_BLOCKED, hrFault=False, hrNeutralized=False, intent=NONE",
+      "correlationId": "mavera_pilot_02_gps_loss_s1337_20261228T223443099:health:1",
+      "evidenceSource": "HealthHistory"
+    },
+    {
+      "tick": 1,
+      "simulationTimestampSec": 0.1,
+      "component": "MissionObservabilityGate/StateAuthority",
+      "eventType": "StateRejection",
+      "reason": "OBSERVABILITY_BLOCKED",
+      "correlationId": "mavera_pilot_02_gps_loss_s1337_20261228T223443099:reject:1",
+      "evidenceSource": "RuntimeDecisionGate"
+    },
+    {
+      "tick": 1,
+      "simulationTimestampSec": 0.1,
+      "component": "DecisionEngine",
+      "eventType": "DecisionChange",
+      "reason": "mode AUTO-\u003EOBSERVABILITY_BLOCKED, intent Navigate(INTENT_MISSION_TurnCritical_NAVIGATE_ADVICE_COOPERATIVE_RECOVERY_ALLOWED)-\u003ENone(NONE)",
+      "correlationId": "mavera_pilot_02_gps_loss_s1337_20261228T223443099:dec:1",
+      "evidenceSource": "BaselineVsFaultTrace"
+    },
+    {
+      "tick": 1,
+      "simulationTimestampSec": 0.1,
+      "component": "ControlAndSafetyLimiter",
+      "eventType": "MotionTargetChange",
+      "reason": "desiredFx 2,00-\u003E0,00N, desiredTz 0,00-\u003E0,00Nm",
+      "correlationId": "mavera_pilot_02_gps_loss_s1337_20261228T223443099:mt:1",
+      "evidenceSource": "BaselineVsFaultTrace"
+    },
+    {
+      "tick": 1,
+      "simulationTimestampSec": 0.1,
+      "component": "HydRustVirtualActuator",
+      "eventType": "VirtualOutputChange",
+      "reason": "achievedFx 1,99-\u003E0,00N, achievedTz -0,00-\u003E0,00Nm",
+      "correlationId": "mavera_pilot_02_gps_loss_s1337_20261228T223443099:vout:1",
+      "evidenceSource": "BaselineVsFaultTrace"
+    },
+    {
+      "tick": 1,
+      "simulationTimestampSec": 0.1,
+      "wallClockUtc": "2026-12-28T22:34:44.7555166Z",
+      "component": "MissionSupervisor",
+      "eventType": "MissionTerminalState",
+      "reason": "terminal=MissionAborted, wp=0/1, path=0,00m, E=0,0004Wh",
+      "correlationId": "mavera_pilot_02_gps_loss_s1337_20261228T223443099:terminal",
+      "evidenceSource": "MissionSummary"
+    }
+  ]
+}

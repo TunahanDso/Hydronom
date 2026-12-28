@@ -156,18 +156,45 @@ partial class Program
 
     /// <summary>
     /// SafetyLimiter oluşturur ve config'teki eksen bazlı ayarları uygular.
+    /// When <c>Control:Limiter:AxisRates:Fz</c> is not explicitly configured and the active
+    /// <see cref="ActiveVehicleContext"/> exposes high-authority vertical lift (e.g. aerial VTOL
+    /// multi-rotors counteracting gravity with MaxPositiveHeaveN > 60 N), derives the default
+    /// vertical slew rate from the profile's vertical thrust authority (~0.9 s full-scale spool)
+    /// so lift rotors are not artificially starved by small-thruster defaults.
     /// </summary>
-    private static SafetyLimiter CreateSafetyLimiter(IConfiguration config)
+    private static SafetyLimiter CreateSafetyLimiter(
+        IConfiguration config,
+        ActiveVehicleContext? activeVehicleContext = null)
     {
         var limiter = new SafetyLimiter(
             throttleRatePerSec: ReadDouble(config, "Control:Limiter:ThrottleRatePerSec", 40.0),
             rudderRatePerSec: ReadDouble(config, "Control:Limiter:RudderRatePerSec", 15.0)
         );
 
+        double? configuredFzRate = ReadNullableDouble(config, "Control:Limiter:AxisRates:Fz");
+        if (!configuredFzRate.HasValue &&
+            activeVehicleContext?.Profile?.Actuation is { HasVerticalAuthority: true } act)
+        {
+            double maxPosHeaveN = 0.0;
+            foreach (var thruster in act.Thrusters)
+            {
+                if (!thruster.IsValid || thruster.Direction.Z <= 0.05)
+                    continue;
+                double mag = Math.Sqrt(
+                    thruster.Direction.X * thruster.Direction.X +
+                    thruster.Direction.Y * thruster.Direction.Y +
+                    thruster.Direction.Z * thruster.Direction.Z);
+                if (mag > 1e-6)
+                    maxPosHeaveN += thruster.MaxForwardThrustN * (thruster.Direction.Z / mag);
+            }
+            if (double.IsFinite(maxPosHeaveN) && maxPosHeaveN > 60.0)
+                configuredFzRate = Math.Max(limiter.ThrottleRatePerSec * 0.85, maxPosHeaveN * 1.1);
+        }
+
         limiter.SetAxisRates(
             fx: ReadNullableDouble(config, "Control:Limiter:AxisRates:Fx"),
             fy: ReadNullableDouble(config, "Control:Limiter:AxisRates:Fy"),
-            fz: ReadNullableDouble(config, "Control:Limiter:AxisRates:Fz"),
+            fz: configuredFzRate,
             tx: ReadNullableDouble(config, "Control:Limiter:AxisRates:Tx"),
             ty: ReadNullableDouble(config, "Control:Limiter:AxisRates:Ty"),
             tz: ReadNullableDouble(config, "Control:Limiter:AxisRates:Tz")

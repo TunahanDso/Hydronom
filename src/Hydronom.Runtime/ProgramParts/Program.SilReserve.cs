@@ -28,15 +28,32 @@ partial class Program
 
         private ControlDynamicsAdaptation BuildControlDynamicsAdaptation()
         {
-            // Strictly bind learned/active dynamics into PlatformControlModule ONLY when explicitly enabled
-            // AND in PredictiveAdvisory mode — NEVER in Disabled or Shadow (preserving OFF == Shadow zero impact!).
-            bool enabled = ReadBool(_config, "ActiveDigitalTwin:AdaptiveControlFromActiveTwin", false);
-            if (!enabled ||
-                _digitalTwinSession?.Mode != TwinModeV1.PredictiveAdvisory ||
-                _activeVehicleContext.Profile is not { } profile)
+            if (_activeVehicleContext.Profile is not { } profile)
             {
                 AdaptiveControlActive = false;
                 return ControlDynamicsAdaptation.Disabled;
+            }
+
+            // Aerial rotorcraft gravity trim is physical baseline flight-control behavior in ALL modes
+            // (Disabled, Shadow, PredictiveAdvisory), preventing runaway climb or free-fall in Studio / Runtime.
+            // In Disabled/Shadow mode, ONLY nominal profile mass is used (preserving strict OFF == Shadow equality
+            // and AdaptiveControlActive = false). Adaptive gains & learned mass apply ONLY in PredictiveAdvisory!
+            bool aerialGravity =
+                profile.Simulation.Medium == Hydronom.Core.Simulation.Environment.SimMediumKind.Air &&
+                ReadBool(_config, "Simulation:EnableAerialFlightPhysics", true);
+            double profileMaxPosHeaveN = PlatformCapabilityEvaluator.EvaluateStatic(profile).MaxPositiveHeaveN;
+
+            bool enabled = ReadBool(_config, "ActiveDigitalTwin:AdaptiveControlFromActiveTwin", false);
+            if (!enabled || _digitalTwinSession?.Mode != TwinModeV1.PredictiveAdvisory)
+            {
+                AdaptiveControlActive = false;
+                return aerialGravity
+                    ? ControlDynamicsAdaptation.Disabled with
+                    {
+                        HoverGravityTrimN = AerialFlightPhysics.ComputeHoverThrustN(profile.Physical.Mass.MassKg),
+                        MaxPositiveHeaveN = profileMaxPosHeaveN
+                    }
+                    : ControlDynamicsAdaptation.Disabled;
             }
 
             var model = ResolveActiveTwinDynamicsModel(profile);
@@ -53,7 +70,9 @@ partial class Program
                 QuadraticDragZ: model.QuadraticDragBody.Z,
                 AngularLinearDragZ: model.AngularLinearDragBody.Z,
                 AngularQuadraticDragZ: model.AngularQuadraticDragBody.Z,
-                RudderYawEffectivenessScale: model.RudderYawEffectivenessScale);
+                RudderYawEffectivenessScale: model.RudderYawEffectivenessScale,
+                HoverGravityTrimN: aerialGravity ? AerialFlightPhysics.ComputeHoverThrustN(model.MassKg) : 0.0,
+                MaxPositiveHeaveN: aerialGravity ? profileMaxPosHeaveN : 0.0);
         }
 
         private TwinDynamicsOverride ResolveActiveTwinDynamicsModel(VehicleProfile profile)
@@ -191,11 +210,32 @@ partial class Program
             if (!_runtime.SimMode)
                 return;
 
-            // Ground terrain wheel-slip factor (e.g. loose gravel/mud patches for UGV) reduces effective tractive surge force.
+            // Ground vehicle tire physics: lateral cornering grip resists unphysical sideways ice-skating,
+            // while terrain wheel-slip factor (e.g. gravel/mud patches) degrades both tractive and lateral tire grip.
             double slip = Math.Clamp(DynamicGroundSlipFactor, 0.0, 0.75);
-            if (slip > 1e-6)
+            bool isGroundMedium = _activeVehicleContext.DigitalTwinView?.Simulation.Medium ==
+                Hydronom.Core.Simulation.Environment.SimMediumKind.Ground;
+            if (isGroundMedium)
+            {
+                var velBody = _state.Orientation.WorldToBody(_state.LinearVelocity);
+                forceBody = GroundTirePhysics.ApplyLateralGripAndSlip(forceBody, velBody, slip);
+            }
+            else if (slip > 1e-6)
             {
                 forceBody = new Vec3(forceBody.X * (1.0 - slip), forceBody.Y * (1.0 - slip), forceBody.Z);
+            }
+
+            bool isAerialFlight =
+                _activeVehicleContext.DigitalTwinView?.Simulation.Medium == Hydronom.Core.Simulation.Environment.SimMediumKind.Air &&
+                ReadBool(_config, "Simulation:EnableAerialFlightPhysics", true);
+            if (isAerialFlight)
+            {
+                forceBody = AerialFlightPhysics.ApplyGravityAndAerodynamicDrag(
+                    forceBody,
+                    _state.Orientation,
+                    _state.LinearVelocity,
+                    _physics.MassKg,
+                    _activeVehicleContext.Profile?.Physical.Hydrodynamics?.LinearDrag);
             }
 
             double currentEast = DynamicCurrentEastOverride ?? ReadDoubleOrZero(_config, "Simulation:CurrentEastMps");

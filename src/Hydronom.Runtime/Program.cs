@@ -283,7 +283,7 @@ partial class Program
                     ? $"[CFG] PlatformControl capability bind -> vehicle-profile {_controlModule.CapabilityProfile.Summary}"
                     : $"[CFG] PlatformControl capability bind -> actuator-manager {_controlModule.CapabilityProfile.Summary}");
 
-            _limiter = CreateSafetyLimiter(_config);
+            _limiter = CreateSafetyLimiter(_config, _activeVehicleContext);
             _sourceType = _config["SensorSource:Type"] ?? "TcpJson";
 
             if (_sourceType.Equals("None", StringComparison.OrdinalIgnoreCase))

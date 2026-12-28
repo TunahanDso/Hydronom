@@ -1,0 +1,36 @@
+{
+    "ModelId":  "Derun_UUV_Active_s9375",
+    "ModelVersion":  "Active_v22",
+    "VehicleId":  "hydronom-uuv-main",
+    "VehicleFamily":  "Derun_UUV",
+    "ModelHashSha256":  "f74c432f6ee464637a031f944ef5daa46fc0827488f9d02d16f54f5f7197ac19",
+    "ProfileHashSha256":  "168d36ac2b3510416f2bed1610957591b2ddc966c7bb6890c64c770fef5b9ea4",
+    "Parameters":  {
+                       "mass_kg":  19.54058846543206,
+                       "inertia_zz_kgm2":  0.4587613034527599,
+                       "linear_drag_x_ns_m":  8,
+                       "linear_drag_z_ns_m":  18.27432636420454,
+                       "angular_linear_drag_z_nms_rad":  5.376854331119547,
+                       "sail_drive_efficiency_scale":  1,
+                       "rudder_yaw_effectiveness_scale":  1
+                   },
+    "ParameterUnits":  {
+                           "mass_kg":  "kg",
+                           "inertia_zz_kgm2":  "kg*m^2",
+                           "linear_drag_x_ns_m":  "N*s/m",
+                           "linear_drag_z_ns_m":  "N*s/m",
+                           "angular_linear_drag_z_nms_rad":  "N*m*s/rad",
+                           "sail_drive_efficiency_scale":  "ratio",
+                           "rudder_yaw_effectiveness_scale":  "ratio"
+                       },
+    "ParameterUncertainty":  {
+                                 "mass_kg":  0.26960791501001952,
+                                 "inertia_zz_kgm2":  0.26960791501001952
+                             },
+    "TrainingSessionId":  "train_Derun_UUV_Active_s9375",
+    "DatasetId":  "hyd_pkg03_stage_b_135_Derun_UUV_s9375",
+    "ParentModelHashSha256":  "45dafc937c3fa19ed261630bb18d2915f0064bcf8a0cca17480dd8000620e0b2",
+    "TrainingDurationSec":  3,
+    "LearningCostWh":  0.12514375939065642,
+    "SourceCommitSha":  "d5f3475d82faa2d82ab04c9e605ca24f3eb8e1b5"
+}

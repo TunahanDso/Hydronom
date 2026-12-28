@@ -1,259 +1,129 @@
-<Window xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:vm="using:Hydronom.Studio.Client.ViewModels"
-        x:Class="Hydronom.Studio.MainWindow"
-        x:DataType="vm:StudioShellViewModel"
-        Title="Hydronom Studio"
-        Width="1040" Height="720" MinWidth="720" MinHeight="560"
-        Background="#101820" Foreground="#E7EDF3">
-  <Window.Styles>
-    <Style Selector="TextBlock.label">
-      <Setter Property="Foreground" Value="#9BAFBE"/>
-      <Setter Property="FontSize" Value="13"/>
-    </Style>
-    <Style Selector="TextBlock.value">
-      <Setter Property="FontSize" Value="19"/>
-      <Setter Property="TextWrapping" Value="Wrap"/>
-      <Setter Property="FontWeight" Value="SemiBold"/>
-    </Style>
-    <Style Selector="Border.panel">
-      <Setter Property="Background" Value="#1A2631"/>
-      <Setter Property="BorderBrush" Value="#30424F"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="8"/>
-      <Setter Property="Padding" Value="18"/>
-    </Style>
-  </Window.Styles>
-  <DockPanel Margin="20">
-    <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,14">
-      <StackPanel Orientation="Horizontal" Spacing="12">
-        <TextBlock Text="HYDRONOM" Foreground="#F1A052" FontWeight="Bold" FontSize="15" VerticalAlignment="Center"/>
-        <TextBlock Text="Studio" FontSize="26" FontWeight="SemiBold" VerticalAlignment="Center"/>
-        <TextBlock Text="{Binding WorkspaceName}" Classes="label" VerticalAlignment="Center" Margin="12,0,0,0"/>
-      </StackPanel>
-      <TextBlock Text="{Binding WorkspaceStatusMessage}" Classes="label"/>
-    </StackPanel>
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Hydronom.Studio.Client.ViewModels" xmlns:c="using:Hydronom.Studio.Controls" xmlns:v="using:Hydronom.Studio.Views"
+        xmlns:veh="using:Hydronom.Studio.Client.Vehicles"
+        x:Class="Hydronom.Studio.MainWindow" x:DataType="vm:StudioAppViewModel"
+        Title="{Binding Title}" Width="1440" Height="860" MinWidth="960" MinHeight="600" WindowStartupLocation="CenterScreen">
+  <Grid RowDefinitions="Auto,Auto,*,Auto" Name="Root">
+    <Menu Name="MainMenu">
+      <MenuItem Header="{c:Tr menu.file}">
+        <MenuItem Header="{c:Tr menu.new}" Click="OpenSample"/>
+        <MenuItem Header="{c:Tr menu.open}" Click="OpenProject" InputGesture="Ctrl+O"/>
+        <MenuItem Header="{c:Tr menu.save}" Click="SaveProject" InputGesture="Ctrl+S" IsEnabled="{Binding HasProject}"/>
+        <MenuItem Header="{c:Tr menu.saveAs}" Click="SaveProjectAs" IsEnabled="{Binding HasProject}"/>
+        <Separator/>
+        <MenuItem Header="{c:Tr menu.start}" Click="ShowStart"/>
+        <MenuItem Header="{c:Tr menu.exit}" Click="Exit"/>
+      </MenuItem>
+      <MenuItem Header="{c:Tr menu.edit}">
+        <MenuItem Header="{c:Tr menu.undo}" Command="{Binding UndoCommand}" InputGesture="Ctrl+Z"/>
+        <MenuItem Header="{c:Tr menu.redo}" Command="{Binding RedoCommand}" InputGesture="Ctrl+Y"/>
+      </MenuItem>
+      <MenuItem Header="{c:Tr menu.view}">
+        <MenuItem Name="LeftItem" ToggleType="CheckBox" Header="{c:Tr menu.showLeft}" Click="TogglePanels"/>
+        <MenuItem Name="RightItem" ToggleType="CheckBox" Header="{c:Tr menu.showRight}" Click="TogglePanels"/>
+        <MenuItem Name="BottomItem" ToggleType="CheckBox" Header="{c:Tr menu.showBottom}" Click="TogglePanels"/>
+        <MenuItem Header="{c:Tr menu.fullscreen}" InputGesture="F11" Click="ToggleFullScreen"/>
+        <MenuItem Header="{c:Tr menu.resetLayout}" Click="ResetLayout"/>
+        <Separator/>
+        <MenuItem Header="{c:Tr menu.language}">
+          <MenuItem Header="English" Tag="en" Click="ChooseLanguage"/>
+          <MenuItem Header="Türkçe" Tag="tr" Click="ChooseLanguage"/>
+        </MenuItem>
+      </MenuItem>
+      <MenuItem Header="{c:Tr menu.simulation}">
+        <MenuItem Header="{Binding StartText}" Command="{Binding StartCommand}" InputGesture="F5"/>
+        <MenuItem Header="{c:Tr sim.pause}" Command="{Binding PauseCommand}" InputGesture="F6"/>
+        <MenuItem Header="{c:Tr sim.step}" Command="{Binding StepCommand}" InputGesture="F10"/>
+        <MenuItem Header="{c:Tr sim.stop}" Command="{Binding StopCommand}" InputGesture="Shift+F5"/>
+        <MenuItem Header="{c:Tr compare.series}" Command="{Binding RecordModesCommand}"/>
+        <MenuItem Header="{c:Tr marker.bookmark}" Command="{Binding BookmarkCommand}" InputGesture="Ctrl+B"/>
+        <MenuItem Header="{c:Tr marker.previous}" Command="{Binding PreviousMarkerCommand}" InputGesture="Ctrl+Left"/>
+        <MenuItem Header="{c:Tr marker.next}" Command="{Binding NextMarkerCommand}" InputGesture="Ctrl+Right"/>
+        <MenuItem Header="{c:Tr sim.reset}" Command="{Binding ShowDesignCommand}"/>
+      </MenuItem>
+      <MenuItem Header="{c:Tr menu.tools}">
+        <MenuItem Header="{c:Tr menu.screenshot}" Click="SaveScreenshot"/>
+        <MenuItem Header="{c:Tr menu.exportVideo}" Command="{Binding ExportVideoCommand}"/>
+        <MenuItem Header="{c:Tr rec.csv}" Command="{Binding ExportCsvCommand}"/>
+        <MenuItem Header="{c:Tr menu.openRecordings}" Click="OpenRecordingsFolder"/>
+        <Separator/>
+        <MenuItem Header="{c:Tr menu.openArchive}" Click="OpenArchive"/>
+        <MenuItem Header="{c:Tr menu.openScene}" Click="OpenSceneFile"/>
+        <MenuItem Header="{c:Tr menu.openWorkspace}" Click="OpenWorkspace"/>
+        <Separator/>
+        <MenuItem Header="{c:Tr menu.frameTimes}" Click="LogFrameTimes"/>
+      </MenuItem>
+      <MenuItem Header="{c:Tr menu.help}"><MenuItem Header="{c:Tr menu.shortcuts}" Click="ShowHelp"/></MenuItem>
+    </Menu>
 
-    <TabControl SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}">
-      <TabItem Header="Overview / Ops">
-        <ScrollViewer Margin="0,12,0,0">
-          <StackPanel Spacing="16">
-            <Border Classes="panel">
-              <StackPanel Spacing="12">
-                <TextBlock Text="Gateway connection" FontSize="18" FontWeight="SemiBold"/>
-                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
-                  <TextBox x:Name="GatewayAddress" Text="{Binding GatewayAddress, Mode=TwoWay}" Watermark="Gateway origin"/>
-                  <Button x:Name="ConnectButton" Grid.Column="1" Click="ConnectClicked"
-                          Background="#E68A42" Foreground="#101820" Content="Monitor"/>
-                  <Button x:Name="StopButton" Grid.Column="2" Click="StopClicked" IsEnabled="False" Content="Stop"/>
-                </Grid>
-                <TextBlock x:Name="ConnectionStatus" Text="{Binding ConnectionStatus}" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                <TextBlock Text="Local Gateway · read-only · refresh every second after a response" Classes="label" TextWrapping="Wrap"/>
-              </StackPanel>
-            </Border>
-            <TextBlock Text="Runtime observations" FontSize="20" FontWeight="SemiBold"/>
-            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="12">
-              <Border Classes="panel"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Runtime link"/><TextBlock x:Name="RuntimeLink" Classes="value" Text="{Binding RuntimeLink}"/></StackPanel></Border>
-              <Border Classes="panel" Grid.Column="1"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Messages received"/><TextBlock x:Name="Messages" Classes="value" Text="{Binding MessagesReceived}"/></StackPanel></Border>
-              <Border Classes="panel" Grid.Row="1"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Reported vehicle"/><TextBlock x:Name="Vehicle" Classes="value" Text="{Binding ReportedVehicle}"/></StackPanel></Border>
-              <Border Classes="panel" Grid.Row="1" Grid.Column="1"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Runtime sensor summary"/><TextBlock x:Name="Sensor" Classes="value" Text="{Binding RuntimeSensorSummary}"/></StackPanel></Border>
-              <Border Classes="panel" Grid.Row="2"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Last runtime message (UTC)"/><TextBlock x:Name="Ingress" Classes="value" Text="{Binding LastIngressUtc}"/></StackPanel></Border>
-              <Border Classes="panel" Grid.Row="2" Grid.Column="1"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Last vehicle telemetry (UTC)"/><TextBlock x:Name="Telemetry" Classes="value" Text="{Binding LastVehicleTelemetryUtc}"/></StackPanel></Border>
-            </Grid>
-            <Border Classes="panel">
-              <StackPanel Spacing="8">
-                <TextBlock Text="Gateway command history · SafetyOfficer" FontSize="18"/>
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                  <TextBox Name="AuditToken" Width="290" PasswordChar="●" Watermark="One-use input · bearer token"/>
-                  <Button Name="AuditButton" Content="Read decisions" Click="ReadAudit"/>
-                </StackPanel>
-                <TextBlock Name="AuditStatus" TextWrapping="Wrap"/>
-              </StackPanel>
-            </Border>
-            <TextBlock x:Name="Observed" Classes="label" Text="{Binding ObservedSummary}"/>
-            <TextBlock Classes="label" TextWrapping="Wrap" Text="Observations older than 5 seconds are stale. This screen does not authorize physical outputs or establish hardware safety."/>
-          </StackPanel>
-        </ScrollViewer>
-      </TabItem>
-
-      <TabItem Header="Vehicle Studio">
-        <StackPanel Spacing="12" Margin="12">
-          <TextBlock FontSize="20" Text="Vehicle package · edit a copy"/>
-          <TextBox Name="Package" Watermark="Source profile directory"/>
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <Button Content="Open" Click="Edit"/>
-            <TextBox Name="Mass" Width="150" Watermark="Mass in kg"/>
-            <Button Content="Apply mass" Tag="Mass" Click="Edit"/>
-            <Button Content="Undo" Click="Edit"/><Button Content="Redo" Click="Edit"/>
-          </StackPanel>
-          <TextBox Name="Destination" Watermark="New output directory"/>
-          <Button Content="Save" Click="Edit"/>
-          <TextBlock Name="Changes" TextWrapping="Wrap"/>
-        </StackPanel>
-      </TabItem>
-      <TabItem Header="Scenario &amp; Mission">
-        <StackPanel Spacing="12" Margin="12">
-          <TextBlock Text="Local waypoints · x,y,z in metres · one per line"/>
-          <TextBox Name="Route" AcceptsReturn="True" Height="150"/>
-          <TextBox Name="Fence" Watermark="Geofence radius (m)"/>
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <Button Content="Preview" Click="Compile"/>
-            <TextBox Name="Profile" Width="260" Text="hydronom_usv_mavera_2026" Watermark="SIL profile ID"/>
-            <Button Content="Run local SIL" Click="StartLocal"/>
-          </StackPanel>
-          <Viewbox Height="135" Stretch="Uniform">
-            <Canvas Width="600" Height="180" Background="#102432">
-              <Polyline Name="PlanPath" Stroke="#52D8C4" StrokeThickness="2"/>
-            </Canvas>
-          </Viewbox>
-          <TextBlock Name="PreviewResult" TextWrapping="Wrap"/>
-        </StackPanel>
-      </TabItem>
-      <TabItem Header="Simulation &amp; Replay">
-        <StackPanel Spacing="12" Margin="12">
-          <TextBox Name="SceneFile" Watermark="Scene NDJSON file"/>
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <Button Content="Save SIL history" Click="Record"/>
-            <Button Content="Load replay" Click="LoadScene"/>
-            <Button Content="Return to live" Click="Live"/>
-          </StackPanel>
-          <Slider Name="ReplayCursor" Minimum="0" Maximum="1" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="Scrub"/>
-          <TextBox Name="VideoDir" Watermark="New directory for frames and replay.mp4"/>
-          <Button Name="ExportButton" Content="Render file to MP4" Click="Export"/>
-          <TextBlock Name="ReplayStatus" TextWrapping="Wrap"/>
-        </StackPanel>
-      </TabItem>
-      <TabItem Header="Telemetry &amp; Debug">
-        <StackPanel Margin="12" Spacing="12">
-          <TextBlock Text="ENU altitude · last 600 samples by index"/>
-          <Viewbox Stretch="Uniform"><Canvas Width="640" Height="200" Background="#102432">
-            <Polyline Name="Trace" Stroke="#52D8C4" StrokeThickness="2"/>
-          </Canvas></Viewbox>
-          <TextBlock Name="ScaleLabel"/>
-        </StackPanel>
-      </TabItem>
-      <TabItem Header="3D Viewport">
-        <Grid RowDefinitions="*,Auto" Margin="12">
-          <Image Name="Viewport" Stretch="Uniform"/>
-          <StackPanel Grid.Row="1" Spacing="6">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <Button Content="Play" Click="Play"/>
-              <Button Content="Pause" Click="Pause"/>
-              <Button Content="Step" Click="Next"/>
-              <Button Content="End local SIL" Click="StopLocal"/>
-              <Button Content="Gateway view" Click="Live"/>
-            </StackPanel>
-            <TextBlock Name="SilStatus"/>
-            <TextBlock Name="RenderStatus" Text="Connect a SIL Gateway or load a replay." TextWrapping="Wrap"/>
-          </StackPanel>
-        </Grid>
-      </TabItem>
-      <TabItem Header="Autonomous Commissioning">
-        <ScrollViewer Margin="0,12,0,0">
-          <StackPanel Spacing="12">
-            <Border Classes="panel">
-              <StackPanel Spacing="8">
-                <TextBlock Text="Autonomous Commissioning &amp; Active System Identification (HYD-AC-19)" FontSize="18" FontWeight="SemiBold"/>
-                <TextBlock Text="{Binding Commissioning.ConnectionBanner}" Classes="label"/>
-                <TextBlock Text="{Binding Commissioning.SessionStatus}" TextWrapping="Wrap"/>
-                <TextBlock Text="{Binding Commissioning.SummaryReport}" Classes="label" TextWrapping="Wrap"/>
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                  <TextBox Name="CommissioningGatewayUrl" Width="260" Text="http://localhost:5186" Watermark="Gateway HTTP URL"/>
-                  <TextBox Name="CommissioningBearerToken" Width="220" PasswordChar="•" Watermark="Optional Operator Bearer Token"/>
-                  <Button Content="Sync from Gateway" Click="SyncCommissioningFromGateway"/>
-                  <Button Content="Cancel Experiment" Click="CancelCommissioningExperiment"/>
-                </StackPanel>
-              </StackPanel>
-            </Border>
-            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="12">
-              <Border Classes="panel">
-                <StackPanel Spacing="6">
-                  <TextBlock Text="Device Manager &amp; Firmware Compatibility" FontWeight="SemiBold"/>
-                  <ItemsControl ItemsSource="{Binding Commissioning.Devices}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate>
-                        <TextBlock Text="{Binding StableIdentityKey}" Classes="label"/>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </StackPanel>
-              </Border>
-              <Border Classes="panel" Grid.Column="1">
-                <StackPanel Spacing="6">
-                  <TextBlock Text="Hardware Inventory &amp; Calibration Workspace" FontWeight="SemiBold"/>
-                  <ItemsControl ItemsSource="{Binding Commissioning.Inventory}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate>
-                        <TextBlock Text="{Binding ComponentId}" Classes="label"/>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </StackPanel>
-              </Border>
-              <Border Classes="panel" Grid.Row="1">
-                <StackPanel Spacing="6">
-                  <TextBlock Text="Vehicle Profile Builder (Minimal Prompts)" FontWeight="SemiBold"/>
-                  <ItemsControl ItemsSource="{Binding Commissioning.ProfileBuilderPrompts}"/>
-                </StackPanel>
-              </Border>
-              <Border Classes="panel" Grid.Row="1" Grid.Column="1">
-                <StackPanel Spacing="6">
-                  <TextBlock Text="Experiment Planner &amp; Live Learning Monitor" FontWeight="SemiBold"/>
-                  <ItemsControl ItemsSource="{Binding Commissioning.PlannedExperiments}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate>
-                        <TextBlock Text="{Binding ExperimentId}" Classes="label"/>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </StackPanel>
-              </Border>
-              <Border Classes="panel" Grid.Row="2">
-                <StackPanel Spacing="6">
-                  <TextBlock Text="Parameter Confidence &amp; Digital Twin Comparison" FontWeight="SemiBold"/>
-                  <TextBlock Text="{Binding Commissioning.ActiveModelHash}" Classes="label"/>
-                  <ItemsControl ItemsSource="{Binding Commissioning.ParameterConfidences}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate>
-                        <TextBlock Text="{Binding ParameterName}" Classes="label"/>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </StackPanel>
-              </Border>
-              <Border Classes="panel" Grid.Row="2" Grid.Column="1">
-                <StackPanel Spacing="8">
-                  <TextBlock Text="Model History &amp; Atomic Rollback" FontWeight="SemiBold"/>
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button Content="Promote Shadow Model" Click="PromoteCommissioningModel"/>
-                    <Button Content="Rollback Active Model" Click="RollbackCommissioningModel"/>
-                  </StackPanel>
-                  <TextBlock Name="CommissioningActionStatus" Classes="label" TextWrapping="Wrap"/>
-                  <ItemsControl ItemsSource="{Binding Commissioning.ModelHistory}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate>
-                        <TextBlock Text="{Binding Decision}" Classes="label"/>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </StackPanel>
-              </Border>
-            </Grid>
-          </StackPanel>
-        </ScrollViewer>
-      </TabItem>
-      <TabItem Header="Settings">
-        <StackPanel Spacing="12" Margin="12">
-          <TextBlock Text="Live view · environment"/>
-          <ComboBox Name="Domain" SelectedIndex="0">
-            <ComboBoxItem Content="Surface"/><ComboBoxItem Content="Underwater"/>
-            <ComboBoxItem Content="Ground"/><ComboBoxItem Content="Air"/>
+    <Border Grid.Row="1" Name="ToolBar" Classes="panel" BorderBrush="{StaticResource HsBorder}" BorderThickness="0,1,0,1" Padding="8,5">
+      <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBlock Classes="muted" Text="{c:Tr sim.vehicle}" VerticalAlignment="Center"/>
+          <ComboBox Width="190" ItemsSource="{Binding Vehicles}" SelectedItem="{Binding SelectedVehicle}" IsEnabled="{Binding !IsMissionLocked}">
+            <ComboBox.ItemTemplate><DataTemplate x:DataType="veh:VehicleProfileSummary"><TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"/></DataTemplate></ComboBox.ItemTemplate>
           </ComboBox>
-          <TextBox Name="WorkspaceFile" Watermark="Workspace file"/>
-          <Button Content="Open workspace read-only" Click="Workspace"/>
-          <TextBlock Text="{Binding WorkspaceStatusMessage}"/>
+          <ComboBox Width="190" ItemsSource="{Binding SimulationModes}" SelectedItem="{Binding SimulationMode}" IsEnabled="{Binding CanEditMission}" ToolTip.Tip="{Binding SimulationMode.Note}" AutomationProperties.Name="{c:Tr simMode.title}">
+            <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:SimulationModeOption"><TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"/></DataTemplate></ComboBox.ItemTemplate>
+          </ComboBox>
         </StackPanel>
-      </TabItem>
-    </TabControl>
-  </DockPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" Margin="18,0,0,0">
+          <Button Classes="primary" AutomationProperties.Name="{Binding StartText}" Command="{Binding StartCommand}" ToolTip.Tip="F5"><StackPanel Orientation="Horizontal" Spacing="7"><PathIcon Data="{StaticResource IconPlay}"/><TextBlock Text="{Binding StartText}"/></StackPanel></Button>
+          <Button Classes="tool" AutomationProperties.Name="{c:Tr sim.pause}" Command="{Binding PauseCommand}" ToolTip.Tip="F6"><StackPanel Orientation="Horizontal" Spacing="7"><PathIcon Data="{StaticResource IconPause}"/><TextBlock Text="{c:Tr sim.pause}"/></StackPanel></Button>
+          <Button Classes="tool" AutomationProperties.Name="{c:Tr sim.step}" Command="{Binding StepCommand}" ToolTip.Tip="F10"><StackPanel Orientation="Horizontal" Spacing="7"><PathIcon Data="{StaticResource IconStep}"/><TextBlock Text="{c:Tr sim.step}"/></StackPanel></Button>
+          <Button Classes="tool" AutomationProperties.Name="{c:Tr sim.stop}" Command="{Binding StopCommand}" ToolTip.Tip="Shift+F5"><StackPanel Orientation="Horizontal" Spacing="7"><PathIcon Data="{StaticResource IconStop}"/><TextBlock Text="{c:Tr sim.stop}"/></StackPanel></Button>
+        </StackPanel>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" Margin="14,0,0,0">
+          <TextBlock Classes="muted" Text="{c:Tr sim.speed}" VerticalAlignment="Center"/>
+          <ComboBox Width="82" ItemsSource="{Binding Speeds}" SelectedItem="{Binding Speed}" IsEnabled="{Binding CanChooseSpeed}">
+            <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding ., Converter={x:Static v:SpeedText.Instance}}" x:DataType="x:Double"/></DataTemplate></ComboBox.ItemTemplate>
+          </ComboBox>
+        </StackPanel>
+        <Border Grid.Column="4" Classes="card" Padding="10,3" VerticalAlignment="Center" Classes.running="{Binding IsRunning}" Classes.paused="{Binding IsPaused}" Classes.failed="{Binding IsFailed}">
+          <Border.Styles>
+            <Style Selector="Border Ellipse"><Setter Property="Fill" Value="{StaticResource HsTextMuted}"/></Style>
+            <Style Selector="Border.running Ellipse"><Setter Property="Fill" Value="{StaticResource HsGood}"/></Style>
+            <Style Selector="Border.paused Ellipse"><Setter Property="Fill" Value="{StaticResource HsWarning}"/></Style>
+            <Style Selector="Border.failed Ellipse"><Setter Property="Fill" Value="{StaticResource HsCritical}"/></Style>
+          </Border.Styles>
+          <StackPanel Orientation="Horizontal" Spacing="7"><Ellipse Width="8" Height="8" VerticalAlignment="Center"/><TextBlock Text="{Binding StateText}"/></StackPanel>
+        </Border>
+      </Grid>
+    </Border>
+
+    <Grid Grid.Row="2" Name="Body" ColumnDefinitions="230,4,*,4,310">
+      <Border Name="LeftPanel" Classes="panel"><v:ProjectTreeView/></Border>
+      <GridSplitter Name="LeftSplitter" Grid.Column="1" ResizeDirection="Columns"/>
+      <Grid Grid.Column="2" Name="Centre" RowDefinitions="*,4,240">
+        <TabControl Name="Documents" SelectedIndex="{Binding DocumentIndex}" Background="{StaticResource HsBackground}">
+          <TabItem Header="{c:Tr tab.start}"><v:StartView/></TabItem>
+          <TabItem Header="{c:Tr tab.simulation}"><v:SimulationView Name="Simulation"/></TabItem>
+          <TabItem Header="{c:Tr tab.twin}"><v:TwinWorkspaceView Name="TwinWorkspace"/></TabItem>
+          <TabItem Header="{c:Tr tab.vehicle}"><v:VehicleDesignerView Name="Vehicle"/></TabItem>
+          <TabItem Header="{c:Tr tab.commissioning}"><v:CommissioningView DataContext="{Binding Gateway}"/></TabItem>
+          <TabItem Header="{c:Tr tab.operations}"><v:OperationsView Name="Operations"/></TabItem>
+          <TabItem Header="{c:Tr tab.experiments}"><v:ExperimentsView DataContext="{Binding Experiments}"/></TabItem>
+        </TabControl>
+        <GridSplitter Name="BottomSplitter" Grid.Row="1" ResizeDirection="Rows"/>
+        <Border Name="BottomPanel" Grid.Row="2" Classes="panel"><v:DataPanelView Name="Data"/></Border>
+      </Grid>
+      <GridSplitter Name="RightSplitter" Grid.Column="3" ResizeDirection="Columns"/>
+      <Border Name="RightPanel" Grid.Column="4" Classes="panel"><v:InspectorView/></Border>
+    </Grid>
+
+    <Border Grid.Row="3" Name="StatusBar" Classes="panel" BorderBrush="{StaticResource HsBorder}" BorderThickness="0,1,0,0" Padding="10,4">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Classes="muted" Text="{Binding LastLog}" TextTrimming="CharacterEllipsis" Classes.error="{Binding LastLogIsError}">
+          <TextBlock.Styles><Style Selector="TextBlock.error"><Setter Property="Foreground" Value="{StaticResource HsCritical}"/></Style></TextBlock.Styles>
+        </TextBlock>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="18">
+          <TextBlock Classes="muted value" Text="{Binding TimelineText}"/>
+          <TextBlock Classes="muted value" Name="FactorText"/>
+          <TextBlock Classes="muted value" Name="FpsText"/>
+          <TextBlock Classes="muted value" Name="CpuText"/>
+          <TextBlock Classes="muted" Name="ConnectionText"/>
+        </StackPanel>
+      </Grid>
+    </Border>
+  </Grid>
 </Window>

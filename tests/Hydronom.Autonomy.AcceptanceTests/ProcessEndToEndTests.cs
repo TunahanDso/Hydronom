@@ -302,7 +302,7 @@ public sealed class ProcessEndToEndTests
         bool sawAuto = false;
         for (int i = 1; i <= 101; i++)
         {
-            var step = await session.StepAsync(deadline.Token);
+            var step = (await session.StepAsync(deadline.Token))!;
             Assert.Equal(i, step.Sequence);
             sawAuto |= step.ControlMode == "AUTO";
             var frame = vm.ObserveLocal(step, VizSceneDomainV1.SurfaceSea);
@@ -322,5 +322,122 @@ public sealed class ProcessEndToEndTests
             Assert.Equal(vm.History.Last().Vehicles[0], vm.Replay[100].Vehicles[0]);
         }
         finally { if (output == null) File.Delete(file); }
+    }
+
+    /// <summary>Depth targets with holds run in the real Runtime for the underwater vehicle, in simulated time and with the same result twice.</summary>
+    [Fact]
+    public async Task StudioDepthMission_CompletesInTheRealRuntime_AndRepeats()
+    {
+        var runtime = Path.Combine(FindRepoRoot(), "src", "Hydronom.Runtime", "bin", "Release", "net8.0", "Hydronom.Runtime.dll");
+        SilLegV2[] legs = [new(SilLegKindV2.Vertical, 0, 0, -5), new(SilLegKindV2.Vertical, 0, 0, -2, 3), new(SilLegKindV2.Vertical, 0, 0, 0)];
+        async Task<SilObservationV1[]> Dive()
+        {
+            await using var session = new Hydronom.Studio.Client.SilRouteSession(runtime, new SilMissionV2(2, "hydronom_uuv_main_2026", 20, -10, 1, legs));
+            using var deadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(60));
+            var seen = new List<SilObservationV1>();
+            while (seen.Count < 1200 && seen.LastOrDefault()?.Detail!.Task.Completed != true) seen.Add((await session.StepAsync(deadline.Token))!);
+            return seen.ToArray();
+        }
+        var runs = await Task.WhenAll(Dive(), Dive());
+        var first = runs[0];
+        Assert.True(first[^1].Detail!.Task.Completed);
+        Assert.True(first.Min(s => s.Position.Z) < -3.5);
+        Assert.InRange(first[^1].Position.Z, -1.5, 0.5);
+        var gate = first[^1].Detail!.Gate!;
+        Assert.True(gate.Authorized && gate.Objective == "DepthHold");
+        Assert.InRange(first.Count(s => s.Detail!.Task is { WaypointIndex: 1, Phase: "Arrived" }) * 0.05, 3, 5);
+        Assert.Equal(first.Select(s => s.Position), runs[1].Select(s => s.Position));
+    }
+
+    /// <summary>A leg tolerance changes where the real Runtime counts a waypoint as reached, but never below the Runtime's own threshold.</summary>
+    [Fact]
+    public async Task StudioWaypointTolerance_ReachesTheTaskAuthority()
+    {
+        var runtime = Path.Combine(FindRepoRoot(), "src", "Hydronom.Runtime", "bin", "Release", "net8.0", "Hydronom.Runtime.dll");
+        async Task<double> LastDistanceToFirstPoint(double? tolerance)
+        {
+            SilLegV2[] legs = [new(SilLegKindV2.Waypoint, 8, 0, 0, 0, tolerance), new(SilLegKindV2.Waypoint, 14, 4, 0)];
+            await using var session = new Hydronom.Studio.Client.SilRouteSession(runtime, new SilMissionV2(2, "hydronom_usv_mavera_2026", 30, 0, 0, legs));
+            using var deadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(60));
+            double last = double.NaN;
+            for (int i = 0; i < 800; i++)
+            {
+                var task = (await session.StepAsync(deadline.Token))!.Detail!.Task;
+                if (task.WaypointIndex > 0) return last;
+                last = task.DistanceToWaypointM ?? double.NaN;
+            }
+            throw new InvalidOperationException("The first waypoint was not reached.");
+        }
+        var distances = await Task.WhenAll(LastDistanceToFirstPoint(null), LastDistanceToFirstPoint(0.3), LastDistanceToFirstPoint(2.5));
+        Assert.InRange(distances[0], 0.5, 1.2);
+        Assert.InRange(distances[1], 0.6, distances[0]);
+        Assert.InRange(distances[2], 2.3, 2.5);
+    }
+
+    /// <summary>Every sample project that ships with Studio is completed by the real Runtime inside its own limits.</summary>
+    [Fact]
+    public async Task ShippedSampleProjects_CompleteInTheRealRuntime()
+    {
+        string root = FindRepoRoot(), runtime = Path.Combine(root, "src", "Hydronom.Runtime", "bin", "Release", "net8.0", "Hydronom.Runtime.dll");
+        string[] files = Directory.GetFiles(Path.Combine(root, "src", "Hydronom.Studio", "Samples"), "*" + Hydronom.Studio.Client.Projects.StudioProject.FileExtension);
+        Assert.NotEmpty(files);
+        await Task.WhenAll(files.Select(async file =>
+        {
+            var project = Hydronom.Studio.Client.Projects.StudioProject.Load(file);
+            Assert.Empty(project.Problems());
+            var run = new Hydronom.Studio.Client.Simulation.SimulationRun(project.ToMission(), 0.1, DateTimeOffset.UnixEpoch) { World = project.World };
+            await using var session = new Hydronom.Studio.Client.SilRouteSession(runtime, run.Mission);
+            using var deadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(100));
+            while (run.EndSeconds < project.TimeLimitSeconds && run.Last?.Detail!.Task.Completed != true) run.Append((await session.StepAsync(deadline.Token))!);
+            Assert.True(run.Last!.Detail!.Task.Completed, Path.GetFileName(file));
+            var world = Hydronom.Studio.Client.Simulation.WorldEvaluation.Of(run);
+            Assert.True(world.GatesPassed == world.GateCount && world.StartedInZone != false && world.EndedInFinish != false, $"{Path.GetFileName(file)}: {world}");
+        }));
+    }
+
+    /// <summary>The Runtime judges the shipped packages; an underwater vehicle without a position fix cannot follow XYZ points.</summary>
+    [Fact]
+    public async Task ProfileReport_TellsWhichLegsTheRuntimeAccepts()
+    {
+        var runtime = Path.Combine(FindRepoRoot(), "src", "Hydronom.Runtime", "bin", "Release", "net8.0", "Hydronom.Runtime.dll");
+        var inspector = new Hydronom.Studio.Client.Simulation.RuntimeProfileInspector(runtime);
+        static bool Can(SilProfileReportV2 r, SilLegKindV2 k) => r.Legs.Single(l => l.Kind == k).Supported;
+        var underwater = await inspector.InspectAsync("hydronom_uuv_main_2026", null, default);
+        Assert.True(underwater.Valid && Can(underwater, SilLegKindV2.Vertical) && !Can(underwater, SilLegKindV2.Waypoint));
+        var surface = await inspector.InspectAsync("hydronom_usv_mavera_2026", null, default);
+        Assert.True(surface.Valid && Can(surface, SilLegKindV2.Waypoint) && !Can(surface, SilLegKindV2.Vertical) && !Can(surface, SilLegKindV2.Takeoff));
+        Assert.False((await inspector.InspectAsync("missing", null, default)).Valid);
+    }
+
+    /// <summary>The sample project that Studio opens first must finish its mission in the real Runtime and replay identically.</summary>
+    [Fact]
+    public async Task StudioMaveraSample_CompletesInTheRealRuntime_AndReplaysFromItsRecording()
+    {
+        var runtime = Path.Combine(FindRepoRoot(), "src", "Hydronom.Runtime", "bin", "Release", "net8.0", "Hydronom.Runtime.dll");
+        string home = Path.Combine(Path.GetTempPath(), $"hydronom-studio-{Guid.NewGuid():N}");
+        try
+        {
+            var gate = new object();
+            await using var app = new Hydronom.Studio.Client.ViewModels.StudioAppViewModel(
+                new Hydronom.Studio.Client.Projects.StudioPaths(home, Path.Combine(home, "preferences.json")), runtime, action => { lock (gate) action(); });
+            app.OpenSample();
+            app.Speed = Hydronom.Studio.Client.Simulation.SimulationController.MaximumSpeed;
+            app.StartCommand.Execute();
+            for (int i = 0; i < 900 && app.Recordings.Count == 0; i++) await Task.Delay(100);
+
+            var result = app.Run!.Summarize();
+            Assert.True(result.Outcome == Hydronom.Studio.Client.Simulation.SimulationOutcome.MissionCompleted, $"{result}");
+            Assert.Equal(4, result.WaypointsReached);
+            Assert.False(result.CollisionEnvelopeEntered);
+            Assert.False(result.LeftGeofence);
+            Assert.Contains(Enumerable.Range(0, app.Run.Count), i => app.Run[i].Detail?.Twin != null);
+            var last = app.Run.Last!;
+            app.OpenRecordingCommand.Execute();
+            for (int i = 0; i < 300 && !app.ViewingRecording; i++) await Task.Delay(50); // Long recordings load in the background.
+            Assert.True(app.ViewingRecording);
+            Assert.Equal((last.Seconds, last.Position, last.YawDeg), (app.Run!.Last!.Seconds, app.Run.Last.Position, app.Run.Last.YawDeg));
+            Assert.Equal(result, app.Run.Summarize());
+        }
+        finally { if (Directory.Exists(home)) Directory.Delete(home, true); }
     }
 }

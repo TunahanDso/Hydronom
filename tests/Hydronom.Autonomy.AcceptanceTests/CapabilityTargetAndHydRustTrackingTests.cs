@@ -30,9 +30,6 @@ namespace Hydronom.Autonomy.AcceptanceTests;
 /// </summary>
 public sealed class CapabilityTargetAndHydRustTrackingTests
 {
-    private static readonly object BuildLock = new();
-    private static string? _cachedHostBinary;
-
     private static string FindRepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
@@ -45,38 +42,8 @@ public sealed class CapabilityTargetAndHydRustTrackingTests
         throw new DirectoryNotFoundException("Could not locate Hydronom.sln.");
     }
 
-    private static string EnsureHydRustHostBinary(string repoRoot)
-    {
-        lock (BuildLock)
-        {
-            if (_cachedHostBinary is not null && File.Exists(_cachedHostBinary))
-                return _cachedHostBinary;
-
-            string exeName = OperatingSystem.IsWindows() ? "hydrust-host.exe" : "hydrust-host";
-            string binPath = Path.Combine(repoRoot, "hydrust", "target", "debug", exeName);
-            var psi = new ProcessStartInfo
-            {
-                FileName = "cargo",
-                WorkingDirectory = repoRoot,
-                UseShellExecute = false,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            };
-            psi.ArgumentList.Add("build");
-            psi.ArgumentList.Add("--manifest-path");
-            psi.ArgumentList.Add(Path.Combine("hydrust", "Cargo.toml"));
-            psi.ArgumentList.Add("-p");
-            psi.ArgumentList.Add("hydrust-host");
-            psi.ArgumentList.Add("--locked");
-            using var p = Process.Start(psi)!;
-            string err = p.StandardError.ReadToEnd();
-            Assert.True(p.WaitForExit(120_000));
-            Assert.True(p.ExitCode == 0, $"cargo build hydrust-host failed: {err}");
-            Assert.True(File.Exists(binPath));
-            _cachedHostBinary = binPath;
-            return binPath;
-        }
-    }
+    private static string EnsureHydRustHostBinary(string repoRoot) =>
+        HydRustHostBinaryResolver.ResolveOrBuild(repoRoot);
 
     private static string ToWireId(string id)
     {

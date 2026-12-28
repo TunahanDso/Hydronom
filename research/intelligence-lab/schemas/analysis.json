@@ -1,0 +1,68 @@
+{
+  "type": "object",
+  "required": [
+    "schema",
+    "summary",
+    "statistics",
+    "inputs",
+    "rows",
+    "issues",
+    "config",
+    "matrix",
+    "observed"
+  ],
+  "properties": {
+    "schema": {
+      "const": "hydronom.lab.v1"
+    },
+    "summary": {
+      "type": "object",
+      "required": [
+        "runs",
+        "valid",
+        "passed",
+        "completed",
+        "pairs"
+      ]
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "source",
+          "errors"
+        ]
+      }
+    },
+    "statistics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "metric",
+          "group",
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "enum": [
+              "IMPROVED",
+              "DEGRADED",
+              "INCONCLUSIVE",
+              "INVALID_COMPARISON",
+              "INSUFFICIENT_DATA"
+            ]
+          }
+        }
+      }
+    },
+    "inputs": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    }
+  }
+}

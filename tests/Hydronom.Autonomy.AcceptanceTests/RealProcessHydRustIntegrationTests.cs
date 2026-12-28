@@ -59,60 +59,8 @@ public sealed class RealProcessHydRustIntegrationTests
         throw new DirectoryNotFoundException("Could not locate Hydronom.sln.");
     }
 
-    private static readonly object HydRustBuildSync = new();
-    private static string? _cachedHydRustHostPath;
-
-    private static string ResolveHydRustHostBinary(string repoRoot)
-    {
-        lock (HydRustBuildSync)
-        {
-            if (_cachedHydRustHostPath is not null && File.Exists(_cachedHydRustHostPath))
-                return _cachedHydRustHostPath;
-
-            string exe = OperatingSystem.IsWindows() ? "hydrust-host.exe" : "hydrust-host";
-            string[] candidates =
-            {
-                Path.Combine(repoRoot, "hydrust", "target", "release", exe),
-                Path.Combine(repoRoot, "hydrust", "target", "debug", exe)
-            };
-            foreach (string c in candidates)
-            {
-                if (File.Exists(c))
-                {
-                    _cachedHydRustHostPath = c;
-                    return c;
-                }
-            }
-
-            var psi = new ProcessStartInfo
-            {
-                FileName = "cargo",
-                WorkingDirectory = repoRoot,
-                UseShellExecute = false,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            };
-            psi.ArgumentList.Add("build");
-            psi.ArgumentList.Add("--manifest-path");
-            psi.ArgumentList.Add(Path.Combine("hydrust", "Cargo.toml"));
-            psi.ArgumentList.Add("-p");
-            psi.ArgumentList.Add("hydrust-host");
-            psi.ArgumentList.Add("--locked");
-
-            using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to invoke cargo build for hydrust-host.");
-            string stderr = proc.StandardError.ReadToEnd();
-            proc.WaitForExit(120_000);
-            if (proc.ExitCode != 0)
-                throw new InvalidOperationException($"cargo build -p hydrust-host failed (code={proc.ExitCode}): {stderr}");
-
-            string built = Path.Combine(repoRoot, "hydrust", "target", "debug", exe);
-            if (!File.Exists(built))
-                throw new FileNotFoundException("hydrust-host binary missing after cargo build.", built);
-
-            _cachedHydRustHostPath = built;
-            return built;
-        }
-    }
+    private static string ResolveHydRustHostBinary(string repoRoot) =>
+        HydRustHostBinaryResolver.ResolveOrBuild(repoRoot);
 
     private static void CopyDirectory(string sourceDir, string destDir)
     {
@@ -949,10 +897,12 @@ public sealed class RealProcessHydRustIntegrationTests
         double VelY,
         double VelZ,
         double YawDeg,
-        double EstX,
-        double EstY,
-        double EstZ,
-        double EstYawDeg);
+        bool EstimateAvailable,
+        string EstimateStatus,
+        double? EstX,
+        double? EstY,
+        double? EstZ,
+        double? EstYawDeg);
 
     private static async Task<List<SilSessionTickTrace>> RunDeterministicRealMultiProcessSilSessionAsync(
         string repoRoot,
@@ -1229,10 +1179,13 @@ public sealed class RealProcessHydRustIntegrationTests
 
         // Hop 8: Subsequent fused sensor measurement estimate diverged from OFF
         bool nextSensorEstimateDiverged = Enumerable.Range(firstProposalTick, predLow.Count - firstProposalTick).Any(i =>
-            !double.IsNaN(predLow[i].EstYawDeg) && !double.IsNaN(off[i].EstYawDeg) &&
-            (Math.Abs(predLow[i].EstYawDeg - off[i].EstYawDeg) > 1e-4 ||
-             Math.Abs(predLow[i].EstX - off[i].EstX) > 1e-4 ||
-             Math.Abs(predLow[i].EstY - off[i].EstY) > 1e-4));
+            predLow[i].EstimateAvailable && off[i].EstimateAvailable &&
+            predLow[i].EstYawDeg.HasValue && off[i].EstYawDeg.HasValue &&
+            predLow[i].EstX.HasValue && off[i].EstX.HasValue &&
+            predLow[i].EstY.HasValue && off[i].EstY.HasValue &&
+            (Math.Abs(predLow[i].EstYawDeg!.Value - off[i].EstYawDeg!.Value) > 1e-4 ||
+             Math.Abs(predLow[i].EstX!.Value - off[i].EstX!.Value) > 1e-4 ||
+             Math.Abs(predLow[i].EstY!.Value - off[i].EstY!.Value) > 1e-4));
         Assert.True(nextSensorEstimateDiverged, $"{profileId}: Predictive state change did not propagate to subsequent sensor observation.");
 
         _output.WriteLine(

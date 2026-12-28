@@ -1,0 +1,47 @@
+{
+  "version": 3,
+  "name": "Mini ROV depth steps",
+  "profileId": "hydronom_mini_rov_2026",
+  "geofenceRadiusM": 40,
+  "waypoints": [
+    {
+      "x": 0,
+      "y": 0,
+      "z": -3,
+      "kind": "Vertical",
+      "holdSeconds": 5
+    },
+    {
+      "x": 0,
+      "y": 0,
+      "z": -1,
+      "kind": "Vertical",
+      "holdSeconds": 5
+    },
+    {
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "kind": "Vertical",
+      "holdSeconds": 0
+    }
+  ],
+  "minZ": -30,
+  "maxZ": 1,
+  "world": [],
+  "environment": {
+    "currentEastMps": 0,
+    "currentNorthMps": 0,
+    "windNorthMps": 0
+  },
+  "atmosphere": {
+    "waveAmplitudeM": 0.12,
+    "visibilityM": 0,
+    "sunAzimuthDeg": 135,
+    "sunElevationDeg": 42,
+    "floorDepthM": 6
+  },
+  "twinMode": "Shadow",
+  "seed": 1337,
+  "timeLimitSeconds": 120
+}

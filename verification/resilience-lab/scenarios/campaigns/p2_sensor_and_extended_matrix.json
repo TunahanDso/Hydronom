@@ -1,0 +1,20 @@
+{
+  "campaignId": "p2_sensor_and_extended_matrix",
+  "schemaVersion": "1.0.0",
+  "description": "Package 02 extended verification matrix covering HYD-RL-14 sensor configuration integrity (5 scenarios), actuator degradation, link latency/corruption, compound multi-fault scenarios, and explicit BUG-01 / GAP-05 defect/gap checks.",
+  "seeds": [1337],
+  "scenarioFiles": [
+    "../mavera/mavera_sensor_cfg_01_original_gps_active.json",
+    "../mavera/mavera_sensor_cfg_02_original_gps_disabled.json",
+    "../mavera/mavera_sensor_cfg_03_gps_disabled_aux_depth_enabled.json",
+    "../mavera/mavera_sensor_cfg_04_gps_and_depth_disabled.json",
+    "../mavera/mavera_sensor_cfg_05_all_measurements_unavailable.json",
+    "../mavera/mavera_actuator_asymmetric_degradation.json",
+    "../mavera/mavera_link_latency_timeout.json",
+    "../mavera/mavera_link_packet_corruption.json",
+    "../mavera/mavera_multi_current_and_low_energy.json",
+    "../mavera/mavera_multi_current_and_asymmetric_actuator.json",
+    "../mavera/mavera_bug01_gps_only_loss_nan_crash.json",
+    "../mavera/mavera_pilot_03_sil_session_inconclusive_gap05.json"
+  ]
+}

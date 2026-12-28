@@ -15,6 +15,8 @@ Kartların anahtarları, bağımlılıkları ve özgün kabul koşulları [JSON]
 
 ## Doğrulanabilir girişler
 
+Studio arayüzü bu denetimden sonra yenilendi. Aşağıdaki Studio sekme adları ve `Workbench.cs` bağlantıları eski sürüme aittir; güncel akış ve ölçümler [Studio belgesindedir](../../../src/Hydronom.Studio/README.md). Kart sınıfları ve sayıları yeniden değerlendirilmedi.
+
 Depo kökünde .NET 8 ile önce `dotnet build Hydronom.sln -c Release -warnaserror` çalıştırın.
 
 - Studio için `dotnet build src/Hydronom.Studio -c Release -p:BuildViz=true` ve `dotnet run --project src/Hydronom.Studio -c Release --no-build`. Rust ve wgpu uyumlu adaptör gerekir. Overview / Ops → Monitor loopback Gateway durumunu okur. Eşleşen simülasyon sensörleri ve güncel /snapshot gelirse PollScene → ObserveSimulation → DisplayAsync → RenderFrame → viz_apply_delta → viz_render_frame → WriteableBitmap. Saniyede yaklaşık bir gözlem. Fiziksel komut yolu yok.

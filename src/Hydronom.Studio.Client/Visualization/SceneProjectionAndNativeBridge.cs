@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text;
 using Hydronom.Contracts;
 
 namespace Hydronom.Studio.Client.Visualization;
@@ -144,5 +143,5 @@ public sealed class SceneProjectionAdapter
     }
 
     public static byte[] EncodeUtf8Delta(VizSceneDeltaV1 delta) =>
-        Encoding.UTF8.GetBytes(delta.ToCanonicalJson());
+        delta.ToCanonicalUtf8();
 }

@@ -1,0 +1,5 @@
+scenario_id,vehicle_family,seed,classification,mission_outcome,fault_handling,execution_scope,three_stage_proof,summary_reason
+mavera_multi_current_and_low_energy,Mavera,1337,PASS,EnergyReserveReached,SafeReserveHold,ProductionSilTwoProcess,True,"PASS (3-stage proof verified): mission=EnergyReserveReached, handling=SafeReserveHold, path=2,21m, E=0,0604Wh, maxDev=7,07m."
+mavera_multi_current_and_low_energy,Mavera,2026,PASS,EnergyReserveReached,SafeReserveHold,ProductionSilTwoProcess,True,"PASS (3-stage proof verified): mission=EnergyReserveReached, handling=SafeReserveHold, path=2,21m, E=0,0604Wh, maxDev=7,07m."
+mavera_multi_current_and_asymmetric_actuator,Mavera,1337,PASS,MissionCompleted,Recovered,ProductionSilWithLinkProxy,True,"PASS (3-stage proof verified): mission=MissionCompleted, handling=Recovered, path=10,88m, E=0,2817Wh, maxDev=2,96m."
+mavera_multi_current_and_asymmetric_actuator,Mavera,2026,PASS,MissionCompleted,Recovered,ProductionSilWithLinkProxy,True,"PASS (3-stage proof verified): mission=MissionCompleted, handling=Recovered, path=10,87m, E=0,2821Wh, maxDev=2,96m."

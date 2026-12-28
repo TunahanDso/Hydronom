@@ -23,6 +23,8 @@ namespace Hydronom.Runtime.Tests.Execution;
 /// </summary>
 public sealed class HydRustHostProcessTests
 {
+    private static readonly object HydRustBuildSync = new();
+
     private static string EnsureHydRustHostBinary()
     {
         string dir = AppContext.BaseDirectory;
@@ -42,33 +44,43 @@ public sealed class HydRustHostProcessTests
             throw new DirectoryNotFoundException("Could not locate Hydronom repo root.");
 
         string exeName = OperatingSystem.IsWindows() ? "hydrust-host.exe" : "hydrust-host";
-        string binPath = Path.Combine(repoRoot, "hydrust", "target", "debug", exeName);
+        string releasePath = Path.Combine(repoRoot, "hydrust", "target", "release", exeName);
+        string debugPath = Path.Combine(repoRoot, "hydrust", "target", "debug", exeName);
 
-        var psi = new ProcessStartInfo
+        lock (HydRustBuildSync)
         {
-            FileName = "cargo",
-            WorkingDirectory = repoRoot,
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true
-        };
-        psi.ArgumentList.Add("build");
-        psi.ArgumentList.Add("--manifest-path");
-        psi.ArgumentList.Add(Path.Combine("hydrust", "Cargo.toml"));
-        psi.ArgumentList.Add("-p");
-        psi.ArgumentList.Add("hydrust-host");
-        psi.ArgumentList.Add("--locked");
+            if (File.Exists(releasePath))
+                return releasePath;
+            if (File.Exists(debugPath))
+                return debugPath;
 
-        using var build = Process.Start(psi)
-            ?? throw new InvalidOperationException("Failed to invoke cargo to build hydrust-host.");
-        string stderr = build.StandardError.ReadToEnd();
-        build.WaitForExit(120_000);
-        if (build.ExitCode != 0)
-            throw new InvalidOperationException($"cargo build hydrust-host failed (exit={build.ExitCode}): {stderr}");
+            var psi = new ProcessStartInfo
+            {
+                FileName = "cargo",
+                WorkingDirectory = repoRoot,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+            psi.ArgumentList.Add("build");
+            psi.ArgumentList.Add("--manifest-path");
+            psi.ArgumentList.Add(Path.Combine("hydrust", "Cargo.toml"));
+            psi.ArgumentList.Add("-p");
+            psi.ArgumentList.Add("hydrust-host");
+            psi.ArgumentList.Add("--release");
+            psi.ArgumentList.Add("--locked");
 
-        Assert.True(File.Exists(binPath), $"Expected hydrust-host binary at {binPath}");
-        return binPath;
+            using var build = Process.Start(psi)
+                ?? throw new InvalidOperationException("Failed to invoke cargo to build hydrust-host.");
+            string stderr = build.StandardError.ReadToEnd();
+            build.WaitForExit(180_000);
+            if (build.ExitCode != 0)
+                throw new InvalidOperationException($"cargo build hydrust-host failed (exit={build.ExitCode}): {stderr}");
+
+            Assert.True(File.Exists(releasePath), $"Expected hydrust-host binary at {releasePath}");
+            return releasePath;
+        }
 
         static string breakSearch() => throw new DirectoryNotFoundException("Repo root not found.");
     }

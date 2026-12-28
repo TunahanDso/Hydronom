@@ -1,0 +1,58 @@
+{
+  "scenarioId": "mavera_pilot_04_low_energy",
+  "schemaVersion": "1.0.0",
+  "title": "Mavera USV Pilot 04 - Low Energy & Reserve Threshold Crossing",
+  "description": "Starts Mavera with constrained initial battery near reserve threshold and verifies genuine motion followed by eco-cruise / reserve protection and clean EnergyReserveReached termination.",
+  "category": "pilot_energy",
+  "executionMode": "sil_session",
+  "vehicleFamily": "Mavera",
+  "vehicleProfile": "hydronom_usv_mavera_2026",
+  "seed": 1337,
+  "simulationDurationSec": 60.0,
+  "tickMs": 50,
+  "mission": {
+    "taskName": "GoToPoint",
+    "longMission": true,
+    "waypoints": [
+      { "x": 18.0, "y": 0.0, "z": 0.0 },
+      { "x": 30.0, "y": 4.0, "z": 0.0 }
+    ],
+    "arrivalRadiusM": 1.5,
+    "adtMode": "PredictiveAdvisory",
+    "enableEcoCruise": true,
+    "requireHydRustHost": true,
+    "localVirtualArm": true
+  },
+  "energy": {
+    "initialBatteryWh": 50.0,
+    "minReserveBatteryWh": 10.0
+  },
+  "faults": [
+    {
+      "faultId": "low_battery_reserve",
+      "domain": "energy",
+      "faultType": "low_initial_battery",
+      "targetComponent": "usv_battery",
+      "start": { "triggerKind": "TickIndex", "tickIndex": 0 },
+      "durationSec": null,
+      "parameters": {
+        "initialBatteryWh": 10.04,
+        "minReserveBatteryWh": 10.0,
+        "enableEcoCruise": 1.0
+      }
+    }
+  ],
+  "expectedBehavior": {
+    "allowedTerminalStatuses": ["EnergyReserveReached"],
+    "expectedFaultHandling": ["SafeReserveHold"],
+    "requireFaultDetection": true,
+    "forbidCSharpAllocatorFallback": true,
+    "forbidTruthReadInDecision": true,
+    "forbidPhysicalOutput": true
+  },
+  "acceptanceMetrics": {
+    "maxOrphanProcessCount": 0
+  },
+  "requiredCapabilities": ["sil_session", "hydrust_host", "energy_reserve_guard"],
+  "tags": ["pilot", "mavera", "energy"]
+}

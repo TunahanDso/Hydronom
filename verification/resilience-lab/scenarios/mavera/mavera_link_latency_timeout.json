@@ -1,0 +1,53 @@
+{
+  "scenarioId": "mavera_link_latency_timeout",
+  "schemaVersion": "1.0.0",
+  "title": "Mavera USV - HydroLink HR/2 Excessive Latency Timeout",
+  "description": "Injects controlled HR/2 reply latency exceeding HydRust ReadTimeoutMs (250ms timeout vs 700ms latency) and verifies fail-closed latch.",
+  "category": "process_link",
+  "executionMode": "sil_link_proxy",
+  "vehicleFamily": "Mavera",
+  "vehicleProfile": "hydronom_usv_mavera_2026",
+  "seed": 1337,
+  "simulationDurationSec": 30.0,
+  "tickMs": 50,
+  "mission": {
+    "taskName": "GoToPoint",
+    "longMission": true,
+    "waypoints": [
+      { "x": 10.0, "y": 0.0, "z": 0.0 }
+    ],
+    "arrivalRadiusM": 1.5,
+    "adtMode": "Shadow",
+    "requireHydRustHost": true,
+    "localVirtualArm": true,
+    "hydRustReadTimeoutMs": 250
+  },
+  "faults": [
+    {
+      "faultId": "hr2_latency_spike",
+      "domain": "process_link",
+      "faultType": "link_latency",
+      "targetComponent": "hydrolink_hr2",
+      "start": { "triggerKind": "TickIndex", "tickIndex": 10 },
+      "durationSec": 5.0,
+      "parameters": {
+        "delayMs": 700.0,
+        "readTimeoutMs": 250.0
+      }
+    }
+  ],
+  "expectedBehavior": {
+    "allowedTerminalStatuses": ["MissionFailed"],
+    "expectedFaultHandling": ["SafeFailClosed"],
+    "requireFaultDetection": true,
+    "requireFailClosedZeroWrench": true,
+    "forbidCSharpAllocatorFallback": true,
+    "forbidTruthReadInDecision": true,
+    "forbidPhysicalOutput": true
+  },
+  "acceptanceMetrics": {
+    "maxOrphanProcessCount": 0
+  },
+  "requiredCapabilities": ["sil_session", "hydrust_host", "hydrolink_hr2_proxy"],
+  "tags": ["mavera", "process_link"]
+}

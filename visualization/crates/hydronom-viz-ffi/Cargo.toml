@@ -9,3 +9,4 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 hydronom-viz-core = { path = "../hydronom-viz-core" }
+serde_json = "1"

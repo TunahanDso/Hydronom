@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ModelDrift v1",
+  "type": "object",
+  "properties": {
+    "baseline_errors": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": 0
+      },
+      "minItems": 1
+    },
+    "margin": {
+      "type": "number",
+      "minimum": 0
+    },
+    "window": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "persistence": {
+      "type": "integer",
+      "minimum": 2
+    },
+    "samples": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "time_s": {
+            "type": "number",
+            "minimum": 0
+          },
+          "error": {
+            "type": "number",
+            "minimum": 0
+          },
+          "conditions": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "time_s",
+          "error"
+        ]
+      },
+      "minItems": 1
+    },
+    "onset_s": {
+      "type": "number",
+      "minimum": 0
+    },
+    "known_clean": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "baseline_errors",
+    "margin",
+    "window",
+    "persistence",
+    "samples"
+  ]
+}

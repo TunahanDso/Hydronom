@@ -6,10 +6,13 @@
 //! - Preserves deterministic frame sequence on disk when external video encoder (FFmpeg) is unavailable.
 //! - Clean cooperative cancellation (`AtomicBool`): cancelled exports NEVER report `Completed`!
 
+pub mod record;
+
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use hydronom_viz_core::view::ViewCamera;
 use hydronom_viz_core::{CameraMode, SceneDomainKind, SceneWorld, VizError, VizSceneDeltaV1};
 #[cfg(test)]
 use hydronom_viz_core::{Vec3f, VehicleNodeV1, VIZ_SCENE_SCHEMA_ID, VIZ_SCENE_SCHEMA_VERSION};
@@ -40,6 +43,8 @@ pub struct CinematicExportRequest {
     pub keyframes: Vec<CameraKeyframe>,
     pub encoder_available: bool,
     pub replay: Vec<VizSceneDeltaV1>,
+    /// Profile geometry for the exported vehicles. Unknown profiles use a neutral hull.
+    pub models: Vec<hydronom_viz_core::model::VehicleModel>,
 }
 
 #[derive(Debug, Clone)]
@@ -130,6 +135,9 @@ pub fn run_headless_cinematic_export(
     }
     let mut world = SceneWorld::new(request.width, request.height, 256)?;
     fs::create_dir(output_dir).map_err(|_| VizError::ExportFailed)?;
+    for m in &request.models {
+        world.set_model(m.clone());
+    }
     let mut rgba = vec![0u8; request.width as usize * request.height as usize * 4];
     let mut report = CinematicExportReport {
         outcome: ExportOutcome::CancelledPartial,
@@ -154,6 +162,14 @@ pub fn run_headless_cinematic_export(
             scene.local_origin_world_m.x = x;
             scene.local_origin_world_m.y = y;
         }
+        world.view.camera = match scene.camera_mode {
+            CameraMode::Free | CameraMode::Orbit => ViewCamera::Orbit,
+            CameraMode::Follow => ViewCamera::Follow,
+            CameraMode::Cinematic => ViewCamera::Cinematic,
+        };
+        world.view.time_s = t;
+        world.trail.clear();
+        world.trail.extend(frames[..=pos].iter().filter_map(|f| f.vehicles.first().map(|v| v.position_world_m)));
         world.apply_delta(&scene)?;
         hydronom_viz_core::gpu::render(&mut world, &mut rgba)?;
         let mut ppm = format!("P6\n{} {}\n255\n", request.width, request.height).into_bytes();
@@ -317,8 +333,10 @@ mod tests {
                     obstacles: vec![],
                     route_points: vec![],
                     lidar_ray_count: 0,
+                    overlay: Default::default(),
                 })
                 .collect(),
+            models: vec![],
         };
 
         let cancel = AtomicBool::new(false);

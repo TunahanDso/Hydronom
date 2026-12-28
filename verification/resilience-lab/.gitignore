@@ -1,0 +1,5 @@
+bin/
+obj/
+campaign_out_*/
+exported_resilience/
+*.user

@@ -1,0 +1,80 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Hydronom.Studio.Client.ViewModels" xmlns:c="using:Hydronom.Studio.Controls" xmlns:v="using:Hydronom.Studio.Views"
+             x:Class="Hydronom.Studio.Views.TwinWorkspaceView" x:DataType="vm:StudioAppViewModel">
+  <Grid ColumnDefinitions="*,330">
+    <Grid RowDefinitions="*,Auto">
+      <c:SceneViewport Name="Viewport"/>
+      <Border Classes="hud" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10"><v:CameraBox Name="CameraBox" Width="120"/></Border>
+      <v:TimelineView Grid.Row="1"/>
+    </Grid>
+    <Border Grid.Column="1" Classes="panel" BorderBrush="{StaticResource HsBorder}" BorderThickness="1,0,0,0">
+      <ScrollViewer>
+        <StackPanel Margin="12,9" Spacing="8" DataContext="{Binding Twin}" x:DataType="vm:TwinWorkspaceViewModel">
+          <TextBlock Classes="section" Text="{c:Tr twinMode.title}"/>
+          <Grid ColumnDefinitions="56,80,*">
+            <Grid.Styles>
+              <Style Selector="Border.mode"><Setter Property="Padding" Value="6,5"/><Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="{StaticResource HsBorder}"/></Style>
+              <Style Selector="Border.mode TextBlock"><Setter Property="HorizontalAlignment" Value="Center"/><Setter Property="Foreground" Value="{StaticResource HsTextMuted}"/></Style>
+              <Style Selector="Border.mode.active"><Setter Property="BorderBrush" Value="{StaticResource HsAccent}"/></Style>
+              <Style Selector="Border.mode.active TextBlock"><Setter Property="Foreground" Value="{StaticResource HsAccentBright}"/></Style>
+            </Grid.Styles>
+            <Border Classes="mode" Classes.active="{Binding IsOff}"><TextBlock Text="OFF"/></Border>
+            <Border Grid.Column="1" Classes="mode" Classes.active="{Binding IsShadow}"><TextBlock Text="Shadow"/></Border>
+            <Border Grid.Column="2" Classes="mode" Classes.active="{Binding IsAdvisory}"><TextBlock Text="PredictiveAdvisory"/></Border>
+          </Grid>
+          <TextBlock Classes="muted" Text="{Binding ModeText}" TextWrapping="Wrap"/>
+          <Grid ColumnDefinitions="*,170" DataContext="{Binding $parent[v:TwinWorkspaceView].((vm:StudioAppViewModel)DataContext)}">
+            <TextBlock Classes="muted" Text="{c:Tr twinMode.next}" VerticalAlignment="Center"/>
+            <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding TwinModes}" SelectedItem="{Binding TwinMode}" IsEnabled="{Binding CanEditMission}"/>
+          </Grid>
+          <TextBlock Classes="section" Margin="0,8,0,0" Text="{c:Tr twinLayer.title}"/>
+          <ItemsControl ItemsSource="{Binding Rows}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:TwinLayerRow">
+                <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ToolTip.Tip="{Binding Hint}">
+                  <CheckBox IsChecked="{Binding IsOn}" AutomationProperties.Name="{Binding Label}">
+                    <StackPanel Orientation="Horizontal" Spacing="8"><Border Width="12" Height="4" CornerRadius="2" VerticalAlignment="Center" Background="{Binding Color}"/><TextBlock Text="{Binding Label}"/></StackPanel>
+                  </CheckBox>
+                  <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{Binding State}" Classes.absent="{Binding !IsAvailable}">
+                    <TextBlock.Styles>
+                      <Style Selector="TextBlock"><Setter Property="Foreground" Value="{StaticResource HsTextMuted}"/></Style>
+                      <Style Selector="TextBlock.absent"><Setter Property="Foreground" Value="{StaticResource HsWarning}"/></Style>
+                    </TextBlock.Styles>
+                  </TextBlock>
+                  <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Classes="muted" Margin="28,0,0,4" Text="{Binding Reason}" TextWrapping="Wrap" IsVisible="{Binding !IsAvailable}"/>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="section" Margin="0,8,0,0" Text="{c:Tr twinCompare.title}"/>
+          <Grid ColumnDefinitions="*,62,62,62"><TextBlock Grid.Column="1" Classes="muted" TextAlignment="Right" Text="{c:Tr twinCompare.truth}"/><TextBlock Grid.Column="2" Classes="muted" TextAlignment="Right" Text="{c:Tr twinCompare.estimate}"/><TextBlock Grid.Column="3" Classes="muted" TextAlignment="Right" Text="{c:Tr twinCompare.twin}"/></Grid>
+          <ItemsControl ItemsSource="{Binding Compare}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:TwinCompareRow">
+                <Grid ColumnDefinitions="*,62,62,62" Margin="0,2">
+                  <TextBlock Classes="muted" Text="{Binding Label}"/>
+                  <TextBlock Grid.Column="1" Classes="value" TextAlignment="Right" Text="{Binding Truth}"/>
+                  <TextBlock Grid.Column="2" Classes="value" TextAlignment="Right" Text="{Binding Estimate}"/>
+                  <TextBlock Grid.Column="3" Classes="value" TextAlignment="Right" Text="{Binding Twin}"/>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="section" Margin="0,8,0,0" Text="{c:Tr forecast.title}"/>
+          <ItemsControl ItemsSource="{Binding Forecast}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:InspectRow">
+                <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                  <TextBlock Classes="muted" Text="{Binding Label}"/>
+                  <TextBlock Grid.Column="1" Classes="value"><Run Text="{Binding Value}"/><Run Text=" "/><Run Text="{Binding Unit}" Foreground="{StaticResource HsTextMuted}"/></TextBlock>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="muted" Text="{c:Tr forecast.note}" TextWrapping="Wrap"/>
+          <TextBlock Classes="muted" Margin="0,8,0,0" Text="{c:Tr twinCompare.note}" TextWrapping="Wrap"/>
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+  </Grid>
+</UserControl>

@@ -1,0 +1,208 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Hydronom.Studio.Client.ViewModels" xmlns:c="using:Hydronom.Studio.Controls"
+             x:Class="Hydronom.Studio.Views.DataPanelView" x:DataType="vm:StudioAppViewModel">
+  <UserControl.Resources>
+    <DataTemplate x:Key="ValueCell" x:DataType="vm:ValueRow">
+      <StackPanel Width="230" Margin="0,0,14,9">
+        <TextBlock Classes="muted" Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
+        <TextBlock Classes="value" MaxLines="2" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Value}"><Run Text="{Binding Value}"/><Run Text=" "/><Run Text="{Binding Unit}" Foreground="{StaticResource HsTextMuted}"/></TextBlock>
+      </StackPanel>
+    </DataTemplate>
+    <ItemsPanelTemplate x:Key="Wrap"><WrapPanel/></ItemsPanelTemplate>
+  </UserControl.Resources>
+  <TabControl SelectedIndex="{Binding BottomIndex}">
+    <TabItem Header="{c:Tr panel.charts}">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Margin="4,0,8,4" Spacing="6" Width="104">
+          <Button HorizontalAlignment="Stretch" Content="{c:Tr chart.choose}"><Button.Flyout><Flyout Placement="LeftEdgeAlignedBottom"><StackPanel Name="ChartList" Spacing="2" MinWidth="250"/></Flyout></Button.Flyout></Button>
+          <Button Name="AllTime" HorizontalAlignment="Stretch" Click="ShowAllTime" Content="{c:Tr chart.allTime}"/>
+          <TextBlock Classes="muted" Text="{c:Tr chart.hint}" TextWrapping="Wrap"/>
+        </StackPanel>
+        <Panel>
+          <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"><UniformGrid Name="Charts" Rows="1"/></ScrollViewer>
+          <TextBlock Name="ChartsEmpty" Classes="muted" Text="{c:Tr chart.empty}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Panel>
+      </DockPanel>
+    </TabItem>
+    <TabItem Header="{c:Tr panel.values}">
+      <ScrollViewer><ItemsControl Margin="12,8" ItemsSource="{Binding LiveValues}" ItemTemplate="{StaticResource ValueCell}" ItemsPanel="{StaticResource Wrap}"/></ScrollViewer>
+    </TabItem>
+    <TabItem Header="{c:Tr panel.twin}">
+      <ScrollViewer>
+        <StackPanel Margin="12,8" Spacing="8">
+          <TextBlock Classes="muted" Text="{c:Tr twin.none}" IsVisible="{Binding !HasTwin}"/>
+          <ItemsControl ItemsSource="{Binding TwinValues}" ItemTemplate="{StaticResource ValueCell}" ItemsPanel="{StaticResource Wrap}" IsVisible="{Binding HasTwin}"/>
+          <TextBlock Classes="muted" Text="{c:Tr twin.noForecast}" TextWrapping="Wrap"/>
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
+    <TabItem Header="{c:Tr panel.result}">
+      <ScrollViewer>
+        <Panel Margin="12,8">
+          <TextBlock Classes="muted" Text="{c:Tr result.none}" IsVisible="{Binding !HasResult}"/>
+          <ItemsControl ItemsSource="{Binding ResultValues}" ItemTemplate="{StaticResource ValueCell}" ItemsPanel="{StaticResource Wrap}"/>
+        </Panel>
+      </ScrollViewer>
+    </TabItem>
+    <TabItem Header="{c:Tr panel.recordings}">
+      <DockPanel Margin="12,8">
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="0,0,0,6">
+          <Button Command="{Binding OpenRecordingCommand}" Content="{c:Tr rec.open}"/>
+          <Button Command="{Binding ExportCsvCommand}" Content="{c:Tr rec.csv}"/>
+          <Button Command="{Binding ExportVideoCommand}" Content="{c:Tr rec.video}"/>
+          <Button Command="{Binding RefreshRecordingsCommand}" Content="{c:Tr rec.refresh}"/>
+          <Border Width="1" Margin="6,2" Background="{StaticResource HsBorder}"/>
+          <TextBlock Classes="muted" VerticalAlignment="Center" Text="{c:Tr rec.range}"/>
+          <NumericUpDown Width="70" Value="{Binding RangeFrom}" Minimum="0" Watermark="0" AutomationProperties.Name="{c:Tr video.from}"/>
+          <NumericUpDown Width="70" Value="{Binding RangeTo}" Minimum="0" Watermark="{c:Tr video.end}" AutomationProperties.Name="{c:Tr video.to}"/>
+          <Button Command="{Binding ExportRangeCommand}" Content="{c:Tr rec.saveRange}"/>
+          <Button Command="{Binding ExportArchiveCommand}" Content="{c:Tr rec.archive}" ToolTip.Tip="{c:Tr rec.archiveHint}"/>
+        </StackPanel>
+        <Panel>
+          <TextBlock Classes="muted" Text="{c:Tr rec.empty}" IsVisible="{Binding !Recordings.Count}"/>
+          <ListBox ItemsSource="{Binding Recordings}" SelectedItem="{Binding SelectedRecording}" Background="Transparent" DoubleTapped="OpenRecording">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:RecordingRow">
+                <StackPanel Orientation="Horizontal" Spacing="14"><TextBlock Classes="value" Text="{Binding Title}"/><TextBlock Classes="muted" Text="{Binding Detail}" VerticalAlignment="Center"/></StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Panel>
+      </DockPanel>
+    </TabItem>
+    <TabItem Header="{c:Tr panel.video}">
+      <ScrollViewer DataContext="{Binding Video}">
+        <StackPanel x:DataType="vm:VideoExportViewModel" Margin="12,8" Spacing="8">
+          <WrapPanel IsEnabled="{Binding !IsBusy}">
+            <WrapPanel.Styles><Style Selector="WrapPanel > StackPanel"><Setter Property="Margin" Value="0,0,12,6"/><Setter Property="Width" Value="150"/></Style></WrapPanel.Styles>
+            <StackPanel><TextBlock Classes="muted" Text="{c:Tr video.format}"/>
+              <ComboBox HorizontalAlignment="Stretch" SelectedIndex="{Binding FormatIndex}"><ComboBoxItem Content="{c:Tr video.mp4}"/><ComboBoxItem Content="{c:Tr video.png}"/></ComboBox></StackPanel>
+            <StackPanel><TextBlock Classes="muted" Text="{c:Tr video.size}"/><ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Sizes}" SelectedItem="{Binding Size}"/></StackPanel>
+            <StackPanel><TextBlock Classes="muted" Text="{c:Tr video.fps}"/><ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Rates}" SelectedItem="{Binding Fps}"/></StackPanel>
+            <StackPanel><TextBlock Classes="muted" Text="{c:Tr video.from}"/><NumericUpDown Value="{Binding FromS}" Minimum="0" Watermark="0"/></StackPanel>
+            <StackPanel><TextBlock Classes="muted" Text="{c:Tr video.to}"/><NumericUpDown Value="{Binding ToS}" Minimum="0" Watermark="{c:Tr video.end}"/></StackPanel>
+          </WrapPanel>
+          <TextBlock Classes="muted" TextWrapping="Wrap"><Run Text="{Binding LengthText, Mode=OneWay}"/><Run Text="  "/><Run Text="{Binding CameraText, Mode=OneWay}"/></TextBlock>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Classes="accent" Command="{Binding ExportCommand}" Content="{c:Tr video.export}"/>
+            <Button Command="{Binding CancelCommand}" Content="{c:Tr video.cancel}"/>
+            <Button Click="ChooseEncoder" Content="{c:Tr video.choose}" IsEnabled="{Binding !IsBusy}"/>
+            <Button Click="ShowVideoFile" Content="{c:Tr video.show}" IsVisible="{Binding File, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+          </StackPanel>
+          <TextBlock Text="{Binding EncoderText}" TextWrapping="Wrap" Classes.problem="{Binding NeedsEncoder}"/>
+          <ProgressBar Height="4" MaxWidth="620" HorizontalAlignment="Left" Width="620" Maximum="100" Value="{Binding Progress}" IsVisible="{Binding IsBusy}"/>
+          <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Classes.problem="{Binding Failed}"/>
+          <StackPanel.Styles>
+            <Style Selector="TextBlock"><Setter Property="Foreground" Value="{StaticResource HsTextMuted}"/></Style>
+            <Style Selector="TextBlock.problem"><Setter Property="Foreground" Value="{StaticResource HsWarning}"/></Style>
+          </StackPanel.Styles>
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
+    <TabItem Header="{c:Tr panel.sessions}">
+      <Grid Margin="12,8" ColumnDefinitions="370,*,Auto" ColumnSpacing="16">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="0,0,0,6">
+            <Button Command="{Binding ShowSessionCommand}" Content="{c:Tr session.show}"/>
+            <Button Command="{Binding StopSessionCommand}" Content="{c:Tr session.stop}"/>
+            <Button Command="{Binding BackgroundCommand}" Content="{c:Tr session.background}" ToolTip.Tip="{c:Tr session.background.note}"/>
+          </StackPanel>
+          <Panel>
+            <TextBlock Classes="muted" Text="{c:Tr session.none}" TextWrapping="Wrap" IsVisible="{Binding !HasSessions}"/>
+            <ListBox ItemsSource="{Binding Sessions}" SelectedItem="{Binding SelectedSession}" Background="Transparent">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:SessionRow">
+                  <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+                    <TextBlock Classes="value" Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Column="1" Classes="value" Classes.good="{Binding IsGood}" Classes.bad="{Binding IsBad}" Text="{Binding State}"/>
+                    <TextBlock Grid.Row="1" Classes="muted" Text="{Binding Mode}"/>
+                    <TextBlock Grid.Row="1" Grid.Column="1" Classes="muted" Text="{Binding Time}"/>
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Panel>
+        </DockPanel>
+        <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Disabled"><ItemsControl HorizontalAlignment="Left" ItemsSource="{Binding SessionValues}" ItemTemplate="{StaticResource ValueCell}" ItemsPanel="{StaticResource Wrap}"/></ScrollViewer>
+        <ScrollViewer Grid.Column="2" IsVisible="{Binding HasEvidence}">
+          <StackPanel Spacing="4" Width="320">
+            <TextBlock Classes="section" Text="{Binding EvidenceVerdict}" TextWrapping="Wrap"/>
+            <ItemsControl ItemsSource="{Binding Evidence}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:EvidenceRow">
+                  <Grid ColumnDefinitions="*,70,80" ColumnSpacing="8">
+                    <TextBlock Classes="muted" Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}"/>
+                    <TextBlock Grid.Column="1" Classes="value" Text="{Binding Value}" HorizontalAlignment="Right"/>
+                    <TextBlock Grid.Column="2" Classes="value" Classes.good="{Binding IsProven}" Classes.bad="{Binding IsViolated}" Text="{Binding Verdict}"/>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+    </TabItem>
+    <TabItem Header="{c:Tr panel.inspector}">
+      <DockPanel Margin="12,6" DataContext="{Binding Engineering}" x:DataType="vm:EngineeringInspectorViewModel">
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
+          <Button Command="{Binding PreviousCommand}" Content="{c:Tr inspect.previous}"/>
+          <Button Command="{Binding NextCommand}" Content="{c:Tr inspect.next}"/>
+          <TextBlock Classes="value" VerticalAlignment="Center" Text="{Binding Tick}"/>
+          <TextBlock Classes="muted" VerticalAlignment="Center" Text="{Binding Correlation}" ToolTip.Tip="{c:Tr inspect.correlationHint}"/>
+        </StackPanel>
+        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+          <ItemsControl ItemsSource="{Binding Cards}">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:InspectCard">
+                <Border Width="292" Padding="10,7" BorderThickness="1" CornerRadius="3" BorderBrush="{StaticResource HsBorder}">
+                  <DockPanel>
+                    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+                      <StackPanel>
+                        <TextBlock Classes="section" Text="{Binding Title}"/>
+                        <TextBlock Classes="bad" Text="{Binding StateText}" IsVisible="{Binding IsMissing}"/>
+                      </StackPanel>
+                      <Button Grid.Column="1" Padding="6,2" VerticalAlignment="Top" Click="ShowInspectChart" Content="{c:Tr inspect.chart}" IsVisible="{Binding HasChart}"/>
+                    </Grid>
+                    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                      <StackPanel Spacing="2">
+                        <ItemsControl ItemsSource="{Binding Rows}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:InspectRow">
+                              <Grid ColumnDefinitions="100,*" ColumnSpacing="6" Margin="0,1">
+                                <TextBlock Classes="muted" Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}"/>
+                                <TextBlock Grid.Column="1" Classes="value" Classes.bad="{Binding IsWarning}" TextWrapping="Wrap"><Run Text="{Binding Value}"/><Run Text=" "/><Run Text="{Binding Unit}" Foreground="{StaticResource HsTextMuted}"/></TextBlock>
+                              </Grid>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Classes="muted" Text="{Binding Note}" TextWrapping="Wrap"/>
+                      </StackPanel>
+                    </ScrollViewer>
+                  </DockPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </DockPanel>
+    </TabItem>
+    <TabItem Header="{c:Tr panel.console}">
+      <ListBox Name="Log" ItemsSource="{Binding Console}" Background="Transparent">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:LogEntry">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <TextBlock Classes="muted value" Text="{Binding Time}"/>
+              <TextBlock Text="{Binding Text}" Classes.warning="{Binding IsWarning}" Classes.error="{Binding IsError}">
+                <TextBlock.Styles>
+                  <Style Selector="TextBlock.warning"><Setter Property="Foreground" Value="{StaticResource HsWarning}"/></Style>
+                  <Style Selector="TextBlock.error"><Setter Property="Foreground" Value="{StaticResource HsCritical}"/></Style>
+                </TextBlock.Styles>
+              </TextBlock>
+            </StackPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </TabItem>
+  </TabControl>
+</UserControl>

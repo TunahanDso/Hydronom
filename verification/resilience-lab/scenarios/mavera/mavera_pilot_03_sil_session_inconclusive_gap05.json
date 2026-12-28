@@ -1,0 +1,46 @@
+{
+  "scenarioId": "mavera_pilot_03_sil_session_inconclusive_gap05",
+  "schemaVersion": "1.0.0",
+  "title": "Mavera USV - Delayed Observation via --sil-session (HYD-RL-13 INCONCLUSIVE / GAP-05 Proof)",
+  "description": "Verifies HYD-RL-13 evidence discipline: because Program.SilSession.cs omits LastSilProposal.DecisionExplanation (GAP-05), pure --sil-session MUST classify delayed_observation_age_bias as INCONCLUSIVE rather than assuming config writes proved stale rejection.",
+  "category": "evidence_correctness_probe",
+  "executionMode": "sil_session",
+  "vehicleFamily": "Mavera",
+  "vehicleProfile": "hydronom_usv_mavera_2026",
+  "seed": 1337,
+  "simulationDurationSec": 30.0,
+  "tickMs": 50,
+  "mission": {
+    "taskName": "GoToPoint",
+    "longMission": true,
+    "waypoints": [{ "x": 8.0, "y": 2.0, "z": 0.0 }],
+    "arrivalRadiusM": 1.5,
+    "adtMode": "PredictiveAdvisory",
+    "enableEcoCruise": true,
+    "requireHydRustHost": true,
+    "localVirtualArm": true
+  },
+  "energy": {
+    "initialBatteryWh": 10.12,
+    "minReserveBatteryWh": 10.0
+  },
+  "faults": [
+    {
+      "faultId": "gps_age_bias_sil_gap05",
+      "domain": "sensor_gps",
+      "faultType": "delayed_observation_age_bias",
+      "targetComponent": "usv_gnss",
+      "start": { "triggerKind": "TickIndex", "tickIndex": 0 },
+      "parameters": {
+        "observedAgeBiasMs": 2500.0,
+        "maxEstimateAgeMs": 1000.0
+      }
+    }
+  ],
+  "expectedBehavior": {
+    "allowedTerminalStatuses": ["MissionCompleted", "EnergyReserveReached"],
+    "expectedFaultHandling": ["NotEvaluated"]
+  },
+  "requiredCapabilities": ["sil_session", "adt_staleness_guard"],
+  "tags": ["mavera", "hyd_rl_13", "gap05", "inconclusive_probe"]
+}

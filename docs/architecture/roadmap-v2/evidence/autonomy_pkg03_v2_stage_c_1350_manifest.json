@@ -1,0 +1,69 @@
+﻿{
+    "stage":  "stage_c_1350_manifest",
+    "note":  "Stage C (1,350 runs) manifest pinned to clean CI-verified producer commit bc49c9b650a93cb827d64d924f0e8324c1e7307c. Not auto-executed.",
+    "schema_version":  "1.0",
+    "producer_is_dirty_working_tree":  false,
+    "learning_arms":  [
+                          "Fixed",
+                          "Passive",
+                          "Active"
+                      ],
+    "execution_command":  "HYDRONOM_CAMPAIGN_SEEDS=30 HYDRONOM_CAMPAIGN_OUTPUT=docs/architecture/roadmap-v2/evidence/autonomy_pkg03_v2_stage_c_1350 dotnet test tests/Hydronom.Autonomy.AcceptanceTests/Hydronom.Autonomy.AcceptanceTests.csproj -c Release --no-build --filter FullyQualifiedName~StagedFiveFamilyCampaign_FullMissions",
+    "seed_count":  30,
+    "total_planned_runs":  1350,
+    "status":  "prepared_not_executed",
+    "producer_git_commit_sha":  "bc49c9b650a93cb827d64d924f0e8324c1e7307c",
+    "runtime_dll_sha256":  "15409b7a63ab1a0cbb2138654d9f934c1fc0e258ef322b70c424cbd64369f5ab",
+    "hydrust_binary_sha256":  "8a951ca193966978ea4722e1e18ff5a9ac03e2f8dc1b13b1d0fa4be0ca19eada",
+    "profile_digests_by_family":  {
+                                      "Mavera_USV":  "98789e57b58bc01942d0ac306ca8655103cec3426d3f07718992d3a0880e6a8b",
+                                      "Derun_UUV":  "168d36ac2b3510416f2bed1610957591b2ddc966c7bb6890c64c770fef5b9ea4",
+                                      "Arazi_UGV":  "3415c93371f73f44980bf9fa4f7759fec84422fd8ba90117680339f1490aef4d",
+                                      "Demirag_VTOL":  "5b116f093b8458ffa90699f1e6e6d6c36ffd82c9777ee195307a0d7b3bc169a5",
+                                      "Yelkin_Sailboat":  "0dc6b04a0f2882d229e2835802be53ebbd036a69590a8804794023016ce56d49"
+                                  },
+    "families":  [
+                     "Mavera_USV",
+                     "Derun_UUV",
+                     "Arazi_UGV",
+                     "Demirag_VTOL",
+                     "Yelkin_Sailboat"
+                 ],
+    "adt_modes":  [
+                      "Disabled",
+                      "Shadow",
+                      "PredictiveAdvisory"
+                  ],
+    "seeds":  [
+                  9101,
+                  9238,
+                  9375,
+                  9512,
+                  9649,
+                  9786,
+                  9923,
+                  10060,
+                  10197,
+                  10334,
+                  10471,
+                  10608,
+                  10745,
+                  10882,
+                  11019,
+                  11156,
+                  11293,
+                  11430,
+                  11567,
+                  11704,
+                  11841,
+                  11978,
+                  12115,
+                  12252,
+                  12389,
+                  12526,
+                  12663,
+                  12800,
+                  12937,
+                  13074
+              ]
+}

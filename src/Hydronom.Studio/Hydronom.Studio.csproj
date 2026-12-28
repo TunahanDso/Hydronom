@@ -3,6 +3,7 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <OutputType>WinExe</OutputType>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
@@ -13,6 +14,7 @@
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.95.2" />
     <ProjectReference Include="../Hydronom.Studio.Client/Hydronom.Studio.Client.csproj" />
   </ItemGroup>
+  <ItemGroup><None Include="Samples/*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
   <Target Name="BuildViz" AfterTargets="Build" Condition="'$(BuildViz)' == 'true'">
     <Exec WorkingDirectory="../../visualization" Command="cargo build --locked --release" />
     <ItemGroup>

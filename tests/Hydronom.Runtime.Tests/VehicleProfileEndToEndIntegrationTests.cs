@@ -43,13 +43,24 @@ public sealed class VehicleProfileEndToEndIntegrationTests
         Assert.InRange(surfaceRun.AchievedFxN, 3.99, 4.01);
         Assert.InRange(miniRun.AchievedFxN, 3.99, 4.01);
 
-        // First-step linear velocity from rest matches exact Newton's 2nd law: vx = (F_achieved / mass) * dt.
-        var expectedUuvVx = (uuvRun.AchievedFxN / uuv.Physical.Mass.MassKg) * 0.02;
-        var expectedSurfaceVx = (surfaceRun.AchievedFxN / surface.Physical.Mass.MassKg) * 0.02;
-        var expectedMiniVx = (miniRun.AchievedFxN / miniRov.Physical.Mass.MassKg) * 0.02;
+        // First-step linear velocity from rest matches the exact continuous Riccati ODE solution
+        // m * dv/dt = F - d1 * v - d2 * v^2 (v(0) = 0) integrated by 2nd-order RK2 midpoint stepping,
+        // and lies strictly below the dragless Newton upper bound (F / m) * dt when hydrodynamic drag is active.
+        var uuvPhys = VehicleProfilePhysicsResolver.Resolve(uuv);
+        var surfacePhys = VehicleProfilePhysicsResolver.Resolve(surface);
+        var miniPhys = VehicleProfilePhysicsResolver.Resolve(miniRov);
+
+        var expectedUuvVx = ExactStraightSurgeVelocityFromRest(uuvRun.AchievedFxN, uuvPhys.MassKg, uuvPhys.LinearDragBody.X, uuvPhys.QuadraticDragBody.X, 0.02);
+        var expectedSurfaceVx = ExactStraightSurgeVelocityFromRest(surfaceRun.AchievedFxN, surfacePhys.MassKg, surfacePhys.LinearDragBody.X, surfacePhys.QuadraticDragBody.X, 0.02);
+        var expectedMiniVx = ExactStraightSurgeVelocityFromRest(miniRun.AchievedFxN, miniPhys.MassKg, miniPhys.LinearDragBody.X, miniPhys.QuadraticDragBody.X, 0.02);
+
         Assert.InRange(uuvRun.FirstStepVx, expectedUuvVx - 1e-6, expectedUuvVx + 1e-6);
         Assert.InRange(surfaceRun.FirstStepVx, expectedSurfaceVx - 1e-6, expectedSurfaceVx + 1e-6);
         Assert.InRange(miniRun.FirstStepVx, expectedMiniVx - 1e-6, expectedMiniVx + 1e-6);
+
+        Assert.True(uuvRun.FirstStepVx < (uuvRun.AchievedFxN / uuvPhys.MassKg) * 0.02);
+        Assert.True(surfaceRun.FirstStepVx < (surfaceRun.AchievedFxN / surfacePhys.MassKg) * 0.02);
+        Assert.True(miniRun.FirstStepVx < (miniRun.AchievedFxN / miniPhys.MassKg) * 0.02);
 
         // Lighter & lower-drag vehicles strictly accelerate faster and travel farther under identical thrust.
         Assert.True(
@@ -398,6 +409,29 @@ public sealed class VehicleProfileEndToEndIntegrationTests
         Assert.InRange(lastLimited.Fx, 11.99, 12.01);
         Assert.InRange(manager.LastForceBody.X, 11.99, 12.01);
         Assert.False(manager.LastAllocationReport.HadSaturation);
+    }
+
+    /// <summary>
+    /// Exact closed-form analytical Riccati ODE solution for 1D surge from rest:
+    /// m * dv/dt = F - d1 * v - d2 * v^2, v(0) = 0, F &gt; 0, d1 &gt;= 0, d2 &gt;= 0.
+    /// </summary>
+    private static double ExactStraightSurgeVelocityFromRest(
+        double forceN,
+        double massKg,
+        double linearDrag,
+        double quadraticDrag,
+        double dtSeconds)
+    {
+        if (quadraticDrag <= 1e-12)
+        {
+            return linearDrag <= 1e-12
+                ? (forceN / massKg) * dtSeconds
+                : (forceN / linearDrag) * (1.0 - Math.Exp(-(linearDrag / massKg) * dtSeconds));
+        }
+
+        double delta = Math.Sqrt(linearDrag * linearDrag + 4.0 * quadraticDrag * forceN);
+        double t = Math.Tanh((delta / (2.0 * massKg)) * dtSeconds);
+        return (2.0 * forceN * t) / (delta + linearDrag * t);
     }
 
     private static (double AchievedFxN, double FirstStepVx, double FinalVx, double FinalPositionX) SimulateStraightSurge(

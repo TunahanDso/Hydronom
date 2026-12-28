@@ -311,28 +311,39 @@ namespace Hydronom.Core.Domain
                 return this;
 
             var current = Sanitized();
+            double safeMass = SafePositive(mass, DefaultMassKg);
+            double safeIx = SafePositive(inertia.X, 1.0);
+            double safeIy = SafePositive(inertia.Y, 1.0);
+            double safeIz = SafePositive(inertia.Z, 1.0);
 
-            var externalForceBody = current.Orientation.WorldToBody(current.LinearForce);
-            var bodyVelocity = current.Orientation.WorldToBody(current.LinearVelocity);
+            // Adaptive 2nd-order midpoint (RK2) sub-stepping prevents explicit-Euler drag truncation & sign-flip
+            // instability on stiff / low-inertia vehicles (e.g. compact UUVs with Izz=0.146 at dt=0.05s).
+            // If physical stiffness exceeds the maximum sub-step stability ceiling, fail explicitly rather than hiding blowup.
+            const double targetSubStepStiffness = 0.10;
+            const int maxAdaptiveSubSteps = 64;
 
-            var dragForceBody = ComputeLinearQuadraticResistance(
-                bodyVelocity,
-                linearDragBody,
-                quadraticDragBody
-            );
-
-            var netForceBody = externalForceBody + dragForceBody;
-            var netForceWorld = current.Orientation.BodyToWorld(netForceBody);
-
-            var omegaRad = current.AngularVelocity * DegToRad;
-
-            var dragTorqueBody = ComputeLinearQuadraticResistance(
-                omegaRad,
-                angularLinearDragBody,
-                angularQuadraticDragBody
-            );
-
-            var netTorqueBody = current.AngularTorque + dragTorqueBody;
+            var initVelBody = current.Orientation.WorldToBody(current.LinearVelocity);
+            var initOmegaRad = current.AngularVelocity * DegToRad;
+            double maxLinStiff = Math.Max(
+                (SafeAbs(linearDragBody.X) + 2.0 * SafeAbs(quadraticDragBody.X) * Math.Abs(initVelBody.X)) * dt / safeMass,
+                Math.Max(
+                    (SafeAbs(linearDragBody.Y) + 2.0 * SafeAbs(quadraticDragBody.Y) * Math.Abs(initVelBody.Y)) * dt / safeMass,
+                    (SafeAbs(linearDragBody.Z) + 2.0 * SafeAbs(quadraticDragBody.Z) * Math.Abs(initVelBody.Z)) * dt / safeMass));
+            double maxAngStiff = Math.Max(
+                (SafeAbs(angularLinearDragBody.X) + 2.0 * SafeAbs(angularQuadraticDragBody.X) * Math.Abs(initOmegaRad.X)) * dt / safeIx,
+                Math.Max(
+                    (SafeAbs(angularLinearDragBody.Y) + 2.0 * SafeAbs(angularQuadraticDragBody.Y) * Math.Abs(initOmegaRad.Y)) * dt / safeIy,
+                    (SafeAbs(angularLinearDragBody.Z) + 2.0 * SafeAbs(angularQuadraticDragBody.Z) * Math.Abs(initOmegaRad.Z)) * dt / safeIz));
+            double maxStiff = Math.Max(maxLinStiff, maxAngStiff);
+            if (maxStiff / maxAdaptiveSubSteps >= 1.0)
+            {
+                throw new InvalidOperationException(
+                    $"INTEGRATE_MARINE_STIFFNESS_EXCEEDS_SUBSTEP_CEILING: stiffness={maxStiff:F3} exceeds maxSubSteps={maxAdaptiveSubSteps} stability bound at dt={dt:F4}s.");
+            }
+            int subSteps = maxStiff > targetSubStepStiffness
+                ? Math.Clamp((int)Math.Ceiling(maxStiff / targetSubStepStiffness), 2, maxAdaptiveSubSteps)
+                : 1;
+            double subDt = dt / subSteps;
 
             var body = new RigidBodyProperties(
                 MassKg: mass,
@@ -341,17 +352,41 @@ namespace Hydronom.Core.Domain
                 MaxAngularSpeedDeg: maxAngularSpeedDeg
             );
 
-            var loads = new PhysicsLoads(
-                ForceWorld: netForceWorld,
-                TorqueBody: netTorqueBody
-            );
-
             var options = PhysicsIntegrationOptions.Default with
             {
                 EnableGyroscopicTerm = true
             };
 
-            return current.IntegrateAdvanced(dt, body, loads, options, out _);
+            var stateStep = current;
+            for (int s = 0; s < subSteps; s++)
+            {
+                var externalForceBody = stateStep.Orientation.WorldToBody(stateStep.LinearForce);
+                var bodyVelocity = stateStep.Orientation.WorldToBody(stateStep.LinearVelocity);
+                var dragForceBody0 = ComputeLinearQuadraticResistance(bodyVelocity, linearDragBody, quadraticDragBody);
+                var accBody0 = (externalForceBody + dragForceBody0) * (1.0 / safeMass);
+
+                // Midpoint (RK2) velocity prediction for drag evaluation -> 2nd-order accuracy O(dt^2)
+                var midVelocity = bodyVelocity + accBody0 * (0.5 * subDt);
+                var dragForceBodyMid = ComputeLinearQuadraticResistance(midVelocity, linearDragBody, quadraticDragBody);
+                var netForceWorld = stateStep.Orientation.BodyToWorld(externalForceBody + dragForceBodyMid);
+
+                var omegaRad = stateStep.AngularVelocity * DegToRad;
+                var dragTorqueBody0 = ComputeLinearQuadraticResistance(omegaRad, angularLinearDragBody, angularQuadraticDragBody);
+                var alphaBody0 = ComponentDivide(stateStep.AngularTorque + dragTorqueBody0, new Vec3(safeIx, safeIy, safeIz));
+
+                var midOmegaRad = omegaRad + alphaBody0 * (0.5 * subDt);
+                var dragTorqueBodyMid = ComputeLinearQuadraticResistance(midOmegaRad, angularLinearDragBody, angularQuadraticDragBody);
+                var netTorqueBody = stateStep.AngularTorque + dragTorqueBodyMid;
+
+                var loads = new PhysicsLoads(
+                    ForceWorld: netForceWorld,
+                    TorqueBody: netTorqueBody
+                );
+
+                stateStep = stateStep.IntegrateAdvanced(subDt, body, loads, options, out _);
+            }
+
+            return stateStep;
         }
 
         private static Vec3 ComputeLinearQuadraticResistance(Vec3 velocity, Vec3 linear, Vec3 quadratic)

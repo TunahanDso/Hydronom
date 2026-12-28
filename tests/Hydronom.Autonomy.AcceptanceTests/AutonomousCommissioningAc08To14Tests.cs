@@ -41,33 +41,8 @@ public sealed class AutonomousCommissioningAc08To14Tests
         throw new DirectoryNotFoundException("Could not locate Hydronom.sln.");
     }
 
-    private static string ResolveHydRustHostBinary(string repoRoot)
-    {
-        string exe = OperatingSystem.IsWindows() ? "hydrust-host.exe" : "hydrust-host";
-        string rel = Path.Combine(repoRoot, "hydrust", "target", "release", exe);
-        if (File.Exists(rel)) return rel;
-        string dbg = Path.Combine(repoRoot, "hydrust", "target", "debug", exe);
-        if (File.Exists(dbg)) return dbg;
-
-        var psi = new ProcessStartInfo("cargo")
-        {
-            WorkingDirectory = repoRoot,
-            UseShellExecute = false,
-            RedirectStandardError = true,
-            CreateNoWindow = true
-        };
-        psi.ArgumentList.Add("build");
-        psi.ArgumentList.Add("--manifest-path");
-        psi.ArgumentList.Add(Path.Combine("hydrust", "Cargo.toml"));
-        psi.ArgumentList.Add("-p");
-        psi.ArgumentList.Add("hydrust-host");
-        psi.ArgumentList.Add("--locked");
-        using var p = Process.Start(psi)!;
-        string err = p.StandardError.ReadToEnd();
-        p.WaitForExit(120_000);
-        Assert.True(p.ExitCode == 0, $"cargo build hydrust-host failed: {err}");
-        return dbg;
-    }
+    private static string ResolveHydRustHostBinary(string repoRoot) =>
+        HydRustHostBinaryResolver.ResolveOrBuild(repoRoot);
 
     [Fact]
     public void HydAc08_PassiveCalibration_RejectsMovingWindowAndClockJump_AndFlagsUnobservableHeading()
@@ -394,11 +369,14 @@ public sealed class AutonomousCommissioningAc08To14Tests
                 var rows = stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                     .Select(l => JsonDocument.Parse(l).RootElement.Clone())
                     .ToList();
+                static double ReadDoubleOrNan(JsonElement el, string prop) =>
+                    el.TryGetProperty(prop, out var p) && p.ValueKind == JsonValueKind.Number ? p.GetDouble() : double.NaN;
+
                 var last = rows[^1];
                 double disp = Math.Sqrt(
-                    Math.Pow(last.GetProperty("estX").GetDouble(), 2) +
-                    Math.Pow(last.GetProperty("estY").GetDouble(), 2));
-                double yawDelta = last.GetProperty("estYawDeg").GetDouble();
+                    Math.Pow(ReadDoubleOrNan(last, "estX"), 2) +
+                    Math.Pow(ReadDoubleOrNan(last, "estY"), 2));
+                double yawDelta = ReadDoubleOrNan(last, "estYawDeg");
                 double meanFx = rows.Average(r => Math.Abs(r.GetProperty("achievedFx").GetDouble()));
                 double meanTz = rows.Average(r => Math.Abs(r.GetProperty("achievedTz").GetDouble()));
 

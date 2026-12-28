@@ -1,0 +1,65 @@
+{
+  "campaignId": "multi_fault_matrix",
+  "gitCommitSha": "503438b6c73c386579fb2b11fc0c68139209f3ba",
+  "startedUtc": "2026-12-28T22:01:25.9909647Z",
+  "updatedUtc": "2026-12-28T22:01:37.0609561Z",
+  "totalPlannedRuns": 4,
+  "completedRuns": 4,
+  "classificationCounts": {
+    "PASS": 4
+  },
+  "runs": [
+    {
+      "entryKey": "mavera_multi_current_and_low_energy::seed=1337",
+      "scenarioId": "mavera_multi_current_and_low_energy",
+      "vehicleFamily": "Mavera",
+      "seed": 1337,
+      "classification": "PASS",
+      "missionOutcome": "EnergyReserveReached",
+      "faultHandlingOutcome": "SafeReserveHold",
+      "executionScope": "ProductionSilTwoProcess",
+      "allFaultProofsProven": true,
+      "summaryReason": "PASS (3-stage proof verified): mission=EnergyReserveReached, handling=SafeReserveHold, path=2,21m, E=0,0604Wh, maxDev=7,07m.",
+      "evidenceDirectory": "runs/mavera_multi_current_and_low_energy_s1337_20261228T220126043"
+    },
+    {
+      "entryKey": "mavera_multi_current_and_low_energy::seed=2026",
+      "scenarioId": "mavera_multi_current_and_low_energy",
+      "vehicleFamily": "Mavera",
+      "seed": 2026,
+      "classification": "PASS",
+      "missionOutcome": "EnergyReserveReached",
+      "faultHandlingOutcome": "SafeReserveHold",
+      "executionScope": "ProductionSilTwoProcess",
+      "allFaultProofsProven": true,
+      "summaryReason": "PASS (3-stage proof verified): mission=EnergyReserveReached, handling=SafeReserveHold, path=2,21m, E=0,0604Wh, maxDev=7,07m.",
+      "evidenceDirectory": "runs/mavera_multi_current_and_low_energy_s2026_20261228T220129101"
+    },
+    {
+      "entryKey": "mavera_multi_current_and_asymmetric_actuator::seed=1337",
+      "scenarioId": "mavera_multi_current_and_asymmetric_actuator",
+      "vehicleFamily": "Mavera",
+      "seed": 1337,
+      "classification": "PASS",
+      "missionOutcome": "MissionCompleted",
+      "faultHandlingOutcome": "Recovered",
+      "executionScope": "ProductionSilWithLinkProxy",
+      "allFaultProofsProven": true,
+      "summaryReason": "PASS (3-stage proof verified): mission=MissionCompleted, handling=Recovered, path=10,88m, E=0,2817Wh, maxDev=2,96m.",
+      "evidenceDirectory": "runs/mavera_multi_current_and_asymmetric_actuator_s1337_20261228T220131858"
+    },
+    {
+      "entryKey": "mavera_multi_current_and_asymmetric_actuator::seed=2026",
+      "scenarioId": "mavera_multi_current_and_asymmetric_actuator",
+      "vehicleFamily": "Mavera",
+      "seed": 2026,
+      "classification": "PASS",
+      "missionOutcome": "MissionCompleted",
+      "faultHandlingOutcome": "Recovered",
+      "executionScope": "ProductionSilWithLinkProxy",
+      "allFaultProofsProven": true,
+      "summaryReason": "PASS (3-stage proof verified): mission=MissionCompleted, handling=Recovered, path=10,87m, E=0,2821Wh, maxDev=2,96m.",
+      "evidenceDirectory": "runs/mavera_multi_current_and_asymmetric_actuator_s2026_20261228T220134462"
+    }
+  ]
+}

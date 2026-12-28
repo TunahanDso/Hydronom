@@ -1,0 +1,966 @@
+{
+  "sessions": [
+    {
+      "TrainingSessionId": "train_Mavera_USV_Passive_s9101",
+      "kind": "shared",
+      "LearningCostWh": 0
+    },
+    {
+      "TrainingSessionId": "train_Mavera_USV_Active_s9101",
+      "kind": "shared",
+      "LearningCostWh": 0.0666459095047974
+    },
+    {
+      "TrainingSessionId": "train_Mavera_USV_Passive_s9238",
+      "kind": "shared",
+      "LearningCostWh": 0
+    },
+    {
+      "TrainingSessionId": "train_Mavera_USV_Active_s9238",
+      "kind": "shared",
+      "LearningCostWh": 0.06664403336321362
+    },
+    {
+      "TrainingSessionId": "train_Mavera_USV_Passive_s9375",
+      "kind": "shared",
+      "LearningCostWh": 0
+    },
+    {
+      "TrainingSessionId": "train_Mavera_USV_Active_s9375",
+      "kind": "shared",
+      "LearningCostWh": 0.06664515243349037
+    },
+    {
+      "TrainingSessionId": "train_Derun_UUV_Passive_s9101",
+      "kind": "shared",
+      "LearningCostWh": 0
+    },
+    {
+      "TrainingSessionId": "train_Derun_UUV_Active_s9101",
+      "kind": "shared",
+      "LearningCostWh": 0.1253178224416831
+    },
+    {
+      "TrainingSessionId": "train_Derun_UUV_Passive_s9238",
+      "kind": "shared",
+      "LearningCostWh": 0
+    },
+    {
+      "TrainingSessionId": "train_Derun_UUV_Active_s9238",
+      "kind": "shared",
+      "LearningCostWh": 0.12485361797188935
+    },
+    {
+      "TrainingSessionId": "train_Derun_UUV_Passive_s9375",
+      "kind": "shared",
+      "LearningCostWh": 0
+    },
+    {
+      "TrainingSessionId": "train_Derun_UUV_Active_s9375",
+      "kind": "shared",
+      "LearningCostWh": 0.12514375939065642
+    },
+    {
+      "TrainingSessionId": "train_Arazi_UGV_Passive_s9101",
+      "kind": "shared",
+      "LearningCostWh": 0
+    },
+    {
+      "TrainingSessionId": "train_Arazi_UGV_Active_s9101",
+      "kind": "shared",
+      "LearningCostWh": 0.07446559665009701
+    },
+    {
+      "TrainingSessionId": "train_Arazi_UGV_Passive_s9238",
+      "kind": "shared",
+      "LearningCostWh": 0
+    },
+    {
+      "TrainingSessionId": "train_Arazi_UGV_Active_s9238",
+      "kind": "shared",
+      "LearningCostWh": 0.07446559665009701
+    },
+    {
+      "TrainingSessionId": "train_Arazi_UGV_Passive_s9375",
+      "kind": "shared",
+      "LearningCostWh": 0
+    },
+    {
+      "TrainingSessionId": "train_Arazi_UGV_Active_s9375",
+      "kind": "shared",
+      "LearningCostWh": 0.07446559665009701
+    },
+    {
+      "TrainingSessionId": "train_Demirag_VTOL_Passive_s9101",
+      "kind": "shared",
+      "LearningCostWh": 0
+    },
+    {
+      "TrainingSessionId": "train_Demirag_VTOL_Active_s9101",
+      "kind": "shared",
+      "LearningCostWh": 0.33981720114031205
+    },
+    {
+      "TrainingSessionId": "train_Demirag_VTOL_Passive_s9238",
+      "kind": "shared",
+      "LearningCostWh": 0
+    },
+    {
+      "TrainingSessionId": "train_Demirag_VTOL_Active_s9238",
+      "kind": "shared",
+      "LearningCostWh": 0.3398172039769189
+    },
+    {
+      "TrainingSessionId": "train_Demirag_VTOL_Passive_s9375",
+      "kind": "shared",
+      "LearningCostWh": 0
+    },
+    {
+      "TrainingSessionId": "train_Demirag_VTOL_Active_s9375",
+      "kind": "shared",
+      "LearningCostWh": 0.33981720314170055
+    },
+    {
+      "TrainingSessionId": "train_Yelkin_Sailboat_Passive_s9101",
+      "kind": "shared",
+      "LearningCostWh": 0
+    },
+    {
+      "TrainingSessionId": "train_Yelkin_Sailboat_Active_s9101",
+      "kind": "shared",
+      "LearningCostWh": 0.02434375000000003
+    },
+    {
+      "TrainingSessionId": "train_Yelkin_Sailboat_Passive_s9238",
+      "kind": "shared",
+      "LearningCostWh": 0
+    },
+    {
+      "TrainingSessionId": "train_Yelkin_Sailboat_Active_s9238",
+      "kind": "shared",
+      "LearningCostWh": 0.02434375000000003
+    },
+    {
+      "TrainingSessionId": "train_Yelkin_Sailboat_Passive_s9375",
+      "kind": "shared",
+      "LearningCostWh": 0
+    },
+    {
+      "TrainingSessionId": "train_Yelkin_Sailboat_Active_s9375",
+      "kind": "shared",
+      "LearningCostWh": 0.02434375000000003
+    }
+  ],
+  "missions": [
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Mavera_USV_s9101_Passive_Disabled",
+      "ModelHashSha256": "809148f7874edd830bce56d06ee16427159efefcf5bcb0811254b672993bd147",
+      "session_ids": [
+        "train_Mavera_USV_Passive_s9101"
+      ],
+      "energy_wh": 0.7002658263017355,
+      "baseline_wh": 0.7002658263017355
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Mavera_USV_s9101_Passive_Shadow",
+      "ModelHashSha256": "809148f7874edd830bce56d06ee16427159efefcf5bcb0811254b672993bd147",
+      "session_ids": [
+        "train_Mavera_USV_Passive_s9101"
+      ],
+      "energy_wh": 0.7002658263017355,
+      "baseline_wh": 0.7002658263017355
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Mavera_USV_s9101_Passive_PredictiveAdvisory",
+      "ModelHashSha256": "809148f7874edd830bce56d06ee16427159efefcf5bcb0811254b672993bd147",
+      "session_ids": [
+        "train_Mavera_USV_Passive_s9101"
+      ],
+      "energy_wh": 0.9923745670165546,
+      "baseline_wh": 0.7803238437542348
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Mavera_USV_s9101_Active_Disabled",
+      "ModelHashSha256": "c31dc8941c26d16377edab0e925ff825f137eab1cf727927c6545514a0c7d19f",
+      "session_ids": [
+        "train_Mavera_USV_Active_s9101"
+      ],
+      "energy_wh": 0.7002658263017355,
+      "baseline_wh": 0.7002658263017355
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Mavera_USV_s9101_Active_Shadow",
+      "ModelHashSha256": "c31dc8941c26d16377edab0e925ff825f137eab1cf727927c6545514a0c7d19f",
+      "session_ids": [
+        "train_Mavera_USV_Active_s9101"
+      ],
+      "energy_wh": 0.7002658263017355,
+      "baseline_wh": 0.7002658263017355
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Mavera_USV_s9101_Active_PredictiveAdvisory",
+      "ModelHashSha256": "c31dc8941c26d16377edab0e925ff825f137eab1cf727927c6545514a0c7d19f",
+      "session_ids": [
+        "train_Mavera_USV_Active_s9101"
+      ],
+      "energy_wh": 0.9808060811337708,
+      "baseline_wh": 0.7803238437542348
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Mavera_USV_s9238_Passive_Disabled",
+      "ModelHashSha256": "809148f7874edd830bce56d06ee16427159efefcf5bcb0811254b672993bd147",
+      "session_ids": [
+        "train_Mavera_USV_Passive_s9238"
+      ],
+      "energy_wh": 0.7011806488245458,
+      "baseline_wh": 0.7011806488245458
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Mavera_USV_s9238_Passive_Shadow",
+      "ModelHashSha256": "809148f7874edd830bce56d06ee16427159efefcf5bcb0811254b672993bd147",
+      "session_ids": [
+        "train_Mavera_USV_Passive_s9238"
+      ],
+      "energy_wh": 0.7011806488245458,
+      "baseline_wh": 0.7011806488245458
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Mavera_USV_s9238_Passive_PredictiveAdvisory",
+      "ModelHashSha256": "809148f7874edd830bce56d06ee16427159efefcf5bcb0811254b672993bd147",
+      "session_ids": [
+        "train_Mavera_USV_Passive_s9238"
+      ],
+      "energy_wh": 0.9953222835066282,
+      "baseline_wh": 0.7799438708328277
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Mavera_USV_s9238_Active_Disabled",
+      "ModelHashSha256": "49b5c5904eedc1d50518bdad054f8ff01e27bc56c23a2f6f18e3f2ac9edfe29e",
+      "session_ids": [
+        "train_Mavera_USV_Active_s9238"
+      ],
+      "energy_wh": 0.7011806488245458,
+      "baseline_wh": 0.7011806488245458
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Mavera_USV_s9238_Active_Shadow",
+      "ModelHashSha256": "49b5c5904eedc1d50518bdad054f8ff01e27bc56c23a2f6f18e3f2ac9edfe29e",
+      "session_ids": [
+        "train_Mavera_USV_Active_s9238"
+      ],
+      "energy_wh": 0.7011806488245458,
+      "baseline_wh": 0.7011806488245458
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Mavera_USV_s9238_Active_PredictiveAdvisory",
+      "ModelHashSha256": "49b5c5904eedc1d50518bdad054f8ff01e27bc56c23a2f6f18e3f2ac9edfe29e",
+      "session_ids": [
+        "train_Mavera_USV_Active_s9238"
+      ],
+      "energy_wh": 0.9798504976993611,
+      "baseline_wh": 0.7799438708328277
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Mavera_USV_s9375_Passive_Disabled",
+      "ModelHashSha256": "809148f7874edd830bce56d06ee16427159efefcf5bcb0811254b672993bd147",
+      "session_ids": [
+        "train_Mavera_USV_Passive_s9375"
+      ],
+      "energy_wh": 0.6993385163151864,
+      "baseline_wh": 0.6993385163151864
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Mavera_USV_s9375_Passive_Shadow",
+      "ModelHashSha256": "809148f7874edd830bce56d06ee16427159efefcf5bcb0811254b672993bd147",
+      "session_ids": [
+        "train_Mavera_USV_Passive_s9375"
+      ],
+      "energy_wh": 0.6993385163151864,
+      "baseline_wh": 0.6993385163151864
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Mavera_USV_s9375_Passive_PredictiveAdvisory",
+      "ModelHashSha256": "809148f7874edd830bce56d06ee16427159efefcf5bcb0811254b672993bd147",
+      "session_ids": [
+        "train_Mavera_USV_Passive_s9375"
+      ],
+      "energy_wh": 0.9945385375885554,
+      "baseline_wh": 0.7786550029082591
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Mavera_USV_s9375_Active_Disabled",
+      "ModelHashSha256": "3996bda2579b98e9c9b866c4abd2b58b39f1629a21ce526c1a94ba8437e8be1b",
+      "session_ids": [
+        "train_Mavera_USV_Active_s9375"
+      ],
+      "energy_wh": 0.6993385163151864,
+      "baseline_wh": 0.6993385163151864
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Mavera_USV_s9375_Active_Shadow",
+      "ModelHashSha256": "3996bda2579b98e9c9b866c4abd2b58b39f1629a21ce526c1a94ba8437e8be1b",
+      "session_ids": [
+        "train_Mavera_USV_Active_s9375"
+      ],
+      "energy_wh": 0.6993385163151864,
+      "baseline_wh": 0.6993385163151864
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Mavera_USV_s9375_Active_PredictiveAdvisory",
+      "ModelHashSha256": "3996bda2579b98e9c9b866c4abd2b58b39f1629a21ce526c1a94ba8437e8be1b",
+      "session_ids": [
+        "train_Mavera_USV_Active_s9375"
+      ],
+      "energy_wh": 0.9791369759023831,
+      "baseline_wh": 0.7786550029082591
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Derun_UUV_s9101_Passive_Disabled",
+      "ModelHashSha256": "f935284dfabf54ad95de722ac2c95f8f4c79c4553a753bef2cf63d0897e13678",
+      "session_ids": [
+        "train_Derun_UUV_Passive_s9101"
+      ],
+      "energy_wh": 1.277110797088172,
+      "baseline_wh": 1.277110797088172
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Derun_UUV_s9101_Passive_Shadow",
+      "ModelHashSha256": "f935284dfabf54ad95de722ac2c95f8f4c79c4553a753bef2cf63d0897e13678",
+      "session_ids": [
+        "train_Derun_UUV_Passive_s9101"
+      ],
+      "energy_wh": 1.277110797088172,
+      "baseline_wh": 1.277110797088172
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Derun_UUV_s9101_Passive_PredictiveAdvisory",
+      "ModelHashSha256": "f935284dfabf54ad95de722ac2c95f8f4c79c4553a753bef2cf63d0897e13678",
+      "session_ids": [
+        "train_Derun_UUV_Passive_s9101"
+      ],
+      "energy_wh": 0.44141341487192054,
+      "baseline_wh": 1.2896376190909253
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Derun_UUV_s9101_Active_Disabled",
+      "ModelHashSha256": "83d135ab5a723bf8e63eaef76a2a973fbe2c315bed7ff587096bea07e1be6662",
+      "session_ids": [
+        "train_Derun_UUV_Active_s9101"
+      ],
+      "energy_wh": 1.277110797088172,
+      "baseline_wh": 1.277110797088172
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Derun_UUV_s9101_Active_Shadow",
+      "ModelHashSha256": "83d135ab5a723bf8e63eaef76a2a973fbe2c315bed7ff587096bea07e1be6662",
+      "session_ids": [
+        "train_Derun_UUV_Active_s9101"
+      ],
+      "energy_wh": 1.277110797088172,
+      "baseline_wh": 1.277110797088172
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Derun_UUV_s9101_Active_PredictiveAdvisory",
+      "ModelHashSha256": "83d135ab5a723bf8e63eaef76a2a973fbe2c315bed7ff587096bea07e1be6662",
+      "session_ids": [
+        "train_Derun_UUV_Active_s9101"
+      ],
+      "energy_wh": 0.44986287710111195,
+      "baseline_wh": 1.2896376190909253
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Derun_UUV_s9238_Passive_Disabled",
+      "ModelHashSha256": "fb266665ef1cf078dda208348b601d219e2a071261d58d325d96404a6bf88694",
+      "session_ids": [
+        "train_Derun_UUV_Passive_s9238"
+      ],
+      "energy_wh": 1.2759335820637814,
+      "baseline_wh": 1.2759335820637814
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Derun_UUV_s9238_Passive_Shadow",
+      "ModelHashSha256": "fb266665ef1cf078dda208348b601d219e2a071261d58d325d96404a6bf88694",
+      "session_ids": [
+        "train_Derun_UUV_Passive_s9238"
+      ],
+      "energy_wh": 1.2759335820637814,
+      "baseline_wh": 1.2759335820637814
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Derun_UUV_s9238_Passive_PredictiveAdvisory",
+      "ModelHashSha256": "fb266665ef1cf078dda208348b601d219e2a071261d58d325d96404a6bf88694",
+      "session_ids": [
+        "train_Derun_UUV_Passive_s9238"
+      ],
+      "energy_wh": 0.4338542774729055,
+      "baseline_wh": 1.2878551293124756
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Derun_UUV_s9238_Active_Disabled",
+      "ModelHashSha256": "266aefea67e60a6a8adaa43383d3cd1a32e6b632f8716dcbc21222fbd12c9ae4",
+      "session_ids": [
+        "train_Derun_UUV_Active_s9238"
+      ],
+      "energy_wh": 1.2759335820637814,
+      "baseline_wh": 1.2759335820637814
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Derun_UUV_s9238_Active_Shadow",
+      "ModelHashSha256": "266aefea67e60a6a8adaa43383d3cd1a32e6b632f8716dcbc21222fbd12c9ae4",
+      "session_ids": [
+        "train_Derun_UUV_Active_s9238"
+      ],
+      "energy_wh": 1.2759335820637814,
+      "baseline_wh": 1.2759335820637814
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Derun_UUV_s9238_Active_PredictiveAdvisory",
+      "ModelHashSha256": "266aefea67e60a6a8adaa43383d3cd1a32e6b632f8716dcbc21222fbd12c9ae4",
+      "session_ids": [
+        "train_Derun_UUV_Active_s9238"
+      ],
+      "energy_wh": 0.4444909146729128,
+      "baseline_wh": 1.2878551293124756
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Derun_UUV_s9375_Passive_Disabled",
+      "ModelHashSha256": "fb266665ef1cf078dda208348b601d219e2a071261d58d325d96404a6bf88694",
+      "session_ids": [
+        "train_Derun_UUV_Passive_s9375"
+      ],
+      "energy_wh": 1.2758117316196813,
+      "baseline_wh": 1.2758117316196813
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Derun_UUV_s9375_Passive_Shadow",
+      "ModelHashSha256": "fb266665ef1cf078dda208348b601d219e2a071261d58d325d96404a6bf88694",
+      "session_ids": [
+        "train_Derun_UUV_Passive_s9375"
+      ],
+      "energy_wh": 1.2758117316196813,
+      "baseline_wh": 1.2758117316196813
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Derun_UUV_s9375_Passive_PredictiveAdvisory",
+      "ModelHashSha256": "fb266665ef1cf078dda208348b601d219e2a071261d58d325d96404a6bf88694",
+      "session_ids": [
+        "train_Derun_UUV_Passive_s9375"
+      ],
+      "energy_wh": 0.43265086813580084,
+      "baseline_wh": 1.2879385321245151
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Derun_UUV_s9375_Active_Disabled",
+      "ModelHashSha256": "f74c432f6ee464637a031f944ef5daa46fc0827488f9d02d16f54f5f7197ac19",
+      "session_ids": [
+        "train_Derun_UUV_Active_s9375"
+      ],
+      "energy_wh": 1.2758117316196813,
+      "baseline_wh": 1.2758117316196813
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Derun_UUV_s9375_Active_Shadow",
+      "ModelHashSha256": "f74c432f6ee464637a031f944ef5daa46fc0827488f9d02d16f54f5f7197ac19",
+      "session_ids": [
+        "train_Derun_UUV_Active_s9375"
+      ],
+      "energy_wh": 1.2758117316196813,
+      "baseline_wh": 1.2758117316196813
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Derun_UUV_s9375_Active_PredictiveAdvisory",
+      "ModelHashSha256": "f74c432f6ee464637a031f944ef5daa46fc0827488f9d02d16f54f5f7197ac19",
+      "session_ids": [
+        "train_Derun_UUV_Active_s9375"
+      ],
+      "energy_wh": 0.4499855235820062,
+      "baseline_wh": 1.2879385321245151
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Arazi_UGV_s9101_Passive_Disabled",
+      "ModelHashSha256": "5d5e99886ef590d26025351e82d5294b5a55b9782ab1ce2bb2760f5d253756cb",
+      "session_ids": [
+        "train_Arazi_UGV_Passive_s9101"
+      ],
+      "energy_wh": 0.36817050864754874,
+      "baseline_wh": 0.36817050864754874
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Arazi_UGV_s9101_Passive_Shadow",
+      "ModelHashSha256": "5d5e99886ef590d26025351e82d5294b5a55b9782ab1ce2bb2760f5d253756cb",
+      "session_ids": [
+        "train_Arazi_UGV_Passive_s9101"
+      ],
+      "energy_wh": 0.36817050864754874,
+      "baseline_wh": 0.36817050864754874
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Arazi_UGV_s9101_Passive_PredictiveAdvisory",
+      "ModelHashSha256": "5d5e99886ef590d26025351e82d5294b5a55b9782ab1ce2bb2760f5d253756cb",
+      "session_ids": [
+        "train_Arazi_UGV_Passive_s9101"
+      ],
+      "energy_wh": 0.3620425951362394,
+      "baseline_wh": 0.36817050864754874
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Arazi_UGV_s9101_Active_Disabled",
+      "ModelHashSha256": "ee672ba5543c618702cfcde7998f3aaa1b14588688c577c2f21a1511ff1111fb",
+      "session_ids": [
+        "train_Arazi_UGV_Active_s9101"
+      ],
+      "energy_wh": 0.36817050864754874,
+      "baseline_wh": 0.36817050864754874
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Arazi_UGV_s9101_Active_Shadow",
+      "ModelHashSha256": "ee672ba5543c618702cfcde7998f3aaa1b14588688c577c2f21a1511ff1111fb",
+      "session_ids": [
+        "train_Arazi_UGV_Active_s9101"
+      ],
+      "energy_wh": 0.36817050864754874,
+      "baseline_wh": 0.36817050864754874
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Arazi_UGV_s9101_Active_PredictiveAdvisory",
+      "ModelHashSha256": "ee672ba5543c618702cfcde7998f3aaa1b14588688c577c2f21a1511ff1111fb",
+      "session_ids": [
+        "train_Arazi_UGV_Active_s9101"
+      ],
+      "energy_wh": 0.3636217093074736,
+      "baseline_wh": 0.36817050864754874
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Arazi_UGV_s9238_Passive_Disabled",
+      "ModelHashSha256": "6e3ee0e84a7e6ea2da9d42607a94b15f0910cbeec140bb40a5681863a9dfd663",
+      "session_ids": [
+        "train_Arazi_UGV_Passive_s9238"
+      ],
+      "energy_wh": 0.3682944968092954,
+      "baseline_wh": 0.3682944968092954
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Arazi_UGV_s9238_Passive_Shadow",
+      "ModelHashSha256": "6e3ee0e84a7e6ea2da9d42607a94b15f0910cbeec140bb40a5681863a9dfd663",
+      "session_ids": [
+        "train_Arazi_UGV_Passive_s9238"
+      ],
+      "energy_wh": 0.3682944968092954,
+      "baseline_wh": 0.3682944968092954
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Arazi_UGV_s9238_Passive_PredictiveAdvisory",
+      "ModelHashSha256": "6e3ee0e84a7e6ea2da9d42607a94b15f0910cbeec140bb40a5681863a9dfd663",
+      "session_ids": [
+        "train_Arazi_UGV_Passive_s9238"
+      ],
+      "energy_wh": 0.3668364408737816,
+      "baseline_wh": 0.3682944968092954
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Arazi_UGV_s9238_Active_Disabled",
+      "ModelHashSha256": "d83c14900789ce76eb7f97bb36c99bc067f4a71ebc59f82da79a01605b1ce175",
+      "session_ids": [
+        "train_Arazi_UGV_Active_s9238"
+      ],
+      "energy_wh": 0.3682944968092954,
+      "baseline_wh": 0.3682944968092954
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Arazi_UGV_s9238_Active_Shadow",
+      "ModelHashSha256": "d83c14900789ce76eb7f97bb36c99bc067f4a71ebc59f82da79a01605b1ce175",
+      "session_ids": [
+        "train_Arazi_UGV_Active_s9238"
+      ],
+      "energy_wh": 0.3682944968092954,
+      "baseline_wh": 0.3682944968092954
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Arazi_UGV_s9238_Active_PredictiveAdvisory",
+      "ModelHashSha256": "d83c14900789ce76eb7f97bb36c99bc067f4a71ebc59f82da79a01605b1ce175",
+      "session_ids": [
+        "train_Arazi_UGV_Active_s9238"
+      ],
+      "energy_wh": 0.36218656175939234,
+      "baseline_wh": 0.3682944968092954
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Arazi_UGV_s9375_Passive_Disabled",
+      "ModelHashSha256": "e53a7cb1ccc8ab14c4cb96667c314d38021e098a6c13a50f0d0c7a8133c1dbf4",
+      "session_ids": [
+        "train_Arazi_UGV_Passive_s9375"
+      ],
+      "energy_wh": 0.3690316503584574,
+      "baseline_wh": 0.3690316503584574
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Arazi_UGV_s9375_Passive_Shadow",
+      "ModelHashSha256": "e53a7cb1ccc8ab14c4cb96667c314d38021e098a6c13a50f0d0c7a8133c1dbf4",
+      "session_ids": [
+        "train_Arazi_UGV_Passive_s9375"
+      ],
+      "energy_wh": 0.3690316503584574,
+      "baseline_wh": 0.3690316503584574
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Arazi_UGV_s9375_Passive_PredictiveAdvisory",
+      "ModelHashSha256": "e53a7cb1ccc8ab14c4cb96667c314d38021e098a6c13a50f0d0c7a8133c1dbf4",
+      "session_ids": [
+        "train_Arazi_UGV_Passive_s9375"
+      ],
+      "energy_wh": 0.36799690277452196,
+      "baseline_wh": 0.3690316503584574
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Arazi_UGV_s9375_Active_Disabled",
+      "ModelHashSha256": "3ee7ed4f235ebdf7c27b5c534835703308d1aac07a586d32330a2243c15ab5bd",
+      "session_ids": [
+        "train_Arazi_UGV_Active_s9375"
+      ],
+      "energy_wh": 0.3690316503584574,
+      "baseline_wh": 0.3690316503584574
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Arazi_UGV_s9375_Active_Shadow",
+      "ModelHashSha256": "3ee7ed4f235ebdf7c27b5c534835703308d1aac07a586d32330a2243c15ab5bd",
+      "session_ids": [
+        "train_Arazi_UGV_Active_s9375"
+      ],
+      "energy_wh": 0.3690316503584574,
+      "baseline_wh": 0.3690316503584574
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Arazi_UGV_s9375_Active_PredictiveAdvisory",
+      "ModelHashSha256": "3ee7ed4f235ebdf7c27b5c534835703308d1aac07a586d32330a2243c15ab5bd",
+      "session_ids": [
+        "train_Arazi_UGV_Active_s9375"
+      ],
+      "energy_wh": 0.36291619764635014,
+      "baseline_wh": 0.3690316503584574
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Demirag_VTOL_s9101_Passive_Disabled",
+      "ModelHashSha256": "6b185db413cf24ccd1aead661c79960bf2ca8c8945c7ac8bbb51e9b00ed45410",
+      "session_ids": [
+        "train_Demirag_VTOL_Passive_s9101"
+      ],
+      "energy_wh": 7.107236191556685,
+      "baseline_wh": 7.107236191556685
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Demirag_VTOL_s9101_Passive_Shadow",
+      "ModelHashSha256": "6b185db413cf24ccd1aead661c79960bf2ca8c8945c7ac8bbb51e9b00ed45410",
+      "session_ids": [
+        "train_Demirag_VTOL_Passive_s9101"
+      ],
+      "energy_wh": 7.107236191556685,
+      "baseline_wh": 7.107236191556685
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Demirag_VTOL_s9101_Passive_PredictiveAdvisory",
+      "ModelHashSha256": "6b185db413cf24ccd1aead661c79960bf2ca8c8945c7ac8bbb51e9b00ed45410",
+      "session_ids": [
+        "train_Demirag_VTOL_Passive_s9101"
+      ],
+      "energy_wh": 7.106864911869044,
+      "baseline_wh": 7.107236191556685
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Demirag_VTOL_s9101_Active_Disabled",
+      "ModelHashSha256": "ac1381a05a1a762ccaef2998d6a5bee71a82756d55bdf9a001ee010f3d7044f7",
+      "session_ids": [
+        "train_Demirag_VTOL_Active_s9101"
+      ],
+      "energy_wh": 7.107236191556685,
+      "baseline_wh": 7.107236191556685
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Demirag_VTOL_s9101_Active_Shadow",
+      "ModelHashSha256": "ac1381a05a1a762ccaef2998d6a5bee71a82756d55bdf9a001ee010f3d7044f7",
+      "session_ids": [
+        "train_Demirag_VTOL_Active_s9101"
+      ],
+      "energy_wh": 7.107236191556685,
+      "baseline_wh": 7.107236191556685
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Demirag_VTOL_s9101_Active_PredictiveAdvisory",
+      "ModelHashSha256": "ac1381a05a1a762ccaef2998d6a5bee71a82756d55bdf9a001ee010f3d7044f7",
+      "session_ids": [
+        "train_Demirag_VTOL_Active_s9101"
+      ],
+      "energy_wh": 1.7542847744282395,
+      "baseline_wh": 7.107236191556685
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Demirag_VTOL_s9238_Passive_Disabled",
+      "ModelHashSha256": "3aa5d0648f53b741480a8d20a7e284b9e7c1d8e0bf4ed8ddbe5fc38347443bc9",
+      "session_ids": [
+        "train_Demirag_VTOL_Passive_s9238"
+      ],
+      "energy_wh": 7.106903519929985,
+      "baseline_wh": 7.106903519929985
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Demirag_VTOL_s9238_Passive_Shadow",
+      "ModelHashSha256": "3aa5d0648f53b741480a8d20a7e284b9e7c1d8e0bf4ed8ddbe5fc38347443bc9",
+      "session_ids": [
+        "train_Demirag_VTOL_Passive_s9238"
+      ],
+      "energy_wh": 7.106903519929985,
+      "baseline_wh": 7.106903519929985
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Demirag_VTOL_s9238_Passive_PredictiveAdvisory",
+      "ModelHashSha256": "3aa5d0648f53b741480a8d20a7e284b9e7c1d8e0bf4ed8ddbe5fc38347443bc9",
+      "session_ids": [
+        "train_Demirag_VTOL_Passive_s9238"
+      ],
+      "energy_wh": 7.078372126540785,
+      "baseline_wh": 7.106903519929985
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Demirag_VTOL_s9238_Active_Disabled",
+      "ModelHashSha256": "a7a13f164b520c0d7b69c836393d715538470fcb13f111774486b22b37aeb887",
+      "session_ids": [
+        "train_Demirag_VTOL_Active_s9238"
+      ],
+      "energy_wh": 7.106903519929985,
+      "baseline_wh": 7.106903519929985
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Demirag_VTOL_s9238_Active_Shadow",
+      "ModelHashSha256": "a7a13f164b520c0d7b69c836393d715538470fcb13f111774486b22b37aeb887",
+      "session_ids": [
+        "train_Demirag_VTOL_Active_s9238"
+      ],
+      "energy_wh": 7.106903519929985,
+      "baseline_wh": 7.106903519929985
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Demirag_VTOL_s9238_Active_PredictiveAdvisory",
+      "ModelHashSha256": "a7a13f164b520c0d7b69c836393d715538470fcb13f111774486b22b37aeb887",
+      "session_ids": [
+        "train_Demirag_VTOL_Active_s9238"
+      ],
+      "energy_wh": 1.7799084477856775,
+      "baseline_wh": 7.106903519929985
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Demirag_VTOL_s9375_Passive_Disabled",
+      "ModelHashSha256": "4fad962cf88a32251d00beda8021305cdc0dcb92a0a722d072a65960642586ad",
+      "session_ids": [
+        "train_Demirag_VTOL_Passive_s9375"
+      ],
+      "energy_wh": 7.107696366033961,
+      "baseline_wh": 7.107696366033961
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Demirag_VTOL_s9375_Passive_Shadow",
+      "ModelHashSha256": "4fad962cf88a32251d00beda8021305cdc0dcb92a0a722d072a65960642586ad",
+      "session_ids": [
+        "train_Demirag_VTOL_Passive_s9375"
+      ],
+      "energy_wh": 7.107696366033961,
+      "baseline_wh": 7.107696366033961
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Demirag_VTOL_s9375_Passive_PredictiveAdvisory",
+      "ModelHashSha256": "4fad962cf88a32251d00beda8021305cdc0dcb92a0a722d072a65960642586ad",
+      "session_ids": [
+        "train_Demirag_VTOL_Passive_s9375"
+      ],
+      "energy_wh": 7.10707572150174,
+      "baseline_wh": 7.107696366033961
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Demirag_VTOL_s9375_Active_Disabled",
+      "ModelHashSha256": "3a7f42cc707659e6bad2e77506e8b99c8079dc030c23e158d90f531fef9c9907",
+      "session_ids": [
+        "train_Demirag_VTOL_Active_s9375"
+      ],
+      "energy_wh": 7.107696366033961,
+      "baseline_wh": 7.107696366033961
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Demirag_VTOL_s9375_Active_Shadow",
+      "ModelHashSha256": "3a7f42cc707659e6bad2e77506e8b99c8079dc030c23e158d90f531fef9c9907",
+      "session_ids": [
+        "train_Demirag_VTOL_Active_s9375"
+      ],
+      "energy_wh": 7.107696366033961,
+      "baseline_wh": 7.107696366033961
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Demirag_VTOL_s9375_Active_PredictiveAdvisory",
+      "ModelHashSha256": "3a7f42cc707659e6bad2e77506e8b99c8079dc030c23e158d90f531fef9c9907",
+      "session_ids": [
+        "train_Demirag_VTOL_Active_s9375"
+      ],
+      "energy_wh": 1.7758189751445252,
+      "baseline_wh": 7.107696366033961
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Yelkin_Sailboat_s9101_Passive_Disabled",
+      "ModelHashSha256": "0a73df8effae74817c8b0800bce61db52f493672a2f7a453c2d904f49f38d4c5",
+      "session_ids": [
+        "train_Yelkin_Sailboat_Passive_s9101"
+      ],
+      "energy_wh": 0.4896187609859393,
+      "baseline_wh": 0.4896187609859393
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Yelkin_Sailboat_s9101_Passive_Shadow",
+      "ModelHashSha256": "0a73df8effae74817c8b0800bce61db52f493672a2f7a453c2d904f49f38d4c5",
+      "session_ids": [
+        "train_Yelkin_Sailboat_Passive_s9101"
+      ],
+      "energy_wh": 0.4896187609859393,
+      "baseline_wh": 0.4896187609859393
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Yelkin_Sailboat_s9101_Passive_PredictiveAdvisory",
+      "ModelHashSha256": "0a73df8effae74817c8b0800bce61db52f493672a2f7a453c2d904f49f38d4c5",
+      "session_ids": [
+        "train_Yelkin_Sailboat_Passive_s9101"
+      ],
+      "energy_wh": 0.29679234330283866,
+      "baseline_wh": 0.49025235053363225
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Yelkin_Sailboat_s9101_Active_Disabled",
+      "ModelHashSha256": "95a41beb58d904e0f6306ed1bf473f2317620e699d1178f2d655257f5fea4d4b",
+      "session_ids": [
+        "train_Yelkin_Sailboat_Active_s9101"
+      ],
+      "energy_wh": 0.4896187609859393,
+      "baseline_wh": 0.4896187609859393
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Yelkin_Sailboat_s9101_Active_Shadow",
+      "ModelHashSha256": "95a41beb58d904e0f6306ed1bf473f2317620e699d1178f2d655257f5fea4d4b",
+      "session_ids": [
+        "train_Yelkin_Sailboat_Active_s9101"
+      ],
+      "energy_wh": 0.4896187609859393,
+      "baseline_wh": 0.4896187609859393
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Yelkin_Sailboat_s9101_Active_PredictiveAdvisory",
+      "ModelHashSha256": "95a41beb58d904e0f6306ed1bf473f2317620e699d1178f2d655257f5fea4d4b",
+      "session_ids": [
+        "train_Yelkin_Sailboat_Active_s9101"
+      ],
+      "energy_wh": 0.29679234330283866,
+      "baseline_wh": 0.49025235053363225
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Yelkin_Sailboat_s9238_Passive_Disabled",
+      "ModelHashSha256": "0a73df8effae74817c8b0800bce61db52f493672a2f7a453c2d904f49f38d4c5",
+      "session_ids": [
+        "train_Yelkin_Sailboat_Passive_s9238"
+      ],
+      "energy_wh": 0.48959092368352614,
+      "baseline_wh": 0.48959092368352614
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Yelkin_Sailboat_s9238_Passive_Shadow",
+      "ModelHashSha256": "0a73df8effae74817c8b0800bce61db52f493672a2f7a453c2d904f49f38d4c5",
+      "session_ids": [
+        "train_Yelkin_Sailboat_Passive_s9238"
+      ],
+      "energy_wh": 0.48959092368352614,
+      "baseline_wh": 0.48959092368352614
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Yelkin_Sailboat_s9238_Passive_PredictiveAdvisory",
+      "ModelHashSha256": "0a73df8effae74817c8b0800bce61db52f493672a2f7a453c2d904f49f38d4c5",
+      "session_ids": [
+        "train_Yelkin_Sailboat_Passive_s9238"
+      ],
+      "energy_wh": 0.29565970623445287,
+      "baseline_wh": 0.4902253014181444
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Yelkin_Sailboat_s9238_Active_Disabled",
+      "ModelHashSha256": "95a41beb58d904e0f6306ed1bf473f2317620e699d1178f2d655257f5fea4d4b",
+      "session_ids": [
+        "train_Yelkin_Sailboat_Active_s9238"
+      ],
+      "energy_wh": 0.48959092368352614,
+      "baseline_wh": 0.48959092368352614
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Yelkin_Sailboat_s9238_Active_Shadow",
+      "ModelHashSha256": "95a41beb58d904e0f6306ed1bf473f2317620e699d1178f2d655257f5fea4d4b",
+      "session_ids": [
+        "train_Yelkin_Sailboat_Active_s9238"
+      ],
+      "energy_wh": 0.48959092368352614,
+      "baseline_wh": 0.48959092368352614
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Yelkin_Sailboat_s9238_Active_PredictiveAdvisory",
+      "ModelHashSha256": "95a41beb58d904e0f6306ed1bf473f2317620e699d1178f2d655257f5fea4d4b",
+      "session_ids": [
+        "train_Yelkin_Sailboat_Active_s9238"
+      ],
+      "energy_wh": 0.29565970623445287,
+      "baseline_wh": 0.4902253014181444
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Yelkin_Sailboat_s9375_Passive_Disabled",
+      "ModelHashSha256": "0a73df8effae74817c8b0800bce61db52f493672a2f7a453c2d904f49f38d4c5",
+      "session_ids": [
+        "train_Yelkin_Sailboat_Passive_s9375"
+      ],
+      "energy_wh": 0.4897892209319426,
+      "baseline_wh": 0.4897892209319426
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Yelkin_Sailboat_s9375_Passive_Shadow",
+      "ModelHashSha256": "0a73df8effae74817c8b0800bce61db52f493672a2f7a453c2d904f49f38d4c5",
+      "session_ids": [
+        "train_Yelkin_Sailboat_Passive_s9375"
+      ],
+      "energy_wh": 0.4897892209319426,
+      "baseline_wh": 0.4897892209319426
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Yelkin_Sailboat_s9375_Passive_PredictiveAdvisory",
+      "ModelHashSha256": "0a73df8effae74817c8b0800bce61db52f493672a2f7a453c2d904f49f38d4c5",
+      "session_ids": [
+        "train_Yelkin_Sailboat_Passive_s9375"
+      ],
+      "energy_wh": 0.2973280673492982,
+      "baseline_wh": 0.4903942641224866
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Yelkin_Sailboat_s9375_Active_Disabled",
+      "ModelHashSha256": "95a41beb58d904e0f6306ed1bf473f2317620e699d1178f2d655257f5fea4d4b",
+      "session_ids": [
+        "train_Yelkin_Sailboat_Active_s9375"
+      ],
+      "energy_wh": 0.4897892209319426,
+      "baseline_wh": 0.4897892209319426
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Yelkin_Sailboat_s9375_Active_Shadow",
+      "ModelHashSha256": "95a41beb58d904e0f6306ed1bf473f2317620e699d1178f2d655257f5fea4d4b",
+      "session_ids": [
+        "train_Yelkin_Sailboat_Active_s9375"
+      ],
+      "energy_wh": 0.4897892209319426,
+      "baseline_wh": 0.4897892209319426
+    },
+    {
+      "run_id": "hyd_pkg03_stage_b_135_Yelkin_Sailboat_s9375_Active_PredictiveAdvisory",
+      "ModelHashSha256": "95a41beb58d904e0f6306ed1bf473f2317620e699d1178f2d655257f5fea4d4b",
+      "session_ids": [
+        "train_Yelkin_Sailboat_Active_s9375"
+      ],
+      "energy_wh": 0.2973280673492982,
+      "baseline_wh": 0.4903942641224866
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "ModelId": "synthetic",
+  "ModelVersion": "1",
+  "VehicleId": "test",
+  "VehicleFamily": "synthetic",
+  "ModelHashSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "ProfileHashSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "TrainingSessionId": "S1",
+  "Parameters": {
+    "mass": 8
+  },
+  "ParameterUnits": {
+    "mass": "kg"
+  },
+  "ParameterUncertainty": {
+    "mass": 0.2
+  },
+  "TrainingDurationSec": 90,
+  "LearningCostWh": 4,
+  "TrainingConditions": {
+    "wind": 1
+  },
+  "OperatingEnvelope": {
+    "wind": [
+      0,
+      3
+    ]
+  },
+  "DatasetId": "synthetic-v1",
+  "ValidationMetrics": {
+    "rmse": 0.4
+  }
+}

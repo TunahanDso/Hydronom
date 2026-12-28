@@ -1,0 +1,36 @@
+{
+    "ModelId":  "Mavera_USV_Active_s9101",
+    "ModelVersion":  "Active_v22",
+    "VehicleId":  "mavera-usv-2026",
+    "VehicleFamily":  "Mavera_USV",
+    "ModelHashSha256":  "c31dc8941c26d16377edab0e925ff825f137eab1cf727927c6545514a0c7d19f",
+    "ProfileHashSha256":  "98789e57b58bc01942d0ac306ca8655103cec3426d3f07718992d3a0880e6a8b",
+    "Parameters":  {
+                       "mass_kg":  23.656592360768855,
+                       "inertia_zz_kgm2":  3.426609994004769,
+                       "linear_drag_x_ns_m":  9.396931400464466,
+                       "linear_drag_z_ns_m":  28,
+                       "angular_linear_drag_z_nms_rad":  5.109822019882537,
+                       "sail_drive_efficiency_scale":  1,
+                       "rudder_yaw_effectiveness_scale":  1
+                   },
+    "ParameterUnits":  {
+                           "mass_kg":  "kg",
+                           "inertia_zz_kgm2":  "kg*m^2",
+                           "linear_drag_x_ns_m":  "N*s/m",
+                           "linear_drag_z_ns_m":  "N*s/m",
+                           "angular_linear_drag_z_nms_rad":  "N*m*s/rad",
+                           "sail_drive_efficiency_scale":  "ratio",
+                           "rudder_yaw_effectiveness_scale":  "ratio"
+                       },
+    "ParameterUncertainty":  {
+                                 "mass_kg":  0.20023747347423207,
+                                 "inertia_zz_kgm2":  0.20023747347423207
+                             },
+    "TrainingSessionId":  "train_Mavera_USV_Active_s9101",
+    "DatasetId":  "hyd_pkg03_stage_a_45_Mavera_USV_s9101",
+    "ParentModelHashSha256":  "d253a46a899bcceb12dc20a0689c30ff7537a79498c17da7035eb6e95b039830",
+    "TrainingDurationSec":  3,
+    "LearningCostWh":  0.0666459095047974,
+    "SourceCommitSha":  "d5f3475d82faa2d82ab04c9e605ca24f3eb8e1b5"
+}

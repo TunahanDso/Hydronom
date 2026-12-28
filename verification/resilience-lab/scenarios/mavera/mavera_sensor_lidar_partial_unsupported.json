@@ -1,0 +1,35 @@
+{
+  "scenarioId": "mavera_sensor_lidar_partial_unsupported",
+  "schemaVersion": "1.0.0",
+  "title": "Mavera USV - Partial LiDAR Scan Dropout (Production Gap Check)",
+  "description": "Explicitly checks production --sil-session support for partial LiDAR scan faults. Must classify as UNSUPPORTED until SimLidarBackend exposes beam-mask fault injection.",
+  "category": "sensor_fault_unsupported",
+  "executionMode": "sil_session",
+  "vehicleFamily": "Mavera",
+  "vehicleProfile": "hydronom_usv_mavera_2026",
+  "seed": 1337,
+  "simulationDurationSec": 40.0,
+  "tickMs": 50,
+  "mission": {
+    "taskName": "GoToPoint",
+    "longMission": true,
+    "waypoints": [{ "x": 10.0, "y": 0.0, "z": 0.0 }]
+  },
+  "faults": [
+    {
+      "faultId": "lidar_partial",
+      "domain": "sensor_lidar",
+      "faultType": "partial_scan",
+      "targetComponent": "usv_lidar",
+      "start": { "triggerKind": "TickIndex", "tickIndex": 20 },
+      "durationSec": 6.0,
+      "parameters": { "beamDropRatio": 0.5 }
+    }
+  ],
+  "expectedBehavior": {
+    "allowedTerminalStatuses": ["MissionCompleted", "MissionAborted"],
+    "expectedFaultHandling": ["Unsupported"]
+  },
+  "requiredCapabilities": ["sim_lidar_fault_injector"],
+  "tags": ["mavera", "sensor_fault", "unsupported_probe"]
+}

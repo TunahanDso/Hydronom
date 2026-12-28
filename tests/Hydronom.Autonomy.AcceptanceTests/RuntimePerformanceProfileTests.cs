@@ -197,9 +197,9 @@ public sealed class RuntimePerformanceProfileTests
         _output.WriteLine($"RUNTIME-ONLY ({sampleTicks} ticks): allocPerTick={allocRuntime / (double)sampleTicks:N0} B ({allocRuntime / (double)sampleTicks / 1024.0:F2} KiB/tick), total={allocRuntime / (1024.0 * 1024.0):F2} MiB, LOH={totalLohEvents}");
         _output.WriteLine($"HARNESS-ONLY ({sampleTicks} ticks): allocPerTick={allocHarness / (double)sampleTicks:N0} B ({allocHarness / (double)sampleTicks / 1024.0:F2} KiB/tick), total={allocHarness / 1024.0:F2} KiB");
         _output.WriteLine($"GC: gen0={g0}, gen1={g1}, gen2={g2}, gcPause={gcPauseDelta.TotalMilliseconds:F2} ms | CPU={cpuDelta.TotalMilliseconds:F1} ms | RSS={rssMb:F1} MiB, Heap={heapMb:F2} MiB | p50={p50:F3} ms, p95={p95:F3} ms, p99={p99:F3} ms");
-        _output.WriteLine("GC reasons: " + string.Join(", ", listener.GcReasons.OrderByDescending(k => k.Value).Select(k => $"{k.Key}={k.Value}")));
+        _output.WriteLine("GC reasons: " + string.Join(", ", listener.GcReasons.ToArray().OrderByDescending(k => k.Value).Select(k => $"{k.Key}={k.Value}")));
         _output.WriteLine("TOP ALLOCATING TYPES (sampled at ~100KiB ticks + LOH):");
-        foreach (var kv in listener.ByType.OrderByDescending(k => k.Value.Bytes).Take(12))
+        foreach (var kv in listener.ByType.ToArray().OrderByDescending(k => k.Value.Bytes).Take(12))
         {
             _output.WriteLine($"  {kv.Key}: bytes={kv.Value.Bytes:N0}, events={kv.Value.Count}, loh={kv.Value.LohCount}");
         }
@@ -794,15 +794,8 @@ public sealed class RuntimePerformanceProfileTests
             Encoding.UTF8);
     }
 
-    private static string ResolveHydRustHostBinary(string repoRoot)
-    {
-        string exeName = OperatingSystem.IsWindows() ? "hydrust-host.exe" : "hydrust-host";
-        string release = Path.Combine(repoRoot, "hydrust", "target", "release", exeName);
-        if (File.Exists(release)) return release;
-        string debug = Path.Combine(repoRoot, "hydrust", "target", "debug", exeName);
-        if (File.Exists(debug)) return debug;
-        throw new FileNotFoundException($"hydrust-host binary not found under {Path.Combine(repoRoot, "hydrust", "target")}.");
-    }
+    private static string ResolveHydRustHostBinary(string repoRoot) =>
+        HydRustHostBinaryResolver.ResolveOrBuild(repoRoot);
 
     private static string? TryLocateCompiledVizLibrary(string repoRoot)
     {

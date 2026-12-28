@@ -24,8 +24,18 @@ jobs:
         run: ./scripts/check-repository.ps1
       - name: Build complete solution
         run: dotnet build Hydronom.sln -c Release -warnaserror
+      - name: Build hydrust-host binary (Release)
+        shell: pwsh
+        run: |
+          cargo build --manifest-path hydrust/Cargo.toml -p hydrust-host --release --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = if ($IsWindows) { 'hydrust/target/release/hydrust-host.exe' } else { 'hydrust/target/release/hydrust-host' }
+          if (-not (Test-Path $exe)) { throw "hydrust-host binary missing at $exe" }
+          # Warm OS loader / AV binary scan once before parallel xUnit hosts spawn hydrust-host.
+          $p = Start-Process -FilePath $exe -ArgumentList @('--version-check') -NoNewWindow -PassThru -Wait
+          Write-Host "hydrust-host verified at $exe (probe exit=$($p.ExitCode))"
       - name: Run xUnit architecture and core tests
-        run: dotnet test Hydronom.sln -c Release --no-build --verbosity normal
+        run: dotnet test Hydronom.sln -c Release --no-build -m:2 --verbosity normal
       - name: Runtime execution mode rejection (real process)
         shell: pwsh
         run: ./scripts/check-runtime-mode.ps1

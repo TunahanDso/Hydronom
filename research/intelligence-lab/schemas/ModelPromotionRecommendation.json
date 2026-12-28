@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ModelPromotionRecommendation v1",
+  "type": "object",
+  "properties": {
+    "BaseModelHashSha256": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-fA-F0-9]{64}$"
+    },
+    "CandidateModelHashSha256": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-fA-F0-9]{64}$"
+    },
+    "ValidationRunIds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "Decision": {
+      "enum": [
+        "RECOMMEND_PROMOTION",
+        "RETAIN_CURRENT",
+        "REJECT_CANDIDATE",
+        "REQUIRE_MORE_DATA",
+        "RECOMMEND_ROLLBACK"
+      ]
+    },
+    "MetricDiff": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number"
+      }
+    },
+    "offline_only": {
+      "const": true
+    }
+  },
+  "required": [
+    "BaseModelHashSha256",
+    "CandidateModelHashSha256",
+    "ValidationRunIds",
+    "Decision",
+    "MetricDiff",
+    "offline_only"
+  ]
+}

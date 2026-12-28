@@ -167,7 +167,8 @@ public sealed class DynamicsSystemIdentifier
         bool allowHeaveIdentification = false,
         bool isWindSailboat = false,
         bool hasHorizontalVelocityObservability = true,
-        bool isPlanarMedium = false)
+        bool isPlanarMedium = false,
+        bool enableAerialGravity = false)
     {
         ArgumentNullException.ThrowIfNull(prior);
         ArgumentNullException.ThrowIfNull(observations);
@@ -262,7 +263,8 @@ public sealed class DynamicsSystemIdentifier
                 {
                     double vzStart = (observations[i + 2].EstZ - observations[i - 2].EstZ) / dtStartSpan;
                     double vzEnd = (observations[iEnd + 2].EstZ - observations[iEnd - 2].EstZ) / dtEndSpan;
-                    double dvz = vzEnd - vzStart;
+                    // Exact integral heave equation under aerial gravity: (vz(t+T) - vz(t)) + g*T = (1/m)*int(Fz dt) - (d1/m)*int(vz dt) - (d2/m)*int(|vz|*vz dt)
+                    double dvz = (vzEnd - vzStart) + (enableAerialGravity ? AerialFlightPhysics.StandardGravityMps2 * tSpan : 0.0);
                     double intFz = 0.0, intVz = 0.0, intVzQuad = 0.0;
                     bool windowOk = Math.Abs(vzStart) < 0.88 * prior.MaxLinearSpeedMps &&
                                     Math.Abs(vzEnd) < 0.88 * prior.MaxLinearSpeedMps;
@@ -591,7 +593,8 @@ public sealed class DynamicsSystemIdentifier
         IReadOnlyList<SystemIdObservationSample> heldOutTrace,
         bool isSurfaceWaterMedium = false,
         bool isWindSailboat = false,
-        bool hasHorizontalPositionObservability = true)
+        bool hasHorizontalPositionObservability = true,
+        bool enableAerialGravity = false)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(heldOutTrace);
@@ -673,6 +676,17 @@ public sealed class DynamicsSystemIdentifier
                     ? new Vec3(0.0, 0.0, obs.AppliedTorqueBodyZ)
                     : new Vec3(obs.AppliedTorqueBodyX, obs.AppliedTorqueBodyY, obs.AppliedTorqueBodyZ);
 
+                var linearDrag = model.LinearDragBody;
+                if (enableAerialGravity)
+                {
+                    var gravBody = simState.Orientation.WorldToBody(new Vec3(0.0, 0.0, -model.MassKg * 9.80665));
+                    fBody = new Vec3(fBody.X + gravBody.X, fBody.Y + gravBody.Y, fBody.Z + gravBody.Z);
+                    linearDrag = new Vec3(
+                        Math.Max(1.5, linearDrag.X),
+                        Math.Max(3.0, linearDrag.Y),
+                        Math.Max(4.0, linearDrag.Z));
+                }
+
                 var withForces = simState.ClearForces() with
                 {
                     LinearForce = simState.Orientation.BodyToWorld(fBody),
@@ -683,12 +697,24 @@ public sealed class DynamicsSystemIdentifier
                     dt: dt,
                     mass: model.MassKg,
                     inertia: model.Inertia,
-                    linearDragBody: model.LinearDragBody,
+                    linearDragBody: linearDrag,
                     quadraticDragBody: model.QuadraticDragBody,
                     angularLinearDragBody: model.AngularLinearDragBody,
                     angularQuadraticDragBody: model.AngularQuadraticDragBody,
                     maxLinearSpeed: model.MaxLinearSpeedMps,
                     maxAngularSpeedDeg: model.MaxAngularSpeedDegPerSec);
+
+                if (enableAerialGravity && simState.Position.Z < 0.0)
+                {
+                    simState = simState with
+                    {
+                        Position = new Vec3(simState.Position.X, simState.Position.Y, 0.0),
+                        LinearVelocity = new Vec3(
+                            simState.LinearVelocity.X,
+                            simState.LinearVelocity.Y,
+                            Math.Max(0.0, simState.LinearVelocity.Z))
+                    };
+                }
             }
 
             double dx = hasHorizontalPositionObservability ? (simState.Position.X - obs.EstX) : 0.0;

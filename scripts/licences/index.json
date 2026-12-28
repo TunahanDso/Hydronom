@@ -1,0 +1,106 @@
+{
+  "Avalonia-11.3.9": {
+    "folder": "Avalonia",
+    "source": "https://github.com/AvaloniaUI/Avalonia/tree/4e302560fc9f84de1fe64360e29165574cf2ea65"
+  },
+  "Avalonia.BuildServices-11.3.2": {
+    "folder": "Avalonia.BuildServices",
+    "source": "https://github.com/AvaloniaUI/Avalonia.BuildServices/tree/777f975b0a0cecf0311273711d56697212c558c0"
+  },
+  "Avalonia.Desktop-11.3.9": {
+    "folder": "Avalonia",
+    "source": "https://github.com/AvaloniaUI/Avalonia/tree/4e302560fc9f84de1fe64360e29165574cf2ea65"
+  },
+  "Avalonia.FreeDesktop-11.3.9": {
+    "folder": "Avalonia",
+    "source": "https://github.com/AvaloniaUI/Avalonia/tree/4e302560fc9f84de1fe64360e29165574cf2ea65"
+  },
+  "Avalonia.Native-11.3.9": {
+    "folder": "Avalonia",
+    "source": "https://github.com/AvaloniaUI/Avalonia/tree/4e302560fc9f84de1fe64360e29165574cf2ea65"
+  },
+  "Avalonia.Remote.Protocol-11.3.9": {
+    "folder": "Avalonia",
+    "source": "https://github.com/AvaloniaUI/Avalonia/tree/4e302560fc9f84de1fe64360e29165574cf2ea65"
+  },
+  "Avalonia.Skia-11.3.9": {
+    "folder": "Avalonia",
+    "source": "https://github.com/AvaloniaUI/Avalonia/tree/4e302560fc9f84de1fe64360e29165574cf2ea65"
+  },
+  "Avalonia.Themes.Fluent-11.3.9": {
+    "folder": "Avalonia",
+    "source": "https://github.com/AvaloniaUI/Avalonia/tree/4e302560fc9f84de1fe64360e29165574cf2ea65"
+  },
+  "Avalonia.Win32-11.3.9": {
+    "folder": "Avalonia",
+    "source": "https://github.com/AvaloniaUI/Avalonia/tree/4e302560fc9f84de1fe64360e29165574cf2ea65"
+  },
+  "Avalonia.X11-11.3.9": {
+    "folder": "Avalonia",
+    "source": "https://github.com/AvaloniaUI/Avalonia/tree/4e302560fc9f84de1fe64360e29165574cf2ea65"
+  },
+  "codespan-reporting-0.11.1": {
+    "folder": "codespan",
+    "source": "https://github.com/brendanzab/codespan/tree/fd389a13f5bb6d625b71e2e4694b26e127f393f9"
+  },
+  "com_macros-0.6.0": {
+    "folder": "com-rs",
+    "source": "https://github.com/microsoft/com-rs/tree/5f6b2d444be909e45c1fc9fa1862777ce0bde0b5"
+  },
+  "com_macros_support-0.6.0": {
+    "folder": "com-rs",
+    "source": "https://github.com/microsoft/com-rs/tree/5f6b2d444be909e45c1fc9fa1862777ce0bde0b5"
+  },
+  "d3d12-0.19.0": {
+    "folder": "wgpu",
+    "source": "https://github.com/gfx-rs/wgpu/tree/8b2098bd4eaf1a4e4793cd4684f7b2e4ec64b39d"
+  },
+  "gl_generator-0.14.0": {
+    "folder": "gl-rs",
+    "source": "https://github.com/brendanzab/gl-rs/tree/ea503e8d5fb6d73c6030e6191ce738cd3bf3433e"
+  },
+  "gpu-alloc-0.6.2": {
+    "folder": "gpu-alloc",
+    "source": "https://github.com/zakarumych/gpu-alloc/tree/61020bdcb4eb04fca6bbf748aeb9570e859236e0"
+  },
+  "gpu-alloc-types-0.3.1": {
+    "folder": "gpu-alloc",
+    "source": "https://github.com/zakarumych/gpu-alloc/tree/7ddd1fe576fcfc503347eb97e476a47581479f22"
+  },
+  "gpu-descriptor-0.2.4": {
+    "folder": "gpu-descriptor",
+    "source": "https://github.com/zakarumych/gpu-descriptor/tree/706689f8be1621bd1bc6da363fca43aa1df11f8c"
+  },
+  "gpu-descriptor-types-0.1.2": {
+    "folder": "gpu-descriptor",
+    "source": "https://github.com/zakarumych/gpu-descriptor/tree/706689f8be1621bd1bc6da363fca43aa1df11f8c"
+  },
+  "hexf-parse-0.2.1": {
+    "folder": "CC0-1.0",
+    "source": "https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt"
+  },
+  "khronos_api-3.1.0": {
+    "folder": "gl-rs",
+    "source": "https://github.com/brendanzab/gl-rs/tree/f150967b1c44ae888e6676f93f639ebc82771bdc"
+  },
+  "MicroCom.Runtime-0.11.0": {
+    "folder": "MicroCom",
+    "source": "https://github.com/kekekeks/MicroCom/tree/4b8a38f773c109bad558ee3713d9f16d80776e42"
+  },
+  "naga-0.19.2": {
+    "folder": "wgpu",
+    "source": "https://github.com/gfx-rs/wgpu/tree/61d779d4d67111bcf34f4b3b8b59e0d2dc6147f4"
+  },
+  "profiling-1.0.18": {
+    "folder": "profiling",
+    "source": "https://github.com/aclysma/profiling/tree/8271551172eb6fa4cba47369aedd93790c623df9"
+  },
+  "spirv-0.3.0+sdk-1.3.268.0": {
+    "folder": "rspirv",
+    "source": "https://github.com/gfx-rs/rspirv/tree/e91a5debc10c395b36db7721dfff6326d697a1e2"
+  },
+  "Tmds.DBus.Protocol-0.95.2": {
+    "folder": "Tmds.DBus",
+    "source": "https://github.com/tmds/Tmds.DBus/tree/5557e043025de2251128ab8048c9d3f0cf50495e"
+  }
+}
