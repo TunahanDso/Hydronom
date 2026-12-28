@@ -1,5 +1,8 @@
 using System.Diagnostics;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
@@ -20,6 +23,7 @@ public sealed partial class MainWindow
     private int _generation;
     private readonly SemaphoreSlim _render = new(1);
     private readonly PersistentNativeVizRenderer _vizRenderer = new(W, H, 128);
+    private static readonly HttpClient CommissioningHttp = new() { Timeout = TimeSpan.FromSeconds(5) };
 
     private static void Show(TextBlock target, Func<string> action)
     {
@@ -274,19 +278,109 @@ public sealed partial class MainWindow
         finally { _render.Release(); }
     }
 
-    private void PromoteCommissioningModel(object? sender, RoutedEventArgs e)
+    private async void SyncCommissioningFromGateway(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string baseUrl = (CommissioningGatewayUrl.Text ?? "http://localhost:5186").Trim().TrimEnd('/');
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/api/v1/commissioning/status");
+            AttachCommissioningAuth(req);
+            using var resp = await CommissioningHttp.SendAsync(req);
+            string body = await resp.Content.ReadAsStringAsync();
+            if (!resp.IsSuccessStatusCode)
+            {
+                ViewModel.Commissioning.LinkConnected = false;
+                CommissioningActionStatus.Text = $"Gateway HTTP {(int)resp.StatusCode}: {body}";
+                return;
+            }
+            if (ViewModel.Commissioning.TryApplyGatewayStatusJson(body, out string err))
+            {
+                CommissioningActionStatus.Text = $"Synced rev={ViewModel.Commissioning.SessionRevision} from {baseUrl}";
+            }
+            else
+            {
+                CommissioningActionStatus.Text = $"Invalid commissioning payload: {err}";
+            }
+        }
+        catch (Exception ex)
+        {
+            ViewModel.Commissioning.LinkConnected = false;
+            CommissioningActionStatus.Text = $"Gateway unreachable: {ex.Message}";
+        }
+    }
+
+    private async void PromoteCommissioningModel(object? sender, RoutedEventArgs e)
     {
         var comm = ViewModel.Commissioning;
         string candidate = comm.ShadowModelHash ?? string.Empty;
+        string baseUrl = (CommissioningGatewayUrl.Text ?? string.Empty).Trim().TrimEnd('/');
+        if (!string.IsNullOrWhiteSpace(baseUrl) && !string.IsNullOrWhiteSpace(CommissioningBearerToken.Text))
+        {
+            await PostCommissioningActionAsync(
+                $"{baseUrl}/api/v1/commissioning/promote",
+                JsonSerializer.Serialize(new { expectedRevision = comm.SessionRevision, candidateModelHash = candidate }));
+            return;
+        }
         comm.TryPromoteShadowModel(comm.SessionRevision, candidate, DateTimeOffset.UtcNow, out string reason);
         CommissioningActionStatus.Text = reason;
     }
 
-    private void RollbackCommissioningModel(object? sender, RoutedEventArgs e)
+    private async void RollbackCommissioningModel(object? sender, RoutedEventArgs e)
     {
         var comm = ViewModel.Commissioning;
+        string baseUrl = (CommissioningGatewayUrl.Text ?? string.Empty).Trim().TrimEnd('/');
+        if (!string.IsNullOrWhiteSpace(baseUrl) && !string.IsNullOrWhiteSpace(CommissioningBearerToken.Text))
+        {
+            await PostCommissioningActionAsync(
+                $"{baseUrl}/api/v1/commissioning/rollback",
+                JsonSerializer.Serialize(new { expectedRevision = comm.SessionRevision, reason = "STUDIO_OPERATOR_ROLLBACK" }));
+            return;
+        }
         comm.TryRollbackModel(comm.SessionRevision, DateTimeOffset.UtcNow, out string reason);
         CommissioningActionStatus.Text = reason;
+    }
+
+    private async void CancelCommissioningExperiment(object? sender, RoutedEventArgs e)
+    {
+        string baseUrl = (CommissioningGatewayUrl.Text ?? "http://localhost:5186").Trim().TrimEnd('/');
+        await PostCommissioningActionAsync(
+            $"{baseUrl}/api/v1/commissioning/cancel",
+            JsonSerializer.Serialize(new { reason = "STUDIO_OPERATOR_CANCEL" }));
+    }
+
+    private async Task PostCommissioningActionAsync(string url, string jsonPayload)
+    {
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, url)
+            {
+                Content = new StringContent(jsonPayload, Encoding.UTF8, "application/json")
+            };
+            AttachCommissioningAuth(req);
+            using var resp = await CommissioningHttp.SendAsync(req);
+            string body = await resp.Content.ReadAsStringAsync();
+            if (!resp.IsSuccessStatusCode)
+            {
+                CommissioningActionStatus.Text = $"HTTP {(int)resp.StatusCode}: {body}";
+                return;
+            }
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("snapshot", out var snap))
+                ViewModel.Commissioning.TryApplyGatewayStatusJson(snap.GetRawText(), out _);
+            string reason = doc.RootElement.TryGetProperty("reason", out var r) ? (r.GetString() ?? "OK") : "OK";
+            CommissioningActionStatus.Text = $"Gateway OK: {reason}";
+        }
+        catch (Exception ex)
+        {
+            CommissioningActionStatus.Text = $"Gateway error: {ex.Message}";
+        }
+    }
+
+    private void AttachCommissioningAuth(HttpRequestMessage req)
+    {
+        string token = (CommissioningBearerToken.Text ?? string.Empty).Trim();
+        if (!string.IsNullOrWhiteSpace(token))
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
     }
 
     private const int W = 800, H = 450;

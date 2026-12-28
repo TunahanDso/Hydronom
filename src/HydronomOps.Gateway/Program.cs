@@ -5,6 +5,7 @@ using HydronomOps.Gateway.Infrastructure.Broadcast;
 using HydronomOps.Gateway.Infrastructure.TcpIngress;
 using HydronomOps.Gateway.Infrastructure.Time;
 using HydronomOps.Gateway.Security;
+using HydronomOps.Gateway.Services.Commissioning;
 using HydronomOps.Gateway.Services.Health;
 using HydronomOps.Gateway.Services.Mapping;
 using HydronomOps.Gateway.Services.RuntimeOps;
@@ -109,6 +110,7 @@ public static class GatewayHostSetup
 
         services.AddSingleton<GatewayWebSocketConnectionManager>();
         services.AddSingleton<GatewayBroadcastService>();
+        services.AddSingleton<GatewayCommissioningService>();
 
         services.AddSingleton<RuntimeFrameParser>();
         services.AddSingleton<RuntimeTcpClientService>();
@@ -134,10 +136,12 @@ public static class GatewayHostSetup
             var opts = ctx.RequestServices.GetRequiredService<IOptionsMonitor<GatewayAuthOptions>>().CurrentValue;
             bool isLoopback = GatewayCommandEndpointExtensions.IsLoopbackRequest(ctx);
 
-            // Command and audit endpoints handle their own detailed audit-logged auth/RBAC decisions.
+            // Command, audit, and commissioning mutation endpoints handle their own detailed audit-logged auth/RBAC decisions.
             bool isCommandOrAuditPath =
                 ctx.Request.Path.StartsWithSegments(GatewayCommandEndpointExtensions.CommandsPath, StringComparison.OrdinalIgnoreCase) ||
-                ctx.Request.Path.StartsWithSegments(GatewayCommandEndpointExtensions.AuditPath, StringComparison.OrdinalIgnoreCase);
+                ctx.Request.Path.StartsWithSegments(GatewayCommandEndpointExtensions.AuditPath, StringComparison.OrdinalIgnoreCase) ||
+                (ctx.Request.Path.StartsWithSegments(CommissioningEndpointExtensions.BasePath, StringComparison.OrdinalIgnoreCase) &&
+                 !HttpMethods.IsGet(ctx.Request.Method));
 
             if (!isCommandOrAuditPath)
             {
@@ -178,6 +182,7 @@ public static class GatewayHostSetup
         app.MapRuntimeOpsEndpoints();
         app.MapWebSocketEndpoints();
         app.MapGatewayCommandEndpoints();
+        app.MapCommissioningEndpoints();
     }
 }
 

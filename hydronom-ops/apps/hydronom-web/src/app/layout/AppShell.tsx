@@ -8,7 +8,8 @@ import {
   Bug,
   Ship,
   Settings,
-  Map
+  Map,
+  Cpu
 } from "lucide-react";
 import { useFleetStore } from "../../features/fleet-management/store/fleet.store";
 import { useVehicleStore } from "../../features/vehicle-state/store/vehicle.store";
@@ -23,6 +24,7 @@ const navItems = [
   { to: "/mission", label: "Mission", icon: Route },
   { to: "/diagnostics", label: "Diagnostics", icon: Bug },
   { to: "/fleet", label: "Fleet", icon: Activity },
+  { to: "/commissioning", label: "Commissioning", icon: Cpu },
   { to: "/settings", label: "Settings", icon: Settings }
 ];
 

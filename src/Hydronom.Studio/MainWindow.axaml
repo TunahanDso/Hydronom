@@ -157,6 +157,12 @@
                 <TextBlock Text="{Binding Commissioning.ConnectionBanner}" Classes="label"/>
                 <TextBlock Text="{Binding Commissioning.SessionStatus}" TextWrapping="Wrap"/>
                 <TextBlock Text="{Binding Commissioning.SummaryReport}" Classes="label" TextWrapping="Wrap"/>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <TextBox Name="CommissioningGatewayUrl" Width="260" Text="http://localhost:5186" Watermark="Gateway HTTP URL"/>
+                  <TextBox Name="CommissioningBearerToken" Width="220" PasswordChar="•" Watermark="Optional Operator Bearer Token"/>
+                  <Button Content="Sync from Gateway" Click="SyncCommissioningFromGateway"/>
+                  <Button Content="Cancel Experiment" Click="CancelCommissioningExperiment"/>
+                </StackPanel>
               </StackPanel>
             </Border>
             <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="12">

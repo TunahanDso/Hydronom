@@ -10,6 +10,7 @@ import { DiagnosticsPage } from "../../pages/diagnostics/DiagnosticsPage";
 import { FleetPage } from "../../pages/fleet/FleetPage";
 import { SettingsPage } from "../../pages/settings/SettingsPage";
 import { MissionMapCanvasPage } from "../../pages/mission-map-canvas/MissionMapCanvasPage";
+import { CommissioningPage } from "../../pages/commissioning/CommissioningPage";
 
 const Tactical3DPage = lazy(() =>
   import("../../pages/tactical-3d/Tactical3DPage").then((module) => ({
@@ -39,6 +40,7 @@ export function AppRouter() {
           <Route path="/mission" element={<MissionPage />} />
           <Route path="/diagnostics" element={<DiagnosticsPage />} />
           <Route path="/fleet" element={<FleetPage />} />
+          <Route path="/commissioning" element={<CommissioningPage />} />
           <Route path="/settings" element={<SettingsPage />} />
         </Route>
       </Routes>

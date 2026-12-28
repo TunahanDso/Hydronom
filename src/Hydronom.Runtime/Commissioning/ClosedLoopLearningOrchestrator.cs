@@ -67,6 +67,8 @@ public sealed class ClosedLoopLearningOrchestrator
         ArgumentNullException.ThrowIfNull(authority);
         ArgumentNullException.ThrowIfNull(executeRealSilExperiment);
 
+        double surgeFisherPrecision = 0.0;
+        double yawFisherPrecision = 0.0;
         double uncertainty = 1.0;
         double remainingDur = maxTotalDurationSeconds;
         double remainingWh = maxTotalEnergyWh;
@@ -155,7 +157,18 @@ public sealed class ClosedLoopLearningOrchestrator
                     : Math.Abs(obs.MeasuredYawDeltaDeg));
 
             identifiedYawGain = identifiedYawGain is null ? metricGain : 0.5 * (identifiedYawGain.Value + metricGain);
-            uncertainty = Math.Max(0.05, uncertainty * 0.40);
+
+            // Accumulate genuine per-axis Fisher information from observed physical excitation (never fixed decay!).
+            // A single-axis experiment cannot collapse the unexcited orthogonal axis's uncertainty!
+            double dur = Math.Max(0.1, obs.ActualDurationSeconds);
+            double yawSignal = Math.Max(0.0, Math.Abs(obs.AppliedMeanTorqueNm) * (Math.Abs(obs.MeasuredYawDeltaDeg) * 0.1) * dur);
+            double surgeSignal = Math.Max(0.0, (Math.Abs(obs.AppliedMeanForceN) * 0.1) * Math.Abs(obs.MeasuredDisplacementM) * dur);
+            const double effectiveNoiseVar = 0.15;
+            yawFisherPrecision += yawSignal / effectiveNoiseVar;
+            surgeFisherPrecision += surgeSignal / effectiveNoiseVar;
+            double yawUnc = 1.0 / Math.Sqrt(1.0 + yawFisherPrecision);
+            double surgeUnc = 1.0 / Math.Sqrt(1.0 + surgeFisherPrecision);
+            uncertainty = 0.5 * (yawUnc + surgeUnc);
 
             iterations.Add(new LearningIterationRecord(
                 iter, corrId, chosen.ExperimentId, MotionPhysicallyVerified: true,

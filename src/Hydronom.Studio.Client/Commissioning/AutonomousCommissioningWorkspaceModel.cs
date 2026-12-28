@@ -43,6 +43,7 @@ public sealed class AutonomousCommissioningWorkspaceModel : INotifyPropertyChang
     private string _activeModelHash = "nominal_6dof_v1";
     private string? _shadowModelHash;
     private string? _previousModelHash;
+    private string? _activeExperimentId;
 
     private readonly List<StudioDiscoveredDeviceSummary> _devices = new();
     private readonly List<ComponentEvidenceV1> _inventory = new();
@@ -59,6 +60,7 @@ public sealed class AutonomousCommissioningWorkspaceModel : INotifyPropertyChang
     public string ActiveModelHash { get => _activeModelHash; private set { _activeModelHash = value; OnPropertyChanged(); } }
     public string? ShadowModelHash { get => _shadowModelHash; private set { _shadowModelHash = value; OnPropertyChanged(); } }
     public string? PreviousModelHash { get => _previousModelHash; private set { _previousModelHash = value; OnPropertyChanged(); } }
+    public string? ActiveExperimentId { get => _activeExperimentId; private set { _activeExperimentId = value; OnPropertyChanged(); } }
 
     public bool CanMutate =>
         string.Equals(_activeRole, "Operator", StringComparison.OrdinalIgnoreCase) ||
@@ -116,7 +118,13 @@ public sealed class AutonomousCommissioningWorkspaceModel : INotifyPropertyChang
         NotifyAll();
     }
 
-    public bool TryPromoteShadowModel(long expectedRevision, string candidateHash, DateTimeOffset nowUtc, out string reason)
+    public bool TryPromoteShadowModel(
+        long expectedRevision,
+        string candidateHash,
+        DateTimeOffset nowUtc,
+        out string reason,
+        IReadOnlyDictionary<string, double>? validatedMetricDiff = null,
+        IReadOnlyList<string>? validationRunIds = null)
     {
         if (!_linkConnected)
         {
@@ -146,13 +154,110 @@ public sealed class AutonomousCommissioningWorkspaceModel : INotifyPropertyChang
         SessionRevision++;
 
         _modelHistory.Add(new ModelDecisionV1(
-            1, prev, candidateHash, new[] { "heldout-sil-val" },
-            new Dictionary<string, double> { ["rmseImprovement"] = 0.25 },
-            _activeRole, "PROMOTED_FROM_STUDIO", prev, nowUtc));
+            1,
+            prev,
+            candidateHash,
+            validationRunIds ?? Array.Empty<string>(),
+            validatedMetricDiff ?? new Dictionary<string, double>(),
+            _activeRole,
+            "PROMOTED_FROM_STUDIO",
+            prev,
+            nowUtc));
         SessionStatus = $"Promoted model {candidateHash} (previous={prev}).";
         reason = "PROMOTED";
         NotifyAll();
         return true;
+    }
+
+    /// <summary>
+    /// Synchronizes this Studio workspace directly from the authoritative Gateway <c>/api/v1/commissioning/status</c>
+    /// JSON payload (shared schema across Studio Ops, Web Ops, and CLI).
+    /// </summary>
+    public bool TryApplyGatewayStatusJson(string json, out string error)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var r = doc.RootElement;
+            if (r.TryGetProperty("role", out var roleEl) && roleEl.ValueKind == JsonValueKind.String)
+                _activeRole = roleEl.GetString() ?? _activeRole;
+            if (r.TryGetProperty("linkConnected", out var linkEl) && linkEl.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                _linkConnected = linkEl.GetBoolean();
+            if (r.TryGetProperty("sessionRevision", out var revEl) && revEl.TryGetInt64(out var rev))
+                _sessionRevision = rev;
+            if (r.TryGetProperty("sessionStatus", out var statusEl) && statusEl.ValueKind == JsonValueKind.String)
+                _sessionStatus = statusEl.GetString() ?? _sessionStatus;
+            if (r.TryGetProperty("activeModelHash", out var actEl) && actEl.ValueKind == JsonValueKind.String)
+                _activeModelHash = actEl.GetString() ?? _activeModelHash;
+            _shadowModelHash = r.TryGetProperty("shadowModelHash", out var shEl) && shEl.ValueKind == JsonValueKind.String
+                ? shEl.GetString() : null;
+            _previousModelHash = r.TryGetProperty("previousModelHash", out var prevEl) && prevEl.ValueKind == JsonValueKind.String
+                ? prevEl.GetString() : null;
+            _activeExperimentId = r.TryGetProperty("activeExperimentId", out var expEl) && expEl.ValueKind == JsonValueKind.String
+                ? expEl.GetString() : null;
+
+            var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+            if (r.TryGetProperty("devices", out var devEl) && devEl.ValueKind == JsonValueKind.Array)
+            {
+                _devices.Clear();
+                var parsed = JsonSerializer.Deserialize<List<StudioDiscoveredDeviceSummary>>(devEl.GetRawText(), opts);
+                if (parsed is not null) _devices.AddRange(parsed);
+            }
+            if (r.TryGetProperty("inventory", out var invEl) && invEl.ValueKind == JsonValueKind.Array)
+            {
+                _inventory.Clear();
+                var parsed = JsonSerializer.Deserialize<List<ComponentEvidenceV1>>(invEl.GetRawText(), opts);
+                if (parsed is not null) _inventory.AddRange(parsed);
+            }
+            if (r.TryGetProperty("profileBuilderPrompts", out var pEl) && pEl.ValueKind == JsonValueKind.Array)
+            {
+                _profileBuilderPrompts.Clear();
+                var parsed = JsonSerializer.Deserialize<List<string>>(pEl.GetRawText(), opts);
+                if (parsed is not null) _profileBuilderPrompts.AddRange(parsed);
+            }
+            if (r.TryGetProperty("plannedExperiments", out var peEl) && peEl.ValueKind == JsonValueKind.Array)
+            {
+                _plannedExperiments.Clear();
+                var parsed = JsonSerializer.Deserialize<List<ExperimentPlanV1>>(peEl.GetRawText(), opts);
+                if (parsed is not null) _plannedExperiments.AddRange(parsed);
+            }
+            if (r.TryGetProperty("learningTimeline", out var ltEl) && ltEl.ValueKind == JsonValueKind.Array)
+            {
+                _learningTimeline.Clear();
+                var parsed = JsonSerializer.Deserialize<List<ExperimentResultV1>>(ltEl.GetRawText(), opts);
+                if (parsed is not null) _learningTimeline.AddRange(parsed);
+            }
+            if (r.TryGetProperty("parameterConfidences", out var pcEl) && pcEl.ValueKind == JsonValueKind.Array)
+            {
+                _parameterConfidences.Clear();
+                var parsed = JsonSerializer.Deserialize<List<StudioParameterConfidenceSummary>>(pcEl.GetRawText(), opts);
+                if (parsed is not null) _parameterConfidences.AddRange(parsed);
+            }
+            if (r.TryGetProperty("modelHistory", out var mhEl) && mhEl.ValueKind == JsonValueKind.Array)
+            {
+                _modelHistory.Clear();
+                var parsed = JsonSerializer.Deserialize<List<ModelDecisionV1>>(mhEl.GetRawText(), opts);
+                if (parsed is not null) _modelHistory.AddRange(parsed);
+            }
+
+            OnPropertyChanged(nameof(ActiveRole));
+            OnPropertyChanged(nameof(CanMutate));
+            OnPropertyChanged(nameof(LinkConnected));
+            OnPropertyChanged(nameof(SessionRevision));
+            OnPropertyChanged(nameof(SessionStatus));
+            OnPropertyChanged(nameof(ActiveModelHash));
+            OnPropertyChanged(nameof(ShadowModelHash));
+            OnPropertyChanged(nameof(PreviousModelHash));
+            OnPropertyChanged(nameof(ActiveExperimentId));
+            NotifyAll();
+            error = string.Empty;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
+        }
     }
 
     public bool TryRollbackModel(long expectedRevision, DateTimeOffset nowUtc, out string reason)
