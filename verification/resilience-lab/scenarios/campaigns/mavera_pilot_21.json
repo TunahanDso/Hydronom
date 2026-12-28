@@ -1,0 +1,15 @@
+{
+  "campaignId": "mavera_pilot_21",
+  "schemaVersion": "1.0.0",
+  "description": "HYD-RL-12 First Acceptance Pilot: 7 Mavera USV resilience conditions x 3 deterministic seeds = 21 end-to-end Runtime+HydRust runs.",
+  "seeds": [1337, 2026, 4096],
+  "scenarioFiles": [
+    "../mavera/mavera_pilot_01_normal.json",
+    "../mavera/mavera_pilot_02_gps_loss.json",
+    "../mavera/mavera_pilot_03_delayed_sensor.json",
+    "../mavera/mavera_pilot_04_low_energy.json",
+    "../mavera/mavera_pilot_05_link_interruption.json",
+    "../mavera/mavera_pilot_06_cross_current.json",
+    "../mavera/mavera_pilot_07_shutdown_restart.json"
+  ]
+}

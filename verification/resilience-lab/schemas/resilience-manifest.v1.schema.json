@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hydronom.dev/schemas/resilience-manifest.v1.schema.json",
+  "title": "Hydronom System Resilience Lab Evidence Manifest v1",
+  "type": "object",
+  "required": [
+    "schemaId",
+    "schemaVersion",
+    "experimentRunId",
+    "scenarioId",
+    "scenarioDigestSha256",
+    "vehicleFamily",
+    "vehicleProfile",
+    "gitCommitSha",
+    "seed",
+    "executionScope",
+    "classification",
+    "missionOutcome",
+    "faultHandlingOutcome",
+    "faultProofs",
+    "metrics",
+    "artifacts",
+    "manifestDigestSha256"
+  ],
+  "properties": {
+    "schemaId": { "type": "string", "const": "hydronom.resilience_evidence.v1" },
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "classification": {
+      "type": "string",
+      "enum": ["PASS", "FAIL", "NOT_EXECUTED", "UNSUPPORTED", "INCONCLUSIVE", "BLOCKED_BY_RUNTIME", "INVALID_CONFIGURATION"]
+    },
+    "missionOutcome": {
+      "type": "string",
+      "enum": ["NotExecuted", "MissionCompleted", "MissionFailed", "MissionAborted", "MissionTimeout", "EnergyReserveReached", "FixedTicksComplete"]
+    },
+    "faultHandlingOutcome": {
+      "type": "string",
+      "enum": ["NotApplicable", "Recovered", "SafeDegraded", "SafeFailClosed", "SafeReserveHold", "IgnoredFault", "UnsafeBehavior", "Unsupported", "NotEvaluated"]
+    },
+    "manifestDigestSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}

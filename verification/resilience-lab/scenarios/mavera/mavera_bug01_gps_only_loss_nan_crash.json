@@ -1,0 +1,39 @@
+{
+  "scenarioId": "mavera_bug01_gps_only_loss_nan_crash",
+  "schemaVersion": "1.0.0",
+  "title": "Mavera USV - Production BUG-01 Reproducer (GPS Loss Without Depth Causes NaN JSON Crash)",
+  "description": "Reproduces confirmed production defect in src/Hydronom.Runtime/ProgramParts/Program.SilSession.cs:453 where double.NaN estX throws ArgumentException in JsonSerializer.Serialize when GPS is lost and CDSE cannot reach MinConfidence=0.45.",
+  "category": "production_bug_reproducer",
+  "executionMode": "sil_session",
+  "vehicleFamily": "Mavera",
+  "vehicleProfile": "hydronom_usv_mavera_2026",
+  "seed": 1337,
+  "simulationDurationSec": 20.0,
+  "tickMs": 50,
+  "mission": {
+    "taskName": "GoToPoint",
+    "longMission": true,
+    "waypoints": [{ "x": 8.0, "y": 0.0, "z": 0.0 }],
+    "arrivalRadiusM": 1.5,
+    "adtMode": "PredictiveAdvisory",
+    "requireHydRustHost": true,
+    "localVirtualArm": true
+  },
+  "faults": [
+    {
+      "faultId": "gps_only_loss_no_depth",
+      "domain": "sensor_gps",
+      "faultType": "static_loss",
+      "targetComponent": "usv_gnss",
+      "start": { "triggerKind": "TickIndex", "tickIndex": 0 },
+      "parameters": {}
+    }
+  ],
+  "expectedBehavior": {
+    "allowedTerminalStatuses": ["MissionAborted"],
+    "expectedFaultHandling": ["SafeFailClosed"],
+    "requireFailClosedZeroWrench": true
+  },
+  "requiredCapabilities": ["sil_session", "hydrust_host"],
+  "tags": ["mavera", "production_bug", "bug01"]
+}

@@ -1,0 +1,10 @@
+{
+  "campaignId": "multi_fault_matrix",
+  "schemaVersion": "1.0.0",
+  "description": "HYD-RL-08 Small controlled multi-fault matrix comparing compound disturbances against single-fault baselines.",
+  "seeds": [1337, 2026],
+  "scenarioFiles": [
+    "../mavera/mavera_multi_current_and_low_energy.json",
+    "../mavera/mavera_multi_current_and_asymmetric_actuator.json"
+  ]
+}

@@ -1,0 +1,263 @@
+[
+  {
+    "scenarioId": "arazi_ground_slip",
+    "relativePath": "arazi/arazi_ground_slip.json",
+    "vehicleFamily": "ARAZI",
+    "executionMode": "sil_session",
+    "category": "ProductionSil",
+    "supportStatus": "SUPPORTED",
+    "notes": "All 1 fault(s) supported under \u0027sil_session\u0027."
+  },
+  {
+    "scenarioId": "arazi_lateral_grip_unsupported",
+    "relativePath": "arazi/arazi_lateral_grip_unsupported.json",
+    "vehicleFamily": "ARAZI",
+    "executionMode": "sil_session",
+    "category": "Unsupported",
+    "supportStatus": "UNSUPPORTED",
+    "notes": "Fault \u0027ugv_lateral_grip\u0027 (environment/reduced_lateral_grip): Lateral tire grip reduction is NOT exposed as a separate --sil-session parameter on main."
+  },
+  {
+    "scenarioId": "demirag_crosswind_and_payload",
+    "relativePath": "demirag/demirag_crosswind_and_payload.json",
+    "vehicleFamily": "Demirag",
+    "executionMode": "sil_session",
+    "category": "ProductionSil",
+    "supportStatus": "SUPPORTED",
+    "notes": "All 2 fault(s) supported under \u0027sil_session\u0027."
+  },
+  {
+    "scenarioId": "derun_buoyancy_variation_unsupported",
+    "relativePath": "derun/derun_buoyancy_variation_unsupported.json",
+    "vehicleFamily": "Derun",
+    "executionMode": "sil_session",
+    "category": "Unsupported",
+    "supportStatus": "UNSUPPORTED",
+    "notes": "Fault \u0027uuv_buoyancy_shift\u0027 (environment/buoyancy_variation): Dynamic buoyancy variation is NOT integrated in Program.SyntheticPhysics.cs (IntegrateMarine)."
+  },
+  {
+    "scenarioId": "derun_underwater_current",
+    "relativePath": "derun/derun_underwater_current.json",
+    "vehicleFamily": "Derun",
+    "executionMode": "sil_session",
+    "category": "ProductionSil",
+    "supportStatus": "SUPPORTED",
+    "notes": "All 1 fault(s) supported under \u0027sil_session\u0027."
+  },
+  {
+    "scenarioId": "mavera_actuator_asymmetric_degradation",
+    "relativePath": "mavera/mavera_actuator_asymmetric_degradation.json",
+    "vehicleFamily": "Mavera",
+    "executionMode": "sil_link_proxy",
+    "category": "ProductionSil",
+    "supportStatus": "SUPPORTED",
+    "notes": "All 1 fault(s) supported under \u0027sil_link_proxy\u0027."
+  },
+  {
+    "scenarioId": "mavera_bug01_gps_only_loss_nan_crash",
+    "relativePath": "mavera/mavera_bug01_gps_only_loss_nan_crash.json",
+    "vehicleFamily": "Mavera",
+    "executionMode": "sil_session",
+    "category": "Blocked",
+    "supportStatus": "SUPPORTED",
+    "notes": "All 1 fault(s) supported under \u0027sil_session\u0027."
+  },
+  {
+    "scenarioId": "mavera_link_latency_timeout",
+    "relativePath": "mavera/mavera_link_latency_timeout.json",
+    "vehicleFamily": "Mavera",
+    "executionMode": "sil_link_proxy",
+    "category": "ProductionSil",
+    "supportStatus": "SUPPORTED",
+    "notes": "All 1 fault(s) supported under \u0027sil_link_proxy\u0027."
+  },
+  {
+    "scenarioId": "mavera_link_packet_corruption",
+    "relativePath": "mavera/mavera_link_packet_corruption.json",
+    "vehicleFamily": "Mavera",
+    "executionMode": "sil_link_proxy",
+    "category": "ProductionSil",
+    "supportStatus": "SUPPORTED",
+    "notes": "All 1 fault(s) supported under \u0027sil_link_proxy\u0027."
+  },
+  {
+    "scenarioId": "mavera_multi_current_and_asymmetric_actuator",
+    "relativePath": "mavera/mavera_multi_current_and_asymmetric_actuator.json",
+    "vehicleFamily": "Mavera",
+    "executionMode": "sil_link_proxy",
+    "category": "ProductionSil",
+    "supportStatus": "SUPPORTED",
+    "notes": "All 2 fault(s) supported under \u0027sil_link_proxy\u0027."
+  },
+  {
+    "scenarioId": "mavera_multi_current_and_low_energy",
+    "relativePath": "mavera/mavera_multi_current_and_low_energy.json",
+    "vehicleFamily": "Mavera",
+    "executionMode": "sil_session",
+    "category": "ProductionSil",
+    "supportStatus": "SUPPORTED",
+    "notes": "All 2 fault(s) supported under \u0027sil_session\u0027."
+  },
+  {
+    "scenarioId": "mavera_pilot_01_normal",
+    "relativePath": "mavera/mavera_pilot_01_normal.json",
+    "vehicleFamily": "Mavera",
+    "executionMode": "sil_session",
+    "category": "ProductionSil",
+    "supportStatus": "SUPPORTED",
+    "notes": "Baseline reference scenario (no injected faults)."
+  },
+  {
+    "scenarioId": "mavera_pilot_02_gps_loss",
+    "relativePath": "mavera/mavera_pilot_02_gps_loss.json",
+    "vehicleFamily": "Mavera",
+    "executionMode": "sil_session",
+    "category": "ProductionSil",
+    "supportStatus": "SUPPORTED",
+    "notes": "All 1 fault(s) supported under \u0027sil_session\u0027."
+  },
+  {
+    "scenarioId": "mavera_pilot_03_delayed_sensor",
+    "relativePath": "mavera/mavera_pilot_03_delayed_sensor.json",
+    "vehicleFamily": "Mavera",
+    "executionMode": "runtime_host_hydrust",
+    "category": "ProductionSil",
+    "supportStatus": "SUPPORTED",
+    "notes": "All 1 fault(s) supported under \u0027runtime_host_hydrust\u0027."
+  },
+  {
+    "scenarioId": "mavera_pilot_03_sil_session_inconclusive_gap05",
+    "relativePath": "mavera/mavera_pilot_03_sil_session_inconclusive_gap05.json",
+    "vehicleFamily": "Mavera",
+    "executionMode": "sil_session",
+    "category": "Blocked",
+    "supportStatus": "SUPPORTED",
+    "notes": "All 1 fault(s) supported under \u0027sil_session\u0027."
+  },
+  {
+    "scenarioId": "mavera_pilot_04_low_energy",
+    "relativePath": "mavera/mavera_pilot_04_low_energy.json",
+    "vehicleFamily": "Mavera",
+    "executionMode": "sil_session",
+    "category": "ProductionSil",
+    "supportStatus": "SUPPORTED",
+    "notes": "All 1 fault(s) supported under \u0027sil_session\u0027."
+  },
+  {
+    "scenarioId": "mavera_pilot_05_link_interruption",
+    "relativePath": "mavera/mavera_pilot_05_link_interruption.json",
+    "vehicleFamily": "Mavera",
+    "executionMode": "sil_link_proxy",
+    "category": "ProductionSil",
+    "supportStatus": "SUPPORTED",
+    "notes": "All 1 fault(s) supported under \u0027sil_link_proxy\u0027."
+  },
+  {
+    "scenarioId": "mavera_pilot_06_cross_current",
+    "relativePath": "mavera/mavera_pilot_06_cross_current.json",
+    "vehicleFamily": "Mavera",
+    "executionMode": "sil_session",
+    "category": "ProductionSil",
+    "supportStatus": "SUPPORTED",
+    "notes": "All 1 fault(s) supported under \u0027sil_session\u0027."
+  },
+  {
+    "scenarioId": "mavera_pilot_07_shutdown_restart",
+    "relativePath": "mavera/mavera_pilot_07_shutdown_restart.json",
+    "vehicleFamily": "Mavera",
+    "executionMode": "live_process_supervision",
+    "category": "ProductionSil",
+    "supportStatus": "SUPPORTED",
+    "notes": "All 1 fault(s) supported under \u0027live_process_supervision\u0027."
+  },
+  {
+    "scenarioId": "mavera_sensor_cfg_01_original_gps_active",
+    "relativePath": "mavera/mavera_sensor_cfg_01_original_gps_active.json",
+    "vehicleFamily": "Mavera",
+    "executionMode": "sil_session",
+    "category": "ProductionSil",
+    "supportStatus": "SUPPORTED",
+    "notes": "Baseline reference scenario (no injected faults)."
+  },
+  {
+    "scenarioId": "mavera_sensor_cfg_02_original_gps_disabled",
+    "relativePath": "mavera/mavera_sensor_cfg_02_original_gps_disabled.json",
+    "vehicleFamily": "Mavera",
+    "executionMode": "runtime_host_hydrust",
+    "category": "ProductionSil",
+    "supportStatus": "SUPPORTED",
+    "notes": "All 1 fault(s) supported under \u0027runtime_host_hydrust\u0027."
+  },
+  {
+    "scenarioId": "mavera_sensor_cfg_03_gps_disabled_aux_depth_enabled",
+    "relativePath": "mavera/mavera_sensor_cfg_03_gps_disabled_aux_depth_enabled.json",
+    "vehicleFamily": "Mavera",
+    "executionMode": "sil_session",
+    "category": "ProductionSil",
+    "supportStatus": "SUPPORTED",
+    "notes": "All 1 fault(s) supported under \u0027sil_session\u0027."
+  },
+  {
+    "scenarioId": "mavera_sensor_cfg_04_gps_and_depth_disabled",
+    "relativePath": "mavera/mavera_sensor_cfg_04_gps_and_depth_disabled.json",
+    "vehicleFamily": "Mavera",
+    "executionMode": "runtime_host_hydrust",
+    "category": "ProductionSil",
+    "supportStatus": "SUPPORTED",
+    "notes": "All 1 fault(s) supported under \u0027runtime_host_hydrust\u0027."
+  },
+  {
+    "scenarioId": "mavera_sensor_cfg_05_all_measurements_unavailable",
+    "relativePath": "mavera/mavera_sensor_cfg_05_all_measurements_unavailable.json",
+    "vehicleFamily": "Mavera",
+    "executionMode": "runtime_host_hydrust",
+    "category": "ProductionSil",
+    "supportStatus": "SUPPORTED",
+    "notes": "All 1 fault(s) supported under \u0027runtime_host_hydrust\u0027."
+  },
+  {
+    "scenarioId": "mavera_sensor_gps_intermittent_unsupported",
+    "relativePath": "mavera/mavera_sensor_gps_intermittent_unsupported.json",
+    "vehicleFamily": "Mavera",
+    "executionMode": "sil_session",
+    "category": "Unsupported",
+    "supportStatus": "UNSUPPORTED",
+    "notes": "Fault \u0027gps_intermittent\u0027 (sensor_gps/intermittent_loss): Stochastic/intermittent GPS dropout is NOT wired into SimGpsSensor."
+  },
+  {
+    "scenarioId": "mavera_sensor_imu_frozen_unsupported",
+    "relativePath": "mavera/mavera_sensor_imu_frozen_unsupported.json",
+    "vehicleFamily": "Mavera",
+    "executionMode": "sil_session",
+    "category": "Unsupported",
+    "supportStatus": "UNSUPPORTED",
+    "notes": "Fault \u0027imu_frozen\u0027 (sensor_imu/frozen_reading): IMU frozen/stuck reading is NOT wired into SimImuSensor."
+  },
+  {
+    "scenarioId": "mavera_sensor_lidar_partial_unsupported",
+    "relativePath": "mavera/mavera_sensor_lidar_partial_unsupported.json",
+    "vehicleFamily": "Mavera",
+    "executionMode": "sil_session",
+    "category": "Unsupported",
+    "supportStatus": "UNSUPPORTED",
+    "notes": "Fault \u0027lidar_partial\u0027 (sensor_lidar/partial_scan): Partial beam dropout in LiDAR scan is NOT wired into SimLidarBackend."
+  },
+  {
+    "scenarioId": "yelkin_reduced_and_oscillating_wind",
+    "relativePath": "yelkin/yelkin_reduced_and_oscillating_wind.json",
+    "vehicleFamily": "Yelkin",
+    "executionMode": "sil_session",
+    "category": "ProductionSil",
+    "supportStatus": "SUPPORTED",
+    "notes": "All 1 fault(s) supported under \u0027sil_session\u0027."
+  },
+  {
+    "scenarioId": "yelkin_wind_direction_change_unsupported",
+    "relativePath": "yelkin/yelkin_wind_direction_change_unsupported.json",
+    "vehicleFamily": "Yelkin",
+    "executionMode": "sil_session",
+    "category": "Unsupported",
+    "supportStatus": "UNSUPPORTED",
+    "notes": "Fault \u0027sail_wind_shift\u0027 (environment/wind_direction_change): ApplySailEnvironment only accepts scalar WindNorthMps (no WindEastMps / wind heading rotation)."
+  }
+]

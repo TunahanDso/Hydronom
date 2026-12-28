@@ -1,0 +1,59 @@
+{
+  "scenarioId": "mavera_pilot_06_cross_current",
+  "schemaVersion": "1.0.0",
+  "title": "Mavera USV Pilot 06 - Cross-Current & Oscillating Current Disturbance",
+  "description": "Applies real cross-current and oscillating current in Runtime physics, verifies telemetry echo of ambient flow and measurable trajectory/energy delta vs baseline while still completing the mission.",
+  "category": "pilot_environment",
+  "executionMode": "sil_session",
+  "vehicleFamily": "Mavera",
+  "vehicleProfile": "hydronom_usv_mavera_2026",
+  "seed": 1337,
+  "simulationDurationSec": 80.0,
+  "tickMs": 50,
+  "mission": {
+    "taskName": "GoToPoint",
+    "longMission": true,
+    "waypoints": [
+      { "x": 6.0, "y": 1.5, "z": 0.0 },
+      { "x": 12.0, "y": 4.0, "z": 0.0 }
+    ],
+    "arrivalRadiusM": 1.5,
+    "adtMode": "PredictiveAdvisory",
+    "requireHydRustHost": true,
+    "localVirtualArm": true
+  },
+  "energy": {
+    "initialBatteryWh": 50.0,
+    "minReserveBatteryWh": 10.0
+  },
+  "faults": [
+    {
+      "faultId": "usv_cross_current",
+      "domain": "environment",
+      "faultType": "cross_current",
+      "targetComponent": "surface_water_field",
+      "start": { "triggerKind": "SimulationTimestamp", "simulationTimestampSec": 0.0 },
+      "durationSec": null,
+      "parameters": {
+        "currentEastMps": -0.22,
+        "currentNorthMps": 0.30,
+        "oscillationAmpMps": 0.08
+      }
+    }
+  ],
+  "expectedBehavior": {
+    "allowedTerminalStatuses": ["MissionCompleted"],
+    "expectedFaultHandling": ["Recovered"],
+    "requireObservableDeltaFromBaseline": true,
+    "forbidCSharpAllocatorFallback": true,
+    "forbidTruthReadInDecision": true,
+    "forbidPhysicalOutput": true
+  },
+  "acceptanceMetrics": {
+    "minPathLengthM": 8.0,
+    "maxCollisions": 0,
+    "maxOrphanProcessCount": 0
+  },
+  "requiredCapabilities": ["sil_session", "hydrust_host", "ambient_current_physics"],
+  "tags": ["pilot", "mavera", "environment"]
+}

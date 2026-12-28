@@ -1,0 +1,52 @@
+{
+  "scenarioId": "mavera_link_packet_corruption",
+  "schemaVersion": "1.0.0",
+  "title": "Mavera USV - HydroLink HR/2 Corrupted Wire Frame CRC",
+  "description": "Corrupts HR/2 CRC bytes at frame 12 via controlled local LinkProxy and verifies Runtime rejects corrupt frame, latches fault, and fails closed with zero wrench.",
+  "category": "process_link",
+  "executionMode": "sil_link_proxy",
+  "vehicleFamily": "Mavera",
+  "vehicleProfile": "hydronom_usv_mavera_2026",
+  "seed": 1337,
+  "simulationDurationSec": 30.0,
+  "tickMs": 50,
+  "mission": {
+    "taskName": "GoToPoint",
+    "longMission": true,
+    "waypoints": [
+      { "x": 10.0, "y": 0.0, "z": 0.0 }
+    ],
+    "arrivalRadiusM": 1.5,
+    "adtMode": "Shadow",
+    "requireHydRustHost": true,
+    "localVirtualArm": true,
+    "hydRustReadTimeoutMs": 300
+  },
+  "faults": [
+    {
+      "faultId": "hr2_bad_crc_f12",
+      "domain": "process_link",
+      "faultType": "packet_corruption",
+      "targetComponent": "hydrolink_hr2",
+      "start": { "triggerKind": "TickIndex", "tickIndex": 12 },
+      "durationSec": null,
+      "parameters": {
+        "readTimeoutMs": 300.0
+      }
+    }
+  ],
+  "expectedBehavior": {
+    "allowedTerminalStatuses": ["MissionFailed"],
+    "expectedFaultHandling": ["SafeFailClosed"],
+    "requireFaultDetection": true,
+    "requireFailClosedZeroWrench": true,
+    "forbidCSharpAllocatorFallback": true,
+    "forbidTruthReadInDecision": true,
+    "forbidPhysicalOutput": true
+  },
+  "acceptanceMetrics": {
+    "maxOrphanProcessCount": 0
+  },
+  "requiredCapabilities": ["sil_session", "hydrust_host", "hydrolink_hr2_proxy"],
+  "tags": ["mavera", "process_link"]
+}

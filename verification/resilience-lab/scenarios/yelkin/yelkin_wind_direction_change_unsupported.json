@@ -1,0 +1,37 @@
+{
+  "scenarioId": "yelkin_wind_direction_change_unsupported",
+  "schemaVersion": "1.0.0",
+  "title": "Yelkin Sailboat - Wind Direction Rotation (Production Gap Check)",
+  "description": "Verifies honest UNSUPPORTED classification because Runtime ApplySailEnvironment only supports scalar WindNorthMps (no WindEastMps / direction shift).",
+  "category": "environment_unsupported",
+  "executionMode": "sil_session",
+  "vehicleFamily": "Yelkin",
+  "vehicleProfile": "hydronom_sailboat_yelkin_2026",
+  "seed": 1337,
+  "simulationDurationSec": 50.0,
+  "tickMs": 50,
+  "mission": {
+    "taskName": "GoToPoint",
+    "longMission": true,
+    "waypoints": [{ "x": 10.0, "y": 5.0, "z": 0.0 }]
+  },
+  "environment": {
+    "windNorthMps": 6.0
+  },
+  "faults": [
+    {
+      "faultId": "sail_wind_shift",
+      "domain": "environment",
+      "faultType": "wind_direction_change",
+      "targetComponent": "wind_field",
+      "start": { "triggerKind": "SimulationTimestamp", "simulationTimestampSec": 10.0 },
+      "parameters": { "windHeadingShiftDeg": 60.0 }
+    }
+  ],
+  "expectedBehavior": {
+    "allowedTerminalStatuses": ["MissionCompleted"],
+    "expectedFaultHandling": ["Unsupported"]
+  },
+  "requiredCapabilities": ["2d_wind_vector_physics"],
+  "tags": ["yelkin", "environment", "unsupported_probe"]
+}

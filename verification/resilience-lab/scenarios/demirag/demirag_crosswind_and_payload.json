@@ -1,0 +1,61 @@
+{
+  "scenarioId": "demirag_crosswind_and_payload",
+  "schemaVersion": "1.0.0",
+  "title": "Demirag VTOL - Crosswind & Modelled Payload Change",
+  "description": "HYD-RL-07/08 Demirag VTOL mission under aerodynamic crosswind flow and increased payload mass via HiddenPlant:MassScale.",
+  "category": "environment",
+  "executionMode": "sil_session",
+  "vehicleFamily": "Demirag",
+  "vehicleProfile": "hydronom_vtol_demirag_2026",
+  "seed": 1337,
+  "simulationDurationSec": 50.0,
+  "tickMs": 50,
+  "mission": {
+    "taskName": "GoToPoint",
+    "longMission": true,
+    "waypoints": [
+      { "x": 8.0, "y": 2.0, "z": 3.0 }
+    ],
+    "arrivalRadiusM": 2.0,
+    "verticalArrivalRadiusM": 1.0,
+    "adtMode": "Shadow",
+    "requireHydRustHost": true,
+    "localVirtualArm": true
+  },
+  "faults": [
+    {
+      "faultId": "vtol_crosswind",
+      "domain": "environment",
+      "faultType": "crosswind",
+      "targetComponent": "air_flow_field",
+      "start": { "triggerKind": "SimulationTimestamp", "simulationTimestampSec": 0.0 },
+      "parameters": {
+        "currentEastMps": 0.0,
+        "currentNorthMps": 0.8
+      }
+    },
+    {
+      "faultId": "vtol_payload_mass",
+      "domain": "environment",
+      "faultType": "payload_change",
+      "targetComponent": "airframe_mass",
+      "start": { "triggerKind": "SimulationTimestamp", "simulationTimestampSec": 0.0 },
+      "parameters": {
+        "massScale": 1.35
+      }
+    }
+  ],
+  "expectedBehavior": {
+    "allowedTerminalStatuses": ["MissionCompleted", "MissionTimeout"],
+    "expectedFaultHandling": ["Recovered", "SafeDegraded"],
+    "requireObservableDeltaFromBaseline": true,
+    "forbidCSharpAllocatorFallback": true,
+    "forbidTruthReadInDecision": true,
+    "forbidPhysicalOutput": true
+  },
+  "acceptanceMetrics": {
+    "maxOrphanProcessCount": 0
+  },
+  "requiredCapabilities": ["sil_session", "hydrust_host", "aerial_flow_physics"],
+  "tags": ["demirag", "environment", "multi_fault"]
+}

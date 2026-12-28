@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>hydronom-resilience</AssemblyName>
+    <RootNamespace>Hydronom.ResilienceLab</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Hydronom.Contracts\Hydronom.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\src\Hydronom.Core\Hydronom.Core.csproj" />
+    <ProjectReference Include="..\..\..\src\Hydronom.Data\Hydronom.Data.csproj" />
+    <ProjectReference Include="..\..\..\src\Hydronom.Simulation\Hydronom.Simulation.csproj" />
+    <ProjectReference Include="..\..\..\src\Hydronom.Runtime\Hydronom.Runtime.csproj" />
+  </ItemGroup>
+
+</Project>

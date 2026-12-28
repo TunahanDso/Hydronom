@@ -1,0 +1,34 @@
+{
+  "scenarioId": "arazi_lateral_grip_unsupported",
+  "schemaVersion": "1.0.0",
+  "title": "ARAZI UGV - Reduced Lateral Tire Grip (Production Gap Check)",
+  "description": "Verifies honest UNSUPPORTED classification on main until separate lateral tire friction parameter is exposed in --sil-session.",
+  "category": "environment_unsupported",
+  "executionMode": "sil_session",
+  "vehicleFamily": "ARAZI",
+  "vehicleProfile": "hydronom_ugv_arazi_ref",
+  "seed": 1337,
+  "simulationDurationSec": 40.0,
+  "tickMs": 50,
+  "mission": {
+    "taskName": "GoToPoint",
+    "longMission": true,
+    "waypoints": [{ "x": 10.0, "y": 4.0, "z": 0.0 }]
+  },
+  "faults": [
+    {
+      "faultId": "ugv_lateral_grip",
+      "domain": "environment",
+      "faultType": "reduced_lateral_grip",
+      "targetComponent": "tire_model",
+      "start": { "triggerKind": "SimulationTimestamp", "simulationTimestampSec": 2.0 },
+      "parameters": { "lateralGripScale": 0.4 }
+    }
+  ],
+  "expectedBehavior": {
+    "allowedTerminalStatuses": ["MissionCompleted"],
+    "expectedFaultHandling": ["Unsupported"]
+  },
+  "requiredCapabilities": ["ugv_lateral_grip_physics"],
+  "tags": ["arazi", "environment", "unsupported_probe"]
+}

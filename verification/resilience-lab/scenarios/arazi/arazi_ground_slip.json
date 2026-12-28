@@ -1,0 +1,51 @@
+{
+  "scenarioId": "arazi_ground_slip",
+  "schemaVersion": "1.0.0",
+  "title": "ARAZI UGV - Ground Slip Disturbance",
+  "description": "HYD-RL-07 ARAZI UGV mission traversing a scheduled ground-slip patch in Runtime+HydRust SIL.",
+  "category": "environment",
+  "executionMode": "sil_session",
+  "vehicleFamily": "ARAZI",
+  "vehicleProfile": "hydronom_ugv_arazi_ref",
+  "seed": 1337,
+  "simulationDurationSec": 60.0,
+  "tickMs": 50,
+  "mission": {
+    "taskName": "GoToPoint",
+    "longMission": true,
+    "waypoints": [
+      { "x": 8.0, "y": 1.0, "z": 0.0 },
+      { "x": 14.0, "y": 3.0, "z": 0.0 }
+    ],
+    "arrivalRadiusM": 1.5,
+    "adtMode": "Shadow",
+    "requireHydRustHost": true,
+    "localVirtualArm": true
+  },
+  "faults": [
+    {
+      "faultId": "ugv_ground_slip_patch",
+      "domain": "environment",
+      "faultType": "ground_slip",
+      "targetComponent": "ground_contact",
+      "start": { "triggerKind": "SimulationTimestamp", "simulationTimestampSec": 2.0 },
+      "durationSec": 15.0,
+      "parameters": {
+        "slipFactor": 0.55
+      }
+    }
+  ],
+  "expectedBehavior": {
+    "allowedTerminalStatuses": ["MissionCompleted", "MissionTimeout"],
+    "expectedFaultHandling": ["Recovered", "SafeDegraded"],
+    "requireObservableDeltaFromBaseline": true,
+    "forbidCSharpAllocatorFallback": true,
+    "forbidTruthReadInDecision": true,
+    "forbidPhysicalOutput": true
+  },
+  "acceptanceMetrics": {
+    "maxOrphanProcessCount": 0
+  },
+  "requiredCapabilities": ["sil_session", "hydrust_host", "ground_slip_physics"],
+  "tags": ["arazi", "environment"]
+}
