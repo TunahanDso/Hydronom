@@ -421,4 +421,174 @@ public sealed class ReleaseR7AndAdt08ClosedLoopTests
                 Skip = "Explicit HYDRONOM_SOAK_OUTPUT required for paced run";
         }
     }
+
+    /// <summary>
+    /// Item 2: Dedicated uninterrupted single-process 8-hour (28,800s = 576,000 ticks @ 20 Hz) Runtime-Only soak!
+    /// Runs real RuntimeAutonomyHost + real external hydrust-host process WITHOUT GPU renderer or Studio/Avalonia.
+    /// Designed for local Windows/Linux or self-hosted runners via scripts/run-8h-runtime-soak.ps1 or .sh
+    /// (GitHub-hosted runners cap single jobs at 6h / sil-render.yml timeout-minutes: 215).
+    /// Chunked or restarted runs are NEVER considered equivalent to this uninterrupted single-process soak.
+    /// </summary>
+    [RuntimeOnlySoakFact]
+    public async Task RuntimeOnly_UninterruptedSoakMeasurement()
+    {
+        var directory = Environment.GetEnvironmentVariable("HYDRONOM_RUNTIME_ONLY_SOAK_OUTPUT");
+        Assert.False(string.IsNullOrWhiteSpace(directory));
+        int seconds = int.Parse(Environment.GetEnvironmentVariable("HYDRONOM_SOAK_SECONDS") ?? "28800");
+        Assert.InRange(seconds, 60, 604800);
+        Directory.CreateDirectory(directory);
+
+        string repoRoot = FindRepoRoot();
+        string root = Path.Combine(repoRoot, "src", "Hydronom.Runtime");
+        var cfg = BuildRuntimeConfig(root, FiveFamilyProfileIds[0], "Shadow");
+        cfg["ActiveDigitalTwin:SilEnergyWh"] = "200.0";
+        cfg["ActiveDigitalTwin:RolloutDeadlineMs"] = "200";
+
+        bool useHydRust = Environment.GetEnvironmentVariable("HYDRONOM_SOAK_USE_HYDRUST") != "0";
+        string exeName = OperatingSystem.IsWindows() ? "hydrust-host.exe" : "hydrust-host";
+        string hydRustExe = Path.Combine(repoRoot, "hydrust", "target", "release", exeName);
+        if (useHydRust && File.Exists(hydRustExe))
+        {
+            cfg["Execution:HydRustHost:Enabled"] = "true";
+            cfg["Execution:HydRustHost:ExecutablePath"] = hydRustExe;
+            cfg["Execution:HydRustHost:ExecutorId"] = "hydrust-8h-soak";
+            cfg["Execution:HydRustHost:LocalVirtualArm"] = "true";
+            cfg["Execution:HydRustHost:StepBudgetUs"] = "4000";
+            cfg["Execution:HydRustHost:ReadTimeoutMs"] = "2000";
+            cfg["Execution:HydRustHost:SessionId"] = "9800";
+            cfg["Execution:HydRustHost:SessionEpoch"] = "1";
+        }
+
+        var clock = new DeterministicSimulationClock(BaseUtc, TimeSpan.FromMilliseconds(50));
+        await using var host = new RuntimeAutonomyHost(cfg, clock, root, startNetworkServers: false);
+        await host.InitializeAsync();
+        Assert.Equal(FiveFamilyProfileIds[0], host.ActiveVehicleContext.ProfileId);
+        host.CommandServer.TryArmDirect();
+        host.Tasks.SetTask(new TaskDefinition("GoToPoint", new Vec3(30, 10, 0)));
+
+        // Warmup 20 ticks before starting uninterrupted measurement
+        for (int w = 0; w < 20; w++)
+        {
+            clock.Step();
+            await host.StepOnceAsync();
+        }
+        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+        GC.WaitForPendingFinalizers();
+        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+
+        using var samples = new StreamWriter(File.Open(Path.Combine(directory, "runtime_only_metrics.csv"), FileMode.Create, FileAccess.Write, FileShare.Read));
+        using var process = Process.GetCurrentProcess();
+        samples.WriteLine("tick,elapsed_ms,late_ms,work_ms,cpu_ms,heap_bytes,rss_bytes,gc0,gc1,gc2,gc_pause_ms,alloc_bytes,drops,faults,hydrust_step_ns");
+
+        long heapBefore = GC.GetTotalMemory(true);
+        process.Refresh();
+        long rssBefore = process.WorkingSet64;
+        long allocBefore = GC.GetTotalAllocatedBytes(precise: false);
+        int g0Before = GC.CollectionCount(0), g1Before = GC.CollectionCount(1), g2Before = GC.CollectionCount(2);
+        var pauseBefore = GC.GetTotalPauseDuration();
+        var cpuBefore = process.TotalProcessorTime;
+
+        int targetTicks = seconds * 20;
+        var times = new List<double>(targetTicks + 1);
+        var lateness = new List<double>(targetTicks + 1);
+        var elapsed = Stopwatch.StartNew();
+
+        for (int i = 0; elapsed.Elapsed.TotalSeconds < seconds; i++)
+        {
+            double wait = i * 50d - elapsed.Elapsed.TotalMilliseconds;
+            if (wait > 0) await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(wait)));
+            double start = elapsed.Elapsed.TotalMilliseconds;
+            clock.Step();
+            var step = await host.StepOnceAsync();
+            double work = elapsed.Elapsed.TotalMilliseconds - start;
+            times.Add(work);
+            lateness.Add(Math.Max(0, start - i * 50));
+
+            if (i % 20 == 0) process.Refresh();
+            var session = host.DigitalTwinSession!;
+            samples.WriteLine(FormattableString.Invariant(
+                $"{i},{start:F3},{lateness[^1]:F3},{work:F3},{(process.TotalProcessorTime - cpuBefore).TotalMilliseconds:F1},{GC.GetTotalMemory(false)},{process.WorkingSet64},{GC.CollectionCount(0) - g0Before},{GC.CollectionCount(1) - g1Before},{GC.CollectionCount(2) - g2Before},{(GC.GetTotalPauseDuration() - pauseBefore).TotalMilliseconds:F2},{GC.GetTotalAllocatedBytes(false) - allocBefore},{session.QueueDropCount},{session.WorkerFaultCount},{step.ExternalHydRustResult?.StepElapsedNanoseconds ?? 0UL}"));
+            if (i % 200 == 0) samples.Flush();
+        }
+        samples.Flush();
+
+        double wallSec = elapsed.Elapsed.TotalSeconds;
+        double wallHours = Math.Max(1e-6, wallSec / 3600.0);
+        long allocTotal = GC.GetTotalAllocatedBytes(false) - allocBefore;
+        long heapAfter = GC.GetTotalMemory(true);
+        process.Refresh();
+        long rssAfter = process.WorkingSet64;
+        double cpuSec = (process.TotalProcessorTime - cpuBefore).TotalSeconds;
+        double gcPauseMs = (GC.GetTotalPauseDuration() - pauseBefore).TotalMilliseconds;
+        int g0 = GC.CollectionCount(0) - g0Before, g1 = GC.CollectionCount(1) - g1Before, g2 = GC.CollectionCount(2) - g2Before;
+
+        times.Sort();
+        lateness.Sort();
+        double p50 = times[times.Count / 2];
+        double p95 = times[(int)(times.Count * 0.95)];
+        double p99 = times[(int)(times.Count * 0.99)];
+        double maxWork = times[^1];
+        double lateP99 = lateness[(int)(lateness.Count * 0.99)];
+
+        var summary = new
+        {
+            profile = "A_RuntimeOnly_UninterruptedSoak",
+            vehicleProfile = host.ActiveVehicleContext.ProfileId,
+            uninterruptedSingleProcess = true,
+            includesVisualization = false,
+            includesStudio = false,
+            hydRustHostPid = host.ExternalHydRustHostPid,
+            hydRustCommandCount = host.ExternalHydRustCommandCount,
+            decisionTruthReadCount = host.DualStateSources.DecisionTruthReadCount,
+            physicalOutputCount = host.PhysicalOutputCount,
+            requestedSeconds = seconds,
+            wallSeconds = wallSec,
+            ticks = times.Count,
+            allocatedBytes = allocTotal,
+            allocPerTickBytes = allocTotal / (double)Math.Max(1, times.Count),
+            totalCpuSeconds = cpuSec,
+            cpuPercentSingleCore = (cpuSec / Math.Max(1e-6, wallSec)) * 100.0,
+            gc0 = g0,
+            gc1 = g1,
+            gc2 = g2,
+            gcPauseTotalMs = gcPauseMs,
+            heapBeforeBytes = heapBefore,
+            heapAfterBytes = heapAfter,
+            heapGrowthBytes = heapAfter - heapBefore,
+            heapGrowthSlopeMbPerHour = ((heapAfter - heapBefore) / (1024.0 * 1024.0)) / wallHours,
+            rssBeforeBytes = rssBefore,
+            rssAfterBytes = rssAfter,
+            rssGrowthSlopeMbPerHour = ((rssAfter - rssBefore) / (1024.0 * 1024.0)) / wallHours,
+            workP50Ms = p50,
+            workP95Ms = p95,
+            workP99Ms = p99,
+            workMaxMs = maxWork,
+            lateP99Ms = lateP99,
+            overrunsAbove50Ms = times.Count(x => x > 50.0),
+            queueDrops = host.DigitalTwinSession!.QueueDropCount,
+            workerFaults = host.DigitalTwinSession.WorkerFaultCount
+        };
+        File.WriteAllText(
+            Path.Combine(directory, "runtime_only_summary.json"),
+            System.Text.Json.JsonSerializer.Serialize(summary, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }),
+            Encoding.UTF8);
+
+        Assert.True(times.Count >= targetTicks - 2);
+        Assert.Equal(0, host.DigitalTwinSession.QueueDropCount);
+        Assert.Equal(0, host.DigitalTwinSession.WorkerFaultCount);
+        Assert.Equal(0, host.DualStateSources.DecisionTruthReadCount);
+        Assert.Equal(0, host.PhysicalOutputCount);
+        Assert.True(heapAfter - heapBefore < 25L * 1024 * 1024);
+        Assert.True(p99 < 50.0);
+        Assert.True(lateP99 < 50.0);
+    }
+
+    public sealed class RuntimeOnlySoakFactAttribute : FactAttribute
+    {
+        public RuntimeOnlySoakFactAttribute()
+        {
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HYDRONOM_RUNTIME_ONLY_SOAK_OUTPUT")))
+                Skip = "Explicit HYDRONOM_RUNTIME_ONLY_SOAK_OUTPUT required for uninterrupted Runtime-Only soak";
+        }
+    }
 }

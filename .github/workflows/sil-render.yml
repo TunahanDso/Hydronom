@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       soak_seconds:
-        description: 'Paced Mavera SIL+wgpu soak duration in seconds (default 10800=3h; use local/self-hosted scripts/measure-sil.sh <dir> 28800 for full 8h soak)'
+        description: 'CI 3h smoke duration in seconds (default 10800=3h, capped by GitHub-hosted 6h job limit & timeout-minutes: 215; NOT equivalent to uninterrupted 8h acceptance — run scripts/run-8h-runtime-soak.ps1 or .sh locally/self-hosted for full 28800s Runtime-Only acceptance)'
         required: false
         default: '10800'
         type: string

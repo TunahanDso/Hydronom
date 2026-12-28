@@ -1,0 +1,14 @@
+﻿{
+  "profile": "C_Integrated",
+  "runtimePid": 50284,
+  "hydRustPid": 6720,
+  "separateProcessesVerified": true,
+  "runtimeTicks": 60,
+  "hydRustStepP99Ms": 0.0426,
+  "gatewayPollsSucceeded": 10,
+  "gatewayP95Ms": 211.261,
+  "studioNativeWgpuRendered": true,
+  "studioRenderedFrames": 25,
+  "studioRenderP95Ms": 2.0136,
+  "totalWallMs": 2415.9816
+}

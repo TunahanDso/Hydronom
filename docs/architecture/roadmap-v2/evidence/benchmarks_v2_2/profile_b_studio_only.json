@@ -1,0 +1,20 @@
+﻿{
+  "profile": "B_StudioOnly",
+  "includesRuntime": false,
+  "nativeWgpuLibraryLoaded": true,
+  "nativeLibFile": "hydronom_viz_ffi.dll",
+  "resolution": "320x180",
+  "frames": 60,
+  "contextCreateCount": 1,
+  "contextDestroyCount": 0,
+  "allocPerFrameBytes": 90.66666666666667,
+  "studioCpuMs": 78.125,
+  "rssMb": 213.67578125,
+  "frameP50Ms": 1.3876,
+  "frameP95Ms": 1.8092,
+  "frameP99Ms": 3.4092,
+  "effectiveFps": 707.2344187417121,
+  "nativeLastFrameTimeMs": 1.615,
+  "nativeFramesRendered": 65,
+  "allocatedVramBytes": 854256
+}
