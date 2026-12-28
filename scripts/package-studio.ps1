@@ -1,5 +1,5 @@
 <#
-  Builds a stand-alone Studio for Windows x64: Studio, Runtime, renderer, video worker, vehicle packages, sample projects and licences.
+  Builds a stand-alone Studio for Windows x64: Studio, Runtime, hydrust-host, renderer, video worker, vehicle packages, sample projects and licences.
   The result needs no .NET, no Rust and no source checkout. FFmpeg is not included; Studio asks for it before an MP4 export.
 #>
 param([string]$Output = (Join-Path $PSScriptRoot '..\publish\HydronomStudio-win-x64'), [switch]$Zip)
@@ -16,10 +16,14 @@ function Invoke-Tool([string]$Name, [string[]]$Arguments, [string]$Folder = $rep
 
 # The Rust configuration in visualization/.cargo links the C runtime statically.
 Invoke-Tool cargo @('build', '--locked', '--release') (Join-Path $repo 'visualization')
+# hydrust-host has no third-party crates. It gets the same static C runtime.
+$flags = $env:RUSTFLAGS
+try { $env:RUSTFLAGS = '-C target-feature=+crt-static'; Invoke-Tool cargo @('build', '--locked', '--release', '-p', 'hydrust-host') (Join-Path $repo 'hydrust') } finally { $env:RUSTFLAGS = $flags }
 $publish = @('-c', 'Release', '-r', 'win-x64', '--self-contained', 'true', '-p:DebugType=none', '-p:DebugSymbols=false', '-p:SatelliteResourceLanguages=en', '--nologo', '-v', 'quiet')
 Invoke-Tool dotnet (@('publish', 'src/Hydronom.Studio', '-o', $Output) + $publish)
 Invoke-Tool dotnet (@('publish', 'src/Hydronom.Runtime', '-o', (Join-Path $Output 'sil')) + $publish)
 foreach ($file in 'hydronom_viz_ffi.dll', 'hydronom-viz-worker.exe') { Copy-Item -LiteralPath (Join-Path $repo "visualization\target\release\$file") $Output }
+Copy-Item -LiteralPath (Join-Path $repo 'hydrust\target\release\hydrust-host.exe') (Join-Path $Output 'sil')
 
 # ---- Licences of everything that is redistributed ----------------------------------------------------------------
 $licences = (New-Item -ItemType Directory (Join-Path $Output 'Licenses')).FullName
@@ -77,12 +81,12 @@ MP4 icin ffmpeg.exe gerekir ve bu pakette yoktur; Video panelinden secin. PNG ka
 "@, $utf8)
 
 # ---- Check -------------------------------------------------------------------------------------------------------
-$required = 'Hydronom.Studio.exe', 'coreclr.dll', 'hydronom_viz_ffi.dll', 'hydronom-viz-worker.exe', 'sil\Hydronom.Runtime.exe', 'sil\coreclr.dll', 'sil\appsettings.json', 'Licenses\THIRD-PARTY.txt'
+$required = 'Hydronom.Studio.exe', 'coreclr.dll', 'hydronom_viz_ffi.dll', 'hydronom-viz-worker.exe', 'sil\Hydronom.Runtime.exe', 'sil\hydrust-host.exe', 'sil\coreclr.dll', 'sil\appsettings.json', 'Licenses\THIRD-PARTY.txt'
 foreach ($file in $required) { if (-not (Test-Path -LiteralPath (Join-Path $Output $file))) { throw "The package has no $file" } }
 $profiles = @(Get-ChildItem -LiteralPath (Join-Path $Output 'sil\Vehicles\Profiles') -Directory)
 $samples = @(Get-ChildItem -LiteralPath (Join-Path $Output 'Samples') -Filter *.hydronom.json)
 if ($profiles.Count -ne @(Get-ChildItem -LiteralPath (Join-Path $repo 'src\Hydronom.Runtime\Vehicles\Profiles') -Directory).Count -or -not $samples) { throw 'Vehicle packages or sample projects are missing' }
-foreach ($file in 'hydronom_viz_ffi.dll', 'hydronom-viz-worker.exe') {
+foreach ($file in 'hydronom_viz_ffi.dll', 'hydronom-viz-worker.exe', 'sil\hydrust-host.exe') {
     if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $Output $file))).ToUpperInvariant() -cmatch 'VCRUNTIME140\.DLL') { throw "$file needs the Visual C++ runtime" }
 }
 $sums = Get-ChildItem -LiteralPath $Output -Recurse -File | Sort-Object FullName | ForEach-Object { '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.FullName.Substring($Output.Length + 1).Replace('\', '/') }
