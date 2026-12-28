@@ -1,0 +1,47 @@
+{
+  "scenarioId": "arazi_ground_slip",
+  "vehicleFamily": "ARAZI",
+  "seed": 1337,
+  "repetitions": 2,
+  "isDeterministic": true,
+  "terminalStateIdentical": true,
+  "tickCountIdentical": true,
+  "tolerances": {
+    "positionM": 1E-09,
+    "velocityMps": 1E-09,
+    "orientationDeg": 1E-06,
+    "forceN": 1E-06,
+    "torqueNm": 1E-06,
+    "energyWh": 1E-09,
+    "timeSec": 1E-06
+  },
+  "maxDeltas": {
+    "positionM": 0,
+    "estimatedPositionM": 0,
+    "velocityMps": 0,
+    "orientationDeg": 0,
+    "virtualForceN": 0,
+    "virtualTorqueNm": 0,
+    "energyWh": 0,
+    "faultApplicationTimeSec": 0
+  },
+  "separatedNonDeterministicFields": [
+    {
+      "runIndex": 0,
+      "runId": "arazi_ground_slip_s1337_20261228T223430660",
+      "runtimePid": 8424,
+      "hydRustPid": 19188,
+      "startedUtc": "2026-12-28T22:34:33.4701654Z",
+      "wallShutdownSec": 2.5312154
+    },
+    {
+      "runIndex": 1,
+      "runId": "arazi_ground_slip_s1337_20261228T223436107",
+      "runtimePid": 18908,
+      "hydRustPid": 22068,
+      "startedUtc": "2026-12-28T22:34:38.619907Z",
+      "wallShutdownSec": 2.5056798
+    }
+  ],
+  "summary": "DETERMINISTIC across 2 runs (seed=1337, ticks=1200, maxPos=0,00E\u002B000m, maxEst=0,00E\u002B000m, maxF=0,00E\u002B000N, maxE=0,00E\u002B000Wh)."
+}

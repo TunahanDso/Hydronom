@@ -1,0 +1,112 @@
+{
+  "scenarioId": "yelkin_reduced_and_oscillating_wind_min",
+  "schemaVersion": "1.0.0",
+  "title": "Yelkin Autonomous Sailboat - Reduced \u0026 Oscillating Wind",
+  "description": "HYD-RL-07 Yelkin sailboat mission comparing nominal wind against reduced oscillating wind via Simulation:WindNorthMps \u002B WindOscillationAmpMps.",
+  "category": "environment",
+  "executionMode": "sil_session",
+  "vehicleFamily": "Yelkin",
+  "vehicleProfile": "hydronom_sailboat_yelkin_2026",
+  "mission": {
+    "taskName": "GoToPoint",
+    "longMission": true,
+    "waypoints": [
+      {
+        "x": 8,
+        "y": 4,
+        "z": 0
+      }
+    ],
+    "obstacles": [],
+    "arrivalRadiusM": 2,
+    "verticalArrivalRadiusM": 0.75,
+    "stationHoldSeconds": 0,
+    "enableSailTacking": true,
+    "adtMode": "Shadow",
+    "enableEcoCruise": false,
+    "abortAtTick": -1,
+    "requireHydRustHost": true,
+    "localVirtualArm": true,
+    "hydRustReadTimeoutMs": 1500
+  },
+  "seed": 1337,
+  "simulationDurationSec": 5,
+  "tickMs": 50,
+  "initialState": {
+    "x": 0,
+    "y": 0,
+    "z": 0,
+    "yawDeg": 0,
+    "armed": true
+  },
+  "environment": {
+    "currentEastMps": 0,
+    "currentNorthMps": 0,
+    "currentOscillationAmpMps": 0,
+    "windNorthMps": 6.5,
+    "windOscillationAmpMps": 0,
+    "groundSlipFactor": 0,
+    "groundSlipStartSec": -1,
+    "groundSlipEndSec": -1,
+    "hiddenMassScale": 1,
+    "hiddenLinearDragScale": 1
+  },
+  "energy": {
+    "minReserveBatteryWh": 10,
+    "reducedCapacityFactor": 1,
+    "extraHotelLoadW": 0
+  },
+  "faults": [
+    {
+      "faultId": "sail_reduced_osc_wind",
+      "domain": "environment",
+      "faultType": "reduced_wind",
+      "targetComponent": "wind_field",
+      "start": {
+        "triggerKind": "SimulationTimestamp",
+        "simulationTimestampSec": 0
+      },
+      "parameters": {
+        "windNorthMps": 3.5,
+        "windOscillationAmpMps": 0.9
+      },
+      "stringParameters": {}
+    }
+  ],
+  "recoveryCondition": {
+    "expectRecovery": false,
+    "requireZeroOrphanProcesses": true
+  },
+  "expectedBehavior": {
+    "allowedTerminalStatuses": [
+      "MissionCompleted",
+      "MissionTimeout"
+    ],
+    "expectedFaultHandling": [
+      "Recovered",
+      "SafeDegraded"
+    ],
+    "requireFaultDetection": false,
+    "requireFailClosedZeroWrench": false,
+    "forbidCSharpAllocatorFallback": true,
+    "forbidTruthReadInDecision": true,
+    "forbidPhysicalOutput": true,
+    "requireObservableDeltaFromBaseline": true,
+    "requireMotionForEnergyEfficiency": true
+  },
+  "acceptanceMetrics": {
+    "maxCollisions": 0,
+    "maxOrphanProcessCount": 0,
+    "maxShutdownDurationSec": 10
+  },
+  "requiredCapabilities": [
+    "sil_session",
+    "hydrust_host",
+    "sail_wind_physics"
+  ],
+  "tags": [
+    "yelkin",
+    "environment"
+  ],
+  "isBaselineOnly": false
+}

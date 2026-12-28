@@ -1,0 +1,32 @@
+﻿{
+  "experimentRunId": "mavera_pilot_01_normal_s1337_20261228T223502901",
+  "scenarioId": "mavera_pilot_01_normal",
+  "vehicleFamily": "Mavera",
+  "seed": 1337,
+  "classification": "PASS",
+  "baselineResourceMetrics": {
+    "measurementSource": "System.Diagnostics.Process",
+    "samplingIntervalMs": 100,
+    "sampleCount": 11,
+    "cpuUsagePercentMean": 9.14290798297647,
+    "cpuUsagePercentPeak": 12.00071274633143,
+    "workingSetBytesMean": 51427886,
+    "workingSetBytesPeak": 66306048,
+    "privateMemoryBytesMean": 19923688,
+    "privateMemoryBytesPeak": 27222016,
+    "peakMemoryBytes": 66306048,
+    "threadCountMean": 12.727272727272727,
+    "threadCountPeak": 16,
+    "handleCountPeak": 261,
+    "startupDurationSec": 0,
+    "wallRuntimeDurationSec": 1.1305263,
+    "simulationDurationSec": 15.6,
+    "realTimeFactor": 13.798882874286072,
+    "shutdownDurationSec": 1.1305263,
+    "tickLatencyP50Ms": 0.004,
+    "tickLatencyP95Ms": 0.0049499999999999995,
+    "tickLatencyP99Ms": 0.006459999999999991,
+    "tickLatencySource": "hydRustStepNs",
+    "orphanProcessCount": 0
+  }
+}

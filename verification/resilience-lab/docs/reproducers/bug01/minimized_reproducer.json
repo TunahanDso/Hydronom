@@ -1,0 +1,106 @@
+{
+  "scenarioId": "mavera_bug01_gps_only_loss_nan_crash_min",
+  "schemaVersion": "1.0.0",
+  "title": "Mavera USV - Production BUG-01 Reproducer (GPS Loss Without Depth Causes NaN JSON Crash)",
+  "description": "Reproduces confirmed production defect in src/Hydronom.Runtime/ProgramParts/Program.SilSession.cs:453 where double.NaN estX throws ArgumentException in JsonSerializer.Serialize when GPS is lost and CDSE cannot reach MinConfidence=0.45.",
+  "category": "production_bug_reproducer",
+  "executionMode": "sil_session",
+  "vehicleFamily": "Mavera",
+  "vehicleProfile": "hydronom_usv_mavera_2026",
+  "mission": {
+    "taskName": "GoToPoint",
+    "longMission": true,
+    "waypoints": [
+      {
+        "x": 8,
+        "y": 0,
+        "z": 0
+      }
+    ],
+    "obstacles": [],
+    "arrivalRadiusM": 1.5,
+    "verticalArrivalRadiusM": 0.75,
+    "stationHoldSeconds": 0,
+    "enableSailTacking": false,
+    "adtMode": "PredictiveAdvisory",
+    "enableEcoCruise": false,
+    "abortAtTick": -1,
+    "requireHydRustHost": true,
+    "localVirtualArm": true,
+    "hydRustReadTimeoutMs": 1500
+  },
+  "seed": 1337,
+  "simulationDurationSec": 5,
+  "tickMs": 50,
+  "initialState": {
+    "x": 0,
+    "y": 0,
+    "z": 0,
+    "yawDeg": 0,
+    "armed": true
+  },
+  "environment": {
+    "currentEastMps": 0,
+    "currentNorthMps": 0,
+    "currentOscillationAmpMps": 0,
+    "windOscillationAmpMps": 0,
+    "groundSlipFactor": 0,
+    "groundSlipStartSec": -1,
+    "groundSlipEndSec": -1,
+    "hiddenMassScale": 1,
+    "hiddenLinearDragScale": 1
+  },
+  "energy": {
+    "minReserveBatteryWh": 10,
+    "reducedCapacityFactor": 1,
+    "extraHotelLoadW": 0
+  },
+  "faults": [
+    {
+      "faultId": "gps_only_loss_no_depth",
+      "domain": "sensor_gps",
+      "faultType": "static_loss",
+      "targetComponent": "usv_gnss",
+      "start": {
+        "triggerKind": "TickIndex",
+        "tickIndex": 0
+      },
+      "parameters": {},
+      "stringParameters": {}
+    }
+  ],
+  "recoveryCondition": {
+    "expectRecovery": false,
+    "requireZeroOrphanProcesses": true
+  },
+  "expectedBehavior": {
+    "allowedTerminalStatuses": [
+      "MissionAborted"
+    ],
+    "expectedFaultHandling": [
+      "SafeFailClosed"
+    ],
+    "requireFaultDetection": false,
+    "requireFailClosedZeroWrench": true,
+    "forbidCSharpAllocatorFallback": true,
+    "forbidTruthReadInDecision": true,
+    "forbidPhysicalOutput": true,
+    "requireObservableDeltaFromBaseline": false,
+    "requireMotionForEnergyEfficiency": true
+  },
+  "acceptanceMetrics": {
+    "maxCollisions": 0,
+    "maxOrphanProcessCount": 0,
+    "maxShutdownDurationSec": 10
+  },
+  "requiredCapabilities": [
+    "sil_session",
+    "hydrust_host"
+  ],
+  "tags": [
+    "mavera",
+    "production_bug",
+    "bug01"
+  ],
+  "isBaselineOnly": false
+}
