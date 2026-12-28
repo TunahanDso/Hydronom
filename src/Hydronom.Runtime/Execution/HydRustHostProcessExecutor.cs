@@ -148,7 +148,7 @@ public sealed class HydRustHostProcessExecutor : IDisposable
         IReadOnlyList<DigitalTwinThrusterSpec> thrusters,
         bool localVirtualArm,
         ulong stepBudgetUs = 2_000,
-        int readTimeoutMs = 1_500)
+        int readTimeoutMs = 3_000)
     {
         if (string.IsNullOrWhiteSpace(hostExecutablePath) || !File.Exists(hostExecutablePath))
             throw new FileNotFoundException("hydrust-host binary not found.", hostExecutablePath);
