@@ -334,6 +334,23 @@ public sealed class StudioApplicationTests : IDisposable
         Assert.Contains("Connected · Role=Observer · Rev=3", commissioning.ConnectionBanner);
     }
 
+    [Theory]
+    [InlineData("tr-TR")]
+    [InlineData("en-US")]
+    public void NumberFields_ReadPointAndCommaAlikeInEveryRegion(string culture)
+    {
+        var before = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new(culture);
+            Assert.Equal(0.25m, DecimalText.Parse("0.25"));
+            Assert.Equal(-0.25m, DecimalText.Parse("-0,25"));
+            Assert.Equal("0.25", DecimalText.Write(0.25m));
+            Assert.Throws<FormatException>(() => DecimalText.Parse("1.000,5"));
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = before; }
+    }
+
     // ---- Renderer bridge ---------------------------------------------------------------------------------------
     private sealed class RecordingBackend : INativeVizBackend
     {

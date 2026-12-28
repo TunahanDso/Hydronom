@@ -1,4 +1,4 @@
-<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:v="using:Hydronom.Studio.Views">
   <Style Selector="Window"><Setter Property="FontSize" Value="13"/><Setter Property="Background" Value="{StaticResource HsBackground}"/><Setter Property="Foreground" Value="{StaticResource HsText}"/></Style>
   <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="{StaticResource HsTextMuted}"/><Setter Property="FontSize" Value="12"/></Style>
   <Style Selector="TextBlock.section"><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="FontSize" Value="13"/><Setter Property="Margin" Value="0,6,0,2"/></Style>
@@ -25,7 +25,7 @@
   <Style Selector="TabControl"><Setter Property="Padding" Value="0"/></Style>
   <Style Selector="TabItem"><Setter Property="Foreground" Value="{StaticResource HsTextMuted}"/></Style>
   <Style Selector="TabItem:selected"><Setter Property="Foreground" Value="{StaticResource HsText}"/></Style>
-  <Style Selector="NumericUpDown"><Setter Property="ShowButtonSpinner" Value="False"/><Setter Property="MinWidth" Value="0"/></Style>
+  <Style Selector="NumericUpDown"><Setter Property="ShowButtonSpinner" Value="False"/><Setter Property="TextConverter" Value="{x:Static v:NumberText.Instance}"/><Setter Property="MinWidth" Value="0"/></Style>
   <Style Selector="ListBoxItem"><Setter Property="Padding" Value="6,2"/></Style>
   <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{StaticResource HsAccentSoft}"/></Style>
   <Style Selector="Menu"><Setter Property="Background" Value="{StaticResource HsSurface}"/></Style>

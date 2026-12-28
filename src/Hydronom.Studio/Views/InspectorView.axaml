@@ -46,8 +46,8 @@
                 <DataTemplate x:DataType="vm:WaypointRow">
                   <Grid ColumnDefinitions="28,*,*" ColumnSpacing="6">
                     <TextBlock Text="{Binding Number}" VerticalAlignment="Center"/>
-                    <NumericUpDown Grid.Column="1" Value="{Binding X}" FormatString="0.##" Increment="0.5"/>
-                    <NumericUpDown Grid.Column="2" Value="{Binding Y}" FormatString="0.##" Increment="0.5"/>
+                    <NumericUpDown Grid.Column="1" Value="{Binding X}" Increment="0.5"/>
+                    <NumericUpDown Grid.Column="2" Value="{Binding Y}" Increment="0.5"/>
                   </Grid>
                 </DataTemplate>
               </ListBox.ItemTemplate>
@@ -66,17 +66,17 @@
                 <DataTemplate x:DataType="vm:ObstacleRow">
                   <Grid ColumnDefinitions="58,*,*,*" ColumnSpacing="6">
                     <TextBlock Text="{Binding Id}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                    <NumericUpDown Grid.Column="1" Value="{Binding X}" FormatString="0.##" Increment="0.5"/>
-                    <NumericUpDown Grid.Column="2" Value="{Binding Y}" FormatString="0.##" Increment="0.5"/>
-                    <NumericUpDown Grid.Column="3" Value="{Binding RadiusM}" FormatString="0.##" Increment="0.1" Minimum="0.05" Maximum="50"/>
+                    <NumericUpDown Grid.Column="1" Value="{Binding X}" Increment="0.5"/>
+                    <NumericUpDown Grid.Column="2" Value="{Binding Y}" Increment="0.5"/>
+                    <NumericUpDown Grid.Column="3" Value="{Binding RadiusM}" Increment="0.1" Minimum="0.05" Maximum="50"/>
                   </Grid>
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
             <StackPanel Orientation="Horizontal" Spacing="6"><Button Command="{Binding AddObstacleCommand}" Content="{c:Tr mission.addObstacle}"/><Button Command="{Binding RemoveObstacleCommand}" Content="{c:Tr mission.remove}"/></StackPanel>
             <Grid ColumnDefinitions="*,90" RowDefinitions="Auto,Auto" RowSpacing="6" Margin="0,6,0,0">
-              <TextBlock Classes="muted" Text="{c:Tr mission.geofence}" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" Value="{Binding GeofenceRadiusM}" Minimum="1" Maximum="2000" FormatString="0.#"/>
-              <TextBlock Grid.Row="1" Classes="muted" Text="{c:Tr mission.timeLimit}" VerticalAlignment="Center"/><NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding TimeLimitSeconds}" Minimum="1" Maximum="1800" FormatString="0"/>
+              <TextBlock Classes="muted" Text="{c:Tr mission.geofence}" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" Value="{Binding GeofenceRadiusM}" Minimum="1" Maximum="2000"/>
+              <TextBlock Grid.Row="1" Classes="muted" Text="{c:Tr mission.timeLimit}" VerticalAlignment="Center"/><NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding TimeLimitSeconds}" Minimum="1" Maximum="1800"/>
             </Grid>
           </StackPanel>
         </StackPanel>
@@ -88,17 +88,17 @@
           <TextBlock Classes="section" Text="{c:Tr env.physics}"/>
           <TextBlock Classes="muted" Text="{c:Tr env.physicsNote}" TextWrapping="Wrap"/>
           <Grid ColumnDefinitions="*,100" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="6" IsEnabled="{Binding CanEditMission}">
-            <TextBlock Classes="muted" Text="{c:Tr env.currentEast}" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" Value="{Binding CurrentEastMps}" Minimum="-3" Maximum="3" Increment="0.05" FormatString="0.##"/>
-            <TextBlock Grid.Row="1" Classes="muted" Text="{c:Tr env.currentNorth}" VerticalAlignment="Center"/><NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding CurrentNorthMps}" Minimum="-3" Maximum="3" Increment="0.05" FormatString="0.##"/>
-            <TextBlock Grid.Row="2" Classes="muted" Text="{c:Tr env.windNorth}" TextWrapping="Wrap" VerticalAlignment="Center"/><NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding WindNorthMps}" Minimum="-30" Maximum="30" Increment="0.5" FormatString="0.#"/>
-            <TextBlock Grid.Row="3" Classes="muted" Text="{c:Tr env.seed}" VerticalAlignment="Center"/><NumericUpDown Grid.Row="3" Grid.Column="1" Value="{Binding Seed}" Minimum="0" Maximum="2147483647" FormatString="0"/>
+            <TextBlock Classes="muted" Text="{c:Tr env.currentEast}" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" Value="{Binding CurrentEastMps}" Minimum="-3" Maximum="3" Increment="0.05"/>
+            <TextBlock Grid.Row="1" Classes="muted" Text="{c:Tr env.currentNorth}" VerticalAlignment="Center"/><NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding CurrentNorthMps}" Minimum="-3" Maximum="3" Increment="0.05"/>
+            <TextBlock Grid.Row="2" Classes="muted" Text="{c:Tr env.windNorth}" TextWrapping="Wrap" VerticalAlignment="Center"/><NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding WindNorthMps}" Minimum="-30" Maximum="30" Increment="0.5"/>
+            <TextBlock Grid.Row="3" Classes="muted" Text="{c:Tr env.seed}" VerticalAlignment="Center"/><NumericUpDown Grid.Row="3" Grid.Column="1" Value="{Binding Seed}" Minimum="0" Maximum="2147483647"/>
             <TextBlock Grid.Row="4" Classes="muted" Text="{c:Tr env.twin}" VerticalAlignment="Center"/><ComboBox Grid.Row="4" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding TwinModes}" SelectedItem="{Binding TwinMode}"/>
           </Grid>
           <TextBlock Classes="section" Text="{c:Tr env.visual}" Margin="0,12,0,2"/>
           <TextBlock Classes="muted" Text="{c:Tr env.visualNote}" TextWrapping="Wrap"/>
           <Grid ColumnDefinitions="*,100" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="6">
-            <TextBlock Classes="muted" Text="{c:Tr env.waves}" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" Value="{Binding WaveAmplitudeM}" Minimum="0" Maximum="1.5" Increment="0.02" FormatString="0.##"/>
-            <TextBlock Grid.Row="1" Classes="muted" Text="{c:Tr env.visibility}" TextWrapping="Wrap" VerticalAlignment="Center"/><NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding VisibilityM}" Minimum="0" Maximum="2000" Increment="10" FormatString="0"/>
+            <TextBlock Classes="muted" Text="{c:Tr env.waves}" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" Value="{Binding WaveAmplitudeM}" Minimum="0" Maximum="1.5" Increment="0.02"/>
+            <TextBlock Grid.Row="1" Classes="muted" Text="{c:Tr env.visibility}" TextWrapping="Wrap" VerticalAlignment="Center"/><NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding VisibilityM}" Minimum="0" Maximum="2000" Increment="10"/>
             <TextBlock Grid.Row="2" Classes="muted" Text="{c:Tr env.sunElevation}" VerticalAlignment="Center"/><Slider Grid.Row="2" Grid.Column="1" Minimum="2" Maximum="88" Value="{Binding SunElevationDeg}"/>
             <TextBlock Grid.Row="3" Classes="muted" Text="{c:Tr env.sunAzimuth}" VerticalAlignment="Center"/><Slider Grid.Row="3" Grid.Column="1" Minimum="0" Maximum="360" Value="{Binding SunAzimuthDeg}"/>
           </Grid>

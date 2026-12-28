@@ -18,6 +18,14 @@ public sealed class SpeedText : IValueConverter
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
 }
 
+/// <summary>Text to value for number fields. Avalonia calls Convert for text and ConvertBack for the value.</summary>
+public sealed class NumberText : IValueConverter
+{
+    public static NumberText Instance { get; } = new();
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value is string s ? DecimalText.Parse(s) : null;
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => value is decimal d ? DecimalText.Write(d) : "";
+}
+
 public sealed class FileNameText : IValueConverter
 {
     public static FileNameText Instance { get; } = new();
