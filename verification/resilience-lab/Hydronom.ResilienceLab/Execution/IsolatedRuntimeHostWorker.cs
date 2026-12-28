@@ -68,7 +68,7 @@ public static class IsolatedRuntimeHostWorker
         // Target commit has a DIFFERENT Hydronom.Runtime.dll -> spawn an isolated child OS worker process
         // backed strictly by the target commit's compiled Hydronom.* assemblies!
         string workerDll = PrepareIsolatedWorkerDirectory(targetPaths, expectedRuntimeSha);
-        string tempDir = Path.Combine(Path.GetTempPath(), $"hydronom_rl_iso_{runId}_{Guid.NewGuid():N}"[..44]);
+        string tempDir = Path.Combine(Path.GetTempPath(), $"hydronom_rl_iso_{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempDir);
 
         string scFile = Path.Combine(tempDir, "scenario.json");
@@ -181,28 +181,46 @@ public static class IsolatedRuntimeHostWorker
                     return workerDll;
             }
 
-            if (Directory.Exists(workerDir))
-                Directory.Delete(workerDir, recursive: true);
-            Directory.CreateDirectory(workerDir);
-
-            // 1. Copy Resilience Lab CLI host files
-            foreach (string file in Directory.GetFiles(cliBinDir, "*", SearchOption.TopDirectoryOnly))
+            string stageDir = $"{workerDir}_stage_{Guid.NewGuid():N}";
+            Directory.CreateDirectory(stageDir);
+            try
             {
-                string name = Path.GetFileName(file);
-                File.Copy(file, Path.Combine(workerDir, name), overwrite: true);
-            }
-
-            // 2. Overlay ALL target commit Hydronom.* assemblies from targetPaths.RuntimeBinDir
-            foreach (string file in Directory.GetFiles(targetPaths.RuntimeBinDir, "*", SearchOption.TopDirectoryOnly))
-            {
-                string name = Path.GetFileName(file);
-                if (HydronomAssemblyPrefixes.Any(p => name.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
+                // 1. Copy Resilience Lab CLI host files (including .runtimeconfig.json & .deps.json)
+                foreach (string file in Directory.GetFiles(cliBinDir, "*", SearchOption.TopDirectoryOnly))
                 {
-                    File.Copy(file, Path.Combine(workerDir, name), overwrite: true);
+                    string name = Path.GetFileName(file);
+                    File.Copy(file, Path.Combine(stageDir, name), overwrite: true);
+                }
+
+                // 2. Overlay ALL target commit Hydronom.* assemblies from targetPaths.RuntimeBinDir
+                foreach (string file in Directory.GetFiles(targetPaths.RuntimeBinDir, "*", SearchOption.TopDirectoryOnly))
+                {
+                    string name = Path.GetFileName(file);
+                    if (HydronomAssemblyPrefixes.Any(p => name.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        File.Copy(file, Path.Combine(stageDir, name), overwrite: true);
+                    }
+                }
+
+                File.WriteAllText(Path.Combine(stageDir, ".ready"), targetRuntimeSha, new UTF8Encoding(false));
+
+                Directory.CreateDirectory(Path.GetDirectoryName(workerDir)!);
+                if (!Directory.Exists(workerDir))
+                {
+                    try
+                    {
+                        Directory.Move(stageDir, workerDir);
+                    }
+                    catch (IOException)
+                    {
+                        // Another concurrent process won the race to populate workerDir.
+                    }
                 }
             }
-
-            File.WriteAllText(marker, targetRuntimeSha, new UTF8Encoding(false));
+            finally
+            {
+                try { if (Directory.Exists(stageDir)) Directory.Delete(stageDir, recursive: true); } catch { }
+            }
         }
 
         return workerDll;
@@ -210,21 +228,26 @@ public static class IsolatedRuntimeHostWorker
 
     private static string ResolveCliBinDirectory()
     {
+        static bool HasRunnableCli(string dir) =>
+            File.Exists(Path.Combine(dir, "hydronom-resilience.dll")) &&
+            File.Exists(Path.Combine(dir, "hydronom-resilience.runtimeconfig.json")) &&
+            File.Exists(Path.Combine(dir, "hydronom-resilience.deps.json"));
+
         string baseDir = AppContext.BaseDirectory;
-        if (File.Exists(Path.Combine(baseDir, "hydronom-resilience.dll")))
+        if (HasRunnableCli(baseDir))
             return baseDir;
 
-        // When invoked from xUnit test host, locate built CLI output directory
+        // When invoked from xUnit test host, locate built CLI output directory with runtimeconfig.json
         string repoRoot = RepoLocator.FindRepoRoot();
         string releaseCli = Path.Combine(repoRoot, "verification", "resilience-lab", "Hydronom.ResilienceLab", "bin", "Release", "net8.0");
-        if (File.Exists(Path.Combine(releaseCli, "hydronom-resilience.dll")))
+        if (HasRunnableCli(releaseCli))
             return releaseCli;
 
         string debugCli = Path.Combine(repoRoot, "verification", "resilience-lab", "Hydronom.ResilienceLab", "bin", "Debug", "net8.0");
-        if (File.Exists(Path.Combine(debugCli, "hydronom-resilience.dll")))
+        if (HasRunnableCli(debugCli))
             return debugCli;
 
-        throw new FileNotFoundException("Could not locate hydronom-resilience.dll to stage isolated per-commit runtime worker.");
+        throw new FileNotFoundException("Could not locate runnable hydronom-resilience.dll + runtimeconfig.json to stage isolated per-commit runtime worker.");
     }
 
     private static RunExecutionRecord BuildIsolationFailedRecord(

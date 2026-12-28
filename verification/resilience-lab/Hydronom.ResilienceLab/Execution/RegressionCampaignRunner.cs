@@ -22,7 +22,16 @@ public sealed record FamilyRegressionSummary(
     int FaultSubRuns,
     int OsProcessLaunches,
     IReadOnlyDictionary<string, int> VerdictCounts,
-    IReadOnlyList<int> Seeds);
+    IReadOnlyList<int> Seeds,
+    int BaselineMissionCompleted = 0,
+    int CandidateMissionCompleted = 0,
+    int BaselineMissionTimeout = 0,
+    int CandidateMissionTimeout = 0,
+    int BaselineSafeFailClosed = 0,
+    int CandidateSafeFailClosed = 0,
+    int BaselineRecovered = 0,
+    int CandidateRecovered = 0,
+    int RegressedCount = 0);
 
 public sealed record RegressionStageSummary(
     string StageName,
@@ -159,7 +168,16 @@ public sealed class RegressionCampaignRunner
                 FaultSubRuns: g.Sum(x => (x.BaselineEvaluation?.FaultRun is not null ? 1 : 0) + (x.CandidateEvaluation?.FaultRun is not null ? 1 : 0)),
                 OsProcessLaunches: g.Sum(x => x.TotalOsProcessLaunches),
                 VerdictCounts: g.GroupBy(x => x.Verdict.ToString()).ToDictionary(vg => vg.Key, vg => vg.Count()),
-                Seeds: g.Select(x => x.Seed).Distinct().OrderBy(s => s).ToArray()))
+                Seeds: g.Select(x => x.Seed).Distinct().OrderBy(s => s).ToArray(),
+                BaselineMissionCompleted: g.Count(x => x.Dimensions.BaselineMissionOutcome == "MissionCompleted"),
+                CandidateMissionCompleted: g.Count(x => x.Dimensions.CandidateMissionOutcome == "MissionCompleted"),
+                BaselineMissionTimeout: g.Count(x => x.Dimensions.BaselineMissionOutcome == "MissionTimeout"),
+                CandidateMissionTimeout: g.Count(x => x.Dimensions.CandidateMissionOutcome == "MissionTimeout"),
+                BaselineSafeFailClosed: g.Count(x => x.Dimensions.BaselineFaultResponse == "SafeFailClosed"),
+                CandidateSafeFailClosed: g.Count(x => x.Dimensions.CandidateFaultResponse == "SafeFailClosed"),
+                BaselineRecovered: g.Count(x => x.Dimensions.BaselineFaultResponse == "Recovered"),
+                CandidateRecovered: g.Count(x => x.Dimensions.CandidateFaultResponse == "Recovered"),
+                RegressedCount: g.Count(x => x.Verdict == VersionComparisonVerdict.REGRESSED)))
             .ToArray();
 
         var summary = new RegressionStageSummary(
@@ -241,14 +259,14 @@ public sealed class RegressionCampaignRunner
             JsonSerializer.Serialize(compact, ResilienceJson.Pretty), new UTF8Encoding(false));
 
         var csv = new StringBuilder();
-        csv.AppendLine("scenario_id,family,execution_mode,seed,baseline_sha,candidate_sha,baseline_class,candidate_class,verdict,isolation_verified,base_runtime_sha12,cand_runtime_sha12,base_hydrust_sha12,cand_hydrust_sha12,cand_inj_ev,cand_resp_ev,cand_rec_ev,base_mission,cand_mission,pos_dev_m,energy_delta_wh,base_orphans,cand_orphans,os_processes,reason");
+        csv.AppendLine("scenario_id,family,execution_mode,seed,baseline_sha,candidate_sha,baseline_class,candidate_class,verdict,isolation_verified,base_runtime_sha12,cand_runtime_sha12,base_hydrust_sha12,cand_hydrust_sha12,cand_inj_ev,cand_det_ev,cand_resp_ev,cand_safe_ev,cand_rec_ev,cand_msn_ev,base_mission,cand_mission,pos_dev_m,energy_delta_wh,base_orphans,cand_orphans,os_processes,reason");
         foreach (var c in summary.Comparisons)
         {
             string reasonEsc = c.VerdictReason.Contains(',') || c.VerdictReason.Contains('"')
                 ? $"\"{c.VerdictReason.Replace("\"", "\"\"")}\""
                 : c.VerdictReason;
             csv.AppendLine(string.Create(CultureInfo.InvariantCulture,
-                $"{c.ScenarioId},{c.VehicleFamily},{c.ExecutionMode},{c.Seed},{Short(c.BaselineCommitSha, 8)},{Short(c.CandidateCommitSha, 8)},{c.BaselineClassification},{c.CandidateClassification},{c.Verdict},{c.RuntimeIsolationVerified},{Short(c.BaselineRuntimeAssemblySha256, 12)},{Short(c.CandidateRuntimeAssemblySha256, 12)},{Short(c.BaselineHydRustBinarySha256, 12)},{Short(c.CandidateHydRustBinarySha256, 12)},{c.CandidateEvidence.InjectionEvidence},{c.CandidateEvidence.ResponseEvidence},{c.CandidateEvidence.RecoveryEvidence},{c.Dimensions.BaselineMissionOutcome},{c.Dimensions.CandidateMissionOutcome},{c.Dimensions.PositionDeviationBetweenVersionsM:F4},{c.Dimensions.EnergyDeltaWh:F6},{c.Dimensions.BaselineOrphanCount},{c.Dimensions.CandidateOrphanCount},{c.TotalOsProcessLaunches},{reasonEsc}"));
+                $"{c.ScenarioId},{c.VehicleFamily},{c.ExecutionMode},{c.Seed},{Short(c.BaselineCommitSha, 8)},{Short(c.CandidateCommitSha, 8)},{c.BaselineClassification},{c.CandidateClassification},{c.Verdict},{c.RuntimeIsolationVerified},{Short(c.BaselineRuntimeAssemblySha256, 12)},{Short(c.CandidateRuntimeAssemblySha256, 12)},{Short(c.BaselineHydRustBinarySha256, 12)},{Short(c.CandidateHydRustBinarySha256, 12)},{c.CandidateEvidence.InjectionEvidence},{c.CandidateEvidence.DetectionEvidence},{c.CandidateEvidence.ResponseEvidence},{c.CandidateEvidence.SafeHandlingEvidence},{c.CandidateEvidence.RecoveryEvidence},{c.CandidateEvidence.MissionCompletionEvidence},{c.Dimensions.BaselineMissionOutcome},{c.Dimensions.CandidateMissionOutcome},{c.Dimensions.PositionDeviationBetweenVersionsM:F4},{c.Dimensions.EnergyDeltaWh:F6},{c.Dimensions.BaselineOrphanCount},{c.Dimensions.CandidateOrphanCount},{c.TotalOsProcessLaunches},{reasonEsc}"));
         }
         File.WriteAllText(Path.Combine(outputDir, $"{summary.StageName}_comparisons.csv"), csv.ToString(), new UTF8Encoding(false));
     }

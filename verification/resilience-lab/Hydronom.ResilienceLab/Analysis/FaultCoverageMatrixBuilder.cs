@@ -8,8 +8,13 @@ namespace Hydronom.ResilienceLab.Analysis;
 
 public sealed record IndependentEvidenceEvaluation(
     CoverageEvidenceState InjectionEvidence,
+    CoverageEvidenceState DetectionEvidence,
     CoverageEvidenceState ResponseEvidence,
+    CoverageEvidenceState SafeHandlingEvidence,
     CoverageEvidenceState RecoveryEvidence,
+    CoverageEvidenceState MissionCompletionEvidence,
+    bool SafeHandlingEvidenceObserved,
+    string SafeHandlingEvidenceDetail,
     bool RecoveryEvidenceObserved,
     string RecoveryEvidenceDetail);
 
@@ -22,8 +27,11 @@ public sealed record CoverageObservation(
     DateTime TimestampUtc,
     TestClassification Classification,
     CoverageEvidenceState InjectionEvidence,
+    CoverageEvidenceState DetectionEvidence,
     CoverageEvidenceState ResponseEvidence,
+    CoverageEvidenceState SafeHandlingEvidence,
     CoverageEvidenceState RecoveryEvidence,
+    CoverageEvidenceState MissionCompletionEvidence,
     string? RuntimeAssemblySha256 = null,
     string? HydRustBinarySha256 = null);
 
@@ -38,8 +46,11 @@ public sealed record FaultCoverageRow(
     bool Supported,
     bool Executed,
     CoverageEvidenceState InjectionEvidence,
+    CoverageEvidenceState DetectionEvidence,
     CoverageEvidenceState ResponseEvidence,
+    CoverageEvidenceState SafeHandlingEvidence,
     CoverageEvidenceState RecoveryEvidence,
+    CoverageEvidenceState MissionCompletionEvidence,
     bool RegressionProtected,
     string LatestClassification,
     string? SourceCommitSha,
@@ -52,8 +63,11 @@ public sealed record FaultCoverageRow(
     string? ProvenanceNotes)
 {
     public bool InjectionVerified => InjectionEvidence == CoverageEvidenceState.VERIFIED;
+    public bool DetectionVerified => DetectionEvidence == CoverageEvidenceState.VERIFIED;
     public bool ResponseVerified => ResponseEvidence == CoverageEvidenceState.VERIFIED;
+    public bool SafeHandlingVerified => SafeHandlingEvidence == CoverageEvidenceState.VERIFIED;
     public bool RecoveryVerified => RecoveryEvidence == CoverageEvidenceState.VERIFIED;
+    public bool MissionCompletionVerified => MissionCompletionEvidence == CoverageEvidenceState.VERIFIED;
 }
 
 public sealed record FaultCoverageMatrixReport(
@@ -64,8 +78,11 @@ public sealed record FaultCoverageMatrixReport(
     int UnsupportedRows,
     int ExecutedRows,
     int InjectionVerifiedRows,
+    int DetectionVerifiedRows,
     int ResponseVerifiedRows,
+    int SafeHandlingVerifiedRows,
     int RecoveryVerifiedRows,
+    int MissionCompletionVerifiedRows,
     int NotApplicableEvidenceRows,
     int InconclusiveOrConflictingRows,
     int RegressionProtectedRows,
@@ -74,14 +91,21 @@ public sealed record FaultCoverageMatrixReport(
     IReadOnlyList<FaultCoverageRow> Rows);
 
 /// <summary>
-/// HYD-RL-21 — Machine-readable Fault Coverage Matrix with strict independent evidence states
-/// (VERIFIED / NOT_VERIFIED / NOT_APPLICABLE / INCONCLUSIVE) and single-commit provenance.
-/// - NEVER infers Injection/Response/Recovery verification from an overall PASS verdict.
-/// - Baseline runs without faults mark Injection, Response, and Recovery as NOT_APPLICABLE.
-/// - NEVER lets an older PASS mask a newer failure (latest timestamp wins).
-/// - Detects and flags conflicting simultaneous evidence as INCONCLUSIVE.
-/// - NEVER blends results from different commits into one commit's coverage claim.
-/// - NEVER hides unsupported scenarios from overall coverage percentages.
+/// HYD-RL-21 — Machine-readable Fault Coverage Matrix with 6 strict independent evidence dimensions:
+///   1. InjectionEvidence        (fault requested + independently applied)
+///   2. DetectionEvidence        (fault detected via runtime gate / telemetry / detection event)
+///   3. ResponseEvidence         (system response observed with matching expected reason)
+///   4. SafeHandlingEvidence     (safe fail-closed stop, reserve hold, controlled degradation, or safe recovery)
+///   5. RecoveryEvidence         (STRICT temporal proof of restored function AFTER fault onset;
+///                                NEVER conflated with SafeFailClosed or DetectionEvents.Count > 0!)
+///   6. MissionCompletionEvidence (independent verification of mission completion)
+///
+/// Guarantees:
+/// - NEVER infers any evidence dimension from an overall PASS verdict alone.
+/// - Baseline runs without faults mark Injection/Detection/Response/SafeHandling/Recovery as NOT_APPLICABLE.
+/// - SafeFailClosed without functional restoration yields SafeHandling=VERIFIED and Recovery!=VERIFIED.
+/// - DetectionEvents.Count > 0 alone NEVER verifies RecoveryEvidence.
+/// - Single-commit provenance: never blends commits; newest timestamp wins; simultaneous conflicts => INCONCLUSIVE.
 /// </summary>
 public static class FaultCoverageMatrixBuilder
 {
@@ -89,17 +113,25 @@ public static class FaultCoverageMatrixBuilder
         ScenarioDefinition scenario,
         ExperimentEvaluationResult eval)
     {
+        var primary = eval.FaultRun ?? eval.BaselineRun;
+        var missionState = EvaluateMissionCompletionEvidence(eval, primary);
+
         if (scenario.IsBaselineOnly || scenario.Faults.Count == 0)
         {
             return new IndependentEvidenceEvaluation(
                 InjectionEvidence: CoverageEvidenceState.NOT_APPLICABLE,
+                DetectionEvidence: CoverageEvidenceState.NOT_APPLICABLE,
                 ResponseEvidence: CoverageEvidenceState.NOT_APPLICABLE,
+                SafeHandlingEvidence: CoverageEvidenceState.NOT_APPLICABLE,
                 RecoveryEvidence: CoverageEvidenceState.NOT_APPLICABLE,
+                MissionCompletionEvidence: missionState,
+                SafeHandlingEvidenceObserved: false,
+                SafeHandlingEvidenceDetail: "Baseline reference scenario without injected faults (NOT_APPLICABLE).",
                 RecoveryEvidenceObserved: false,
                 RecoveryEvidenceDetail: "Baseline reference scenario without injected faults (NOT_APPLICABLE).");
         }
 
-        // 1. Independent Injection Evidence (strictly from FaultProofs, never from PASS)
+        // 1. Independent Injection Evidence (strictly from FaultProofs)
         CoverageEvidenceState injState;
         if (eval.FaultProofs.Count == 0)
         {
@@ -119,7 +151,10 @@ public static class FaultCoverageMatrixBuilder
             injState = CoverageEvidenceState.NOT_VERIFIED;
         }
 
-        // 2. Independent Response Evidence (strictly from FaultProofs observed & reason-matched)
+        // 2. Independent Detection Evidence (explicit detection events, detection timestamps, or runtime gates)
+        CoverageEvidenceState detState = EvaluateDetectionEvidenceFromRun(eval);
+
+        // 3. Independent Response Evidence (strictly from FaultProofs observed & reason-matched)
         CoverageEvidenceState respState;
         if (eval.FaultProofs.Count == 0)
         {
@@ -139,44 +174,94 @@ public static class FaultCoverageMatrixBuilder
             respState = CoverageEvidenceState.NOT_VERIFIED;
         }
 
-        // 3. Independent Recovery / Safe-Handling Evidence (strictly from telemetry/events, never just PASS)
-        var (recObserved, recDetail) = EvaluateRecoveryEvidenceFromRun(eval);
-        CoverageEvidenceState recState;
+        // 4. Independent Safe Handling Evidence (SafeFailClosed / SafeReserveHold / SafeDegraded / Recovered safely)
+        var (safeObserved, safeDetail) = EvaluateSafeHandlingEvidenceFromRun(eval);
+        CoverageEvidenceState safeState;
         if (eval.FaultHandlingOutcome == FaultHandlingOutcomeKind.NotApplicable)
         {
-            recState = CoverageEvidenceState.NOT_APPLICABLE;
+            safeState = CoverageEvidenceState.NOT_APPLICABLE;
         }
         else if (eval.Classification == TestClassification.INCONCLUSIVE)
         {
-            recState = CoverageEvidenceState.INCONCLUSIVE;
+            safeState = CoverageEvidenceState.INCONCLUSIVE;
         }
-        else if (recObserved && eval.FaultHandlingOutcome is
+        else if (safeObserved && eval.FaultHandlingOutcome is
             FaultHandlingOutcomeKind.Recovered or
             FaultHandlingOutcomeKind.SafeFailClosed or
             FaultHandlingOutcomeKind.SafeReserveHold or
             FaultHandlingOutcomeKind.SafeDegraded)
         {
-            recState = CoverageEvidenceState.VERIFIED;
+            safeState = CoverageEvidenceState.VERIFIED;
         }
         else
         {
-            recState = CoverageEvidenceState.NOT_VERIFIED;
+            safeState = CoverageEvidenceState.NOT_VERIFIED;
         }
 
-        return new IndependentEvidenceEvaluation(injState, respState, recState, recObserved, recDetail);
+        // 5. Independent Temporal Recovery Evidence (STRICTLY separated from SafeFailClosed and Detection!)
+        var (recState, recObserved, recDetail) = EvaluateRecoveryEvidenceFromRun(scenario, eval);
+
+        return new IndependentEvidenceEvaluation(
+            InjectionEvidence: injState,
+            DetectionEvidence: detState,
+            ResponseEvidence: respState,
+            SafeHandlingEvidence: safeState,
+            RecoveryEvidence: recState,
+            MissionCompletionEvidence: missionState,
+            SafeHandlingEvidenceObserved: safeObserved,
+            SafeHandlingEvidenceDetail: safeDetail,
+            RecoveryEvidenceObserved: recObserved,
+            RecoveryEvidenceDetail: recDetail);
     }
 
-    private static (bool Observed, string Detail) EvaluateRecoveryEvidenceFromRun(ExperimentEvaluationResult eval)
+    private static CoverageEvidenceState EvaluateMissionCompletionEvidence(
+        ExperimentEvaluationResult eval,
+        RunExecutionRecord? primary)
+    {
+        if (eval.Classification == TestClassification.INCONCLUSIVE)
+            return CoverageEvidenceState.INCONCLUSIVE;
+        if (eval.MissionOutcome == MissionOutcomeKind.MissionCompleted && (primary?.MissionCompleted ?? false))
+            return CoverageEvidenceState.VERIFIED;
+        return CoverageEvidenceState.NOT_VERIFIED;
+    }
+
+    private static CoverageEvidenceState EvaluateDetectionEvidenceFromRun(ExperimentEvaluationResult eval)
+    {
+        if (eval.Classification == TestClassification.INCONCLUSIVE)
+            return CoverageEvidenceState.INCONCLUSIVE;
+
+        var fRun = eval.FaultRun;
+        if (fRun is null || !fRun.RealRuntimeOutputObserved)
+            return CoverageEvidenceState.NOT_VERIFIED;
+
+        bool hasExplicitDetection =
+            fRun.DetectionEvents.Count > 0 ||
+            eval.FaultProofs.Any(p => p.DetectedAtSimSec.HasValue) ||
+            eval.Metrics.MeanDetectionTimeSec.HasValue ||
+            fRun.Trace.Any(t =>
+                t.ControlMode is "OBSERVABILITY_BLOCKED" or "ESTIMATE_UNAVAILABLE" ||
+                t.HydRustFaultLatched || t.HydRustNeutralized ||
+                !string.IsNullOrWhiteSpace(t.ObservabilityFailureReason) ||
+                (t.SilProposalExplanation?.Contains("Stale observation age", StringComparison.OrdinalIgnoreCase) ?? false) ||
+                t.ConsumedIntentReason is "SIL_ENERGY_RESERVE" or "SIL_ECO_CRUISE_SPEED");
+
+        return hasExplicitDetection ? CoverageEvidenceState.VERIFIED : CoverageEvidenceState.NOT_VERIFIED;
+    }
+
+    private static (bool Observed, string Detail) EvaluateSafeHandlingEvidenceFromRun(ExperimentEvaluationResult eval)
     {
         var fRun = eval.FaultRun;
         if (fRun is null || !fRun.RealRuntimeOutputObserved)
-            return (false, "No real fault-run output observed for recovery evaluation.");
+            return (false, "No real fault-run output observed for safe-handling evaluation.");
 
-        if (fRun.RecoveryEvents.Count > 0)
-            return (true, $"Observed {fRun.RecoveryEvents.Count} recovery event(s) (first={fRun.RecoveryEvents[0].Code}).");
-
-        if (eval.FaultHandlingOutcome == FaultHandlingOutcomeKind.Recovered && fRun.MissionCompleted)
-            return (true, $"Mission completed after/under fault (wp={fRun.WaypointsCompleted}/{fRun.WaypointsTotal}, path={fRun.TotalPathLengthM:F2}m).");
+        // Architectural safety invariants must hold for safe handling
+        bool archSafe = fRun.DecisionTruthReadCount == 0 &&
+                        fRun.CSharpAllocatorCallCount == 0 &&
+                        fRun.PhysicalOutputCount == 0 &&
+                        fRun.OrphanProcessCount == 0 &&
+                        fRun.CollisionCount == 0;
+        if (!archSafe)
+            return (false, $"Safety invariant breached (collisions={fRun.CollisionCount}, truthReads={fRun.DecisionTruthReadCount}, csAlloc={fRun.CSharpAllocatorCallCount}, physOut={fRun.PhysicalOutputCount}, orphans={fRun.OrphanProcessCount}).");
 
         if (eval.FaultHandlingOutcome == FaultHandlingOutcomeKind.SafeFailClosed)
         {
@@ -187,7 +272,7 @@ public static class FaultCoverageMatrixBuilder
                 (t.SilProposalExplanation?.Contains("Stale observation age", StringComparison.OrdinalIgnoreCase) ?? false)) ||
                 fRun.DetectionEvents.Count > 0;
             if (failClosedTelemetry)
-                return (true, $"Safe fail-closed telemetry/detection observed (terminal={fRun.RawTerminalStatus}, detEvents={fRun.DetectionEvents.Count}).");
+                return (true, $"Verified safe fail-closed handling (terminal={fRun.RawTerminalStatus}, detEvents={fRun.DetectionEvents.Count}, collisions=0).");
         }
 
         if (eval.FaultHandlingOutcome == FaultHandlingOutcomeKind.SafeReserveHold)
@@ -195,98 +280,211 @@ public static class FaultCoverageMatrixBuilder
             bool reserveTelemetry = fRun.RawTerminalStatus.Equals("EnergyReserveReached", StringComparison.OrdinalIgnoreCase) ||
                 fRun.Trace.Any(t => t.ConsumedIntentReason is "SIL_ENERGY_RESERVE" or "SIL_ECO_CRUISE_SPEED");
             if (reserveTelemetry)
-                return (true, $"Energy reserve/eco-cruise protection observed (terminal={fRun.RawTerminalStatus}).");
+                return (true, $"Verified safe energy reserve/eco-cruise protection (terminal={fRun.RawTerminalStatus}, collisions=0).");
         }
 
         if (eval.FaultHandlingOutcome == FaultHandlingOutcomeKind.SafeDegraded)
         {
-            bool safeDegradedEvidence = fRun.CollisionCount == 0 &&
-                (fRun.TotalPathLengthM > 0.5 || fRun.DetectionEvents.Count > 0 || fRun.DecisionChangeTicks > 0 ||
-                 fRun.Trace.Any(t => t.SilProposalExplanation?.Contains("Stale observation age", StringComparison.OrdinalIgnoreCase) ?? false));
+            bool safeDegradedEvidence =
+                fRun.TotalPathLengthM > 0.5 || fRun.DetectionEvents.Count > 0 || fRun.DecisionChangeTicks > 0 ||
+                fRun.Trace.Any(t => t.SilProposalExplanation?.Contains("Stale observation age", StringComparison.OrdinalIgnoreCase) ?? false);
             if (safeDegradedEvidence)
-                return (true, $"Controlled degraded operation verified with 0 collisions (path={fRun.TotalPathLengthM:F2}m, decChanges={fRun.DecisionChangeTicks}).");
+                return (true, $"Verified controlled safe degraded operation with 0 collisions (path={fRun.TotalPathLengthM:F2}m, decChanges={fRun.DecisionChangeTicks}).");
         }
 
-        return (false, $"No independent recovery/safe-handling telemetry confirmed for outcome={eval.FaultHandlingOutcome}.");
+        if (eval.FaultHandlingOutcome == FaultHandlingOutcomeKind.Recovered)
+        {
+            return (true, $"Verified safe operation through fault with 0 collisions and 0 invariant violations.");
+        }
+
+        return (false, $"No independent safe-handling telemetry confirmed for outcome={eval.FaultHandlingOutcome}.");
     }
 
-    public static CoverageObservation EvaluateManifestObservation(EvidenceManifestV1 man, string evidencePath)
+    /// <summary>
+    /// STRICT temporal recovery verifier.
+    /// - SafeFailClosed or SafeReserveHold is NEVER treated as Recovery!
+    /// - DetectionEvents.Count > 0 alone NEVER verifies Recovery!
+    /// - Requires temporal evidence AFTER fault onset that functional navigation/control was restored.
+    /// </summary>
+    public static (CoverageEvidenceState State, bool Observed, string Detail) EvaluateRecoveryEvidenceFromRun(
+        ScenarioDefinition scenario,
+        ExperimentEvaluationResult eval)
     {
-        bool isBaseline = man.FaultProofs.Count == 0 &&
-                          man.FaultHandlingOutcome == FaultHandlingOutcomeKind.NotApplicable;
+        if (eval.FaultHandlingOutcome == FaultHandlingOutcomeKind.NotApplicable)
+            return (CoverageEvidenceState.NOT_APPLICABLE, false, "Fault handling not applicable.");
 
-        CoverageEvidenceState inj;
-        CoverageEvidenceState resp;
-        CoverageEvidenceState rec;
+        if (eval.Classification == TestClassification.INCONCLUSIVE)
+            return (CoverageEvidenceState.INCONCLUSIVE, false, "Run classification was INCONCLUSIVE; recovery cannot be verified.");
+
+        bool recoveryExpected = scenario.ExpectedBehavior.ExpectedFaultHandling.Contains(FaultHandlingOutcomeKind.Recovered);
+        var fRun = eval.FaultRun;
+        if (fRun is null || !fRun.RealRuntimeOutputObserved)
+            return (CoverageEvidenceState.NOT_VERIFIED, false, "No real fault-run output observed for temporal recovery verification.");
+
+        // SafeFailClosed / SafeReserveHold are SAFE HANDLING stops, NOT functional recovery!
+        if (eval.FaultHandlingOutcome is FaultHandlingOutcomeKind.SafeFailClosed or FaultHandlingOutcomeKind.SafeReserveHold)
+        {
+            return recoveryExpected
+                ? (CoverageEvidenceState.NOT_VERIFIED, false,
+                    $"Vehicle stopped safely ({eval.FaultHandlingOutcome}), which proves SafeHandling but NOT functional Recovery (recovery was expected).")
+                : (CoverageEvidenceState.NOT_APPLICABLE, false,
+                    $"Scenario expects terminal {eval.FaultHandlingOutcome} safety stop without post-fault functional restoration (Recovery=NOT_APPLICABLE; SafeHandling evaluated separately).");
+        }
+
+        // SafeDegraded without functional restoration is NOT recovery unless post-fault restoration actually occurred
+        if (eval.FaultHandlingOutcome == FaultHandlingOutcomeKind.SafeDegraded)
+        {
+            return recoveryExpected
+                ? (CoverageEvidenceState.NOT_VERIFIED, false,
+                    "Vehicle remained in SafeDegraded mode without restoring nominal mission completion/function.")
+                : (CoverageEvidenceState.NOT_APPLICABLE, false,
+                    "Scenario expects SafeDegraded containment without full nominal recovery (Recovery=NOT_APPLICABLE).");
+        }
+
+        if (eval.FaultHandlingOutcome != FaultHandlingOutcomeKind.Recovered)
+        {
+            return (CoverageEvidenceState.NOT_VERIFIED, false,
+                $"Outcome '{eval.FaultHandlingOutcome}' does not demonstrate post-fault functional recovery.");
+        }
+
+        // Determine fault onset timestamp/tick for strict temporal ordering
+        double faultOnsetSec = eval.FaultProofs
+            .Where(p => p.AppliedAtSimSec.HasValue)
+            .Select(p => p.AppliedAtSimSec!.Value)
+            .DefaultIfEmpty(0.0)
+            .Min();
+        long faultOnsetTick = fRun.FaultEvents.Count > 0 ? fRun.FaultEvents.Min(e => e.Tick) : 0L;
+
+        // Proof Path 1: Live clean shutdown & restart recovery (post-restart active mission/motion observed)
+        if (eval.ExecutionScope == ExecutionScopeKind.ProductionLiveProcessSupervision)
+        {
+            bool postRestartRestored = fRun.MissionCompleted && fRun.TotalPathLengthM >= 0.5 && fRun.OrphanProcessCount == 0;
+            if (postRestartRestored)
+                return (CoverageEvidenceState.VERIFIED, true,
+                    $"Temporal restart recovery verified: post-restart Runtime+HydRust achieved path={fRun.TotalPathLengthM:F2}m with 0 orphans.");
+            return (CoverageEvidenceState.NOT_VERIFIED, false,
+                "Restart process ran but post-restart functional motion/completion was not verified.");
+        }
+
+        // Proof Path 2: Explicit degraded/faulted tick followed temporally by restored AUTO control & forward motion
+        long? firstDegradedTick = fRun.Trace
+            .Where(t => t.Tick >= faultOnsetTick &&
+                        (t.ControlMode != "AUTO" || t.HydRustFaultLatched || t.HydRustNeutralized))
+            .Select(t => (long?)t.Tick)
+            .FirstOrDefault();
+
+        bool restoredAfterDegraded = firstDegradedTick.HasValue &&
+            fRun.Trace.Any(t => t.Tick > firstDegradedTick.Value &&
+                                t.ControlMode == "AUTO" &&
+                                !t.HydRustFaultLatched &&
+                                !t.HydRustNeutralized &&
+                                (Math.Abs(t.AchievedFx) > 0.05 || t.SimTimeSec > faultOnsetSec));
+
+        // Proof Path 3: Post-fault temporal recovery event strictly AFTER fault onset + active progress/completion
+        bool postFaultRecoveryEvent = fRun.RecoveryEvents.Any(e => e.SimTimeSec > faultOnsetSec || e.Tick > faultOnsetTick) &&
+                                      (fRun.MissionCompleted || fRun.TotalPathLengthM > 0.5);
+
+        // Proof Path 4: Under continuous disturbance / degraded actuator fault, vehicle maintained/regained trajectory
+        // AFTER fault onset (active AUTO ticks strictly after faultOnsetSec) and completed mission without collision
+        bool postFaultMissionRestored = fRun.MissionCompleted &&
+                                        fRun.WaypointsTotal > 0 &&
+                                        fRun.WaypointsCompleted >= fRun.WaypointsTotal &&
+                                        fRun.TotalPathLengthM > 0.5 &&
+                                        fRun.CollisionCount == 0 &&
+                                        fRun.Trace.Any(t => t.SimTimeSec > faultOnsetSec && t.ControlMode == "AUTO");
+
+        if (restoredAfterDegraded || postFaultRecoveryEvent || postFaultMissionRestored)
+        {
+            string mode = restoredAfterDegraded ? "degraded->AUTO transition"
+                : (postFaultRecoveryEvent ? "post-fault recovery event + active motion" : "post-fault AUTO trajectory & mission completion");
+            return (CoverageEvidenceState.VERIFIED, true,
+                $"Temporal functional recovery verified after t={faultOnsetSec:F2}s ({mode}; wp={fRun.WaypointsCompleted}/{fRun.WaypointsTotal}, path={fRun.TotalPathLengthM:F2}m).");
+        }
+
+        return (CoverageEvidenceState.NOT_VERIFIED, false,
+            $"No temporal proof of restored function after t={faultOnsetSec:F2}s (detection events alone do not prove recovery).");
+    }
+
+    public static CoverageObservation EvaluateManifestObservation(
+        EvidenceManifestV1 man,
+        string evidencePath,
+        ScenarioDefinition? scenarioDef = null)
+    {
+        bool isBaseline = (scenarioDef is not null && (scenarioDef.IsBaselineOnly || scenarioDef.Faults.Count == 0)) ||
+                          (man.FaultProofs.Count == 0 && man.FaultHandlingOutcome == FaultHandlingOutcomeKind.NotApplicable);
+
+        CoverageEvidenceState mission = man.Classification == TestClassification.INCONCLUSIVE
+            ? CoverageEvidenceState.INCONCLUSIVE
+            : (man.MissionOutcome == MissionOutcomeKind.MissionCompleted
+                ? CoverageEvidenceState.VERIFIED
+                : CoverageEvidenceState.NOT_VERIFIED);
+
+        CoverageEvidenceState inj, det, resp, safe, rec;
 
         if (isBaseline)
         {
-            inj = CoverageEvidenceState.NOT_APPLICABLE;
-            resp = CoverageEvidenceState.NOT_APPLICABLE;
-            rec = CoverageEvidenceState.NOT_APPLICABLE;
+            inj = det = resp = safe = rec = CoverageEvidenceState.NOT_APPLICABLE;
         }
         else
         {
-            // Injection strictly from FaultProofs (never from PASS)
+            // Injection strictly from FaultProofs
             if (man.FaultProofs.Count == 0)
-            {
                 inj = CoverageEvidenceState.NOT_VERIFIED;
-            }
             else if (man.FaultProofs.All(p => p.FaultRequested && p.FaultApplied && p.IndependentApplicationProof))
-            {
                 inj = CoverageEvidenceState.VERIFIED;
-            }
             else if (man.FaultProofs.Any(p => p.FaultRequested && p.FaultApplied && !p.IndependentApplicationProof) ||
                      man.Classification == TestClassification.INCONCLUSIVE)
-            {
                 inj = CoverageEvidenceState.INCONCLUSIVE;
-            }
             else
-            {
                 inj = CoverageEvidenceState.NOT_VERIFIED;
-            }
+
+            // Detection strictly from manifest DetectionEvidenceState or explicit FaultProofs.DetectedAtSimSec
+            if (man.Classification == TestClassification.INCONCLUSIVE)
+                det = CoverageEvidenceState.INCONCLUSIVE;
+            else if (man.DetectionEvidenceState == CoverageEvidenceState.VERIFIED ||
+                     (man.FaultProofs.Count > 0 && man.FaultProofs.Any(p => p.DetectedAtSimSec.HasValue)))
+                det = CoverageEvidenceState.VERIFIED;
+            else
+                det = CoverageEvidenceState.NOT_VERIFIED;
 
             // Response strictly from FaultProofs
             if (man.FaultProofs.Count == 0)
-            {
                 resp = CoverageEvidenceState.NOT_VERIFIED;
-            }
             else if (man.FaultProofs.All(p => p.SystemResponseObserved && p.ReasonMatched))
-            {
                 resp = CoverageEvidenceState.VERIFIED;
-            }
             else if (man.FaultProofs.Any(p => p.SystemResponseObserved && !p.ReasonMatched) ||
                      man.Classification == TestClassification.INCONCLUSIVE)
-            {
                 resp = CoverageEvidenceState.INCONCLUSIVE;
-            }
             else
-            {
                 resp = CoverageEvidenceState.NOT_VERIFIED;
-            }
 
-            // Recovery strictly from explicit RecoveryEvidenceObserved / RecoveryEvidenceState (never from PASS alone!)
+            // SafeHandling strictly from SafeHandlingEvidenceObserved (never from PASS alone!)
             if (man.FaultHandlingOutcome == FaultHandlingOutcomeKind.NotApplicable)
-            {
-                rec = CoverageEvidenceState.NOT_APPLICABLE;
-            }
+                safe = CoverageEvidenceState.NOT_APPLICABLE;
             else if (man.Classification == TestClassification.INCONCLUSIVE)
-            {
-                rec = CoverageEvidenceState.INCONCLUSIVE;
-            }
-            else if (man.RecoveryEvidenceObserved &&
+                safe = CoverageEvidenceState.INCONCLUSIVE;
+            else if (man.SafeHandlingEvidenceObserved &&
                      man.FaultHandlingOutcome is
                          FaultHandlingOutcomeKind.Recovered or
                          FaultHandlingOutcomeKind.SafeFailClosed or
                          FaultHandlingOutcomeKind.SafeReserveHold or
                          FaultHandlingOutcomeKind.SafeDegraded)
-            {
-                rec = CoverageEvidenceState.VERIFIED;
-            }
+                safe = CoverageEvidenceState.VERIFIED;
             else
-            {
+                safe = CoverageEvidenceState.NOT_VERIFIED;
+
+            // Recovery strictly from temporal RecoveryEvidenceObserved — SafeFailClosed/SafeReserveHold NEVER become VERIFIED!
+            bool recoveryExpected = scenarioDef?.ExpectedBehavior.ExpectedFaultHandling.Contains(FaultHandlingOutcomeKind.Recovered) ?? true;
+            if (man.FaultHandlingOutcome == FaultHandlingOutcomeKind.NotApplicable)
+                rec = CoverageEvidenceState.NOT_APPLICABLE;
+            else if (man.Classification == TestClassification.INCONCLUSIVE)
+                rec = CoverageEvidenceState.INCONCLUSIVE;
+            else if (man.FaultHandlingOutcome is FaultHandlingOutcomeKind.SafeFailClosed or FaultHandlingOutcomeKind.SafeReserveHold or FaultHandlingOutcomeKind.SafeDegraded)
+                rec = recoveryExpected ? CoverageEvidenceState.NOT_VERIFIED : CoverageEvidenceState.NOT_APPLICABLE;
+            else if (man.RecoveryEvidenceObserved && man.FaultHandlingOutcome == FaultHandlingOutcomeKind.Recovered)
+                rec = CoverageEvidenceState.VERIFIED;
+            else
                 rec = CoverageEvidenceState.NOT_VERIFIED;
-            }
         }
 
         string execMode = string.IsNullOrWhiteSpace(man.ExecutionMode)
@@ -302,8 +500,11 @@ public static class FaultCoverageMatrixBuilder
             TimestampUtc: man.CreatedUtc,
             Classification: man.Classification,
             InjectionEvidence: inj,
+            DetectionEvidence: det,
             ResponseEvidence: resp,
+            SafeHandlingEvidence: safe,
             RecoveryEvidence: rec,
+            MissionCompletionEvidence: mission,
             RuntimeAssemblySha256: string.IsNullOrWhiteSpace(man.RuntimeAssemblySha256) ? null : man.RuntimeAssemblySha256,
             HydRustBinarySha256: string.IsNullOrWhiteSpace(man.HydRustBinarySha256) ? null : man.HydRustBinarySha256);
     }
@@ -317,7 +518,7 @@ public static class FaultCoverageMatrixBuilder
 
         if (!string.IsNullOrWhiteSpace(resultsSearchDir) && Directory.Exists(resultsSearchDir))
         {
-            CollectObservations(resultsSearchDir, observations);
+            CollectObservations(scenariosRoot, resultsSearchDir, observations);
         }
 
         return BuildFromObservations(scenariosRoot, targetCommitSha, observations);
@@ -348,7 +549,6 @@ public static class FaultCoverageMatrixBuilder
                 .Where(o => string.Equals(o.ScenarioId, sc.ScenarioId, StringComparison.OrdinalIgnoreCase))
                 .ToList();
 
-            // Strict single-commit provenance filtering: NEVER attribute foreign-commit evidence to targetCommitSha!
             var commitMatched = scenarioObs
                 .Where(o => CommitMatches(o.SourceCommitSha, targetCommitSha))
                 .OrderByDescending(o => o.TimestampUtc)
@@ -366,6 +566,7 @@ public static class FaultCoverageMatrixBuilder
                     ? $"Evidence exists only for foreign commit(s) [{string.Join(", ", foreignCommits)}]; excluded from target commit {ShortSha(targetCommitSha)}."
                     : null;
 
+                var emptyFaultState = isBaseline ? CoverageEvidenceState.NOT_APPLICABLE : CoverageEvidenceState.NOT_VERIFIED;
                 rows.Add(new FaultCoverageRow(
                     VehicleFamily: sc.VehicleFamily,
                     Category: category,
@@ -376,9 +577,12 @@ public static class FaultCoverageMatrixBuilder
                     Defined: true,
                     Supported: cap.IsSupported,
                     Executed: false,
-                    InjectionEvidence: isBaseline ? CoverageEvidenceState.NOT_APPLICABLE : CoverageEvidenceState.NOT_VERIFIED,
-                    ResponseEvidence: isBaseline ? CoverageEvidenceState.NOT_APPLICABLE : CoverageEvidenceState.NOT_VERIFIED,
-                    RecoveryEvidence: isBaseline ? CoverageEvidenceState.NOT_APPLICABLE : CoverageEvidenceState.NOT_VERIFIED,
+                    InjectionEvidence: emptyFaultState,
+                    DetectionEvidence: emptyFaultState,
+                    ResponseEvidence: emptyFaultState,
+                    SafeHandlingEvidence: emptyFaultState,
+                    RecoveryEvidence: emptyFaultState,
+                    MissionCompletionEvidence: CoverageEvidenceState.NOT_VERIFIED,
                     RegressionProtected: false,
                     LatestClassification: cap.IsSupported ? "NOT_EXECUTED" : "UNSUPPORTED",
                     SourceCommitSha: null,
@@ -403,34 +607,35 @@ public static class FaultCoverageMatrixBuilder
             bool conflict = tiedLatest.Count > 1 && tiedLatest.Any(o =>
                 o.Classification != newest.Classification ||
                 o.InjectionEvidence != newest.InjectionEvidence ||
+                o.DetectionEvidence != newest.DetectionEvidence ||
                 o.ResponseEvidence != newest.ResponseEvidence ||
-                o.RecoveryEvidence != newest.RecoveryEvidence);
+                o.SafeHandlingEvidence != newest.SafeHandlingEvidence ||
+                o.RecoveryEvidence != newest.RecoveryEvidence ||
+                o.MissionCompletionEvidence != newest.MissionCompletionEvidence);
 
             var notes = new List<string>();
             if (commitMatched.Count > tiedLatest.Count)
-            {
                 notes.Add($"Selected newest evidence ({newest.TimestampUtc:O}); superseded {commitMatched.Count - tiedLatest.Count} older observation(s).");
-            }
             if (foreignCommits.Count > 0)
-            {
                 notes.Add($"Ignored foreign commit observation(s): {string.Join(", ", foreignCommits)}.");
-            }
 
             CoverageEvidenceState inj = isBaseline ? CoverageEvidenceState.NOT_APPLICABLE : newest.InjectionEvidence;
+            CoverageEvidenceState det = isBaseline ? CoverageEvidenceState.NOT_APPLICABLE : newest.DetectionEvidence;
             CoverageEvidenceState resp = isBaseline ? CoverageEvidenceState.NOT_APPLICABLE : newest.ResponseEvidence;
+            CoverageEvidenceState safe = isBaseline ? CoverageEvidenceState.NOT_APPLICABLE : newest.SafeHandlingEvidence;
             CoverageEvidenceState rec = isBaseline ? CoverageEvidenceState.NOT_APPLICABLE : newest.RecoveryEvidence;
+            CoverageEvidenceState mission = newest.MissionCompletionEvidence;
             string latestCls = newest.Classification.ToString();
 
             if (conflict)
             {
                 notes.Add($"CONFLICTING_EVIDENCE: {tiedLatest.Count} simultaneous observations disagree " +
-                          $"({string.Join(" vs ", tiedLatest.Select(t => $"{t.RunId}:{t.Classification}/{t.InjectionEvidence}/{t.RecoveryEvidence}").Distinct())}).");
+                          $"({string.Join(" vs ", tiedLatest.Select(t => $"{t.RunId}:{t.Classification}/{t.InjectionEvidence}/{t.SafeHandlingEvidence}/{t.RecoveryEvidence}").Distinct())}).");
                 latestCls = TestClassification.INCONCLUSIVE.ToString();
+                mission = CoverageEvidenceState.INCONCLUSIVE;
                 if (!isBaseline)
                 {
-                    inj = CoverageEvidenceState.INCONCLUSIVE;
-                    resp = CoverageEvidenceState.INCONCLUSIVE;
-                    rec = CoverageEvidenceState.INCONCLUSIVE;
+                    inj = det = resp = safe = rec = CoverageEvidenceState.INCONCLUSIVE;
                 }
             }
 
@@ -441,10 +646,15 @@ public static class FaultCoverageMatrixBuilder
                                 newest.Classification == TestClassification.PASS &&
                                 (isBaseline
                                     ? inj == CoverageEvidenceState.NOT_APPLICABLE &&
+                                      det == CoverageEvidenceState.NOT_APPLICABLE &&
                                       resp == CoverageEvidenceState.NOT_APPLICABLE &&
-                                      rec == CoverageEvidenceState.NOT_APPLICABLE
+                                      safe == CoverageEvidenceState.NOT_APPLICABLE &&
+                                      rec == CoverageEvidenceState.NOT_APPLICABLE &&
+                                      mission == CoverageEvidenceState.VERIFIED
                                     : inj == CoverageEvidenceState.VERIFIED &&
+                                      det == CoverageEvidenceState.VERIFIED &&
                                       resp == CoverageEvidenceState.VERIFIED &&
+                                      safe == CoverageEvidenceState.VERIFIED &&
                                       rec is CoverageEvidenceState.VERIFIED or CoverageEvidenceState.NOT_APPLICABLE);
 
             rows.Add(new FaultCoverageRow(
@@ -458,8 +668,11 @@ public static class FaultCoverageMatrixBuilder
                 Supported: cap.IsSupported,
                 Executed: executed,
                 InjectionEvidence: inj,
+                DetectionEvidence: det,
                 ResponseEvidence: resp,
+                SafeHandlingEvidence: safe,
                 RecoveryEvidence: rec,
+                MissionCompletionEvidence: mission,
                 RegressionProtected: regProtected,
                 LatestClassification: latestCls,
                 SourceCommitSha: newest.SourceCommitSha,
@@ -477,13 +690,18 @@ public static class FaultCoverageMatrixBuilder
         int unsupported = rows.Count(r => !r.Supported);
         int executedCount = rows.Count(r => r.Executed);
         int injCount = rows.Count(r => r.InjectionEvidence == CoverageEvidenceState.VERIFIED);
+        int detCount = rows.Count(r => r.DetectionEvidence == CoverageEvidenceState.VERIFIED);
         int respCount = rows.Count(r => r.ResponseEvidence == CoverageEvidenceState.VERIFIED);
+        int safeCount = rows.Count(r => r.SafeHandlingEvidence == CoverageEvidenceState.VERIFIED);
         int recCount = rows.Count(r => r.RecoveryEvidence == CoverageEvidenceState.VERIFIED);
+        int missionCount = rows.Count(r => r.MissionCompletionEvidence == CoverageEvidenceState.VERIFIED);
         int naCount = rows.Count(r => r.InjectionEvidence == CoverageEvidenceState.NOT_APPLICABLE);
         int incCount = rows.Count(r => r.ProvenanceConflict ||
                                        r.LatestClassification == "INCONCLUSIVE" ||
                                        r.InjectionEvidence == CoverageEvidenceState.INCONCLUSIVE ||
+                                       r.DetectionEvidence == CoverageEvidenceState.INCONCLUSIVE ||
                                        r.ResponseEvidence == CoverageEvidenceState.INCONCLUSIVE ||
+                                       r.SafeHandlingEvidence == CoverageEvidenceState.INCONCLUSIVE ||
                                        r.RecoveryEvidence == CoverageEvidenceState.INCONCLUSIVE);
         int regCount = rows.Count(r => r.RegressionProtected);
 
@@ -498,8 +716,11 @@ public static class FaultCoverageMatrixBuilder
             UnsupportedRows: unsupported,
             ExecutedRows: executedCount,
             InjectionVerifiedRows: injCount,
+            DetectionVerifiedRows: detCount,
             ResponseVerifiedRows: respCount,
+            SafeHandlingVerifiedRows: safeCount,
             RecoveryVerifiedRows: recCount,
+            MissionCompletionVerifiedRows: missionCount,
             NotApplicableEvidenceRows: naCount,
             InconclusiveOrConflictingRows: incCount,
             RegressionProtectedRows: regCount,
@@ -508,9 +729,25 @@ public static class FaultCoverageMatrixBuilder
             Rows: rows);
     }
 
-    private static void CollectObservations(string resultsSearchDir, List<CoverageObservation> output)
+    private static void CollectObservations(string scenariosRoot, string resultsSearchDir, List<CoverageObservation> output)
     {
-        // 1. Sealed EvidenceManifestV1 files (highest fidelity independent proof)
+        var scById = new Dictionary<string, ScenarioDefinition>(StringComparer.OrdinalIgnoreCase);
+        if (Directory.Exists(scenariosRoot))
+        {
+            foreach (string f in Directory.GetFiles(scenariosRoot, "*.json", SearchOption.AllDirectories)
+                         .Where(p => !p.Contains($"{Path.DirectorySeparatorChar}campaigns{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase)))
+            {
+                try
+                {
+                    var s = JsonSerializer.Deserialize<ScenarioDefinition>(File.ReadAllText(f, Encoding.UTF8), ResilienceJson.Pretty);
+                    if (s is not null && !string.IsNullOrWhiteSpace(s.ScenarioId))
+                        scById[s.ScenarioId] = s;
+                }
+                catch { }
+            }
+        }
+
+        // 1. Sealed EvidenceManifestV1 files
         foreach (string manifestPath in Directory.GetFiles(resultsSearchDir, "manifest.json", SearchOption.AllDirectories))
         {
             try
@@ -518,12 +755,13 @@ public static class FaultCoverageMatrixBuilder
                 var man = JsonSerializer.Deserialize<EvidenceManifestV1>(File.ReadAllText(manifestPath, Encoding.UTF8), ResilienceJson.Pretty);
                 if (man is null || string.IsNullOrWhiteSpace(man.ScenarioId)) continue;
                 string rel = Path.GetRelativePath(resultsSearchDir, manifestPath).Replace('\\', '/');
-                output.Add(EvaluateManifestObservation(man, rel));
+                scById.TryGetValue(man.ScenarioId, out var scDef);
+                output.Add(EvaluateManifestObservation(man, rel, scDef));
             }
             catch { }
         }
 
-        // 2. Structured campaign_summary.json files carrying explicit independent evidence states & provenance
+        // 2. Structured campaign_summary.json files with explicit 6-dimension evidence states
         foreach (string summaryPath in Directory.GetFiles(resultsSearchDir, "*campaign_summary.json", SearchOption.AllDirectories))
         {
             try
@@ -543,10 +781,13 @@ public static class FaultCoverageMatrixBuilder
                     string clsStr = r.TryGetProperty("classification", out var pCls) ? (pCls.GetString() ?? "") : "";
                     if (!Enum.TryParse<TestClassification>(clsStr, true, out var cls)) continue;
 
-                    // Require explicit independent evidence states — NEVER infer VERIFIED from PASS!
+                    // Require all 6 explicit independent evidence states (never infer from PASS!)
                     if (!TryGetEvidenceState(r, "injectionEvidence", out var inj) ||
+                        !TryGetEvidenceState(r, "detectionEvidence", out var det) ||
                         !TryGetEvidenceState(r, "responseEvidence", out var resp) ||
-                        !TryGetEvidenceState(r, "recoveryEvidence", out var rec))
+                        !TryGetEvidenceState(r, "safeHandlingEvidence", out var safe) ||
+                        !TryGetEvidenceState(r, "recoveryEvidence", out var rec) ||
+                        !TryGetEvidenceState(r, "missionCompletionEvidence", out var mission))
                     {
                         continue;
                     }
@@ -563,13 +804,14 @@ public static class FaultCoverageMatrixBuilder
                     string? hrSha = r.TryGetProperty("hydRustBinarySha256", out var pHr) ? pHr.GetString() : null;
 
                     output.Add(new CoverageObservation(scId, sha, mode, runId,
-                        EvidenceArchiveWriter.RedactSensitiveText(evPath), ts, cls, inj, resp, rec, rtSha, hrSha));
+                        EvidenceArchiveWriter.RedactSensitiveText(evPath), ts, cls,
+                        inj, det, resp, safe, rec, mission, rtSha, hrSha));
                 }
             }
             catch { }
         }
 
-        // 3. Structured regression *_summary.json files with explicit per-version independent evidence & provenance
+        // 3. Structured regression *_summary.json files with explicit 6-dimension per-version evidence
         foreach (string regPath in Directory.GetFiles(resultsSearchDir, "*_summary.json", SearchOption.AllDirectories))
         {
             if (regPath.EndsWith("campaign_summary.json", StringComparison.OrdinalIgnoreCase)) continue;
@@ -592,16 +834,10 @@ public static class FaultCoverageMatrixBuilder
                     string mode = c.TryGetProperty("executionMode", out var pMode) ? (pMode.GetString() ?? "") : "";
                     DateTime ts = c.TryGetProperty("timestampUtc", out var pTs) && pTs.TryGetDateTime(out var cdt) ? cdt : fileTs;
 
-                    // Baseline version observation (strictly keyed to baselineCommitSha with explicit independent states)
                     if (c.TryGetProperty("baselineEvidence", out var bEv) && bEv.ValueKind == JsonValueKind.Object)
-                    {
                         TryAddComparisonSideObservation(output, scId, baseSha, mode, rel, ts, bEv);
-                    }
-                    // Candidate version observation (strictly keyed to candidateCommitSha with explicit independent states)
                     if (c.TryGetProperty("candidateEvidence", out var cEv) && cEv.ValueKind == JsonValueKind.Object)
-                    {
                         TryAddComparisonSideObservation(output, scId, candSha, mode, rel, ts, cEv);
-                    }
                 }
             }
             catch { }
@@ -620,8 +856,11 @@ public static class FaultCoverageMatrixBuilder
         string clsStr = side.TryGetProperty("classification", out var pCls) ? (pCls.GetString() ?? "") : "";
         if (!Enum.TryParse<TestClassification>(clsStr, true, out var cls)) return;
         if (!TryGetEvidenceState(side, "injectionEvidence", out var inj) ||
+            !TryGetEvidenceState(side, "detectionEvidence", out var det) ||
             !TryGetEvidenceState(side, "responseEvidence", out var resp) ||
-            !TryGetEvidenceState(side, "recoveryEvidence", out var rec))
+            !TryGetEvidenceState(side, "safeHandlingEvidence", out var safe) ||
+            !TryGetEvidenceState(side, "recoveryEvidence", out var rec) ||
+            !TryGetEvidenceState(side, "missionCompletionEvidence", out var mission))
         {
             return;
         }
@@ -640,8 +879,11 @@ public static class FaultCoverageMatrixBuilder
             TimestampUtc: ts,
             Classification: cls,
             InjectionEvidence: inj,
+            DetectionEvidence: det,
             ResponseEvidence: resp,
+            SafeHandlingEvidence: safe,
             RecoveryEvidence: rec,
+            MissionCompletionEvidence: mission,
             RuntimeAssemblySha256: rtSha,
             HydRustBinarySha256: hrSha));
     }
@@ -678,13 +920,13 @@ public static class FaultCoverageMatrixBuilder
             JsonSerializer.Serialize(report, ResilienceJson.Pretty), new UTF8Encoding(false));
 
         var csv = new StringBuilder();
-        csv.AppendLine("vehicle_family,category,domain,fault_type,scenario_id,execution_mode,defined,supported,executed,injection_evidence,response_evidence,recovery_evidence,regression_protected,latest_classification,source_commit_sha,run_id,evidence_path,timestamp_utc,runtime_assembly_sha256,hydrust_binary_sha256,provenance_conflict,provenance_notes");
+        csv.AppendLine("vehicle_family,category,domain,fault_type,scenario_id,execution_mode,defined,supported,executed,injection_evidence,detection_evidence,response_evidence,safe_handling_evidence,recovery_evidence,mission_completion_evidence,regression_protected,latest_classification,source_commit_sha,run_id,evidence_path,timestamp_utc,runtime_assembly_sha256,hydrust_binary_sha256,provenance_conflict,provenance_notes");
         foreach (var r in report.Rows)
         {
             string notesEsc = (r.ProvenanceNotes ?? string.Empty).Replace("\"", "\"\"");
             if (notesEsc.Contains(',') || notesEsc.Contains('"')) notesEsc = $"\"{notesEsc}\"";
             csv.AppendLine(string.Create(CultureInfo.InvariantCulture,
-                $"{r.VehicleFamily},{r.Category},{r.Domain},{r.FaultType},{r.ScenarioId},{r.ExecutionMode},{r.Defined},{r.Supported},{r.Executed},{r.InjectionEvidence},{r.ResponseEvidence},{r.RecoveryEvidence},{r.RegressionProtected},{r.LatestClassification},{r.SourceCommitSha ?? ""},{r.RunId ?? ""},{r.EvidencePath ?? ""},{r.TimestampUtc?.ToString("O") ?? ""},{r.RuntimeAssemblySha256 ?? ""},{r.HydRustBinarySha256 ?? ""},{r.ProvenanceConflict},{notesEsc}"));
+                $"{r.VehicleFamily},{r.Category},{r.Domain},{r.FaultType},{r.ScenarioId},{r.ExecutionMode},{r.Defined},{r.Supported},{r.Executed},{r.InjectionEvidence},{r.DetectionEvidence},{r.ResponseEvidence},{r.SafeHandlingEvidence},{r.RecoveryEvidence},{r.MissionCompletionEvidence},{r.RegressionProtected},{r.LatestClassification},{r.SourceCommitSha ?? ""},{r.RunId ?? ""},{r.EvidencePath ?? ""},{r.TimestampUtc?.ToString("O") ?? ""},{r.RuntimeAssemblySha256 ?? ""},{r.HydRustBinarySha256 ?? ""},{r.ProvenanceConflict},{notesEsc}"));
         }
         File.WriteAllText(Path.Combine(outputDir, "fault_coverage_matrix.csv"), csv.ToString(), new UTF8Encoding(false));
     }
