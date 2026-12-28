@@ -13,4 +13,11 @@
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.95.2" />
     <ProjectReference Include="../Hydronom.Studio.Client/Hydronom.Studio.Client.csproj" />
   </ItemGroup>
+  <Target Name="BuildViz" AfterTargets="Build" Condition="'$(BuildViz)' == 'true'">
+    <Exec WorkingDirectory="../../visualization" Command="cargo build --locked --release" />
+    <ItemGroup>
+      <Viz Include="../../visualization/target/release/libhydronom_viz_ffi.so;../../visualization/target/release/libhydronom_viz_ffi.dylib;../../visualization/target/release/hydronom_viz_ffi.dll;../../visualization/target/release/hydronom-viz-worker;../../visualization/target/release/hydronom-viz-worker.exe" Condition="true" />
+    </ItemGroup>
+    <Copy SourceFiles="@(Viz)" DestinationFolder="$(TargetDir)" Condition="Exists('%(Viz.Identity)')" />
+  </Target>
 </Project>

@@ -10,7 +10,7 @@ namespace Hydronom.Studio.Client.ViewModels;
 /// Portable MVVM shell ViewModel for Hydronom Studio (HYD-F08-01).
 /// Strictly zero fabricated telemetry when Gateway is unavailable or observations are absent.
 /// </summary>
-public sealed class StudioShellViewModel : INotifyPropertyChanged
+public sealed partial class StudioShellViewModel : INotifyPropertyChanged
 {
     public const string MissingValueMarker = "—";
     public const string NotObservedLabel = "Not observed";

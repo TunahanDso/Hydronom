@@ -27,6 +27,7 @@ public sealed partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _closed = true;
+            _bitmap?.Dispose();
             _monitor?.Cancel();
             _http.Dispose();
         };
@@ -59,11 +60,13 @@ public sealed partial class MainWindow : Window
                     var status = await _gateway.ReadAsync(address, monitor.Token);
                     if (monitor.IsCancellationRequested) break;
                     ViewModel.ApplyGatewayStatus(status);
+                    if (!_replay) await PollScene(address, monitor.Token);
                 }
                 catch (OperationCanceledException) when (monitor.IsCancellationRequested) { break; }
                 catch (Exception ex)
                 {
                     if (_closed || monitor.IsCancellationRequested) break;
+                    if (!_replay) ClearScene(ex.Message);
                     ViewModel.ApplyGatewayError(ex.Message, isTimeout: ex is OperationCanceledException);
                 }
                 await Task.Delay(TimeSpan.FromSeconds(1), monitor.Token);
@@ -76,6 +79,7 @@ public sealed partial class MainWindow : Window
             monitor.Dispose();
             if (!_closed)
             {
+                if (!_replay) ClearScene("Stopped");
                 ViewModel.SetMonitoringState(false, "Not monitoring");
                 ConnectButton.IsEnabled = true;
                 StopButton.IsEnabled = false;

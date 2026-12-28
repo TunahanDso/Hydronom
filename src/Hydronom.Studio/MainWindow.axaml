@@ -67,58 +67,69 @@
       </TabItem>
 
       <TabItem Header="Vehicle Studio">
-        <Border Classes="panel" Margin="0,12,0,0">
-          <StackPanel Spacing="10">
-            <TextBlock Text="Vehicle Studio" FontSize="20" FontWeight="SemiBold"/>
-            <TextBlock Classes="label" Text="{Binding ActiveProfileId, StringFormat='Active vehicle profile: {0}'}"/>
-            <TextBlock Classes="label" Text="Strict schema validation, physics/sensor/actuator diff editor, and atomic profile save." TextWrapping="Wrap"/>
+        <StackPanel Spacing="12" Margin="12">
+          <TextBlock FontSize="20" Text="Vehicle package · edit a copy"/>
+          <TextBox Name="Package" Watermark="Source profile directory"/>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Content="Open" Click="Edit"/>
+            <TextBox Name="Mass" Width="150" Watermark="Mass in kg"/>
+            <Button Content="Apply mass" Tag="Mass" Click="Edit"/>
+            <Button Content="Undo" Click="Edit"/><Button Content="Redo" Click="Edit"/>
           </StackPanel>
-        </Border>
+          <TextBox Name="Destination" Watermark="New output directory"/>
+          <Button Content="Save" Click="Edit"/>
+          <TextBlock Name="Changes" TextWrapping="Wrap"/>
+        </StackPanel>
       </TabItem>
-
       <TabItem Header="Scenario &amp; Mission">
-        <Border Classes="panel" Margin="0,12,0,0">
-          <StackPanel Spacing="10">
-            <TextBlock Text="Scenario &amp; Mission Editor" FontSize="20" FontWeight="SemiBold"/>
-            <TextBlock Classes="label" Text="2D mission canvas, waypoint/geofence validation, and preview-only task graph compilation." TextWrapping="Wrap"/>
-          </StackPanel>
-        </Border>
+        <StackPanel Spacing="12" Margin="12">
+          <TextBlock Text="Local waypoints · x,y,z in metres · one per line"/>
+          <TextBox Name="Route" AcceptsReturn="True" Height="150"/>
+          <TextBox Name="Fence" Watermark="Geofence radius (m)"/>
+          <Button Content="Validate planar route · preview only" Click="Compile"/>
+          <TextBlock Name="PreviewResult" TextWrapping="Wrap"/>
+        </StackPanel>
       </TabItem>
-
       <TabItem Header="Simulation &amp; Replay">
-        <Border Classes="panel" Margin="0,12,0,0">
-          <StackPanel Spacing="10">
-            <TextBlock Text="Simulation &amp; Replay" FontSize="20" FontWeight="SemiBold"/>
-            <TextBlock Classes="label" Text="Deterministic archive replay timeline, Active Digital Twin residual comparison, and report export." TextWrapping="Wrap"/>
+        <StackPanel Spacing="12" Margin="12">
+          <TextBox Name="SceneFile" Watermark="Scene NDJSON file"/>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Content="Save SIL history" Click="Record"/>
+            <Button Content="Load replay" Click="LoadScene"/>
+            <Button Content="Return to live" Click="Live"/>
           </StackPanel>
-        </Border>
+          <Slider Name="ReplayCursor" Minimum="0" Maximum="1" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="Scrub"/>
+          <TextBox Name="VideoDir" Watermark="New directory for frames and replay.mp4"/>
+          <Button Name="ExportButton" Content="Render file to MP4" Click="Export"/>
+          <TextBlock Name="ReplayStatus" TextWrapping="Wrap"/>
+        </StackPanel>
       </TabItem>
-
       <TabItem Header="Telemetry &amp; Debug">
-        <Border Classes="panel" Margin="0,12,0,0">
-          <StackPanel Spacing="10">
-            <TextBlock Text="Telemetry &amp; Debug" FontSize="20" FontWeight="SemiBold"/>
-            <TextBlock Classes="label" Text="Fixed-capacity ring-buffer telemetry charts synchronized to UTC replay cursor." TextWrapping="Wrap"/>
-          </StackPanel>
-        </Border>
+        <StackPanel Margin="12" Spacing="12">
+          <TextBlock Text="ENU altitude · last 600 samples by index"/>
+          <Viewbox Stretch="Uniform"><Canvas Width="640" Height="200" Background="#102432">
+            <Polyline Name="Trace" Stroke="#52D8C4" StrokeThickness="2"/>
+          </Canvas></Viewbox>
+          <TextBlock Name="ScaleLabel"/>
+        </StackPanel>
       </TabItem>
-
       <TabItem Header="3D Viewport">
-        <Border Classes="panel" Margin="0,12,0,0">
-          <StackPanel Spacing="10">
-            <TextBlock Text="3D Viewport (Rust + wgpu)" FontSize="20" FontWeight="SemiBold"/>
-            <TextBlock Classes="label" Text="Isolated native Rust/wgpu scene renderer bound via versioned C-ABI and VizSceneDeltaV1." TextWrapping="Wrap"/>
-          </StackPanel>
-        </Border>
+        <Grid RowDefinitions="*,Auto" Margin="12">
+          <Image Name="Viewport" Stretch="Uniform"/>
+          <TextBlock Grid.Row="1" Name="RenderStatus" Text="Connect a SIL Gateway or load a replay." TextWrapping="Wrap"/>
+        </Grid>
       </TabItem>
-
       <TabItem Header="Settings">
-        <Border Classes="panel" Margin="0,12,0,0">
-          <StackPanel Spacing="10">
-            <TextBlock Text="Workspace &amp; Studio Settings" FontSize="20" FontWeight="SemiBold"/>
-            <TextBlock Classes="label" Text="{Binding WorkspaceRevision, StringFormat='Workspace revision: {0}'}"/>
-          </StackPanel>
-        </Border>
+        <StackPanel Spacing="12" Margin="12">
+          <TextBlock Text="Live view · environment"/>
+          <ComboBox Name="Domain" SelectedIndex="0">
+            <ComboBoxItem Content="Surface"/><ComboBoxItem Content="Underwater"/>
+            <ComboBoxItem Content="Ground"/><ComboBoxItem Content="Air"/>
+          </ComboBox>
+          <TextBox Name="WorkspaceFile" Watermark="Workspace file"/>
+          <Button Content="Open workspace read-only" Click="Workspace"/>
+          <TextBlock Text="{Binding WorkspaceStatusMessage}"/>
+        </StackPanel>
       </TabItem>
     </TabControl>
   </DockPanel>

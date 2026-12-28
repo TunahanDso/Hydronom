@@ -1,0 +1,168 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Hydronom.Contracts;
+using Hydronom.Studio.Client;
+using Hydronom.Studio.Client.Visualization;
+
+namespace Hydronom.Studio;
+
+public sealed partial class MainWindow
+{
+    private bool _replay;
+    private WriteableBitmap? _bitmap;
+    private int _generation;
+    private readonly SemaphoreSlim _render = new(1);
+
+    private static void Show(TextBlock target, Func<string> action)
+    {
+        try { target.Text = action(); }
+        catch (Exception e) { target.Text = e.Message; }
+    }
+
+    private void Edit(object? sender, RoutedEventArgs e) => Show(Changes, () =>
+    {
+        var b = (Button)sender!;
+        return ViewModel.EditVehicle((b.Tag ?? b.Content)!.ToString()!, Package.Text ?? "",
+            Mass.Text ?? "", Destination.Text ?? "");
+    });
+
+    private void Compile(object? sender, RoutedEventArgs e) => Show(PreviewResult, () =>
+        JsonSerializer.Serialize(ViewModel.PreviewRoute(Route.Text ?? "", Fence.Text ?? "")));
+
+    private void Workspace(object? sender, RoutedEventArgs e) =>
+        Show(ReplayStatus, () => ViewModel.OpenWorkspace(WorkspaceFile.Text ?? "", true).ToString());
+
+    private void Record(object? sender, RoutedEventArgs e) => Show(ReplayStatus, () =>
+    {
+        if (ViewModel.History.Count < 2) throw new InvalidOperationException("Need two live samples");
+        using var writer = new StreamWriter(File.Open(SceneFile.Text!, FileMode.CreateNew));
+        foreach (var scene in ViewModel.History) writer.WriteLine(scene.ToCanonicalJson());
+        return $"Saved {ViewModel.History.Count} snapshots";
+    });
+
+    private void LoadScene(object? sender, RoutedEventArgs e) => Show(ReplayStatus, () =>
+    {
+        ViewModel.LoadReplay(SceneFile.Text!);
+        _replay = true;
+        ReplayCursor.Maximum = ViewModel.Replay.Count - 1;
+        ReplayCursor.Value = 0;
+        Display(ViewModel.Replay[0], ViewModel.Replay.Take(1));
+        return $"Loaded {ViewModel.Replay.Count} snapshots · scrub to inspect in 3D Viewport";
+    });
+
+    private void Scrub(object? sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (!_replay) return;
+        var index = Math.Clamp((int)e.NewValue, 0, ViewModel.Replay.Count - 1);
+        ReplayStatus.Text = $"Frame {index + 1} · {ViewModel.Replay[index].SimTimeSeconds:F3} s";
+        Display(ViewModel.Replay[index], ViewModel.Replay.Skip(Math.Max(0, index - 599)).Take(Math.Min(index+1, 600)));
+    }
+
+    private void Live(object? sender, RoutedEventArgs e)
+    {
+        _replay = false;
+        ClearScene("Waiting for SIL Gateway");
+        ReplayStatus.Text = "Replay stopped";
+    }
+
+    private async void Export(object? sender, RoutedEventArgs e)
+    {
+        ExportButton.IsEnabled = false;
+        try
+        {
+            var worker = Path.Combine(AppContext.BaseDirectory, "hydronom-viz-worker" + (OperatingSystem.IsWindows() ? ".exe" : ""));
+            var info = new ProcessStartInfo(worker) { UseShellExecute = false, RedirectStandardError = true, CreateNoWindow = true };
+            info.ArgumentList.Add(Path.GetFullPath(SceneFile.Text!));
+            info.ArgumentList.Add(Path.GetFullPath(VideoDir.Text!));
+            info.ArgumentList.Add("mp4");
+            using var p = Process.Start(info) ?? throw new IOException("Worker unavailable");
+            ReplayStatus.Text = "Rendering…";
+            string error = await p.StandardError.ReadToEndAsync();
+            await p.WaitForExitAsync();
+            ReplayStatus.Text = p.ExitCode == 0 ? "Verified replay.mp4" : $"Worker failed ({p.ExitCode}) {error}";
+        }
+        catch (Exception ex) { ReplayStatus.Text = ex.Message; }
+        finally { ExportButton.IsEnabled = true; }
+    }
+
+    private async Task PollScene(string address, CancellationToken ct)
+    {
+        int generation = _generation;
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(2500);
+            var uri = new Uri(GatewayStatusClient.BuildStatusUri(address), "/snapshot");
+            using var response = await _http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            response.EnsureSuccessStatusCode();
+            await response.Content.LoadIntoBufferAsync(2 * 1024 * 1024).WaitAsync(timeout.Token);
+            using var json = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(timeout.Token));
+            if (!_replay && generation == _generation && !ct.IsCancellationRequested)
+                Display(ViewModel.ObserveSimulation(json.RootElement, DateTimeOffset.UtcNow,
+                    (VizSceneDomainV1)Domain.SelectedIndex), ViewModel.History);
+        }
+        catch (Exception ex) { if (!_closed && !_replay && generation == _generation) ClearScene(ex.Message); }
+    }
+
+    private void ClearScene(string message)
+    {
+        _generation++;
+        Viewport.Source = null;
+        RenderStatus.Text = message;
+    }
+
+    private async void Display(VizSceneDeltaV1 frame, IEnumerable<VizSceneDeltaV1> history)
+    {
+        int generation = ++_generation;
+        var z = history.Select(f => f.Vehicles[0].Z).ToArray();
+        var min = z.Min();
+        var max = z.Max();
+        Trace.Points = z.Select((value,i) => new Point(i*635d/Math.Max(1,z.Length-1),
+            100 - (value-(min+max)/2)*180/Math.Max(0.01,max-min))).ToList();
+        ScaleLabel.Text = $"{min:F3} … {max:F3} m · {z.Length} samples";
+        await _render.WaitAsync();
+        try
+        {
+            if (generation != _generation || _closed) return;
+            var pixels = await Task.Run(() => RenderFrame(SceneProjectionAdapter.EncodeUtf8Delta(frame)));
+            if (generation != _generation || _closed) return;
+            _bitmap ??= new WriteableBitmap(new PixelSize(W,H), new Vector(96,96), PixelFormat.Rgba8888, AlphaFormat.Opaque);
+            using (var buffer = _bitmap.Lock())
+                for (int y = 0; y < H; y++) Marshal.Copy(pixels, y*W*4, buffer.Address+y*buffer.RowBytes, W*4);
+            Viewport.Source = _bitmap;
+            Viewport.InvalidateVisual();
+            RenderStatus.Text = $"{(_replay ? "Replay" : "Live SIL")} · {frame.Vehicles[0].VehicleId} · {frame.SimTimeSeconds:F3} s";
+        }
+        catch (Exception ex) { if (!_closed && generation == _generation) ClearScene(ex.Message); }
+        finally { _render.Release(); }
+    }
+
+    private const int W = 800, H = 450;
+    private const string Lib = "hydronom_viz_ffi";
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] private static extern IntPtr viz_create(uint abi, uint width, uint height, uint mb);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] private static extern int viz_apply_delta(IntPtr ctx, byte[] json, nuint size);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] private static extern int viz_render_frame(IntPtr ctx, [Out] byte[] pixels, nuint size);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] private static extern void viz_destroy(IntPtr ctx);
+
+    private static byte[] RenderFrame(byte[] json)
+    {
+        var ctx = viz_create(StudioViewportLifecycleHost.ExpectedAbiVersion, W,H,128);
+        if (ctx == IntPtr.Zero) throw new InvalidOperationException("Cannot initialize viz ABI");
+        try
+        {
+            var rgba = new byte[W*H*4];
+            int code = viz_apply_delta(ctx, json, (nuint)json.Length);
+            if (code == 0) code = viz_render_frame(ctx, rgba, (nuint)rgba.Length);
+            if (code != 0) throw new IOException($"Native render failed ({code})");
+            return rgba;
+        }
+        finally { viz_destroy(ctx); }
+    }
+}
