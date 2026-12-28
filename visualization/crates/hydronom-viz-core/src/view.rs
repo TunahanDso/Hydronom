@@ -17,6 +17,12 @@ pub mod layer {
     pub const OBSTACLES: u32 = 1 << 10;
     pub const WAKE: u32 = 1 << 11;
     pub const COLLISION: u32 = 1 << 12;
+    /// Plain workshop backdrop and floor instead of the mission environment.
+    pub const NEUTRAL: u32 = 1 << 13;
+    pub const TWIN: u32 = 1 << 14;
+    /// Hides the vehicle at its simulated true pose, to compare the other layers alone.
+    pub const HIDE_TRUTH: u32 = 1 << 15;
+    pub const UNCERTAINTY: u32 = 1 << 16;
     pub const DEFAULT: u32 = ROUTE | TRAIL | OBSTACLES | WAKE;
 }
 

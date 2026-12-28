@@ -52,6 +52,12 @@ struct WireObstacle {
     z: f64,
     radius_m: f64,
     height_m: f64,
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    width_m: f64,
+    #[serde(default)]
+    yaw_deg: f64,
 }
 
 #[derive(Deserialize)]
@@ -91,22 +97,35 @@ struct WireOverlay {
     force_body_n: Option<WireVec>,
     #[serde(default)]
     thrusters: Option<Vec<WireThrust>>,
+    #[serde(default)]
+    twin: Option<WireEstimate>,
+    #[serde(default)]
+    twin_path: Option<Vec<WireVec>>,
+    #[serde(default)]
+    force_scale_m_per_n: Option<f64>,
+    #[serde(default)]
+    rudder_deg: Option<f64>,
 }
 
 fn overlay(w: WireOverlay) -> SceneOverlayV1 {
     let a = |v: WireVec| [v.x, v.y, v.z];
+    let pose = |e: WireEstimate| EstimateOverlayV1 {
+        position: Vec3f { x: e.position.x, y: e.position.y, z: e.position.z },
+        roll_deg: e.roll_deg,
+        pitch_deg: e.pitch_deg,
+        yaw_deg: e.yaw_deg,
+        position_std_m: e.position_std_m.unwrap_or(0.),
+    };
     SceneOverlayV1 {
         geofence_radius_m: w.geofence_radius_m.unwrap_or(0.),
         acceptance_radius_m: w.acceptance_radius_m.unwrap_or(0.),
         active_waypoint: w.active_waypoint,
         route_completed: w.route_completed,
-        estimate: w.estimate.map(|e| EstimateOverlayV1 {
-            position: Vec3f { x: e.position.x, y: e.position.y, z: e.position.z },
-            roll_deg: e.roll_deg,
-            pitch_deg: e.pitch_deg,
-            yaw_deg: e.yaw_deg,
-            position_std_m: e.position_std_m.unwrap_or(0.),
-        }),
+        estimate: w.estimate.map(pose),
+        twin: w.twin.map(pose),
+        twin_path: w.twin_path.unwrap_or_default().into_iter().map(|p| Vec3f { x: p.x, y: p.y, z: p.z }).collect(),
+        force_scale_m_per_n: w.force_scale_m_per_n.unwrap_or(0.),
+        rudder_deg: w.rudder_deg,
         velocity_world_mps: w.velocity_world_mps.map(a),
         force_body_n: w.force_body_n.map(a),
         thrust_n: w.thrusters.unwrap_or_default().into_iter().map(|t| (t.id, t.thrust_n)).collect(),
@@ -195,6 +214,9 @@ pub fn decode_viz_scene_delta_json(raw: &str) -> Result<VizSceneDeltaV1, VizErro
                 position_world_m: Vec3f { x: o.x, y: o.y, z: o.z },
                 radius_m: o.radius_m,
                 height_m: o.height_m,
+                kind: o.kind.unwrap_or_else(|| "buoy".into()),
+                width_m: o.width_m,
+                yaw_deg: o.yaw_deg,
             })
             .collect(),
         route_points: scene

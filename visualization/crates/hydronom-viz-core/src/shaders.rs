@@ -40,12 +40,18 @@ fn fbm(p0: vec2<f32>) -> f32 {
     }
     return s;
 }
+const WORKSHOP: f32 = 4.0; // Neutral backdrop for inspecting a vehicle.
 fn horizon_color() -> vec3<f32> {
+    if (g.env.x == WORKSHOP) { return vec3<f32>(0.42, 0.47, 0.53); }
     let day = clamp(g.sun.z * 3.0 + 0.15, 0.05, 1.0);
     let warm = clamp(1.0 - g.sun.z * 2.5, 0.0, 1.0);
     return mix(vec3<f32>(0.56, 0.70, 0.84), vec3<f32>(0.95, 0.58, 0.36), warm * 0.75) * day;
 }
+fn workshop(dir: vec3<f32>) -> vec3<f32> {
+    return mix(vec3<f32>(0.030, 0.038, 0.048), vec3<f32>(0.075, 0.092, 0.112), smoothstep(-0.5, 0.7, dir.z));
+}
 fn sky(dir: vec3<f32>, detail: bool) -> vec3<f32> {
+    if (g.env.x == WORKSHOP) { return select(workshop(dir) * 5.0, workshop(dir), detail); }
     let day = clamp(g.sun.z * 3.0 + 0.15, 0.05, 1.0);
     let up = max(dir.z, 0.0);
     var c = mix(horizon_color(), vec3<f32>(0.10, 0.27, 0.56) * day, pow(up, 0.45));
@@ -76,6 +82,7 @@ fn fog(color: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
         let light = clamp(1.0 + (world.z - g.focus.w) * 0.045, 0.15, 1.0);
         return color * t * light + water_tint() * 2.3 * light * (1.0 - t);
     }
+    if (g.env.x == WORKSHOP) { return color; }
     let v = visibility();
     let k = 1.0 - exp(-pow(d / v, 1.6) * 2.4);
     return mix(color, horizon_color(), k);
@@ -184,6 +191,15 @@ fn fs_env(in: EnvOut) -> @location(0) vec4<f32> {
     let fine = 1.0 - smoothstep(15.0, 90.0, d);
     var color: vec3<f32>;
     var alpha = 1.0;
+    if (g.env.x == WORKSHOP) {
+        let shade = sun_visibility(in.world, vec3<f32>(0.0, 0.0, 1.0));
+        let line = max(grid_mask(in.plane, 0.1, 1.0) * 0.10, grid_mask(in.plane, 1.0, 1.3) * 0.35);
+        let base = finish(vec3<f32>(0.055, 0.066, 0.080) * mix(0.45, 1.0, shade));
+        let fade = 1.0 - smoothstep(6.0, 40.0, length(in.world.xy - g.focus.xy));
+        // From below, the floor must not hide the vehicle.
+        let below = select(1.0, 0.15, v.z < 0.0);
+        return vec4<f32>(mix(base, vec3<f32>(0.62, 0.72, 0.80), line), fade * below);
+    }
     if (g.env.x == 0.0) {
         let far = 1.0 - smoothstep(40.0, 260.0, d);
         let slope = swell(in.plane).yz * far + ripples(in.plane, mix(0.18, 1.0, far));

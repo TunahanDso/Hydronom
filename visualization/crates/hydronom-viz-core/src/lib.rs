@@ -4,6 +4,7 @@
 pub mod gpu;
 
 pub mod math;
+pub mod mesh_import;
 pub mod model;
 pub mod overlay;
 pub mod parser;
@@ -92,6 +93,11 @@ pub struct ObstacleNodeV1 {
     pub position_world_m: Vec3f,
     pub radius_m: f64,
     pub height_m: f64,
+    /// `obstacle`, `buoy`, `no_go_zone`, `gate`, `start_zone`, `finish_zone` or `mission_object`. Anything else is drawn as a buoy.
+    pub kind: String,
+    /// Opening of a gate.
+    pub width_m: f64,
+    pub yaw_deg: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -121,6 +127,13 @@ pub struct SceneOverlayV1 {
     pub velocity_world_mps: Option<[f64; 3]>,
     pub force_body_n: Option<[f64; 3]>,
     pub thrust_n: Vec<(String, f64)>,
+    /// Digital twin state at its own simulation time.
+    pub twin: Option<EstimateOverlayV1>,
+    pub twin_path: Vec<Vec3f>,
+    /// Arrow length per newton. Zero selects 0.1 m/N.
+    pub force_scale_m_per_n: f64,
+    /// Reported rudder angle. Without it the rudder stays centred.
+    pub rudder_deg: Option<f64>,
 }
 
 impl SceneOverlayV1 {
@@ -129,7 +142,10 @@ impl SceneOverlayV1 {
             && self.acceptance_radius_m.is_finite()
             && self.velocity_world_mps.iter().chain(&self.force_body_n).flatten().all(|v| v.is_finite())
             && self.thrust_n.iter().all(|(_, v)| v.is_finite())
-            && self.estimate.as_ref().map_or(true, |e| {
+            && self.force_scale_m_per_n.is_finite()
+            && self.rudder_deg.map_or(true, f64::is_finite)
+            && self.twin_path.iter().all(|p| p.is_finite())
+            && self.estimate.iter().chain(&self.twin).all(|e| {
                 e.position.is_finite()
                     && [e.roll_deg, e.pitch_deg, e.yaw_deg, e.position_std_m].iter().all(|v| v.is_finite())
             })
@@ -189,7 +205,7 @@ impl VizSceneDeltaV1 {
             }
         }
         for o in &self.obstacles {
-            if !o.position_world_m.is_finite() || !o.radius_m.is_finite() || o.radius_m < 0.0 || !o.height_m.is_finite() {
+            if !o.position_world_m.is_finite() || !o.radius_m.is_finite() || o.radius_m < 0.0 || !o.height_m.is_finite() || !o.width_m.is_finite() || !o.yaw_deg.is_finite() {
                 return Err(VizError::NonFiniteValue);
             }
         }
@@ -306,7 +322,11 @@ impl SceneWorld {
     pub fn set_model(&mut self, model: model::VehicleModel) {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        format!("{model:?}").hash(&mut h);
+        let mut described = model.clone();
+        if let Some(mesh) = described.mesh_data.take() {
+            bytemuck::cast_slice::<_, u8>(&mesh.vertices).hash(&mut h);
+        }
+        format!("{described:?}").hash(&mut h);
         self.models.insert(model.profile_id.clone(), (model, h.finish()));
     }
 
@@ -572,6 +592,9 @@ mod tests {
                 position_world_m: Vec3f { x: 10012.0, y: 20004.0, z: 0.0 },
                 radius_m: 1.0,
                 height_m: 2.0,
+                kind: "buoy".into(),
+                width_m: 0.0,
+                yaw_deg: 0.0,
             }],
             route_points: vec![
                 RoutePointV1 { x: 10000.0, y: 20000.0, z: 0.0 },

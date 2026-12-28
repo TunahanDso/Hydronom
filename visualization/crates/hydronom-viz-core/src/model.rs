@@ -1,8 +1,10 @@
 //! Parametric vehicle geometry built from the vehicle profile.
 //! It shows declared dimensions, thrusters and sensors. It is not CAD and carries no physical authority.
 use crate::math::*;
+use crate::mesh_import::{self, ImportedMesh};
 use crate::VizError;
 use serde::Deserialize;
+use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,6 +28,23 @@ pub struct VehicleModel {
     pub thrusters: Vec<ThrusterModel>,
     #[serde(default)]
     pub sensors: Vec<SensorModel>,
+    /// User geometry that replaces the parametric body. Its placement is visual and separate from the physical profile.
+    #[serde(default)]
+    pub mesh: Option<MeshPlacement>,
+    #[serde(skip)]
+    pub mesh_data: Option<Arc<ImportedMesh>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeshPlacement {
+    pub file: String,
+    pub scale: f64,
+    /// Roll, pitch and yaw applied after the glTF axes were turned to forward, left, up.
+    #[serde(default)]
+    pub rotation_deg: [f64; 3],
+    #[serde(default)]
+    pub offset_m: [f64; 3],
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -34,6 +53,8 @@ pub struct ThrusterModel {
     pub id: String,
     pub position: [f64; 3],
     pub direction: [f64; 3],
+    #[serde(default)]
+    pub max_thrust_n: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -65,11 +86,13 @@ impl VehicleModel {
             center_of_buoyancy: None,
             thrusters: vec![],
             sensors: vec![],
+            mesh: None,
+            mesh_data: None,
         }
     }
 
     pub fn parse(json: &str) -> Result<Self, VizError> {
-        let m: Self = serde_json::from_str(json).map_err(|_| VizError::MalformedPayload)?;
+        let mut m: Self = serde_json::from_str(json).map_err(|_| VizError::MalformedPayload)?;
         let dims = [m.length_m, m.width_m, m.height_m];
         let points = m.thrusters.iter().flat_map(|t| [t.position, t.direction])
             .chain(m.sensors.iter().flat_map(|s| [s.position, s.rotation_deg, [s.fov_deg, s.range_m, 0.]]))
@@ -81,6 +104,14 @@ impl VehicleModel {
             || points.flatten().any(|v| !v.is_finite() || v.abs() > 1e5)
         {
             return Err(VizError::MalformedPayload);
+        }
+        if let Some(p) = &m.mesh {
+            let placement = p.rotation_deg.iter().chain(&p.offset_m).all(|v| v.is_finite() && v.abs() < 1e5);
+            if !placement || !p.scale.is_finite() || p.scale <= 0. || p.scale > 1e5 {
+                return Err(VizError::MalformedPayload);
+            }
+            let mesh = mesh_import::load(std::path::Path::new(&p.file)).map_err(|_| VizError::MalformedPayload)?;
+            m.mesh_data = Some(Arc::new(mesh));
         }
         Ok(m)
     }
@@ -308,8 +339,46 @@ impl MeshBuilder {
     }
 }
 
-pub fn build(m: &VehicleModel) -> Vec<Vertex> {
+/// Vehicle geometry. The rudder is a separate part so that it can follow a reported angle.
+pub struct BuiltModel {
+    pub body: Vec<Vertex>,
+    /// Hinge position and geometry relative to it.
+    pub rudder: Option<(V3, Vec<Vertex>)>,
+}
+
+fn placed(mesh: &ImportedMesh, p: &MeshPlacement) -> Vec<Vertex> {
+    let [r, pitch, y] = p.rotation_deg;
+    let m = pose(p.offset_m.map(|v| v as f32), r, pitch, y);
+    mesh.vertices.iter().map(|v| {
+        let q = transform_point(&m, scale([v[0], v[1], v[2]], p.scale as f32));
+        let n = transform_dir(&m, [v[3], v[4], v[5]]);
+        [q[0], q[1], q[2], n[0], n[1], n[2], v[6], v[7], v[8], v[9]]
+    }).collect()
+}
+
+/// Radius and distance behind the mounting point of a propeller, shared by the geometry and its thrust disc.
+pub fn propeller_place(m: &VehicleModel, t: &ThrusterModel) -> (f32, f32) {
+    let (l, w, h) = (m.length_m as f32, m.width_m as f32, m.height_m as f32);
+    let kind = m.platform_kind.to_ascii_lowercase();
+    if kind.contains("underwater") || kind.contains("rov") {
+        let r = l.min(w) * 0.13;
+        (r * 0.84, r * 0.85)
+    } else if kind.contains("ground") {
+        (0., 0.) // Wheels have no disc.
+    } else if kind.contains("aerial") {
+        let r = l.min(w);
+        if t.direction[2].abs() > 0.7 { (r * 0.2, -r * 0.03) } else { (r * 0.059, r * 0.06) }
+    } else {
+        (h * 0.109, h * 0.11)
+    }
+}
+
+pub fn build(m: &VehicleModel) -> BuiltModel {
+    if let (Some(p), Some(mesh)) = (&m.mesh, &m.mesh_data) {
+        return BuiltModel { body: placed(mesh, p), rudder: None };
+    }
     let mut b = MeshBuilder::default();
+    let mut rudder = None;
     let (l, w, h) = (m.length_m as f32, m.width_m as f32, m.height_m as f32);
     let kind = m.platform_kind.to_ascii_lowercase();
     let layout = m.layout.to_ascii_lowercase();
@@ -375,7 +444,10 @@ pub fn build(m: &VehicleModel) -> Vec<Vertex> {
         deck_top = h * 0.13;
         let mast = h * 0.9;
         b.cuboid([-l * 0.06, 0., -h * 0.2], [l * 0.16, w * 0.05, h * 0.2], DARK);
-        b.cuboid([-l * 0.47, 0., -h * 0.09], [l * 0.05, w * 0.04, h * 0.2], DARK);
+        let mut blade = MeshBuilder::default();
+        blade.cuboid([-l * 0.028, 0., 0.], [l * 0.06, w * 0.035, h * 0.2], ACCENT);
+        blade.cylinder([0., 0., -h * 0.09], [0., 0., h * 0.2], l * 0.006, METAL);
+        rudder = Some(([-l * 0.47, 0., -h * 0.09], blade.vertices));
         b.cylinder([l * 0.1, 0., deck_top], [l * 0.1, 0., mast], l * 0.009, METAL);
         b.cylinder([l * 0.1, 0., deck_top + h * 0.05], [-l * 0.38, 0., deck_top + h * 0.05], l * 0.007, METAL);
         for (a, c, d) in [
@@ -420,7 +492,7 @@ pub fn build(m: &VehicleModel) -> Vec<Vertex> {
     for s in &m.sensors {
         b.sensor(s, deck_top, unit);
     }
-    b.vertices
+    BuiltModel { body: b.vertices, rudder }
 }
 
 #[cfg(test)]
@@ -438,7 +510,9 @@ mod tests {
                 "thrusters":[{{"id":"a","position":[-0.58,0.26,-0.08],"direction":[1,0,0]}},{{"id":"wheel_b","position":[0.4,-0.26,0],"direction":[0,0,1]}}],
                 "sensors":[{{"id":"l","kind":"Lidar","position":[0.48,0,0.28],"fovDeg":240,"rangeM":35}}]}}"#
             );
-            let mesh = build(&VehicleModel::parse(&json).unwrap());
+            let built = build(&VehicleModel::parse(&json).unwrap());
+            assert_eq!(built.rudder.is_some(), layout.contains("sail"));
+            let mesh = built.body;
             assert!(mesh.len() > 300 && mesh.len() % 3 == 0);
             for v in &mesh {
                 assert!(v.iter().all(|c| c.is_finite()));
@@ -448,5 +522,24 @@ mod tests {
         }
         assert!(VehicleModel::parse(r#"{"profileId":"p","lengthM":-1,"widthM":1,"heightM":1}"#).is_err());
         assert!(VehicleModel::parse(r#"{"profileId":"","lengthM":1,"widthM":1,"heightM":1}"#).is_err());
+    }
+
+    #[test]
+    fn imported_mesh_is_scaled_turned_and_moved_without_touching_the_declared_size() {
+        let file = std::env::temp_dir().join(format!("hydronom-model-{}.glb", std::process::id()));
+        std::fs::write(&file, crate::mesh_import::tests::sample_glb()).unwrap();
+        let json = |scale: f64| serde_json::json!({
+            "profileId": "p", "lengthM": 1.0, "widthM": 1.0, "heightM": 1.0,
+            "mesh": { "file": file.to_str().unwrap(), "scale": scale, "rotationDeg": [0, 0, 90], "offsetM": [0, 0, 1] }
+        }).to_string();
+        let m = VehicleModel::parse(&json(2.)).unwrap();
+        let body = build(&m).body;
+        // 2 m forward becomes 4 m to the left; 0.5 m up becomes 2 m.
+        let reach = |k: usize| body.iter().map(|v| v[k]).fold(f32::MIN, f32::max);
+        assert!((reach(1) - 4.).abs() < 1e-4 && (reach(2) - 2.).abs() < 1e-4);
+        assert_eq!(m.length_m, 1.);
+        assert!(VehicleModel::parse(&json(0.)).is_err());
+        std::fs::remove_file(&file).unwrap();
+        assert!(VehicleModel::parse(&json(1.)).is_err(), "a missing file must not pass silently");
     }
 }

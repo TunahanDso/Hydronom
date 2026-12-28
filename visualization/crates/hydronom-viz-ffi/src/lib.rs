@@ -7,7 +7,7 @@ use std::slice;
 
 use hydronom_viz_core::parser::decode_viz_scene_delta_json;
 use hydronom_viz_core::view::{self, ViewCamera, ViewSettings};
-use hydronom_viz_core::{gpu, model::VehicleModel, DeltaApplyStatus, SceneWorld, Vec3f};
+use hydronom_viz_core::{gpu, mesh_import, model::VehicleModel, DeltaApplyStatus, SceneWorld, Vec3f};
 
 pub const VIZ_ABI_VERSION: u32 = 1;
 
@@ -222,6 +222,26 @@ pub unsafe extern "C" fn viz_set_vehicle_model(ctx: *mut VizContext, json_ptr: *
     })
 }
 
+/// Checks a glTF file without a context. Writes a UTF-8 JSON report and returns its length, or a negative error.
+/// The bounds are metres in vehicle axes (x forward, y left, z up) before any user scale.
+#[no_mangle]
+pub unsafe extern "C" fn viz_inspect_mesh(path: *const u8, path_len: usize, out: *mut u8, capacity: usize) -> isize {
+    if path.is_null() || out.is_null() || path_len == 0 {
+        return VIZ_ERR_NULL_PTR as isize;
+    }
+    let Ok(path) = std::str::from_utf8(slice::from_raw_parts(path, path_len)) else { return VIZ_ERR_INVALID_ARGS as isize };
+    let result = catch_unwind(|| mesh_import::load(std::path::Path::new(path))).unwrap_or_else(|_| Err("The file could not be read".into()));
+    let report = match result {
+        Ok(m) => serde_json::json!({ "ok": true, "triangles": m.vertices.len() / 3, "min": m.min, "max": m.max, "warnings": m.warnings }),
+        Err(e) => serde_json::json!({ "ok": false, "error": e }),
+    }.to_string();
+    if report.len() > capacity {
+        return VIZ_ERR_INVALID_ARGS as isize;
+    }
+    std::ptr::copy_nonoverlapping(report.as_ptr(), out, report.len());
+    report.len() as isize
+}
+
 /// Replaces the past track. `xyz` holds `count` world ENU triples and may be null when `count` is zero.
 #[no_mangle]
 pub unsafe extern "C" fn viz_set_trail(ctx: *mut VizContext, xyz: *const f64, count: usize) -> i32 {
@@ -352,6 +372,10 @@ mod tests {
             v.struct_size = 8;
             assert_eq!(viz_set_view(ctx, &v), VIZ_ERR_INVALID_ARGS);
             assert_eq!(viz_set_vehicle_model(ctx, b"{}".as_ptr(), 2), VIZ_ERR_DECODE);
+            let mut report = [0u8; 512];
+            let missing = b"no-such-file.glb";
+            let n = viz_inspect_mesh(missing.as_ptr(), missing.len(), report.as_mut_ptr(), report.len());
+            assert!(n > 0 && std::str::from_utf8(&report[..n as usize]).unwrap().contains("\"ok\":false"));
             assert_eq!(viz_set_trail(ctx, [0., 0., f64::NAN].as_ptr(), 1), VIZ_ERR_INVALID_ARGS);
             assert_eq!(viz_set_trail(ctx, [0., 0., 0., 1., 0., 0.].as_ptr(), 2), VIZ_OK);
             assert_eq!(viz_set_trail(ctx, std::ptr::null(), 0), VIZ_OK);

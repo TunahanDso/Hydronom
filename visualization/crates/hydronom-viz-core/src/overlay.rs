@@ -1,5 +1,6 @@
 //! Engineering overlays built from recorded or live scene data. Absent data produces no geometry.
 use crate::math::*;
+use crate::model::{propeller_place, SensorModel, ThrusterModel, VehicleModel};
 use crate::view::layer;
 use crate::{SceneDomainKind, SceneWorld, VehicleNodeV1, Vec3f};
 
@@ -19,6 +20,8 @@ const DONE: [f32; 4] = [0.30, 0.82, 0.47, 0.9];
 const ACTIVE: [f32; 4] = [0.98, 0.73, 0.20, 1.0];
 const FENCE: [f32; 4] = [0.93, 0.32, 0.30, 0.8];
 const ESTIMATE: [f32; 4] = [0.20, 0.90, 0.85, 0.9];
+const TWIN: [f32; 4] = [0.78, 0.52, 0.98, 0.95];
+const FINISH: [f32; 4] = [0.95, 0.96, 0.98, 0.9];
 const FORCE: [f32; 4] = [0.98, 0.52, 0.18, 1.0];
 const VELOCITY: [f32; 4] = [0.45, 0.95, 0.40, 1.0];
 
@@ -98,6 +101,42 @@ pub fn build(world: &SceneWorld) -> OverlayGeometry {
         g.circle([c[0], c[1], surface + lift], r, FENCE, 2.);
     }
 
+    if view.has(layer::OBSTACLES) {
+        for n in world.obstacles.values() {
+            let p = local(world, n.position_world_m);
+            let (r, h) = (n.radius_m.max(0.05) as f32, n.height_m.max(0.1) as f32);
+            let mut zone = |color: [f32; 4], fill: f32, height: f32| {
+                let at = [p[0], p[1], p[2] + lift];
+                let (mut base, mut top) = (color, color);
+                base[3] = fill;
+                top[3] = fill * 0.1;
+                g.wall(at, r, height, base, top);
+                g.circle(at, r, color, 2.5);
+            };
+            match n.kind.as_str() {
+                "no_go_zone" => {
+                    zone(FENCE, 0.42, h);
+                    g.circle([p[0], p[1], p[2] + h], r, FENCE, 1.5);
+                }
+                "start_zone" => zone(DONE, 0.3, h.min(0.6)),
+                "finish_zone" => zone(FINISH, 0.3, h.min(0.6)),
+                "gate" => {
+                    let (s, c) = (n.yaw_deg.to_radians() as f32).sin_cos();
+                    let half = n.width_m.max(0.2) as f32 * 0.5;
+                    let side = [-s * half, c * half, 0.];
+                    let (a, b) = (add(p, side), sub(p, side));
+                    let up = [0., 0., h];
+                    let (mut low, mut high) = (ACTIVE, ACTIVE);
+                    low[3] = 0.05;
+                    high[3] = 0.28;
+                    g.quad([a, b, add(b, up), add(a, up)], [low, low, high, high]);
+                    g.arrow(add(p, [-c * half * 0.5, -s * half * 0.5, lift]), [c * half, s * half, 0.], ACTIVE, 2.5);
+                }
+                _ => {}
+            }
+        }
+    }
+
     if view.has(layer::ROUTE) && !world.route_points.is_empty() {
         let at = |i: usize| {
             let p = &world.route_points[i];
@@ -175,11 +214,20 @@ pub fn build(world: &SceneWorld) -> OverlayGeometry {
         }
         if view.has(layer::SENSORS) {
             for s in model.sensors.iter().filter(|s| s.fov_deg > 0. && s.range_m > 0.) {
-                sensor_fan(&mut g, &m, s.position, s.rotation_deg[2], s.fov_deg, s.range_m);
+                sensor_volume(&mut g, &m, s);
             }
         }
         if index != 0 {
             continue;
+        }
+        // A disc in the duct means that the source reported thrust. The blades do not turn: no source reports a shaft speed.
+        for t in model.thrusters.iter().filter(|t| t.max_thrust_n > 0.) {
+            if let Some((_, thrust)) = o.thrust_n.iter().find(|(id, _)| *id == t.id) {
+                let level = (thrust.abs() / t.max_thrust_n).min(1.) as f32;
+                if level > 0.01 {
+                    propeller_disc(&mut g, &m, model, t, level);
+                }
+            }
         }
         if view.has(layer::VELOCITY) {
             if let Some(v) = o.velocity_world_mps {
@@ -187,33 +235,68 @@ pub fn build(world: &SceneWorld) -> OverlayGeometry {
             }
         }
         if view.has(layer::FORCES) {
-            // 0.1 m of arrow per newton.
+            let per_newton = if o.force_scale_m_per_n > 0. { o.force_scale_m_per_n as f32 } else { 0.1 };
             for t in &model.thrusters {
                 if let Some((_, thrust)) = o.thrust_n.iter().find(|(id, _)| *id == t.id) {
                     let at = transform_point(&m, t.position.map(|v| v as f32));
                     let d = normalize(transform_dir(&m, t.direction.map(|v| v as f32)));
-                    g.arrow(at, scale(d, *thrust as f32 * 0.1), FORCE, 4.);
+                    g.arrow(at, scale(d, *thrust as f32 * per_newton), FORCE, 4.);
                 }
             }
             if let Some(f) = o.force_body_n {
                 let at = transform_point(&m, model.center_of_mass.map(|v| v as f32));
-                g.arrow(add(at, [0., 0., model.height_m as f32 * 0.8]), scale(transform_dir(&m, f.map(|v| v as f32)), 0.1), [1., 0.8, 0.25, 1.], 4.);
+                g.arrow(add(at, [0., 0., model.height_m as f32 * 0.8]), scale(transform_dir(&m, f.map(|v| v as f32)), per_newton), [1., 0.8, 0.25, 1.], 4.);
             }
         }
         if view.has(layer::ESTIMATE) {
             if let Some(e) = &o.estimate {
-                let q = local(world, e.position);
-                g.line(add(p, [0., 0., 0.02]), add(q, [0., 0., 0.02]), ESTIMATE, 2.);
-                if e.position_std_m > 0. {
-                    // Two-sigma horizontal bound reported by the twin.
-                    let r = 2. * e.position_std_m as f32;
-                    g.circle([q[0], q[1], q[2] + lift], r, ESTIMATE, 2.);
-                    g.wall([q[0], q[1], q[2] + lift], r, 0.25, [ESTIMATE[0], ESTIMATE[1], ESTIMATE[2], 0.25], [0.2, 0.9, 0.85, 0.]);
-                }
+                g.line(add(p, [0., 0., 0.02]), add(local(world, e.position), [0., 0., 0.02]), ESTIMATE, 2.);
+                bound(&mut g, local(world, e.position), e.position_std_m as f32, lift, ESTIMATE);
             }
         }
     }
+    if let Some(t) = &o.twin {
+        let q = local(world, t.position);
+        if view.has(layer::TWIN) {
+            let path: Vec<V3> = o.twin_path.iter().map(|p| add(local(world, *p), [0., 0., lift + 0.02])).collect();
+            for w in path.windows(2) {
+                g.line(w[0], w[1], TWIN, 2.);
+            }
+        }
+        if view.has(layer::UNCERTAINTY) {
+            bound(&mut g, q, t.position_std_m as f32, lift, TWIN);
+        }
+    }
     g
+}
+
+/// Two-sigma horizontal bound as reported. Nothing is drawn without a reported deviation.
+fn bound(g: &mut OverlayGeometry, q: V3, std: f32, lift: f32, color: [f32; 4]) {
+    if std > 0. {
+        let at = [q[0], q[1], q[2] + lift];
+        let (mut base, mut top) = (color, color);
+        base[3] = 0.25;
+        top[3] = 0.;
+        g.circle(at, 2. * std, color, 2.);
+        g.wall(at, 2. * std, 0.25, base, top);
+    }
+}
+
+fn propeller_disc(g: &mut OverlayGeometry, m: &Mat4, model: &VehicleModel, t: &ThrusterModel, level: f32) {
+    let (radius, set_back) = propeller_place(model, t);
+    let d = normalize(t.direction.map(|v| v as f32));
+    let center = sub(t.position.map(|v| v as f32), scale(d, set_back));
+    let (u, v) = basis(d);
+    const N: usize = 24;
+    let at = |i: usize| {
+        let (s, c) = (i as f32 / N as f32 * std::f32::consts::TAU).sin_cos();
+        transform_point(m, add(center, add(scale(u, radius * c), scale(v, radius * s))))
+    };
+    let (inner, outer) = ([0.75, 0.90, 1., 0.12 + 0.2 * level], [0.75, 0.90, 1., 0.15 + 0.45 * level]);
+    let hub = transform_point(m, center);
+    for i in 0..N {
+        g.tri([hub, at(i), at(i + 1)], [inner, outer, outer]);
+    }
 }
 
 fn wake(g: &mut OverlayGeometry, trail: &[V3], stern: V3, beam: f32, strength: f32, z: f32) {
@@ -252,21 +335,36 @@ fn wake(g: &mut OverlayGeometry, trail: &[V3], stern: V3, beam: f32, strength: f
     }
 }
 
-fn sensor_fan(g: &mut OverlayGeometry, m: &Mat4, at: [f64; 3], yaw_deg: f64, fov_deg: f64, range: f64) {
-    let origin = at.map(|v| v as f32);
-    let steps = (fov_deg / 6.).ceil().max(2.) as usize;
-    let dir = |i: usize| {
-        let a = (yaw_deg - fov_deg * 0.5 + fov_deg * i as f64 / steps as f64).to_radians() as f32;
-        transform_point(m, add(origin, [a.cos() * range as f32, a.sin() * range as f32, 0.]))
+/// Planar scanners get a fan. Other sensors with an opening angle get a cone around their forward axis.
+fn sensor_volume(g: &mut OverlayGeometry, vehicle: &Mat4, s: &SensorModel) {
+    let [roll, pitch, yaw] = s.rotation_deg;
+    let m = mul(vehicle, &pose(s.position.map(|v| v as f32), roll, pitch, yaw));
+    let range = s.range_m as f32;
+    let center = transform_point(&m, [0.; 3]);
+    let (inner, outer, edge) = ([0.25, 0.75, 1., 0.20], [0.25, 0.75, 1., 0.03], [0.35, 0.80, 1., 0.55]);
+    let planar = s.kind.to_ascii_lowercase().contains("lidar") || s.fov_deg >= 170.;
+    let half = (s.fov_deg * 0.5).to_radians() as f32;
+    let steps = if planar { (s.fov_deg / 6.).ceil().max(2.) as usize } else { 32 };
+    let rim = |i: usize| {
+        let t = i as f32 / steps as f32;
+        let dir = if planar {
+            let (sin, cos) = (half * (2. * t - 1.)).sin_cos();
+            [cos, sin, 0.]
+        } else {
+            let (sin, cos) = (t * std::f32::consts::TAU).sin_cos();
+            [half.cos(), half.sin() * cos, half.sin() * sin]
+        };
+        transform_point(&m, scale(dir, range))
     };
-    let center = transform_point(m, origin);
-    let (inner, outer) = ([0.25, 0.75, 1., 0.20], [0.25, 0.75, 1., 0.03]);
     for i in 0..steps {
-        g.tri([center, dir(i), dir(i + 1)], [inner, outer, outer]);
-        g.line(dir(i), dir(i + 1), [0.35, 0.80, 1., 0.55], 1.5);
+        g.tri([center, rim(i), rim(i + 1)], [inner, outer, outer]);
+        g.line(rim(i), rim(i + 1), edge, 1.5);
+        if !planar && i % 8 == 0 {
+            g.line(center, rim(i), edge, 1.2);
+        }
     }
-    if fov_deg < 359. {
-        g.line(center, dir(0), [0.35, 0.80, 1., 0.55], 1.5);
-        g.line(center, dir(steps), [0.35, 0.80, 1., 0.55], 1.5);
+    if planar && s.fov_deg < 359. {
+        g.line(center, rim(0), edge, 1.5);
+        g.line(center, rim(steps), edge, 1.5);
     }
 }

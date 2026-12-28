@@ -31,6 +31,11 @@ struct Mesh {
     count: u32,
 }
 
+struct VehicleMesh {
+    body: Mesh,
+    rudder: Option<(math::V3, Mesh)>,
+}
+
 /// Buffer that keeps its allocation between frames and only grows.
 struct StreamBuffer {
     buffer: w::Buffer,
@@ -86,7 +91,9 @@ struct Renderer {
     grid_indices: w::Buffer,
     grid_count: u32,
     buoy: Mesh,
-    meshes: HashMap<u64, Mesh>,
+    post: Mesh,
+    crate_box: Mesh,
+    meshes: HashMap<u64, VehicleMesh>,
     targets: Option<SurfaceTargets>,
 }
 
@@ -164,6 +171,23 @@ fn buoy_mesh() -> Vec<model::Vertex> {
     b.cone([0., 0., 0.12], [0., 0., 0.45], 1., 0.72, orange);
     b.cone([0., 0., 0.45], [0., 0., 0.62], 0.72, 0.58, white);
     b.cone([0., 0., 0.62], [0., 0., 1.], 0.58, 0.16, orange);
+    b.vertices
+}
+
+/// Unit post: radius 1, height 1, standing on 0.
+fn post_mesh(color: [f32; 4]) -> Vec<model::Vertex> {
+    let mut b = model::MeshBuilder::default();
+    b.cylinder([0.; 3], [0., 0., 1.], 1., color);
+    b.vertices
+}
+
+fn box_mesh() -> Vec<model::Vertex> {
+    let mut b = model::MeshBuilder::default();
+    let teal = [0.17, 0.72, 0.64, 0.4];
+    b.cuboid([0., 0., 0.5], [1.5, 1.5, 0.92], teal);
+    for z in [0.05, 0.95] {
+        b.cuboid([0., 0., z], [1.6, 1.6, 0.1], [0.10, 0.12, 0.14, 0.4]);
+    }
     b.vertices
 }
 
@@ -351,7 +375,7 @@ impl Renderer {
 
         let init = |contents: &[u8], usage| device.create_buffer_init(&w::util::BufferInitDescriptor { label: None, contents, usage });
         let (vertices, indices) = environment_grid();
-        let buoy = buoy_mesh();
+        let solid = |v: Vec<model::Vertex>| Mesh { buffer: init(bytemuck::cast_slice(&v), w::BufferUsages::VERTEX), count: v.len() as u32 };
         let objects = StreamBuffer::new(&device, OBJECT_STRIDE * 16, w::BufferUsages::UNIFORM);
         let object_group = object_bind_group(&device, &object_layout, &objects.buffer);
         Ok(Self {
@@ -367,7 +391,9 @@ impl Renderer {
             grid_vertices: init(bytemuck::cast_slice(&vertices), w::BufferUsages::VERTEX),
             grid_indices: init(bytemuck::cast_slice(&indices), w::BufferUsages::INDEX),
             grid_count: indices.len() as u32,
-            buoy: Mesh { buffer: init(bytemuck::cast_slice(&buoy), w::BufferUsages::VERTEX), count: buoy.len() as u32 },
+            buoy: solid(buoy_mesh()),
+            post: solid(post_mesh([0.85, 0.86, 0.87, 0.35])),
+            crate_box: solid(box_mesh()),
             meshes: HashMap::new(),
             globals,
             pipelines,
@@ -420,13 +446,17 @@ impl Renderer {
         if self.meshes.len() >= MAX_CACHED_MODELS {
             self.meshes.clear();
         }
-        let data = model::build(source);
-        let buffer = self.device.create_buffer_init(&w::util::BufferInitDescriptor {
-            label: Some("vehicle"),
-            contents: bytemuck::cast_slice(&data),
-            usage: w::BufferUsages::VERTEX,
-        });
-        self.meshes.insert(key, Mesh { buffer, count: data.len() as u32 });
+        let built = model::build(source);
+        let upload = |data: &[model::Vertex]| Mesh {
+            buffer: self.device.create_buffer_init(&w::util::BufferInitDescriptor {
+                label: Some("vehicle"),
+                contents: bytemuck::cast_slice(data),
+                usage: w::BufferUsages::VERTEX,
+            }),
+            count: data.len() as u32,
+        };
+        let mesh = VehicleMesh { body: upload(&built.body), rudder: built.rudder.map(|(hinge, part)| (hinge, upload(&part))) };
+        self.meshes.insert(key, mesh);
     }
 }
 
@@ -448,7 +478,10 @@ fn object_bind_group(device: &w::Device, layout: &w::BindGroupLayout, buffer: &w
 #[derive(Clone, Copy)]
 enum Shape {
     Vehicle(u64),
+    Rudder(u64),
     Buoy,
+    Post,
+    Box,
 }
 
 struct Draw {
@@ -457,7 +490,7 @@ struct Draw {
     uniform: ObjectUniform,
 }
 
-fn collect_draws(world: &SceneWorld) -> Vec<Draw> {
+fn collect_draws(world: &SceneWorld, hinge: impl Fn(u64) -> Option<math::V3>) -> Vec<Draw> {
     let mut draws = Vec::new();
     let opaque = |shape, model, tint: [f32; 3]| Draw {
         shape,
@@ -468,22 +501,49 @@ fn collect_draws(world: &SceneWorld) -> Vec<Draw> {
         for o in world.obstacles.values() {
             let p = overlay::local(world, o.position_world_m);
             let (r, h) = (o.radius_m.max(0.05) as f32, o.height_m.max(0.1) as f32);
-            draws.push(opaque(Shape::Buoy, [[r, 0., 0., 0.], [0., r, 0., 0.], [0., 0., h, 0.], [p[0], p[1], p[2], 1.]], [1.; 3]));
+            let (s, c) = (o.yaw_deg.to_radians() as f32).sin_cos();
+            let at = |p: math::V3, x: f32, y: f32, z: f32| [[c * x, s * x, 0., 0.], [-s * y, c * y, 0., 0.], [0., 0., z, 0.], [p[0], p[1], p[2], 1.]];
+            match o.kind.as_str() {
+                "obstacle" => draws.push(opaque(Shape::Post, at(p, r, r, h), [0.62, 0.42, 0.30])),
+                "mission_object" => draws.push(opaque(Shape::Box, at(p, r, r, h), [1.; 3])),
+                "gate" => {
+                    let half = o.width_m.max(0.2) as f32 * 0.5;
+                    let post = (half * 0.06).clamp(0.04, 0.4);
+                    for side in [-half, half] {
+                        draws.push(opaque(Shape::Post, at([p[0] - s * side, p[1] + c * side, p[2]], post, post, h), [1., 0.55, 0.10]));
+                    }
+                }
+                "no_go_zone" | "start_zone" | "finish_zone" => {} // Drawn as translucent overlays.
+                _ => draws.push(opaque(Shape::Buoy, at(p, r, r, h), [1.; 3])),
+            }
         }
     }
-    for v in world.vehicles.values() {
-        let key = Shape::Vehicle(world.model_entry(&v.profile_id).1);
+    for (index, v) in world.vehicles.values().enumerate() {
+        if world.view.has(layer::HIDE_TRUTH) {
+            break;
+        }
+        let key = world.model_entry(&v.profile_id).1;
         let tint = if v.is_referee_overlay { [1., 0.45, 0.85] } else { [1.; 3] };
-        draws.push(opaque(key, overlay::node_pose(world, v), tint));
+        let pose = overlay::node_pose(world, v);
+        draws.push(opaque(Shape::Vehicle(key), pose, tint));
+        if let Some(hinge) = hinge(key) {
+            // A positive angle asks for a turn to port, which moves the trailing edge to port.
+            let angle = if index == 0 { -world.overlay.rudder_deg.unwrap_or(0.) } else { 0. };
+            draws.push(opaque(Shape::Rudder(key), math::mul(&pose, &math::pose(hinge, 0., 0., angle)), tint));
+        }
     }
-    if world.view.has(layer::ESTIMATE) {
-        if let (Some(e), Some(v)) = (&world.overlay.estimate, world.vehicles.values().next()) {
+    let ghosts = [(layer::ESTIMATE, &world.overlay.estimate, [0.16, 0.86, 0.80, 0.45]), (layer::TWIN, &world.overlay.twin, [0.70, 0.42, 0.95, 0.5])];
+    for (shown, pose, tint) in ghosts {
+        if !world.view.has(shown) {
+            continue;
+        }
+        if let (Some(e), Some(v)) = (pose, world.vehicles.values().next()) {
             draws.push(Draw {
                 shape: Shape::Vehicle(world.model_entry(&v.profile_id).1),
                 ghost: true,
                 uniform: ObjectUniform {
                     model: math::pose(overlay::local(world, e.position), e.roll_deg, e.pitch_deg, e.yaw_deg),
-                    tint: [0.16, 0.86, 0.80, 0.45],
+                    tint,
                     params: [1., 0., 0., 0.],
                 },
             });
@@ -514,6 +574,9 @@ fn globals(world: &SceneWorld) -> Option<Globals> {
     } else {
         [focus[0], focus[1]]
     };
+    let neutral = v.has(layer::NEUTRAL);
+    // The workshop floor lies below the vehicle; everywhere else the surface is world height zero.
+    let surface = if neutral { focus[2] - v.floor_depth_m as f32 } else { surface };
     let floor = surface - v.floor_depth_m as f32;
     Some(Globals {
         view_proj: cam.view_proj,
@@ -522,7 +585,7 @@ fn globals(world: &SceneWorld) -> Option<Globals> {
         cam_time: [cam.eye[0], cam.eye[1], cam.eye[2], (v.time_s % 3600.) as f32],
         sun: [sun[0], sun[1], sun[2], (se * 2.4).clamp(0.05, 1.15)],
         env: [
-            world.domain as u8 as f32,
+            if neutral { 4. } else { world.domain as u8 as f32 },
             amplitude as f32,
             v.visibility_m as f32,
             if v.has(layer::GRID) { 1. } else { 0. },
@@ -540,7 +603,8 @@ pub fn render(world: &mut SceneWorld, out: &mut [u8]) -> Result<(), VizError> {
         return Err(VizError::InvalidSurfaceDimensions);
     }
     // Resolve and readback plus multisampled colour and depth.
-    let vram = bytes * (2 + 2 * SAMPLES as u64) + FIXED_VRAM;
+    let imported: usize = world.vehicles.values().filter_map(|v| world.model_for(&v.profile_id).mesh_data.as_ref()).map(|m| m.vertices.len() * 40).sum();
+    let vram = bytes * (2 + 2 * SAMPLES as u64) + FIXED_VRAM + imported as u64;
     if vram > world.budget.max_vram_bytes as u64 {
         return Err(VizError::VramBudgetExceeded);
     }
@@ -565,7 +629,7 @@ pub fn render(world: &mut SceneWorld, out: &mut [u8]) -> Result<(), VizError> {
     }
 
     let uniform = globals(world).ok_or(VizError::NonFiniteValue)?;
-    let draws = collect_draws(world);
+    let draws = collect_draws(world, |key| gpu.meshes.get(&key).and_then(|m| m.rudder.as_ref()).map(|r| r.0));
     let shapes = overlay::build(world);
     let mut object_bytes = vec![0u8; draws.len() * OBJECT_STRIDE as usize];
     for (chunk, d) in object_bytes.chunks_exact_mut(OBJECT_STRIDE as usize).zip(&draws) {
@@ -674,8 +738,14 @@ fn draw_objects<'a>(pass: &mut w::RenderPass<'a>, scene: &'a Renderer, draws: &[
     for (i, d) in draws.iter().enumerate().filter(|(_, d)| d.ghost == ghost) {
         let mesh = match d.shape {
             Shape::Buoy => &scene.buoy,
+            Shape::Post => &scene.post,
+            Shape::Box => &scene.crate_box,
             Shape::Vehicle(key) => match scene.meshes.get(&key) {
-                Some(m) => m,
+                Some(m) => &m.body,
+                None => continue,
+            },
+            Shape::Rudder(key) => match scene.meshes.get(&key).and_then(|m| m.rudder.as_ref()) {
+                Some((_, m)) => m,
                 None => continue,
             },
         };
