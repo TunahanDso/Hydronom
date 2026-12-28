@@ -253,8 +253,15 @@ public sealed partial class MainWindow
         {
             if (generation != _generation || _closed) return;
             var payload = SceneProjectionAdapter.EncodeUtf8Delta(frame);
-            await Task.Run(() => _vizRenderer.RenderFrameInto(payload, _framePixels));
+            string diag = string.Empty;
+            bool rendered = await Task.Run(() => _vizRenderer.TryRenderFrameInto(payload, _framePixels, out diag));
             if (generation != _generation || _closed) return;
+            if (!rendered)
+            {
+                Viewport.Source = null;
+                RenderStatus.Text = diag;
+                return;
+            }
             _bitmap ??= new WriteableBitmap(new PixelSize(W,H), new Vector(96,96), PixelFormat.Rgba8888, AlphaFormat.Opaque);
             using (var buffer = _bitmap.Lock())
                 for (int y = 0; y < H; y++) Marshal.Copy(_framePixels, y*W*4, buffer.Address+y*buffer.RowBytes, W*4);

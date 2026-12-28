@@ -78,6 +78,8 @@ public sealed class PersistentNativeVizRenderer : IDisposable
     private int _height;
     private bool _disposed;
     private VizNativeFrameStats _lastStats;
+    private bool _gpuDiagnosticFallbackActive;
+    private string _lastDiagnosticMessage = string.Empty;
 
     public PersistentNativeVizRenderer(
         int width,
@@ -106,6 +108,8 @@ public sealed class PersistentNativeVizRenderer : IDisposable
     public long RenderCount { get { lock (_sync) return _renderCount; } }
     public long ErrorResetCount { get { lock (_sync) return _errorResetCount; } }
     public VizNativeFrameStats LastStats { get { lock (_sync) return _lastStats; } }
+    public bool IsGpuDiagnosticFallbackActive { get { lock (_sync) return _gpuDiagnosticFallbackActive; } }
+    public string LastDiagnosticMessage { get { lock (_sync) return _lastDiagnosticMessage; } }
 
     private long _createCount;
     private long _destroyCount;
@@ -121,6 +125,40 @@ public sealed class PersistentNativeVizRenderer : IDisposable
         var frameCopy = new byte[checked(Width * Height * 4)];
         RenderFrameInto(utf8DeltaJson, frameCopy);
         return frameCopy;
+    }
+
+    /// <summary>
+    /// Non-throwing render path for Studio diagnostic fallback: returns <c>false</c> with a clear
+    /// diagnostic message when GPU/FFI is unavailable instead of terminating the Studio process.
+    /// </summary>
+    public bool TryRenderFrameInto(byte[] utf8DeltaJson, byte[] destinationRgba, out string diagnosticMessage)
+    {
+        try
+        {
+            RenderFrameInto(utf8DeltaJson, destinationRgba);
+            lock (_sync)
+            {
+                _gpuDiagnosticFallbackActive = false;
+                _lastDiagnosticMessage = string.Empty;
+            }
+            diagnosticMessage = string.Empty;
+            return true;
+        }
+        catch (ObjectDisposedException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or InvalidOperationException or IOException)
+        {
+            string msg = $"GPU/Renderer unavailable — Diagnostic mode active: {ex.Message}";
+            lock (_sync)
+            {
+                _gpuDiagnosticFallbackActive = true;
+                _lastDiagnosticMessage = msg;
+            }
+            diagnosticMessage = msg;
+            return false;
+        }
     }
 
     /// <summary>

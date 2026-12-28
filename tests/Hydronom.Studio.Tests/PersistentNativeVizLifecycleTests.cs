@@ -3,6 +3,8 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using Hydronom.Contracts;
+using Hydronom.Studio.Client;
+using Hydronom.Studio.Client.ViewModels;
 using Hydronom.Studio.Client.Visualization;
 using Xunit;
 using Xunit.Abstractions;
@@ -376,6 +378,18 @@ public sealed class PersistentNativeVizLifecycleTests
             _output.WriteLine(
                 $"HYD-Z02 800x450 ({sampleFrames} frames) | Persistent context (1 create): p50={persistentMs[sampleFrames / 2]:F3} ms, p95={persistentMs[(int)(sampleFrames * 0.95)]:F3} ms, mean={persistentMs.Average():F3} ms | Per-frame create+destroy ({sampleFrames} creates): p50={perFrameMs[sampleFrames / 2]:F3} ms, p95={perFrameMs[(int)(sampleFrames * 0.95)]:F3} ms, mean={perFrameMs.Average():F3} ms");
 
+            // Verify real GPU resize transitions reuse active context cleanly without crashing.
+            renderer.Resize(640, 360);
+            var resizedBuf = new byte[640 * 360 * 4];
+            renderer.RenderFrameInto(MakeDeltaJson(55, 2.75, 1.2), resizedBuf);
+            Assert.Contains(resizedBuf, b => b != 0);
+            Assert.Equal(1, renderer.CreateCount);
+
+            renderer.Resize(800, 450);
+            renderer.RenderFrameInto(MakeDeltaJson(56, 2.80, 1.3), scratch);
+            Assert.Contains(scratch, b => b != 0);
+            Assert.Equal(1, renderer.CreateCount);
+
             renderer.ResetContext();
             Assert.Equal(1, renderer.DestroyCount);
             Assert.False(renderer.IsContextActive);
@@ -387,11 +401,118 @@ public sealed class PersistentNativeVizLifecycleTests
 
             renderer.Dispose();
             Assert.Equal(2, renderer.DestroyCount);
+
+            // Real native 100x surface create/render/destroy stress cycle on actual GPU/software wgpu adapter.
+            using var stressRenderer = new PersistentNativeVizRenderer(160, 90, 64, realBackend);
+            var smallScratch = new byte[160 * 90 * 4];
+            for (int cycle = 1; cycle <= 100; cycle++)
+            {
+                stressRenderer.RenderFrameInto(MakeDeltaJson(cycle, cycle * 0.05, cycle * 0.1), smallScratch);
+                stressRenderer.ResetContext();
+            }
+            Assert.Equal(100, stressRenderer.CreateCount);
+            Assert.Equal(100, stressRenderer.DestroyCount);
+            Assert.False(stressRenderer.IsContextActive);
         }
         finally
         {
             NativeLibrary.Free(libHandle);
         }
+    }
+
+    [Fact]
+    public void HydZ02_NoGpuOrMissingLibrary_EntersExplicitDiagnosticFallback_AndRecoversCleanly()
+    {
+        var missingGpuBackend = new MissingGpuBackend();
+        using var renderer = new PersistentNativeVizRenderer(128, 72, 64, missingGpuBackend);
+        var buf = new byte[128 * 72 * 4];
+
+        bool ok = renderer.TryRenderFrameInto(MakeDeltaJson(1, 0.05), buf, out string diag);
+        Assert.False(ok);
+        Assert.True(renderer.IsGpuDiagnosticFallbackActive);
+        Assert.Contains("Diagnostic mode active", diag, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(diag, renderer.LastDiagnosticMessage);
+        Assert.False(renderer.IsContextActive);
+
+        // Once GPU/adapter becomes available again, TryRenderFrameInto clears diagnostic fallback cleanly.
+        missingGpuBackend.SimulateMissingLibrary = false;
+        missingGpuBackend.SimulateAdapterUnavailable = false;
+        bool recovered = renderer.TryRenderFrameInto(MakeDeltaJson(2, 0.10), buf, out string recoveredDiag);
+        Assert.True(recovered);
+        Assert.False(renderer.IsGpuDiagnosticFallbackActive);
+        Assert.Equal(string.Empty, recoveredDiag);
+        Assert.True(renderer.IsContextActive);
+    }
+
+    [Fact]
+    public async Task HydZ02_SeparateRuntimeProcess_ContinuesSteppingUnaffected_WhenRendererFails()
+    {
+        string? runtimeDll = TryLocateRuntimeDll();
+        if (runtimeDll is null)
+            return;
+
+        var wb = new StudioShellViewModel();
+        var route = wb.PrepareSilRoute("hydronom_usv_mavera_2026", "0,0,0\n5,0,0", "20");
+        await using var session = new SilRouteSession(runtimeDll, route);
+
+        var failingBackend = new TrackingNativeVizBackend();
+        using var renderer = new PersistentNativeVizRenderer(128, 72, 64, failingBackend);
+        var buf = new byte[128 * 72 * 4];
+
+        int stepsCompleted = 0;
+        int rendererFailures = 0;
+        for (int step = 1; step <= 6; step++)
+        {
+            var sample = await session.StepAsync(CancellationToken.None);
+            stepsCompleted++;
+            Assert.Equal(step, sample.Sequence);
+
+            var delta = wb.ObserveLocal(sample, VizSceneDomainV1.SurfaceSea);
+            if (step == 3 || step == 4)
+                failingBackend.NextRenderResult = -2; // Simulate renderer/GPU failure mid-run!
+
+            bool rendered = renderer.TryRenderFrameInto(SceneProjectionAdapter.EncodeUtf8Delta(delta), buf, out _);
+            if (!rendered)
+                rendererFailures++;
+        }
+
+        // Independent Runtime process completed ALL 6 steps unaffected despite 2 renderer failures, and renderer recovered on step 5-6!
+        Assert.Equal(6, stepsCompleted);
+        Assert.Equal(2, rendererFailures);
+        Assert.False(renderer.IsGpuDiagnosticFallbackActive);
+        Assert.Equal(4, renderer.RenderCount);
+    }
+
+    private static string? TryLocateRuntimeDll()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Hydronom.sln")))
+            dir = dir.Parent;
+        if (dir is null) return null;
+        string release = Path.Combine(dir.FullName, "src", "Hydronom.Runtime", "bin", "Release", "net8.0", "Hydronom.Runtime.dll");
+        if (File.Exists(release)) return release;
+        string debug = Path.Combine(dir.FullName, "src", "Hydronom.Runtime", "bin", "Debug", "net8.0", "Hydronom.Runtime.dll");
+        return File.Exists(debug) ? debug : null;
+    }
+
+    private sealed class MissingGpuBackend : INativeVizBackend
+    {
+        public bool SimulateMissingLibrary { get; set; } = true;
+        public bool SimulateAdapterUnavailable { get; set; } = true;
+        private IntPtr _handle = new(0x7777);
+
+        public uint GetAbiVersion()
+        {
+            if (SimulateMissingLibrary) throw new DllNotFoundException("hydronom_viz_ffi library missing in headless test.");
+            return StudioViewportLifecycleHost.ExpectedAbiVersion;
+        }
+        public IntPtr Create(uint abiVersion, uint width, uint height, uint maxVramMb) =>
+            SimulateAdapterUnavailable ? IntPtr.Zero : _handle;
+        public int Resize(IntPtr ctx, uint width, uint height) => 0;
+        public int ApplyDelta(IntPtr ctx, byte[] json, nuint size) => 0;
+        public int RenderFrame(IntPtr ctx, byte[] pixels, nuint size) => 0;
+        public int GetStats(IntPtr ctx, out VizNativeFrameStats stats) { stats = default; return 0; }
+        public void Destroy(IntPtr ctx) { }
     }
 
     private static string? TryLocateCompiledVizLibrary()
