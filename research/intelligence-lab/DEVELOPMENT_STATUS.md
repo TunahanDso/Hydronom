@@ -15,3 +15,12 @@ Full archive verification, common-window comparisons, transfer and break-even re
 ## Package 03 · draft
 
 Registry and ledger verified locally, 22 tests passed including prior coverage at e745966. Pilot arithmetic checked independently. Remaining lifecycle modules and CLI subprocess tests pending Python execution after workspace disconnect. Next run tests and full schema validation per docs/LIFECYCLE.md. No Runtime changes.
+
+Follow-up: Package 03 was verified separately with 30 passing tests and seven valid schema examples.
+
+## Package 04
+41 tests passed with NumPy 2.3.5. Synthetic pilot and ten-seed campaign completed.
+See docs/learning/BENCHMARK.md. Stage B summary verified against pinned Git blob.
+Raw SIL comparison blocked by missing verified body-rate series and train/test lineage.
+Partial: formal identifiability proofs, 3D validation, calibrated coverage, cross-platform
+transfer and real-data detector calibration. No model activation or hardware interaction.

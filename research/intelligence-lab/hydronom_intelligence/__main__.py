@@ -12,6 +12,9 @@ from .evidence import enrich, audit, AC20
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] in ('dataset','identify','learning'):
+        from .learning_cli import main as learning
+        return learning(argv)
     if argv and argv[0] in ('model','energy','experiment'):
         from .research_cli import main as research
         return research(argv)
