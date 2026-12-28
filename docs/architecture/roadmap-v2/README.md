@@ -6,6 +6,10 @@
 - [Makine tarafından okunabilir görev listesi](HYDRONOM_TASKS_V2.json) — 168 görev, topolojik sıra ve çift yönlü bağımlılık.
 - [Çevrimdışı rehber](HYDRONOM_MASTER_V2.html) — yeni kartlar ve arama dahil.
 
+## Güncel kabul
+
+[R3–R7 denetimi ve 109 açık kart](R3_R7_AUDIT.md) · [Çalıştırma ve ölçüm](SIL_MEASUREMENTS.md) · [Sürüm kararı](HYDRONOM_SOFTWARE_RELEASE_ACCEPTANCE_V2_1.md)
+
 ## Başlangıç ve devam
 
 [İlk V2 kesiti](https://github.com/TunahanDso/Hydronom/tree/9f9ab0509024538491730c0a27e4d9f078dcccab). [R2 kabul commit'i](https://github.com/TunahanDso/Hydronom/commit/6f22d4c98ff847911baa2ccf66449b3468ad68d6), [CI 52237144405](https://github.com/TunahanDso/Hydronom/actions/runs/52237144405): Windows, Ubuntu, Web success. 54 kayıtlı kapalı yazılım görevi (11 tarihsel + 43 R1/R2 CI kabul kaydı), 109 açık yazılım ve 5 dış kabul. Yerel rapor 53 proje/184 xUnit/34 Rust/32 smoke; tüm deneyler bağımsız tekrar edilmedi.
