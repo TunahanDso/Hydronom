@@ -17,12 +17,7 @@ public sealed class SilRouteSession : Simulation.ISimulationSession
         if (!route.IsValid()) throw new InvalidDataException("Invalid SIL mission");
         if (!File.Exists(runtimeDll)) throw new FileNotFoundException("Build the Runtime in the same configuration as Studio.");
         _route = route;
-        var start = new ProcessStartInfo("dotnet")
-        {
-            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            UseShellExecute = false, CreateNoWindow = true, ArgumentList = { runtimeDll, "--sil-route" }
-        };
-        _runtime = Process.Start(start) ?? throw new IOException("Could not start Runtime");
+        _runtime = Process.Start(RuntimeProcess.Describe(runtimeDll, "--sil-route")) ?? throw new IOException("Could not start Runtime");
         _runtime.ErrorDataReceived += (_, args) => { if (args.Data != null) _lastError = args.Data; };
         _runtime.BeginErrorReadLine();
     }

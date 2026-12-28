@@ -1,0 +1,151 @@
+{
+  "version": 3,
+  "name": "Mavera gate course",
+  "profileId": "hydronom_usv_mavera_2026",
+  "geofenceRadiusM": 40,
+  "waypoints": [
+    {
+      "x": 12,
+      "y": 0,
+      "z": 0,
+      "kind": "Waypoint",
+      "holdSeconds": 0
+    },
+    {
+      "x": 20,
+      "y": 8,
+      "z": 0,
+      "kind": "Waypoint",
+      "holdSeconds": 0
+    },
+    {
+      "x": 12,
+      "y": 16,
+      "z": 0,
+      "kind": "Waypoint",
+      "holdSeconds": 0
+    },
+    {
+      "x": 2,
+      "y": 12,
+      "z": 0,
+      "kind": "Waypoint",
+      "holdSeconds": 0
+    }
+  ],
+  "minZ": -30,
+  "maxZ": 60,
+  "world": [
+    {
+      "id": "start",
+      "kind": "StartZone",
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "radiusM": 2,
+      "heightM": 0.5,
+      "widthM": 0,
+      "yawDeg": 0,
+      "note": ""
+    },
+    {
+      "id": "gate-1",
+      "kind": "Gate",
+      "x": 7,
+      "y": 0,
+      "z": 0,
+      "radiusM": 0.2,
+      "heightM": 1.6,
+      "widthM": 4,
+      "yawDeg": 0,
+      "note": ""
+    },
+    {
+      "id": "gate-2",
+      "kind": "Gate",
+      "x": 18,
+      "y": 5,
+      "z": 0,
+      "radiusM": 0.2,
+      "heightM": 1.6,
+      "widthM": 5,
+      "yawDeg": 50,
+      "note": ""
+    },
+    {
+      "id": "gate-3",
+      "kind": "Gate",
+      "x": 16.5,
+      "y": 13,
+      "z": 0,
+      "radiusM": 0.2,
+      "heightM": 1.6,
+      "widthM": 5,
+      "yawDeg": 130,
+      "note": ""
+    },
+    {
+      "id": "buoy-1",
+      "kind": "Buoy",
+      "x": 8,
+      "y": 5,
+      "z": 0,
+      "radiusM": 0.4,
+      "heightM": 0.8,
+      "widthM": 0,
+      "yawDeg": 0,
+      "note": ""
+    },
+    {
+      "id": "buoy-2",
+      "kind": "Buoy",
+      "x": 14,
+      "y": 9,
+      "z": 0,
+      "radiusM": 0.4,
+      "heightM": 0.8,
+      "widthM": 0,
+      "yawDeg": 0,
+      "note": ""
+    },
+    {
+      "id": "target",
+      "kind": "MissionObject",
+      "x": 7,
+      "y": 12,
+      "z": 0,
+      "radiusM": 0.3,
+      "heightM": 0.6,
+      "widthM": 0,
+      "yawDeg": 0,
+      "note": ""
+    },
+    {
+      "id": "finish",
+      "kind": "FinishZone",
+      "x": 2,
+      "y": 12,
+      "z": 0,
+      "radiusM": 2,
+      "heightM": 0.5,
+      "widthM": 0,
+      "yawDeg": 0,
+      "note": ""
+    }
+  ],
+  "environment": {
+    "currentEastMps": 0,
+    "currentNorthMps": 0,
+    "windNorthMps": 0
+  },
+  "atmosphere": {
+    "waveAmplitudeM": 0.12,
+    "visibilityM": 0,
+    "sunAzimuthDeg": 135,
+    "sunElevationDeg": 42,
+    "floorDepthM": 6
+  },
+  "twinMode": "Shadow",
+  "seed": 1337,
+  "timeLimitSeconds": 120
+}

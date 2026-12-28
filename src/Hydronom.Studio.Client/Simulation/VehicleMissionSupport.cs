@@ -13,12 +13,7 @@ public sealed class RuntimeProfileInspector(string runtimeDll)
         if (!File.Exists(runtimeDll)) throw new FileNotFoundException($"Runtime not found: {runtimeDll}");
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromSeconds(20));
-        var start = new ProcessStartInfo("dotnet")
-        {
-            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            UseShellExecute = false, CreateNoWindow = true, ArgumentList = { runtimeDll, "--sil-route" }
-        };
-        using var process = Process.Start(start) ?? throw new IOException("Could not start Runtime");
+        using var process = Process.Start(RuntimeProcess.Describe(runtimeDll, "--sil-route")) ?? throw new IOException("Could not start Runtime");
         string? lastError = null;
         process.ErrorDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) lastError = e.Data; };
         process.BeginErrorReadLine();

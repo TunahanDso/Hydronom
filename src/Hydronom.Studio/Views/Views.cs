@@ -40,7 +40,7 @@ public sealed class FlagOpacity : IValueConverter
 public sealed class FileNameText : IValueConverter
 {
     public static FileNameText Instance { get; } = new();
-    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => Path.GetFileName(value as string) ?? "";
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => (Path.GetFileName(value as string) ?? "").Replace(StudioProject.FileExtension, "");
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
 }
 
@@ -129,6 +129,7 @@ public sealed partial class StartView : UserControl
     private StudioAppViewModel? Studio => DataContext as StudioAppViewModel;
     private void OpenSample(object? sender, RoutedEventArgs e) => Studio?.OpenSample();
     private void OpenFile(object? sender, RoutedEventArgs e) => (TopLevel.GetTopLevel(this) as MainWindow)?.OpenProject(sender, e);
+    private void OpenSampleFile(object? sender, RoutedEventArgs e) { if (sender is Button { DataContext: string file }) Studio?.OpenSampleFile(file); }
     private void OpenRecent(object? sender, RoutedEventArgs e) { if (sender is Button { DataContext: string file }) Studio?.OpenProjectFile(file); }
     private void OpenVehicle(object? sender, RoutedEventArgs e)
     {

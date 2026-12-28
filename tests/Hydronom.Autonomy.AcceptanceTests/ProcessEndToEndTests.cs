@@ -349,6 +349,27 @@ public sealed class ProcessEndToEndTests
         Assert.Equal(first.Select(s => s.Position), runs[1].Select(s => s.Position));
     }
 
+    /// <summary>Every sample project that ships with Studio is completed by the real Runtime inside its own limits.</summary>
+    [Fact]
+    public async Task ShippedSampleProjects_CompleteInTheRealRuntime()
+    {
+        string root = FindRepoRoot(), runtime = Path.Combine(root, "src", "Hydronom.Runtime", "bin", "Release", "net8.0", "Hydronom.Runtime.dll");
+        string[] files = Directory.GetFiles(Path.Combine(root, "src", "Hydronom.Studio", "Samples"), "*" + Hydronom.Studio.Client.Projects.StudioProject.FileExtension);
+        Assert.NotEmpty(files);
+        await Task.WhenAll(files.Select(async file =>
+        {
+            var project = Hydronom.Studio.Client.Projects.StudioProject.Load(file);
+            Assert.Empty(project.Problems());
+            var run = new Hydronom.Studio.Client.Simulation.SimulationRun(project.ToMission(), 0.1, DateTimeOffset.UnixEpoch) { World = project.World };
+            await using var session = new Hydronom.Studio.Client.SilRouteSession(runtime, run.Mission);
+            using var deadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(100));
+            while (run.EndSeconds < project.TimeLimitSeconds && run.Last?.Detail!.Task.Completed != true) run.Append(await session.StepAsync(deadline.Token));
+            Assert.True(run.Last!.Detail!.Task.Completed, Path.GetFileName(file));
+            var world = Hydronom.Studio.Client.Simulation.WorldEvaluation.Of(run);
+            Assert.True(world.GatesPassed == world.GateCount && world.StartedInZone != false && world.EndedInFinish != false, $"{Path.GetFileName(file)}: {world}");
+        }));
+    }
+
     /// <summary>The Runtime judges the shipped packages; an underwater vehicle without a position fix cannot follow XYZ points.</summary>
     [Fact]
     public async Task ProfileReport_TellsWhichLegsTheRuntimeAccepts()

@@ -248,6 +248,11 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
 
     // ---- Project operations ----------------------------------------------------------------------------------
     public void OpenSample() => OpenProject(StudioProject.MaveraSample, null);
+    /// <summary>Project files that ship with Studio.</summary>
+    public IReadOnlyList<string> Samples { get; } = Directory.Exists(SamplesFolder) ? [.. Directory.GetFiles(SamplesFolder, "*" + StudioProject.FileExtension).Order(StringComparer.Ordinal)] : [];
+    private static string SamplesFolder => Path.Combine(AppContext.BaseDirectory, "Samples");
+    /// <summary>Opens a copy without a file, so that saving never changes the shipped one.</summary>
+    public void OpenSampleFile(string file) => Guard(() => OpenProject(StudioProject.Load(file), null));
     public void OpenProjectFile(string file) => Guard(() => OpenProject(StudioProject.Load(file), Path.GetFullPath(file)));
 
     public void OpenProject(StudioProject project, string? file)

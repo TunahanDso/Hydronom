@@ -15,6 +15,17 @@
         </StackPanel>
         <TextBlock Classes="muted" Text="{c:Tr start.sampleDetail}" TextWrapping="Wrap"/>
       </StackPanel>
+      <StackPanel Spacing="6" IsVisible="{Binding Samples.Count}">
+        <TextBlock Classes="section" Text="{c:Tr start.samples}"/>
+        <ItemsControl ItemsSource="{Binding Samples}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="x:String">
+              <Button Margin="0,0,10,0" Click="OpenSampleFile"><TextBlock Text="{Binding ., Converter={x:Static v:FileNameText.Instance}}"/></Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
       <StackPanel Spacing="6">
         <TextBlock Classes="section" Text="{c:Tr start.recent}"/>
         <TextBlock Classes="muted" Text="{c:Tr start.noRecent}" IsVisible="{Binding !RecentProjects.Count}"/>
