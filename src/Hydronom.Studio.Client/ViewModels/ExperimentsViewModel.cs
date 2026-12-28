@@ -18,7 +18,20 @@ public sealed record CampaignGroupRow(CampaignGroup Group)
     public bool HasFailures => Group.Passed < Group.Cells;
 }
 
-/// <summary>Read-only comparison of a recorded experiment campaign.</summary>
+public sealed record LabRow(LabComparison Source)
+{
+    public string Pairs => Source.Pairs.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    public string Baseline => Value(Source.Baseline);
+    public string Candidate => Value(Source.Candidate);
+    public string Difference => Value(Source.Difference);
+    public string Interval => Source.Low is null || Source.High is null ? "—" : $"{Value(Source.Low)} … {Value(Source.High)}";
+    public string AdjustedP => Value(Source.AdjustedP);
+    public bool IsDegraded => Source.Status == "DEGRADED";
+    public bool IsImproved => Source.Status == "IMPROVED";
+    private static string Value(double? v) => v is { } x ? x.ToString("G4", System.Globalization.CultureInfo.InvariantCulture) : "—";
+}
+
+/// <summary>Read-only view of a recorded experiment campaign and of a report of the Intelligence Lab.</summary>
 public sealed class ExperimentsViewModel : ObservableObject
 {
     private ExperimentCampaign? _campaign;
@@ -51,8 +64,45 @@ public sealed class ExperimentsViewModel : ObservableObject
         Refresh();
     }
 
+    // ---- Laboratory report -------------------------------------------------------------------------------------
+    private LabReport? _report;
+    private string _metric = ExperimentCampaign.All, _verdict = ExperimentCampaign.All;
+    private int _page;
+
+    public int Page { get => _page; set => Set(ref _page, value); }
+    public ObservableCollection<LabRow> LabRows { get; } = [];
+    public IReadOnlyList<string> Metrics { get; private set; } = [ExperimentCampaign.All];
+    public IReadOnlyList<string> Verdicts { get; private set; } = [ExperimentCampaign.All];
+    public string Metric { get => _metric; set { if (value != null && Set(ref _metric, value)) RefreshReport(); } }
+    public string Verdict { get => _verdict; set { if (value != null && Set(ref _verdict, value)) RefreshReport(); } }
+    public bool HasReport => _report != null;
+    public string ReportSource => _report?.File ?? "";
+    public string ReportSummary => _report is { } r ? Localizer.Instance.Format("lab.summary", r.Label, r.Schema, r.Axis, r.Reference, r.Candidate, r.Valid, r.Runs, r.Issues) : "";
+    public string ReportCounts => _report is { } r ? Localizer.Instance.Format("lab.counts", r.Passed, r.Assessed, r.Completed, r.Missions) : "";
+
+    public void OpenReport(string file)
+    {
+        var report = LabReport.Load(file);
+        _report = report;
+        Metrics = [ExperimentCampaign.All, .. report.Comparisons.Select(c => c.Metric).Distinct().Order(StringComparer.Ordinal)];
+        Verdicts = [ExperimentCampaign.All, .. report.Comparisons.Select(c => c.Status).Distinct().Order(StringComparer.Ordinal)];
+        _metric = _verdict = ExperimentCampaign.All;
+        Page = 1;
+        foreach (string name in new[] { nameof(Metrics), nameof(Verdicts), nameof(Metric), nameof(Verdict), nameof(HasReport), nameof(ReportSource) }) Raise(name);
+        RefreshReport();
+    }
+
+    private void RefreshReport()
+    {
+        LabRows.Clear();
+        foreach (var c in _report?.Comparisons ?? [])
+            if ((Metric == ExperimentCampaign.All || c.Metric == Metric) && (Verdict == ExperimentCampaign.All || c.Status == Verdict)) LabRows.Add(new(c));
+        Raise(nameof(ReportSummary)); Raise(nameof(ReportCounts));
+    }
+
     public void Refresh()
     {
+        RefreshReport();
         if (_campaign is null) return;
         var cells = _campaign.Filter(Family, Arm, Mode);
         int completed = cells.Count(c => c.MissionCompleted), stationary = cells.Count(c => c.Stationary);

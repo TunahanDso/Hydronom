@@ -140,6 +140,10 @@ public sealed partial class StartView : UserControl
 public sealed partial class ExperimentsView : UserControl
 {
     public ExperimentsView() => InitializeComponent();
+    private async void OpenReport(object? sender, RoutedEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is MainWindow window) await window.OpenLabReport();
+    }
     private void OpenCampaign(object? sender, RoutedEventArgs e) => (TopLevel.GetTopLevel(this) as MainWindow)?.OpenCampaign(sender, e);
 }
 

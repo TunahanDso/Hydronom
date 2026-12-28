@@ -143,6 +143,11 @@ public sealed partial class MainWindow : Window
         if (await PickFile(new FilePickerFileType("CSV") { Patterns = ["*.csv"] }) is { } file) _studio.Guard(() => _studio.Experiments.Open(file));
     }
 
+    internal async Task OpenLabReport()
+    {
+        if (await PickFile(new FilePickerFileType("analysis.json") { Patterns = ["*.json"] }) is { } file) _studio.Guard(() => _studio.Experiments.OpenReport(file));
+    }
+
     internal async Task<string?> PickFile(FilePickerFileType type)
     {
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { FileTypeFilter = [type], AllowMultiple = false });
