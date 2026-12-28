@@ -534,7 +534,7 @@ fn collect_draws(world: &SceneWorld, hinge: impl Fn(u64) -> Option<math::V3>) ->
             draws.push(opaque(Shape::Rudder(key), math::mul(&pose, &math::pose(hinge, 0., 0., angle)), tint));
         }
     }
-    let ghosts = [(layer::ESTIMATE, &world.overlay.estimate, [0.16, 0.86, 0.80, 0.45]), (layer::TWIN, &world.overlay.twin, [0.70, 0.42, 0.95, 0.5])];
+    let ghosts = [(layer::ESTIMATE, &world.overlay.estimate, [1.0, 0.80, 0.15, 0.5]), (layer::TWIN, &world.overlay.twin, [0.70, 0.42, 0.95, 0.5])];
     for (shown, pose, tint) in ghosts {
         if !world.view.has(shown) {
             continue;

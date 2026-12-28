@@ -21,7 +21,7 @@ const ROUTE: [f32; 4] = [0.20, 0.86, 0.80, 0.75];
 const DONE: [f32; 4] = [0.30, 0.82, 0.47, 0.9];
 const ACTIVE: [f32; 4] = [0.98, 0.73, 0.20, 1.0];
 const FENCE: [f32; 4] = [0.93, 0.32, 0.30, 0.8];
-const ESTIMATE: [f32; 4] = [0.20, 0.90, 0.85, 0.9];
+const ESTIMATE: [f32; 4] = [1.0, 0.88, 0.25, 0.95];
 const TWIN: [f32; 4] = [0.78, 0.52, 0.98, 0.95];
 const FINISH: [f32; 4] = [0.95, 0.96, 0.98, 0.9];
 const FORCE: [f32; 4] = [0.98, 0.52, 0.18, 1.0];
@@ -254,7 +254,9 @@ pub fn build(world: &SceneWorld) -> OverlayGeometry {
         g.through.extend(g.lines[marks..].iter().map(|l| { let mut l = *l; l[9] *= 0.5; l }));
         if view.has(layer::ESTIMATE) {
             if let Some(e) = &o.estimate {
-                g.line(add(p, [0., 0., 0.02]), add(local(world, e.position), [0., 0., 0.02]), ESTIMATE, 2.);
+                if !view.has(layer::HIDE_TRUTH) {
+                    g.line(add(p, [0., 0., 0.02]), add(local(world, e.position), [0., 0., 0.02]), ESTIMATE, 2.);
+                }
                 bound(&mut g, local(world, e.position), e.position_std_m as f32, lift, ESTIMATE);
             }
         }

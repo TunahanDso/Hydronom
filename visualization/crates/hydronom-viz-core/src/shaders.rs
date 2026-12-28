@@ -69,15 +69,17 @@ fn sky(dir: vec3<f32>, detail: bool) -> vec3<f32> {
     return c;
 }
 fn water_tint() -> vec3<f32> { return vec3<f32>(0.012, 0.115, 0.155); }
+// The eye is below the water, in an underwater scene or under a surface vessel.
+fn submerged() -> bool { return g.env.x == 1.0 || (g.env.x == 0.0 && g.cam_time.z < g.focus.w); }
 fn visibility() -> f32 {
     if (g.env.z > 0.0) { return g.env.z; }
-    if (g.env.x == 1.0) { return 14.0; }
+    if (submerged()) { return 14.0; }
     return 1400.0;
 }
 fn fog(color: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     let to = world - g.cam_time.xyz;
     let d = length(to);
-    if (g.env.x == 1.0) {
+    if (submerged()) {
         let t = exp(-vec3<f32>(1.9, 1.05, 0.9) * d / visibility());
         let light = clamp(1.0 + (world.z - g.focus.w) * 0.045, 0.15, 1.0);
         return color * t * light + water_tint() * 2.3 * light * (1.0 - t);
@@ -127,7 +129,7 @@ fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
     let a = g.inv_view_proj * vec4<f32>(in.ndc, 1.0, 1.0);
     let b = g.inv_view_proj * vec4<f32>(in.ndc, 0.2, 1.0);
     let dir = normalize(b.xyz / b.w - a.xyz / a.w);
-    if (g.env.x == 1.0) {
+    if (submerged()) {
         let glow = pow(max(dir.z, 0.0), 1.5);
         let depth = clamp(1.0 + (g.cam_time.z - g.focus.w) * 0.045, 0.15, 1.0);
         return vec4<f32>(finish(water_tint() * 2.3 * depth + vec3<f32>(0.10, 0.36, 0.40) * glow * depth), 1.0);
@@ -217,6 +219,13 @@ fn fs_env(in: EnvOut) -> @location(0) vec4<f32> {
         let sparkle = pow(max(dot(n, half_v), 0.0), mix(90.0, 420.0, far));
         color = color + sun_light * sparkle * 2.6 * shade;
         alpha = mix(0.90, 1.0, clamp(fresnel + d * 0.02, 0.0, 1.0));
+        if (submerged()) {
+            // Seen from below: the sky shows only inside the critical angle, the rest mirrors the water.
+            let up = max(dot(n, -v), 0.0);
+            let window = smoothstep(0.60, 0.74, up);
+            color = mix(water_tint() * 2.6, sky(normalize(vec3<f32>(-v.xy * 0.75, -v.z)), false) * vec3<f32>(0.55, 0.85, 0.90), window) + sun_light * 0.10 * pow(max(dot(n, g.sun.xyz), 0.0), 24.0);
+            alpha = 0.96;
+        }
     } else {
         let underwater = g.env.x == 1.0;
         let large = fbm(in.plane * 0.045);
