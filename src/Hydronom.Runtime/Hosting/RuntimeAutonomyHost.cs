@@ -114,6 +114,12 @@ public sealed class RuntimeAutonomyHost : IAsyncDisposable
     public double LastPredictedTrackEnergyWh => _engine.LastPredictedTrackEnergyWh;
     public double LastSailRudderDeflectionDeg => _engine.LastSailRudderDeflectionDeg;
     public double LastWindNorthMps => _engine.LastWindNorthMps;
+    public bool AdaptiveControlActive => _engine.AdaptiveControlActive;
+    public double? CurrentBatteryWhOverride { get => _engine.CurrentBatteryWhOverride; set => _engine.CurrentBatteryWhOverride = value; }
+    public double? DynamicCurrentEastOverride { get => _engine.DynamicCurrentEastOverride; set => _engine.DynamicCurrentEastOverride = value; }
+    public double? DynamicCurrentNorthOverride { get => _engine.DynamicCurrentNorthOverride; set => _engine.DynamicCurrentNorthOverride = value; }
+    public double? DynamicWindNorthOverride { get => _engine.DynamicWindNorthOverride; set => _engine.DynamicWindNorthOverride = value; }
+    public double DynamicGroundSlipFactor { get => _engine.DynamicGroundSlipFactor; set => _engine.DynamicGroundSlipFactor = value; }
 
     public ValueTask InitializeAsync(CancellationToken ct = default) =>
         _engine.InitializeAsync(ct);

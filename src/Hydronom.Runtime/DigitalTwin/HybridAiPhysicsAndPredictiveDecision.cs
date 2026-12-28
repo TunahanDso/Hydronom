@@ -199,9 +199,12 @@ public sealed class PredictiveDecisionIntegrator
         }
 
         // Reference plan predicted infeasible (collision or energy reserve) -> select best capability-feasible alternative!
+        // Among equally safe clearance-feasible candidates, prefer feasible mission-progressing alternatives (e.g. eco_cruise)
+        // over zero-progress HoldPosition; fall back to HoldPosition when no moving candidate is feasible.
         var bestAltOutcome = rolloutManifest.Candidates
             .Where(c => !c.IsReferencePlan && c.Status == RolloutCandidateStatus.Feasible)
             .OrderByDescending(c => c.MinObstacleClearanceM)
+            .ThenByDescending(c => c.PeakSpeedMps > 0.05 ? 1 : 0)
             .ThenByDescending(c => c.RemainingEnergyWh)
             .FirstOrDefault();
 

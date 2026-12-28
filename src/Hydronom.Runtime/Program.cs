@@ -755,7 +755,41 @@ partial class Program
 
                         var intent = advancedDecision.DecideIntent(insights, taskForDecision, decisionState, _currentDtSeconds);
 
-                        if (geometryHardBlocked)
+                        var proactiveBypass = !geometrySnapshot.CollisionCandidate && _loopWorld.ActiveObjects.Count > 0
+                            ? TryComputeObstacleBypassWaypoint(
+                                decisionState.Position,
+                                taskForDecision?.Target,
+                                _loopWorld.ActiveObjects,
+                                Math.Max(0.45, _activeVehicleContext.Profile?.Physical.CollisionRadiusM ?? 0.55))
+                            : null;
+
+                        if (geometrySnapshot.CollisionCandidate)
+                        {
+                            intent = BuildGeometryEscapeIntent(
+                                _state, geometrySnapshot, finalRiskScore, planningRiskScore, planningSnapshot,
+                                _controlModule.CapabilityProfile);
+                        }
+                        else if (proactiveBypass is { } detour)
+                        {
+                            // Proactive collision-free lateral bypass whenever a blocking world obstacle lies directly
+                            // across the vehicle->goal corridor (prevents last-second hard-block reverse oscillation).
+                            double detourHeading = Math.Atan2(
+                                detour.Y - decisionState.Position.Y,
+                                detour.X - decisionState.Position.X) * (180.0 / Math.PI);
+                            intent = new ControlIntent(
+                                Kind: ControlIntentKind.AvoidObstacle,
+                                TargetPosition: detour,
+                                TargetHeadingDeg: detourHeading,
+                                DesiredForwardSpeedMps: 0.65,
+                                DesiredDepthMeters: detour.Z,
+                                DesiredAltitudeMeters: 0.0,
+                                HoldHeading: false,
+                                HoldDepth: true,
+                                AllowReverse: false,
+                                RiskLevel: Math.Clamp(Math.Max(finalRiskScore, 0.55), 0.55, 0.85),
+                                Reason: $"PLAN_OBSTACLE_BYPASS_DETOUR planRisk={planningRiskScore:F2} finalRisk={finalRiskScore:F2}");
+                        }
+                        else if (geometryHardBlocked)
                         {
                             intent = BuildGeometryEscapeIntent(
                                 _state, geometrySnapshot, finalRiskScore, planningRiskScore, planningSnapshot,
@@ -765,10 +799,10 @@ partial class Program
                         {
                             intent = new ControlIntent(
                                 Kind: ControlIntentKind.HoldPosition,
-                                TargetPosition: _state.Position,
-                                TargetHeadingDeg: _state.Orientation.YawDeg,
+                                TargetPosition: decisionState.Position,
+                                TargetHeadingDeg: decisionState.Orientation.YawDeg,
                                 DesiredForwardSpeedMps: 0.0,
-                                DesiredDepthMeters: _state.Position.Z,
+                                DesiredDepthMeters: decisionState.Position.Z,
                                 DesiredAltitudeMeters: 0.0,
                                 HoldHeading: true,
                                 HoldDepth: true,
@@ -861,6 +895,7 @@ partial class Program
                         return RuntimeModuleTickResult.Warn("CONTROL_INTENT_UNAVAILABLE");
 
                     _controlModule.SetCapabilityProfile(_controlCapability);
+                    _controlModule.SetDynamicsModel(BuildControlDynamicsAdaptation());
                     var controlStateInput = _dualStateSources.Policy == DecisionStateSourcePolicy.EstimatedOnly &&
                         _lastDecisionState is { } estimatedForControl
                         ? estimatedForControl

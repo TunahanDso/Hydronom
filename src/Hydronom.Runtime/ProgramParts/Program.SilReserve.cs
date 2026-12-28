@@ -19,6 +19,42 @@ partial class Program
         public double LastPredictedTrackEnergyWh { get; private set; }
         public double LastSailRudderDeflectionDeg { get; private set; }
         public double LastWindNorthMps { get; private set; }
+        public double? CurrentBatteryWhOverride { get; set; }
+        public double? DynamicCurrentEastOverride { get; set; }
+        public double? DynamicCurrentNorthOverride { get; set; }
+        public double? DynamicWindNorthOverride { get; set; }
+        public double DynamicGroundSlipFactor { get; set; }
+        public bool AdaptiveControlActive { get; private set; }
+
+        private ControlDynamicsAdaptation BuildControlDynamicsAdaptation()
+        {
+            // Strictly bind learned/active dynamics into PlatformControlModule ONLY when explicitly enabled
+            // AND in PredictiveAdvisory mode — NEVER in Disabled or Shadow (preserving OFF == Shadow zero impact!).
+            bool enabled = ReadBool(_config, "ActiveDigitalTwin:AdaptiveControlFromActiveTwin", false);
+            if (!enabled ||
+                _digitalTwinSession?.Mode != TwinModeV1.PredictiveAdvisory ||
+                _activeVehicleContext.Profile is not { } profile)
+            {
+                AdaptiveControlActive = false;
+                return ControlDynamicsAdaptation.Disabled;
+            }
+
+            var model = ResolveActiveTwinDynamicsModel(profile);
+            AdaptiveControlActive = true;
+            return new ControlDynamicsAdaptation(
+                Enabled: true,
+                MassKg: model.MassKg,
+                NominalMassKg: Math.Max(0.1, profile.Physical.Mass.MassKg),
+                InertiaZ: model.InertiaKgM2.Z,
+                NominalInertiaZ: Math.Max(0.05, profile.Physical.Mass.InertiaKgM2.Z),
+                LinearDragX: model.LinearDragBody.X,
+                QuadraticDragX: model.QuadraticDragBody.X,
+                LinearDragZ: model.LinearDragBody.Z,
+                QuadraticDragZ: model.QuadraticDragBody.Z,
+                AngularLinearDragZ: model.AngularLinearDragBody.Z,
+                AngularQuadraticDragZ: model.AngularQuadraticDragBody.Z,
+                RudderYawEffectivenessScale: model.RudderYawEffectivenessScale);
+        }
 
         private TwinDynamicsOverride ResolveActiveTwinDynamicsModel(VehicleProfile profile)
         {
@@ -106,10 +142,18 @@ partial class Program
         {
             if (!_runtime.SimMode ||
                 _activeVehicleContext.Profile is not { } p || p.Actuation.HasAnyActiveThruster ||
-                !p.Actuation.HasSailAuthority || !p.Actuation.HasRudderAuthority ||
-                !double.TryParse(_config["Simulation:WindNorthMps"], NumberStyles.Float, CultureInfo.InvariantCulture, out var north) ||
-                !double.IsFinite(north) || Math.Abs(north) > 30)
+                !p.Actuation.HasSailAuthority || !p.Actuation.HasRudderAuthority)
                 return _physics;
+            double north;
+            if (DynamicWindNorthOverride is { } dynWind && double.IsFinite(dynWind) && Math.Abs(dynWind) <= 30.0)
+            {
+                north = dynWind;
+            }
+            else if (!double.TryParse(_config["Simulation:WindNorthMps"], NumberStyles.Float, CultureInfo.InvariantCulture, out north) ||
+                     !double.IsFinite(north) || Math.Abs(north) > 30)
+            {
+                return _physics;
+            }
             LastWindNorthMps = north;
             var baseSpec = SailboatPhysicalSpec.FromProfile(p);
             double sailEffScale = ReadBoundedScale(_config, "Simulation:HiddenPlant:SailEfficiencyScale", 0.25, 3.0);
@@ -147,17 +191,27 @@ partial class Program
             if (!_runtime.SimMode)
                 return;
 
-            double currentEast = ReadDoubleOrZero(_config, "Simulation:CurrentEastMps");
-            double currentNorth = ReadDoubleOrZero(_config, "Simulation:CurrentNorthMps");
+            // Ground terrain wheel-slip factor (e.g. loose gravel/mud patches for UGV) reduces effective tractive surge force.
+            double slip = Math.Clamp(DynamicGroundSlipFactor, 0.0, 0.75);
+            if (slip > 1e-6)
+            {
+                forceBody = new Vec3(forceBody.X * (1.0 - slip), forceBody.Y * (1.0 - slip), forceBody.Z);
+            }
+
+            double currentEast = DynamicCurrentEastOverride ?? ReadDoubleOrZero(_config, "Simulation:CurrentEastMps");
+            double currentNorth = DynamicCurrentNorthOverride ?? ReadDoubleOrZero(_config, "Simulation:CurrentNorthMps");
             if (Math.Abs(currentEast) > 1e-6 || Math.Abs(currentNorth) > 1e-6)
             {
                 // Equivalent opposing hydrodynamic/aerodynamic flow drag on body frame from ambient current/wind.
                 var flowWorld = new Vec3(currentEast, currentNorth, 0.0);
                 var flowBody = _state.Orientation.WorldToBody(flowWorld);
                 var drag = _physics.LinearDragBody;
+                // Aerial profiles with hydro drag disabled still feel aerodynamic wind drag scaled by cross-sectional factor.
+                double effDragX = drag.X > 1e-3 ? drag.X : 1.5;
+                double effDragY = drag.Y > 1e-3 ? drag.Y : 2.0;
                 forceBody = new Vec3(
-                    forceBody.X + flowBody.X * drag.X,
-                    forceBody.Y + flowBody.Y * drag.Y,
+                    forceBody.X + flowBody.X * effDragX,
+                    forceBody.Y + flowBody.Y * effDragY,
                     forceBody.Z);
             }
         }
@@ -186,9 +240,22 @@ partial class Program
                 _activeVehicleContext.Profile is not { } profile ||
                 _digitalTwinSession?.Mode is not (TwinModeV1.PredictiveAdvisory or TwinModeV1.Shadow or TwinModeV1.ReplayReadOnly) ||
                 _runtimeTelemetryRuntime?.Pipeline.StateStore is not { AcceptedUpdateCount: > 0 } store ||
-                !double.TryParse(_config["ActiveDigitalTwin:SilEnergyWh"], NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out var energy) || !double.IsFinite(energy) || energy <= 0 ||
-                intent.Kind != ControlIntentKind.Navigate || _loopWorld.ActiveObjects.Any(o => o.IsBlocking || o.IsObstacleLike))
+                intent.Kind != ControlIntentKind.Navigate)
+                return intent;
+
+            double energy;
+            if (CurrentBatteryWhOverride is { } liveBattery && double.IsFinite(liveBattery) && liveBattery > 0.0)
+            {
+                energy = liveBattery;
+            }
+            else if (!double.TryParse(_config["ActiveDigitalTwin:SilEnergyWh"], NumberStyles.Float,
+                         CultureInfo.InvariantCulture, out energy) || !double.IsFinite(energy) || energy <= 0)
+            {
+                return intent;
+            }
+
+            bool allowWithObstacles = ReadBool(_config, "ActiveDigitalTwin:AllowRolloutWithObstacles", false);
+            if (!allowWithObstacles && _loopWorld.ActiveObjects.Any(o => o.IsBlocking || o.IsObstacleLike))
                 return intent;
 
             if (ReadBool(_config, "ActiveDigitalTwin:SimulateUnavailable", false))
@@ -213,8 +280,8 @@ partial class Program
                 ? parsedMaxUnc
                 : 10.0;
 
-            double currentEast = ReadDoubleOrZero(_config, "Simulation:CurrentEastMps");
-            double currentNorth = ReadDoubleOrZero(_config, "Simulation:CurrentNorthMps");
+            double currentEast = DynamicCurrentEastOverride ?? ReadDoubleOrZero(_config, "Simulation:CurrentEastMps");
+            double currentNorth = DynamicCurrentNorthOverride ?? ReadDoubleOrZero(_config, "Simulation:CurrentNorthMps");
             var envFlowWorld = new Vec3(currentEast, currentNorth, 0.0);
             double disturbanceSpeed = envFlowWorld.Length;
 
@@ -254,13 +321,21 @@ partial class Program
                 double heaveRatio = useNomHydro ? Math.Clamp(activeTwinModel.LinearDragBody.Z / nomHeaveD, 0.25, 3.0) : massRatio;
                 heave = Math.Clamp((intent.TargetPosition.Z - estimate.Position.Z) * 4.0, -10.0, 10.0) * (0.5 * heaveRatio + 0.5 * massRatio);
             }
+            bool enableEcoCruise = ReadBool(_config, "ActiveDigitalTwin:EnableEcoCruise", false);
             var reference = new RolloutCandidateHypothesis("track", true, new Vec3(surge, 0, heave), new Vec3(0, 0, yaw), SteeringPowerWPerNm: 5);
+            var ecoCruise = new RolloutCandidateHypothesis("eco_cruise", false, new Vec3(surge * 0.55, 0, heave * 0.70), new Vec3(0, 0, yaw), SteeringPowerWPerNm: 5);
             var coast = new RolloutCandidateHypothesis("hold", false, Vec3.Zero, Vec3.Zero);
-            var options = new[] { reference, coast };
+            var options = enableEcoCruise
+                ? new[] { reference, ecoCruise, coast }
+                : new[] { reference, coast };
             var state = new RigidBody6DofState(estimate.Position, estimate.Orientation, estimate.LinearVelocity, estimate.AngularVelocity);
             var observed = store.Current.TimestampUtc;
+            double minReserveWh = double.TryParse(_config["ActiveDigitalTwin:MinRemainingEnergyWh"], NumberStyles.Float,
+                CultureInfo.InvariantCulture, out var parsedMinRes) && double.IsFinite(parsedMinRes) && parsedMinRes >= 0.0
+                ? parsedMinRes
+                : 10.0;
             var manifest = new PredictiveRolloutEngine().EvaluateRollouts(profile, state, envFlowWorld, uncertaintyStdM,
-                energy, options, null, new PredictiveRolloutBudget(DeadlineBudgetMs: deadlineMs),
+                energy, options, null, new PredictiveRolloutBudget(DeadlineBudgetMs: deadlineMs, MinRemainingEnergyWh: minReserveWh),
                 dynamicsOverride: ReadBool(_config, "ActiveDigitalTwin:LearnedModel:Enabled", false) ? activeTwinModel : null);
             LastPredictedTrackEnergyWh = manifest.Candidates.FirstOrDefault(c => c.IsReferencePlan)?.PredictedEnergyWh ?? 0.0;
             if (manifest.ComputeElapsedMs > deadlineMs)
@@ -287,9 +362,18 @@ partial class Program
                 _tasks.Revision, _loopTask.Revision, _runtimeWorldModel.Capture().Revision, _loopWorld.Revision,
                 stateAgeSec, maxStateAgeSec);
             LatestSilProposal = LastSilProposal;
-            if (!LastSilProposal.CanEmitLiveCommand ||
-                !LastSilProposal.CausallyChangedFromReference ||
-                LastSilProposal.SelectedCandidateId != coast.CandidateId)
+            if (!LastSilProposal.CanEmitLiveCommand || !LastSilProposal.CausallyChangedFromReference)
+                return intent;
+
+            if (LastSilProposal.SelectedCandidateId == ecoCruise.CandidateId)
+            {
+                return intent with
+                {
+                    DesiredForwardSpeedMps = Math.Max(0.25, intent.DesiredForwardSpeedMps * 0.55),
+                    Reason = "SIL_ECO_CRUISE_SPEED"
+                };
+            }
+            if (LastSilProposal.SelectedCandidateId != coast.CandidateId)
                 return intent;
             return intent with {
                 Kind = ControlIntentKind.HoldPosition, TargetPosition = estimate.Position,

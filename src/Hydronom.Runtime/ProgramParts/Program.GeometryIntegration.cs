@@ -493,4 +493,80 @@ partial class Program
 
         return value;
     }
+
+    private static Vec3? TryComputeObstacleBypassWaypoint(
+        Vec3 vehiclePos,
+        Vec3? goalPos,
+        IReadOnlyList<Hydronom.Core.World.Models.HydronomWorldObject> worldObjects,
+        double hullRadiusM)
+    {
+        if (goalPos is not { } goal || worldObjects.Count == 0)
+            return null;
+
+        double gx = goal.X - vehiclePos.X;
+        double gy = goal.Y - vehiclePos.Y;
+        double gLen = Math.Sqrt(gx * gx + gy * gy);
+        if (gLen < 0.5)
+            return null;
+
+        double ux = gx / gLen;
+        double uy = gy / gLen;
+        // Left/right unit normals to vehicle->goal line
+        double nx = -uy;
+        double ny = ux;
+
+        Hydronom.Core.World.Models.HydronomWorldObject? nearestBlocking = null;
+        double nearestAlong = double.PositiveInfinity;
+        foreach (var obj in worldObjects)
+        {
+            if (!obj.IsActive || !obj.IsObstacleLike) continue;
+            double ox = obj.X - vehiclePos.X;
+            double oy = obj.Y - vehiclePos.Y;
+            double along = ox * ux + oy * uy;
+            if (along < -0.5 || along > gLen + 1.0) continue;
+            double lateral = Math.Abs(ox * nx + oy * ny);
+            double safeCorridor = Math.Max(0.25, obj.Radius) + hullRadiusM + 1.0;
+            if (lateral <= safeCorridor && along < nearestAlong)
+            {
+                nearestAlong = along;
+                nearestBlocking = obj;
+            }
+        }
+
+        if (nearestBlocking is null)
+            return null;
+
+        double clearanceOffset = Math.Max(0.25, nearestBlocking.Radius) + hullRadiusM + 1.45;
+        // Prefer the clearer lateral side (the side opposite the obstacle's offset from the vehicle->goal line,
+        // or the side with greater minimum clearance when multiple obstacles exist).
+        double obsLateralSigned = (nearestBlocking.X - vehiclePos.X) * nx + (nearestBlocking.Y - vehiclePos.Y) * ny;
+        double preferredSide = obsLateralSigned >= 0.0 ? -1.0 : 1.0;
+
+        Vec3? bestCandidate = null;
+        double bestScore = double.NegativeInfinity;
+        foreach (double side in new[] { preferredSide, -preferredSide })
+        {
+            var cand = new Vec3(
+                nearestBlocking.X + ux * (nearestBlocking.Radius + 0.8) + side * nx * clearanceOffset,
+                nearestBlocking.Y + uy * (nearestBlocking.Radius + 0.8) + side * ny * clearanceOffset,
+                goal.Z);
+            double minClr = double.PositiveInfinity;
+            foreach (var obj in worldObjects)
+            {
+                if (!obj.IsActive || !obj.IsObstacleLike) continue;
+                double d = Math.Sqrt(Math.Pow(cand.X - obj.X, 2) + Math.Pow(cand.Y - obj.Y, 2)) - (obj.Radius + hullRadiusM);
+                if (d < minClr) minClr = d;
+            }
+            if (minClr > 0.45)
+            {
+                double score = minClr + (side == preferredSide ? 0.5 : 0.0);
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestCandidate = cand;
+                }
+            }
+        }
+        return bestCandidate;
+    }
 }

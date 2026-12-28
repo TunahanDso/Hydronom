@@ -59,11 +59,23 @@ namespace Hydronom.Core.Modules.Control
         public VehicleCapabilityProfile CapabilityProfile { get; private set; } =
             VehicleCapabilityProfile.Unknown;
 
+        /// <summary>
+        /// Active model-based dynamics adaptation (nominal or learned from Active Digital Twin).
+        /// Disabled by default so Disabled/Shadow modes remain bit-for-bit identical to baseline.
+        /// </summary>
+        public ControlDynamicsAdaptation DynamicsModel { get; private set; } =
+            ControlDynamicsAdaptation.Disabled;
+
         public ControlOutput LastOutput { get; private set; } = ControlOutput.Zero;
 
         public void SetCapabilityProfile(VehicleCapabilityProfile? profile)
         {
             CapabilityProfile = (profile ?? VehicleCapabilityProfile.Unknown).Sanitized();
+        }
+
+        public void SetDynamicsModel(ControlDynamicsAdaptation? dynamics)
+        {
+            DynamicsModel = (dynamics ?? ControlDynamicsAdaptation.Disabled).Sanitized();
         }
 
         public ControlOutput Update(

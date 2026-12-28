@@ -37,10 +37,15 @@ namespace Hydronom.Core.Modules.Control
             {
                 var depthError = intent.DesiredDepthMeters - state.Position.Z;
                 var verticalVelocity = Safe(velocityBody.Z);
+                var dyn = DynamicsModel;
+                double massScale = dyn.Enabled ? dyn.MassRatio : 1.0;
+                double heaveDragFf = dyn.Enabled
+                    ? dyn.LinearDragZ * Math.Clamp(depthError * 0.6, -1.5, 1.5) * 0.35
+                    : 0.0;
 
                 fz =
                     (depthError * DepthKp - verticalVelocity * DepthKd) *
-                    MaxFzN;
+                    MaxFzN * massScale + heaveDragFf;
             }
 
             return new SecondaryControlAxes(

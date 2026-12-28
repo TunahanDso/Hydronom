@@ -1,0 +1,67 @@
+using System;
+
+namespace Hydronom.Core.Control;
+
+/// <summary>
+/// Platform-independent dynamics parameters passed from the active Digital Twin / nominal profile
+/// to <see cref="Modules.Control.PlatformControlModule"/> for physics-based feedforward and
+/// inertia-scaled feedback damping. When <see cref="Enabled"/> is false, the controller uses
+/// legacy constant gains (preserving Shadow / Disabled zero-impact invariants).
+/// </summary>
+public sealed record ControlDynamicsAdaptation(
+    bool Enabled,
+    double MassKg,
+    double NominalMassKg,
+    double InertiaZ,
+    double NominalInertiaZ,
+    double LinearDragX,
+    double QuadraticDragX,
+    double LinearDragZ,
+    double QuadraticDragZ,
+    double AngularLinearDragZ,
+    double AngularQuadraticDragZ,
+    double RudderYawEffectivenessScale = 1.0)
+{
+    public static ControlDynamicsAdaptation Disabled { get; } = new(
+        Enabled: false,
+        MassKg: 1.0,
+        NominalMassKg: 1.0,
+        InertiaZ: 1.0,
+        NominalInertiaZ: 1.0,
+        LinearDragX: 0.0,
+        QuadraticDragX: 0.0,
+        LinearDragZ: 0.0,
+        QuadraticDragZ: 0.0,
+        AngularLinearDragZ: 0.0,
+        AngularQuadraticDragZ: 0.0,
+        RudderYawEffectivenessScale: 1.0);
+
+    public ControlDynamicsAdaptation Sanitized()
+    {
+        if (!Enabled)
+            return Disabled;
+
+        static double Pos(double v, double fb) => double.IsFinite(v) && v > 1e-6 ? v : fb;
+        static double NonNeg(double v) => double.IsFinite(v) && v >= 0.0 ? v : 0.0;
+
+        return new ControlDynamicsAdaptation(
+            Enabled: true,
+            MassKg: Pos(MassKg, 1.0),
+            NominalMassKg: Pos(NominalMassKg, 1.0),
+            InertiaZ: Pos(InertiaZ, 1.0),
+            NominalInertiaZ: Pos(NominalInertiaZ, 1.0),
+            LinearDragX: NonNeg(LinearDragX),
+            QuadraticDragX: NonNeg(QuadraticDragX),
+            LinearDragZ: NonNeg(LinearDragZ),
+            QuadraticDragZ: NonNeg(QuadraticDragZ),
+            AngularLinearDragZ: NonNeg(AngularLinearDragZ),
+            AngularQuadraticDragZ: NonNeg(AngularQuadraticDragZ),
+            RudderYawEffectivenessScale: Math.Clamp(Pos(RudderYawEffectivenessScale, 1.0), 0.25, 3.0));
+    }
+
+    public double MassRatio =>
+        Enabled ? Math.Clamp(MassKg / Math.Max(1e-6, NominalMassKg), 0.40, 2.50) : 1.0;
+
+    public double InertiaZRatio =>
+        Enabled ? Math.Clamp(InertiaZ / Math.Max(1e-6, NominalInertiaZ), 0.40, 2.50) : 1.0;
+}

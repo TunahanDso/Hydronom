@@ -120,11 +120,13 @@ namespace Hydronom.Core.Modules.Control
 
             var gatedSpeedError = gatedDesiredSpeed - forwardSpeed;
 
-            var feedForwardFx = ComputeSpeedFeedForwardFx(gatedDesiredSpeed);
+            var dyn = DynamicsModel;
+            var feedForwardFx = ComputeSpeedFeedForwardFx(gatedDesiredSpeed, dyn);
+            var massGainScale = dyn.Enabled ? dyn.MassRatio : 1.0;
 
             var fx =
                 feedForwardFx +
-                gatedSpeedError * SpeedKp * MaxFxN;
+                gatedSpeedError * SpeedKp * MaxFxN * massGainScale;
 
             var turnAlign = absHeadingError >= 55.0 || absYawRate >= 95.0;
 
@@ -181,6 +183,14 @@ namespace Hydronom.Core.Modules.Control
             var yawD = -yawRateDeg * HeadingKd * 1.45;
 
             var yawCommandNorm = yawP + yawD;
+            if (dyn.Enabled)
+            {
+                // Physics-based inertia scaling + angular drag feedforward compensation
+                double wzRad = yawRateDeg * (Math.PI / 180.0);
+                double angDragNm = dyn.AngularLinearDragZ * wzRad + dyn.AngularQuadraticDragZ * wzRad * Math.Abs(wzRad);
+                double yawScale = dyn.InertiaZRatio / dyn.RudderYawEffectivenessScale;
+                yawCommandNorm = yawCommandNorm * yawScale + (angDragNm * 0.35 / MaxTzNm);
+            }
 
             if (absHeadingError >= 20.0 && Math.Abs(yawCommandNorm) < 0.18)
                 yawCommandNorm = headingErrorDeg >= 0.0 ? 0.18 : -0.18;
@@ -452,12 +462,21 @@ namespace Hydronom.Core.Modules.Control
             return Math.Clamp(limit, 0.35, 0.72);
         }
 
-        private static double ComputeSpeedFeedForwardFx(double desiredSpeedMps)
+        private static double ComputeSpeedFeedForwardFx(
+            double desiredSpeedMps,
+            ControlDynamicsAdaptation? dynamics = null)
         {
             desiredSpeedMps = Safe(desiredSpeedMps);
 
             if (Math.Abs(desiredSpeedMps) <= 1e-6)
                 return 0.0;
+
+            if (dynamics is { Enabled: true } d && (d.LinearDragX > 1e-6 || d.QuadraticDragX > 1e-6))
+            {
+                return
+                    d.LinearDragX * desiredSpeedMps +
+                    d.QuadraticDragX * desiredSpeedMps * Math.Abs(desiredSpeedMps);
+            }
 
             return
                 SpeedLinearFeedForwardNPerMps * desiredSpeedMps +
