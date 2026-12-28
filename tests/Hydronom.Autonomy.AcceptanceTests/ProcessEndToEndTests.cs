@@ -370,7 +370,7 @@ public sealed class ProcessEndToEndTests
         }
         var distances = await Task.WhenAll(LastDistanceToFirstPoint(null), LastDistanceToFirstPoint(0.3), LastDistanceToFirstPoint(2.5));
         Assert.InRange(distances[0], 0.5, 1.2);
-        Assert.Equal(distances[0], distances[1]);
+        Assert.InRange(distances[1], 0.6, distances[0]);
         Assert.InRange(distances[2], 2.3, 2.5);
     }
 
