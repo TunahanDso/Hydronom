@@ -58,6 +58,7 @@ public sealed partial class MainWindow
     private void LoadScene(object? sender, RoutedEventArgs e) => Show(ReplayStatus, () =>
     {
         _playback?.Cancel();
+        if (_local != null) throw new InvalidOperationException("End local SIL first");
         ViewModel.LoadReplay(SceneFile.Text!);
         _replay = true;
         ReplayCursor.Maximum = ViewModel.Replay.Count - 1;
@@ -74,9 +75,64 @@ public sealed partial class MainWindow
         Display(ViewModel.Replay[index], ViewModel.Replay.Skip(Math.Max(0, index - 599)).Take(Math.Min(index+1, 600)));
     }
 
+    private CancellationTokenSource? _local;
+    private bool _paused;
+    private bool _singleStep;
+
+    private async void StartLocal(object? sender, RoutedEventArgs e)
+    {
+        if (_local != null) return;
+        using var stop = new CancellationTokenSource();
+        try
+        {
+            if (_monitor != null) throw new InvalidOperationException("Stop Gateway monitoring before starting isolated SIL");
+            var route = ViewModel.PrepareSilRoute(Profile.Text?.Trim() ?? "", Route.Text ?? "", Fence.Text ?? "");
+            string runtime = Path.Combine(AppContext.BaseDirectory, "sil", "Hydronom.Runtime.dll");
+            if (!File.Exists(runtime))
+            {
+                var bin = new DirectoryInfo(AppContext.BaseDirectory);
+                runtime = Path.GetFullPath(Path.Combine(bin.FullName, "../../../../Hydronom.Runtime/bin", bin.Parent!.Name,
+                    bin.Name, "Hydronom.Runtime.dll"));
+            }
+            await using var session = new SilRouteSession(runtime, route);
+            _local = stop;
+            _paused = _singleStep = _replay = false;
+            _playback?.Cancel();
+            ConnectButton.IsEnabled = false;
+            ViewModel.SelectedTabIndex = 5;
+            var domain = (VizSceneDomainV1)Domain.SelectedIndex;
+            ClearScene("Starting local SIL…");
+            while (!stop.IsCancellationRequested)
+            {
+                if (_paused && !_singleStep) { await Task.Delay(30, stop.Token); continue; }
+                _singleStep = false;
+                var sample = await session.StepAsync(stop.Token);
+                stop.Token.ThrowIfCancellationRequested();
+                var frame = ViewModel.ObserveLocal(sample, domain);
+                SilStatus.Text = $"{sample.ControlMode} · {sample.Sequence} · {sample.Seconds:F2} s";
+                await DisplayAsync(frame, ViewModel.History);
+                await Task.Delay(50, stop.Token);
+            }
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        catch (Exception ex) { PreviewResult.Text = SilStatus.Text = ex.Message; }
+        finally
+        {
+            if (_local != null)
+            {
+                _local = null;
+                ConnectButton.IsEnabled = true;
+                if (!_closed) ClearScene("SIL ended · saved in session history");
+            }
+        }
+    }
+
+    private void StopLocal(object? sender, RoutedEventArgs e) => _local?.Cancel();
+
     private void Live(object? sender, RoutedEventArgs e)
     {
         _playback?.Cancel();
+        if (_local != null) return;
         _replay = false;
         ClearScene("Waiting for SIL Gateway");
         ReplayStatus.Text = "Replay stopped";
@@ -86,6 +142,7 @@ public sealed partial class MainWindow
 
     private async void Play(object? sender, RoutedEventArgs e)
     {
+        if (_local != null) { _paused = false; return; }
         if (!_replay || _playback != null) return;
         using var stop = new CancellationTokenSource();
         _playback = stop;
@@ -108,11 +165,12 @@ public sealed partial class MainWindow
         finally { _playback = null; }
     }
 
-    private void Pause(object? sender, RoutedEventArgs e) => _playback?.Cancel();
+    private void Pause(object? sender, RoutedEventArgs e) { _paused = true; _playback?.Cancel(); }
 
     private void Next(object? sender, RoutedEventArgs e)
     {
         _playback?.Cancel();
+        if (_local != null) { _paused = true; _singleStep = true; return; }
         if (_replay && ReplayCursor.Value < ReplayCursor.Maximum) ReplayCursor.Value++;
     }
 
@@ -176,7 +234,9 @@ public sealed partial class MainWindow
         RenderStatus.Text = message;
     }
 
-    private async void Display(VizSceneDeltaV1 frame, IEnumerable<VizSceneDeltaV1> history)
+    private void Display(VizSceneDeltaV1 frame, IEnumerable<VizSceneDeltaV1> history) => _ = DisplayAsync(frame, history);
+
+    private async Task DisplayAsync(VizSceneDeltaV1 frame, IEnumerable<VizSceneDeltaV1> history)
     {
         int generation = ++_generation;
         var z = history.Select(f => f.Vehicles[0].Z).ToArray();

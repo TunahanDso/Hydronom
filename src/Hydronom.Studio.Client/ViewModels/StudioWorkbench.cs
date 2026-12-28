@@ -8,6 +8,7 @@ namespace Hydronom.Studio.Client.ViewModels;
 
 public sealed partial class StudioShellViewModel
 {
+    private bool _localHistory;
     private VehicleProfileWorkbenchEditor? _editor;
     private readonly SceneProjectionAdapter _projection = new();
     private readonly Queue<VizSceneDeltaV1> _history = new();
@@ -57,6 +58,7 @@ public sealed partial class StudioShellViewModel
             !s.GetProperty("isSimulated").GetBoolean() || s.GetProperty("isReplay").GetBoolean() ||
             s.GetProperty("vehicleId").GetString() != id || string.IsNullOrWhiteSpace(id))
             throw new InvalidDataException("Waiting for matching live SIL telemetry");
+        if (_localHistory) { _history.Clear(); _localHistory = false; }
         double Read(string name) => v.GetProperty(name).GetDouble();
         var node = new VizVehicleNodeV1(id, ActiveProfileId == MissingValueMarker ? "unresolved" : ActiveProfileId,
             Read("x"), Read("y"), Read("z"), Read("rollDeg"), Read("pitchDeg"), Read("yawDeg"), 0, true);
@@ -66,6 +68,30 @@ public sealed partial class StudioShellViewModel
         if (_history.Count > 0 && t <= _history.Last().SimTimeSeconds)
             throw new InvalidDataException("No newer telemetry");
         var frame = _projection.ProjectVehicles(1, t, domain, [node], true, 0, 0);
+        if (_history.TryPeek(out var first))
+            frame = frame with { LocalOriginX = first.LocalOriginX, LocalOriginY = first.LocalOriginY, LocalOriginZ = first.LocalOriginZ };
+        if (_history.Count == 600) _history.Dequeue();
+        _history.Enqueue(frame);
+        return frame;
+    }
+
+    public SilRouteV1 PrepareSilRoute(string profile, string points, string fence)
+    {
+        var preview = PreviewRoute(points, fence);
+        var route = new SilRouteV1(1, profile, double.Parse(fence, CultureInfo.InvariantCulture),
+            PreviewPoints.Select(p => new Vector3SiV1(p.X, p.Y, p.Z)).ToArray());
+        if (!preview.IsValid || !route.IsValid())
+            throw new InvalidDataException("Use 1–256 planar waypoints with z=0 inside a positive radius.");
+        return route;
+    }
+
+    public VizSceneDeltaV1 ObserveLocal(SilObservationV1 step, VizSceneDomainV1 domain)
+    {
+        if (step.Sequence == 1) { _history.Clear(); _localHistory = true; }
+        var p = step.Position;
+        var node = new VizVehicleNodeV1(step.VehicleId, step.ProfileId, p.X, p.Y, p.Z,
+            step.RollDeg, step.PitchDeg, step.YawDeg, 0, true);
+        var frame = _projection.ProjectVehicles(1, step.Seconds, domain, [node], true, 0, 0);
         if (_history.TryPeek(out var first))
             frame = frame with { LocalOriginX = first.LocalOriginX, LocalOriginY = first.LocalOriginY, LocalOriginZ = first.LocalOriginZ };
         if (_history.Count == 600) _history.Dequeue();

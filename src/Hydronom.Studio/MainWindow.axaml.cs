@@ -27,6 +27,7 @@ public sealed partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _closed = true;
+            _local?.Cancel();
             _playback?.Cancel();
             _bitmap?.Dispose();
             _monitor?.Cancel();

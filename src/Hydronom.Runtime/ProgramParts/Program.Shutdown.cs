@@ -3,8 +3,9 @@ using Hydronom.Runtime.Lifecycle;
 
 partial class Program
 {
-    static async Task<int> Main()
+    static async Task<int> Main(string[] args)
     {
+        if (args is ["--sil-route"]) return await RunSilRouteAsync();
         await using var lifetime = new RuntimeLifetime();
         ConsoleCancelEventHandler cancel = (_, e) =>
         {

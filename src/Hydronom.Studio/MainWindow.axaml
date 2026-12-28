@@ -96,7 +96,11 @@
           <TextBlock Text="Local waypoints · x,y,z in metres · one per line"/>
           <TextBox Name="Route" AcceptsReturn="True" Height="150"/>
           <TextBox Name="Fence" Watermark="Geofence radius (m)"/>
-          <Button Content="Validate planar route · preview only" Click="Compile"/>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Content="Preview" Click="Compile"/>
+            <TextBox Name="Profile" Width="260" Text="hydronom_usv_mavera_2026" Watermark="SIL profile ID"/>
+            <Button Content="Run local SIL" Click="StartLocal"/>
+          </StackPanel>
           <Viewbox Height="135" Stretch="Uniform">
             <Canvas Width="600" Height="180" Background="#102432">
               <Polyline Name="PlanPath" Stroke="#52D8C4" StrokeThickness="2"/>
@@ -136,8 +140,10 @@
               <Button Content="Play" Click="Play"/>
               <Button Content="Pause" Click="Pause"/>
               <Button Content="Step" Click="Next"/>
-              <Button Content="Live SIL" Click="Live"/>
+              <Button Content="End local SIL" Click="StopLocal"/>
+              <Button Content="Gateway view" Click="Live"/>
             </StackPanel>
+            <TextBlock Name="SilStatus"/>
             <TextBlock Name="RenderStatus" Text="Connect a SIL Gateway or load a replay." TextWrapping="Wrap"/>
           </StackPanel>
         </Grid>

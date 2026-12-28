@@ -287,4 +287,40 @@ public sealed class ProcessEndToEndTests
             try { if (Directory.Exists(tempWork)) Directory.Delete(tempWork, recursive: true); } catch { }
         }
     }
+    [Fact]
+    public async Task StudioRoute_DrivesIsolatedRuntime_AndRoundTripsSimulationFrames()
+    {
+        var root = FindRepoRoot();
+        var runtime = Path.Combine(root, "src", "Hydronom.Runtime", "bin", "Release", "net8.0", "Hydronom.Runtime.dll");
+        var vm = new Hydronom.Studio.Client.ViewModels.StudioShellViewModel();
+        const string profile = "hydronom_usv_mavera_2026";
+        Assert.Throws<InvalidDataException>(() => vm.PrepareSilRoute(profile, "8,1,0", "4"));
+        Assert.Throws<InvalidDataException>(() => vm.PrepareSilRoute(profile, "8,1,0", "NaN"));
+        var route = vm.PrepareSilRoute(profile, "8,1,0", "20");
+        await using var session = new Hydronom.Studio.Client.SilRouteSession(runtime, route);
+        using var deadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(45));
+        bool sawAuto = false;
+        for (int i = 1; i <= 101; i++)
+        {
+            var step = await session.StepAsync(deadline.Token);
+            Assert.Equal(i, step.Sequence);
+            sawAuto |= step.ControlMode == "AUTO";
+            var frame = vm.ObserveLocal(step, VizSceneDomainV1.SurfaceSea);
+            Assert.True(frame.IsValid());
+            Assert.True(Assert.Single(frame.Vehicles).IsSimulated);
+        }
+        Assert.True(sawAuto);
+        Assert.True(vm.History.Last().Vehicles[0].X > 1);
+        var output = Environment.GetEnvironmentVariable("HYDRONOM_SCENE_CAPTURE");
+        string file = output ?? Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.ndjson");
+        try
+        {
+            using (var writer = new StreamWriter(File.Open(file, FileMode.CreateNew)))
+                foreach (var scene in vm.History) writer.WriteLine(scene.ToCanonicalJson());
+            vm.LoadReplay(file);
+            Assert.Equal(101, vm.Replay.Count);
+            Assert.Equal(vm.History.Last().Vehicles[0], vm.Replay[100].Vehicles[0]);
+        }
+        finally { if (output == null) File.Delete(file); }
+    }
 }
