@@ -28,12 +28,21 @@ Copy-Item -LiteralPath (Join-Path $repo 'hydrust\target\release\hydrust-host.exe
 # ---- Licences of everything that is redistributed ----------------------------------------------------------------
 $licences = (New-Item -ItemType Directory (Join-Path $Output 'Licenses')).FullName
 $rows = New-Object System.Collections.Generic.List[string]
+$verified = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot 'licences\index.json') | ConvertFrom-Json
 # Upper case without a culture: a Turkish Windows does not match I with i.
 function Add-Notice([string]$Name, [string]$Version, [string]$Licence, [string]$Folder) {
     if (-not $Licence) { $Licence = 'see the files of the package' }
-    $rows.Add(('{0} {1}: {2}' -f $Name, $Version, $Licence))
+    $source = ''
     $texts = @(Get-ChildItem -LiteralPath $Folder -File | Where-Object { $_.Name.ToUpperInvariant() -cmatch '^(LICEN[SC]E|COPYING|NOTICE|THIRD-PARTY|COPYRIGHT)' })
-    if ($texts) { $target = New-Item -ItemType Directory -Force (Join-Path $licences "$Name-$Version"); $texts | Copy-Item -Destination $target.FullName }
+    if (-not $texts) {
+        $known = $verified."$Name-$Version"
+        if (-not $known) { throw "$Name $Version ships no licence text. Check its source and add the text to scripts\licences." }
+        $texts = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot "licences\$($known.folder)") -File)
+        $source = " (text from $($known.source))"
+    }
+    $rows.Add(('{0} {1}: {2}{3}' -f $Name, $Version, $Licence, $source))
+    $target = New-Item -ItemType Directory -Force (Join-Path $licences "$Name-$Version")
+    $texts | Copy-Item -Destination $target.FullName
 }
 $packages = @{}
 foreach ($project in 'Hydronom.Studio', 'Hydronom.Runtime') {
@@ -63,7 +72,7 @@ $crates = $json.DeserializeObject($cargo)['packages'] | Where-Object { $_['sourc
 foreach ($crate in $crates) { Add-Notice $crate['name'] $crate['version'] $crate['license'] (Split-Path $crate['manifest_path']) }
 
 $commit = (& git -C $repo rev-parse HEAD); $changed = [bool](& git -C $repo status --porcelain)
-$notice = @('Hydronom Studio contains the following third-party software. The licence texts that a package ships are in the folder of its name.', '') + $rows
+$notice = @('Hydronom Studio contains the following third-party software. The licence texts of each are in the folder of its name.', '') + $rows
 $utf8 = New-Object System.Text.UTF8Encoding $false
 [IO.File]::WriteAllLines((Join-Path $licences 'THIRD-PARTY.txt'), [string[]]$notice, $utf8)
 [IO.File]::WriteAllText((Join-Path $Output 'README.txt'), @"
