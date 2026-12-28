@@ -29,7 +29,7 @@ public sealed class SceneViewport : Control, IDisposable
     private byte[] _pixels = [];
     private int _front = -1, _presented;
     private bool _attached, _busy, _disposed, _failed;
-    private long _retryAt, _trailVersion = -1;
+    private long _retryAt, _presentedAt, _trailVersion = -1;
     private string? _message;
     private byte[]? _model;
     private ISceneSource? _drawn;
@@ -55,6 +55,7 @@ public sealed class SceneViewport : Control, IDisposable
     public double FramesPerSecond { get; private set; }
     public double RenderMilliseconds { get; private set; }
     public PixelSize RenderSize { get; private set; }
+    public FrameTimes Times { get; } = new();
     /// <summary>Scene to show. Without one, the data context is used.</summary>
     public ISceneSource? Source { get; set; }
     public string AdapterName { get; private set; } = "";
@@ -84,7 +85,8 @@ public sealed class SceneViewport : Control, IDisposable
         if (!_attached || _disposed) return;
         RequestFrame();
         MeasureRate();
-        if (_busy || Bounds.Width < 8 || Bounds.Height < 8 || Environment.TickCount64 < _retryAt || Scene is not { } scene) return;
+        if (_busy) { Times.Miss(); return; }
+        if ( Bounds.Width < 8 || Bounds.Height < 8 || Environment.TickCount64 < _retryAt || Scene is not { } scene) return;
         if (scene.NextFrame() is not { } frame)
         {
             if (_front >= 0 || _message is null) { _front = -1; _message = scene.EmptyText; (_handles, _gizmo, _marks) = ([], [], []); InvalidateVisual(); }
@@ -196,6 +198,12 @@ public sealed class SceneViewport : Control, IDisposable
             _shown = frame;
             (_handles, _gizmo, _marks) = (placed.Handles, placed.Gizmo, placed.Marks);
             _message = null;
+            // A new size or a pause in drawing starts a new measurement.
+            long now = Stopwatch.GetTimestamp();
+            double interval = Stopwatch.GetElapsedTime(_presentedAt, now).TotalMilliseconds;
+            if (RenderSize != size || interval > 1000) Times.Clear();
+            else Times.Add(milliseconds, interval);
+            _presentedAt = now;
             RenderSize = size;
             RenderMilliseconds = RenderMilliseconds == 0 ? milliseconds : RenderMilliseconds * 0.9 + milliseconds * 0.1;
             _presented++;

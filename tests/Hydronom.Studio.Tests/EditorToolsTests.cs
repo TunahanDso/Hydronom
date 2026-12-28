@@ -354,4 +354,23 @@ public sealed class EditorToolsTests : IDisposable
         project.Save(file);
         Assert.Equal(new double?[] { null, 2.5, null, null }, StudioProject.Load(file).Waypoints.Select(w => w.ToleranceM));
     }
+
+    [Fact]
+    public void FrameTimes_ReportTheLastFrames_AndCountMissedRefreshes()
+    {
+        var times = new Hydronom.Studio.Client.Visualization.FrameTimes(100);
+        Assert.Null(times.Summarize());
+        for (int i = 0; i < 50; i++) times.Add(900, 900); // Pushed out below.
+        for (int i = 1; i <= 100; i++)
+        {
+            if (i % 10 == 0) { times.Miss(); times.Miss(); }
+            times.Add(i, i + 100);
+        }
+        var report = times.Summarize()!.Value;
+        Assert.Equal((100, 10), (report.Frames, report.MissedRefreshes));
+        Assert.Equal(new(50, 95, 99), report.RenderMs);
+        Assert.Equal(new(150, 195, 199), report.IntervalMs);
+        times.Clear();
+        Assert.Null(times.Summarize());
+    }
 }

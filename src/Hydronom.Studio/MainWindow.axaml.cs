@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using Hydronom.Studio.Client.Localization;
 using Hydronom.Studio.Client.Projects;
 using Hydronom.Studio.Client.ViewModels;
+using Hydronom.Studio.Controls;
 
 namespace Hydronom.Studio;
 
@@ -38,14 +39,28 @@ public sealed partial class MainWindow : Window
     private static StudioAppViewModel CreateStudio() =>
         new(StudioPaths.Resolve(), StudioPaths.LocateRuntime(AppContext.BaseDirectory), action => Dispatcher.UIThread.Post(action));
 
+    /// <summary>Viewports on the screen that have drawn a frame.</summary>
+    private IEnumerable<SceneViewport> ShownScenes()
+    {
+        SceneViewport?[] scenes = [_studio.Document switch { StudioDocument.Simulation => Simulation.Scene, StudioDocument.Twin => TwinWorkspace.Scene, StudioDocument.Vehicle => Vehicle.Scene, _ => null },
+            _studio.Document == StudioDocument.Simulation ? Simulation.SecondScene : null];
+        return scenes.OfType<SceneViewport>().Where(s => s.RenderSize.Width > 0);
+    }
+
+    private void LogFrameTimes(object? sender, RoutedEventArgs e)
+    {
+        foreach (var scene in ShownScenes())
+            if (scene.Times.Summarize() is { } t)
+                _studio.Log(LogLevel.Info, "log.frameTimes", scene.RenderSize.Width, scene.RenderSize.Height, t.Frames, t.RenderMs.P50, t.RenderMs.P95, t.RenderMs.P99,
+                    t.IntervalMs.P50, t.IntervalMs.P95, t.IntervalMs.P99, t.MissedRefreshes, scene.AdapterName);
+    }
+
     // ---- Status bar ------------------------------------------------------------------------------------------
     private void UpdateStatus()
     {
         var text = _studio.Text;
         FactorText.Text = _studio.IsRunning ? text.Format("status.factor", _studio.MeasuredSpeed) : "";
-        var shown = new[] { _studio.Document switch { StudioDocument.Simulation => Simulation.Scene, StudioDocument.Twin => TwinWorkspace.Scene, StudioDocument.Vehicle => Vehicle.Scene, _ => null },
-            _studio.Document == StudioDocument.Simulation ? Simulation.SecondScene : null };
-        FpsText.Text = string.Join(" | ", shown.Where(s => s?.RenderSize.Width > 0).Select(s => text.Format("status.fps", s!.FramesPerSecond, s.RenderMilliseconds)));
+        FpsText.Text = string.Join(" | ", ShownScenes().Select(s => text.Format("status.fps", s.FramesPerSecond, s.RenderMilliseconds)));
         var size = Simulation.Scene.RenderSize;
         Simulation.ShowPerformance(_fullScreen ? $"{size.Width}×{size.Height} · {FpsText.Text}" : null);
         ConnectionText.Text = _studio.Gateway.IsMonitoring ? _studio.Gateway.ConnectionStatus : text["status.notConnected"];

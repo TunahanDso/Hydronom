@@ -949,5 +949,7 @@
   "scenario.toleranceSkips": "WP {0}: the tolerance of {1} m is not less than the leg of {2} m. The point counts as reached at once.",
   "scenario.toleranceSmall": "WP {0}: a tolerance of {1} m has no effect. The Runtime uses at least {2} m.",
   "scenario.gateMissed": "The straight route does not pass {0} in its direction.",
-  "scenario.timeShort": "The time limit of {0} s is too short: {1} m at the top speed of {2} m/s, with the waits, need at least {3} s."
+  "scenario.timeShort": "The time limit of {0} s is too short: {1} m at the top speed of {2} m/s, with the waits, need at least {3} s.",
+  "menu.frameTimes": "Write frame times to the console",
+  "log.frameTimes": "Frame times at {0}×{1} over {2} frames: rendering p50 {3:0.0}, p95 {4:0.0}, p99 {5:0.0} ms; between frames p50 {6:0.0}, p95 {7:0.0}, p99 {8:0.0} ms; {9} frames came late because the renderer was still busy. {10}"
 }

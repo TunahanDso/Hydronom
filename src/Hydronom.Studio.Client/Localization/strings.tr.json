@@ -949,5 +949,7 @@
   "scenario.toleranceSkips": "WP {0}: {1} m tolerans, {2} m olan bacaktan küçük değil. Nokta hemen varılmış sayılır.",
   "scenario.toleranceSmall": "WP {0}: {1} m toleransın etkisi yok. Runtime en az {2} m kullanır.",
   "scenario.gateMissed": "Düz rota {0} içinden yönünde geçmiyor.",
-  "scenario.timeShort": "{0} s süre sınırı kısa: {1} m, {2} m/s azami hızla ve beklemelerle en az {3} s sürer."
+  "scenario.timeShort": "{0} s süre sınırı kısa: {1} m, {2} m/s azami hızla ve beklemelerle en az {3} s sürer.",
+  "menu.frameTimes": "Kare sürelerini konsola yaz",
+  "log.frameTimes": "{0}×{1} boyutunda {2} karenin süreleri: çizim p50 {3:0.0}, p95 {4:0.0}, p99 {5:0.0} ms; kareler arası p50 {6:0.0}, p95 {7:0.0}, p99 {8:0.0} ms; çizim bitmediği için geciken kare {9}. {10}"
 }

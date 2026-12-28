@@ -14,7 +14,7 @@ Branch `development/studio-integration`, started from `96a8187b` (`development/s
 | STI-11 Replay and archive | Partial | `hydronom.run_archive.v1` is written and read, marks, bookmarks, range export, damaged records. Frames of an archive are found through its index, but a run for replay is still held in memory (30 simulated minutes: 1.7 s, 94 MB). Archives with another payload than SIL observations show no vehicle |
 | STI-08 Vehicle designer | Partial | Component tree, move and turn handles (vehicle or part axes, snapping), measuring on the surface, scale from a known length, fields that read other units, mass checks. Missing: check with third-party GLB models (none downloaded), products of inertia (not in the profile schema) |
 | STI-09 World editor | Done | Selection of several things, groups, layers, grid, align, distribute, clipboard, measuring, scenario check, arrival tolerance per waypoint in `--sil-route`. The integrated session has one arrival radius for the whole mission |
-| STI-10 Rendering quality | Open | |
+| STI-10 Rendering quality | Done | State and measurements in [RENDERING.md](RENDERING.md). One adapter measured; during a run 72 of 144 display refreshes get a frame |
 | STI-12 Packaging | Open | `hydrust-host` is in the package script |
 
 ## Rules of this area

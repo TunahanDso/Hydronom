@@ -50,6 +50,8 @@
         <MenuItem Header="{c:Tr menu.openArchive}" Click="OpenArchive"/>
         <MenuItem Header="{c:Tr menu.openScene}" Click="OpenSceneFile"/>
         <MenuItem Header="{c:Tr menu.openWorkspace}" Click="OpenWorkspace"/>
+        <Separator/>
+        <MenuItem Header="{c:Tr menu.frameTimes}" Click="LogFrameTimes"/>
       </MenuItem>
       <MenuItem Header="{c:Tr menu.help}"><MenuItem Header="{c:Tr menu.shortcuts}" Click="ShowHelp"/></MenuItem>
     </Menu>
