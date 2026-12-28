@@ -2,8 +2,8 @@
 
 **Last Updated:** 2026-12-29  
 **Package 01 Branch (PR #28, open):** `development/system-resilience` (commit `a78919f0`, based on `main` @ `503438b6`)  
-**Package 02 Branch (base: `development/system-resilience`):** `development/resilience-verification`  
-**Read-Only Cross-Check Branch:** `development/autonomy-integration` @ `659868a6`  
+**Package 02 Branch (PR #29, base: `development/system-resilience`):** `development/resilience-verification`  
+**Read-Only Cross-Check Pinned Commits:** `development/autonomy-integration` @ `659868a6` (archived) & **`2a4a3af4`** (detached pinned revalidation, CI producer `bc49c9b6`)  
 **Owner:** İbrahim Ak (`akibrahim1`)  
 **Scope:** `verification/resilience-lab/` (zero modifications to production projects, `Hydronom.sln`, or central CI)
 
@@ -45,34 +45,30 @@
 
 ---
 
-## Automated Verification Results (Package 02)
+## Automated Verification Results (Package 02 + Independent Acceptance Corrections)
 
 - **Solution Build (`Hydronom.ResilienceLab.sln`, Release, `TreatWarningsAsErrors=true`):** `0 Warnings, 0 Errors`
-- **xUnit Suite (`Hydronom.ResilienceLab.Tests`):** **82 / 82 PASS** (`0 Failed, 0 Skipped`)
-  - `ScenarioEngineTests`: 8 tests PASS
-  - `CapabilityAndClassificationTests`: 9 tests PASS
-  - `RecoveryMetricsTests`: 3 tests PASS
-  - `EvidenceArchiveTests`: 2 tests PASS
-  - `SensorAndActuatorSubsystemTests`: 20 tests PASS (`CoreSimulationSubsystem`)
-  - `RealProcessResilienceTests`: 18 tests PASS
-  - `EvidenceAndSensorIntegrityTests` (HYD-RL-13/14): 7 tests PASS
-  - `VersionComparisonTests` (HYD-RL-15): 4 tests PASS
-  - `P1DiagnosticsAndDeterminismTests` (HYD-RL-16..19): 8 tests PASS
-  - `P2MinimizationCoverageAndCliTests` (HYD-RL-20..22): 3 tests PASS
-- **HYD-RL-19 Stage A (`main @ 503438b6` vs `development/autonomy-integration @ 659868a6`):**
-  - `42/42` scenario executions (`42` baseline sub-runs + `36` fault sub-runs, **150 OS process launches**, `0` orphans)
-  - Verdicts: `21 UNCHANGED`, `0 REGRESSED`
-- **HYD-RL-19 Stage B (5 Vehicle Families across both commits):**
-  - `10/10` scenario executions (`10` baseline sub-runs + `10` fault sub-runs, **40 OS process launches**, `0` orphans)
-  - Verdicts: `3 IMPROVED` (ARAZİ `MissionTimeout -> MissionCompleted`, Demirağ `MissionTimeout -> MissionCompleted`, Yelkin `FAIL/MissionAborted -> PASS/MissionCompleted`), `2 UNCHANGED` (Mavera, Derun), `0 REGRESSED`
-- **HYD-RL-17 Determinism Pilot:** Mavera, Derun, ARAZİ all **bit-exact deterministic** (`maxDeltas = 0.0` across position, estimate, velocity, orientation, virtual force/torque, energy, and fault application time)
+- **xUnit Suite (`Hydronom.ResilienceLab.Tests`):** **92 / 92 PASS** (`0 Failed, 0 Skipped`)
+  - Package 01 suites: `60 / 60 PASS`
+  - Package 02 suites (`EvidenceAndSensorIntegrityTests`, `VersionComparisonTests`, `P1DiagnosticsAndDeterminismTests`, `P2MinimizationCoverageAndCliTests`): `22 / 22 PASS`
+  - `AcceptanceCorrectionRegressionTests` (independent 4-state coverage negative tests, isolated per-commit `RuntimeWorker`, stale/conflicting provenance, missing candidate binary, pinned candidate guard, BUG-01/GAP-05 pinned `2a4a3af4` probe): **`10 / 10 PASS`**
+- **Pinned Candidate Revalidation (`main @ 503438b6` [commit `ca654a54`] vs detached pinned `2a4a3af4`):**
+  - Distinct verified binary hashes on every run (`runtimeIsolationVerified = true`):
+    - Baseline: `Hydronom.Runtime.dll = 5d1cfec30e09...`, `hydrust-host.exe = dff2b20d31c9...`
+    - Pinned Candidate `2a4a3af4`: `Hydronom.Runtime.dll = 7acea05fdda6...`, `hydrust-host.exe = 2b386c443705...`
+  - **Stage A (`docs/regression-results/pinned_2a4a3af4/stage_a_mavera_42_summary.json`):**
+    - `42/42` Mavera executions (`42` baseline + `36` fault sub-runs, **156 real OS processes** incl. isolated per-commit `RuntimeWorker` processes, `0` orphans) → **`21 UNCHANGED`, `0 REGRESSED`, `0 INVALID_COMPARISON`**
+  - **Stage B 3-Seed (`docs/regression-results/pinned_2a4a3af4/stage_b_five_family_3seed_summary.json`, seeds `1337, 2026, 4096`):**
+    - `30/30` executions (`30` baseline + `30` fault sub-runs, **120 real OS processes**, `0` orphans) → **`9 IMPROVED`, `6 UNCHANGED`, `0 REGRESSED`, `0 INVALID_COMPARISON`**
+    - Per-family breakdown: **ARAZİ** `3/3 IMPROVED`, **Demirağ** `3/3 IMPROVED`, **Yelkin** `3/3 IMPROVED`, **Mavera** `3/3 UNCHANGED`, **Derun** `3/3 UNCHANGED`
+  - Previous `659868a6` results preserved untouched under `docs/regression-results/stage_a_mavera_42_*` and `docs/regression-results/stage_b_five_family_*`.
+- **HYD-RL-21 Single-Commit Provenance Fault Coverage Matrices (4-State Independent Evidence: `VERIFIED` / `NOT_VERIFIED` / `NOT_APPLICABLE` / `INCONCLUSIVE`):**
+  - **Baseline commit `ca654a54` (`docs/coverage/fault_coverage_matrix.csv`):** `29` defined (`23` supported, `6` `UNSUPPORTED`), `23/23` supported executed (`2` baseline `NOT_APPLICABLE`, `20` injection verified, `18` response verified, `18` recovery verified, `1` `INCONCLUSIVE` [GAP-05], `1` `BLOCKED_BY_RUNTIME` [BUG-01], `1` `FAIL` [BUG-02 Yelkin on `main`], `0` conflicts) → **`20/29 = 68.97%`** of all defined | **`20/23 = 86.96%`** of supported.
+  - **Pinned candidate `2a4a3af4` (`docs/coverage/candidate_2a4a3af4/fault_coverage_matrix.csv`):** Strictly single-commit observations only (`11/11` executed `PASS`, `10` fault `VERIFIED/VERIFIED/VERIFIED`, `1` baseline `NOT_APPLICABLE`, `0` foreign-commit contamination) → **`11/29 = 37.93%`** of all defined | **`11/23 = 47.83%`** of supported.
+- **HYD-RL-17 Determinism Pilot:** Mavera, Derun, ARAZİ all **bit-exact deterministic** (`maxDeltas = 0.0`)
 - **HYD-RL-18 Short Resource Pilot (`mavera_pilot_01_normal`, seed 1337):**
   - CPU mean `9.14%` / peak `12.00%`, Working Set peak `66.31 MB`, Private Memory peak `27.22 MB`, Threads peak `16`, Handles peak `261`
-  - Wall runtime `1.131 s` vs Simulation `15.60 s` (**13.80× real-time factor**), Tick latency `p50 = 0.0040 ms` / `p95 = 0.00495 ms` / `p99 = 0.00646 ms`, Orphans `0`
-- **HYD-RL-21 Fault Coverage Matrix:**
-  - `29` defined rows (`23` supported, `6` `UNSUPPORTED` openly reported)
-  - `23/23` supported executed (`21 PASS`, `1 BLOCKED_BY_RUNTIME` [BUG-01], `1 INCONCLUSIVE` [GAP-05], `0 NOT_EXECUTED`)
-  - Overall verified coverage of all defined: **72.41%** (`21/29`) | Verified coverage of supported: **91.30%** (`21/23`)
+  - Wall runtime `1.131 s` vs Simulation `15.60 s` (**13.80× RTF**), Tick latency `p50 = 0.0040 ms` / `p95 = 0.00495 ms` / `p99 = 0.00646 ms`, Orphans `0` (3h/8h soak scripts provided but NOT auto-started).
 
 ---
 

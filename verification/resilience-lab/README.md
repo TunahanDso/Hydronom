@@ -66,11 +66,14 @@ dotnet $cli compare-versions .\verification\resilience-lab\scenarios\yelkin\yelk
   --baseline-repo "$env:USERPROFILE\Hydronom-Resilience-Lab" `
   --candidate-repo "$env:USERPROFILE\Hydronom-Autonomy-Integration-RO" --seed 1337
 
-# Automated Stage A (42 runs) + Stage B (5 families) Regression Campaign (HYD-RL-19)
+# Automated Stage A (42 runs) + Stage B 3-Seed (30 runs, 5 families) Regression Campaign (HYD-RL-19)
 dotnet $cli regression `
   --baseline-repo "$env:USERPROFILE\Hydronom-Resilience-Lab" `
-  --candidate-repo "$env:USERPROFILE\Hydronom-Autonomy-Integration-RO" `
-  --stage all --out .\regression_out
+  --candidate-repo "$env:USERPROFILE\Hydronom-Autonomy-Integration-2a4a3af4-RO" `
+  --stage all --require-pinned-candidate --out .\regression_out
+
+# Single-Commit Provenance Fault Coverage Matrix (HYD-RL-21)
+dotnet $cli coverage --scenarios .\verification\resilience-lab\scenarios --commit <commit_sha> --results .\regression_out --out .\coverage_out
 
 # Failure Reproduction & Delta-Debugging Minimization (HYD-RL-20)
 dotnet $cli reproduce .\verification\resilience-lab\scenarios\mavera\mavera_bug01_gps_only_loss_nan_crash.json --seed 1337
