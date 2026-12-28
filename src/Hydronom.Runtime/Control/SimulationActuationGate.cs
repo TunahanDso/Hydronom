@@ -38,6 +38,7 @@ public sealed class SimulationActuationGate
     private DecisionCommand _lastDesired = DecisionCommand.Zero;
     private long _csharpAllocatorCallCount;
     private long _externalHydRustCommandCount;
+    private long _physicalOutputCount;
     private ulong _nextExternalCommandId;
     private HydRustHostExecutionResult? _lastExternalResult;
     private VehicleState _lastExternalWrenchState = VehicleState.Zero;
@@ -59,6 +60,7 @@ public sealed class SimulationActuationGate
 
     public long CSharpAllocatorCallCount => Interlocked.Read(ref _csharpAllocatorCallCount);
     public long ExternalHydRustCommandCount => Interlocked.Read(ref _externalHydRustCommandCount);
+    public long PhysicalOutputCount => Interlocked.Read(ref _physicalOutputCount);
     public HydRustHostExecutionResult? LastExternalHydRustResult => _lastExternalResult;
     public bool UsesExternalHydRustHost => _externalHydRustExecutor is not null;
 
@@ -141,6 +143,8 @@ public sealed class SimulationActuationGate
                     desiredTorqueBody: new Vec3(limited.Output.Tx, limited.Output.Ty, limited.Output.Tz),
                     leaseMs: 500);
                 Interlocked.Increment(ref _externalHydRustCommandCount);
+                if (rustRes.OutputDomainCode != 1) // 1 == ExecutionOutputDomain::VirtualSimulation
+                    Interlocked.Increment(ref _physicalOutputCount);
                 _lastExternalResult = rustRes;
 
                 if (!rustRes.Succeeded || rustRes.FaultLatched)

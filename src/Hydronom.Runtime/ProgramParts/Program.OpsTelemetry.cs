@@ -398,6 +398,7 @@ partial class Program
                 lastFaultReason = externalHydRustExecutor?.LastFaultReason ?? "NONE",
                 commandCount = actuationGate?.ExternalHydRustCommandCount ?? 0L,
                 csharpAllocatorCallCount = actuationGate?.CSharpAllocatorCallCount ?? 0L,
+                physicalOutputCount = actuationGate?.PhysicalOutputCount ?? 0L,
                 neutralized = rustRes?.Neutralized ?? false,
                 executorStateCode = rustRes?.ExecutorStateCode ?? (byte)0,
                 outputDomainCode = rustRes?.OutputDomainCode ?? (byte)0,

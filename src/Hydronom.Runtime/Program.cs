@@ -186,7 +186,9 @@ partial class Program
         public RuntimeAutonomyStepResult? LastStepResult => _lastStepResult;
         public long CSharpAllocatorCallCount => _actuationGate?.CSharpAllocatorCallCount ?? 0;
         public long ExternalHydRustCommandCount => _actuationGate?.ExternalHydRustCommandCount ?? 0;
+        public long PhysicalOutputCount => _actuationGate?.PhysicalOutputCount ?? 0;
         public Hydronom.Runtime.Execution.HydRustHostExecutionResult? LastExternalHydRustResult => _actuationGate?.LastExternalHydRustResult;
+        public int? ExternalHydRustHostPid => _externalHydRustExecutor?.HostProcessId;
         public LiveDigitalTwinRuntime DigitalTwinRuntime => _digitalTwinRuntime;
         public LiveDigitalTwinSession? DigitalTwinSession => _digitalTwinSession;
         public TwinSnapshotV1? LastTwinSnapshot => _lastTwinSnapshot;
@@ -1092,6 +1094,7 @@ partial class Program
                 var force = gated.WrenchState.LinearForce;
                 var torque = gated.WrenchState.AngularTorque;
                 var physics = ApplySailEnvironment(gated, ref force, ref torque);
+                ApplyEnvironmentalDisturbance(ref force);
                 var candidate = IntegrateSyntheticStateIfNeeded(
                     _state, force, torque,
                     _currentDtSeconds, physics, _world, _runtime, externalApplied,

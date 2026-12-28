@@ -40,6 +40,31 @@ partial class Program
                 AngularLinearDragBody = Vec3.Zero, AngularQuadraticDragBody = Vec3.Zero };
         }
 
+        private void ApplyEnvironmentalDisturbance(ref Vec3 forceBody)
+        {
+            if (!_runtime.SimMode)
+                return;
+
+            double currentEast = ReadDoubleOrZero(_config, "Simulation:CurrentEastMps");
+            double currentNorth = ReadDoubleOrZero(_config, "Simulation:CurrentNorthMps");
+            if (Math.Abs(currentEast) > 1e-6 || Math.Abs(currentNorth) > 1e-6)
+            {
+                // Equivalent opposing hydrodynamic/aerodynamic flow drag on body frame from ambient current/wind.
+                var flowWorld = new Vec3(currentEast, currentNorth, 0.0);
+                var flowBody = _state.Orientation.WorldToBody(flowWorld);
+                var drag = _physics.LinearDragBody;
+                forceBody = new Vec3(
+                    forceBody.X + flowBody.X * drag.X,
+                    forceBody.Y + flowBody.Y * drag.Y,
+                    forceBody.Z);
+            }
+        }
+
+        private static double ReadDoubleOrZero(Microsoft.Extensions.Configuration.IConfiguration config, string key) =>
+            double.TryParse(config[key], NumberStyles.Float, CultureInfo.InvariantCulture, out var value) && double.IsFinite(value)
+                ? value
+                : 0.0;
+
         public PredictiveMotionTargetProposal? LastSilProposal { get; private set; }
         public PredictiveMotionTargetProposal? LatestSilProposal { get; private set; }
 
@@ -57,11 +82,14 @@ partial class Program
                 _dualStateSources.Policy != DecisionStateSourcePolicy.EstimatedOnly || !source.Accepted ||
                 source.EstimationRevision == null || source.DecisionTruthReadCount != 0 ||
                 _activeVehicleContext.Profile is not { } profile ||
-                _digitalTwinSession?.Mode is not (TwinModeV1.PredictiveAdvisory or TwinModeV1.Shadow) ||
+                _digitalTwinSession?.Mode is not (TwinModeV1.PredictiveAdvisory or TwinModeV1.Shadow or TwinModeV1.ReplayReadOnly) ||
                 _runtimeTelemetryRuntime?.Pipeline.StateStore is not { AcceptedUpdateCount: > 0 } store ||
                 !double.TryParse(_config["ActiveDigitalTwin:SilEnergyWh"], NumberStyles.Float,
                     CultureInfo.InvariantCulture, out var energy) || !double.IsFinite(energy) || energy <= 0 ||
                 intent.Kind != ControlIntentKind.Navigate || _loopWorld.ActiveObjects.Any(o => o.IsBlocking || o.IsObstacleLike))
+                return intent;
+
+            if (ReadBool(_config, "ActiveDigitalTwin:SimulateUnavailable", false))
                 return intent;
 
             double deadlineMs = double.TryParse(_config["ActiveDigitalTwin:RolloutDeadlineMs"], NumberStyles.Float,
@@ -69,26 +97,64 @@ partial class Program
                 ? parsedDeadline
                 : 20.0;
 
-            // Short nominal energy comparison, not a calibrated actuator or wind model.
+            double maxStateAgeSec = double.TryParse(_config["ActiveDigitalTwin:MaxEstimateAgeMs"], NumberStyles.Float,
+                CultureInfo.InvariantCulture, out var parsedAgeMs) && double.IsFinite(parsedAgeMs) && parsedAgeMs >= 0
+                ? parsedAgeMs / 1000.0
+                : SimulationActuationGate.MaxControlAgeMs / 1000d;
+
+            double uncertaintyStdM = double.TryParse(_config["ActiveDigitalTwin:SensorUncertaintyStdM"], NumberStyles.Float,
+                CultureInfo.InvariantCulture, out var parsedUnc) && double.IsFinite(parsedUnc) && parsedUnc > 0
+                ? parsedUnc
+                : 0.15;
+            double maxUncertaintyM = double.TryParse(_config["ActiveDigitalTwin:MaxUncertaintyM"], NumberStyles.Float,
+                CultureInfo.InvariantCulture, out var parsedMaxUnc) && double.IsFinite(parsedMaxUnc) && parsedMaxUnc > 0
+                ? parsedMaxUnc
+                : 10.0;
+
+            double currentEast = ReadDoubleOrZero(_config, "Simulation:CurrentEastMps");
+            double currentNorth = ReadDoubleOrZero(_config, "Simulation:CurrentNorthMps");
+            var envFlowWorld = new Vec3(currentEast, currentNorth, 0.0);
+            double disturbanceSpeed = envFlowWorld.Length;
+
+            // Short nominal energy comparison incorporating ambient flow/disturbance burden.
             var headingError = Math.IEEERemainder(intent.TargetHeadingDeg - estimate.Orientation.YawDeg, 360);
             var yaw = Math.Clamp(headingError / 10, -4, 4);
-            var surge = profile.Actuation.HasAnyActiveThruster ? Math.Min(20, intent.DesiredForwardSpeedMps * 10) : 0;
-            var reference = new RolloutCandidateHypothesis("track", true, new Vec3(surge,0,0), new Vec3(0,0,yaw), SteeringPowerWPerNm: 5);
+            double disturbancePenaltyN = profile.Actuation.HasAnyActiveThruster ? disturbanceSpeed * 12.0 : 0.0;
+            var surge = profile.Actuation.HasAnyActiveThruster ? Math.Min(20, intent.DesiredForwardSpeedMps * 10) + disturbancePenaltyN : 0;
+            var reference = new RolloutCandidateHypothesis("track", true, new Vec3(surge, 0, 0), new Vec3(0, 0, yaw), SteeringPowerWPerNm: 5);
             var coast = new RolloutCandidateHypothesis("hold", false, Vec3.Zero, Vec3.Zero);
             var options = new[] { reference, coast };
             var state = new RigidBody6DofState(estimate.Position, estimate.Orientation, estimate.LinearVelocity, estimate.AngularVelocity);
             var observed = store.Current.TimestampUtc;
-            var manifest = new PredictiveRolloutEngine().EvaluateRollouts(profile, state, Vec3.Zero, 0.15,
+            var manifest = new PredictiveRolloutEngine().EvaluateRollouts(profile, state, envFlowWorld, uncertaintyStdM,
                 energy, options, null, new PredictiveRolloutBudget(DeadlineBudgetMs: deadlineMs));
             if (manifest.ComputeElapsedMs > deadlineMs)
                 manifest = manifest with { Status = RolloutRunStatus.AbstainedDeadlineExceeded };
+            if (uncertaintyStdM > maxUncertaintyM)
+                manifest = manifest with { Status = RolloutRunStatus.RejectedInvalidInitialState, Reason = "DEGRADED_SENSOR_UNCERTAINTY" };
+
+            var dataDomain = _digitalTwinSession.Mode == TwinModeV1.ReplayReadOnly
+                ? DataSourceDomainV1.Replay
+                : DataSourceDomainV1.SimulationEstimated;
+            var decisionMode = _digitalTwinSession.Mode == TwinModeV1.Shadow
+                ? PredictiveDecisionMode.Shadow
+                : PredictiveDecisionMode.IntegratedSilPredictive;
+
+            double stateAgeSec = (NowUtc() - observed).TotalSeconds;
+            if (double.TryParse(_config["ActiveDigitalTwin:ObservedAgeBiasMs"], NumberStyles.Float,
+                CultureInfo.InvariantCulture, out var ageBiasMs) && double.IsFinite(ageBiasMs) && ageBiasMs > 0)
+            {
+                stateAgeSec += ageBiasMs / 1000.0;
+            }
+
             LastSilProposal = new PredictiveDecisionIntegrator().SelectHighLevelTarget(
-                _digitalTwinSession.Mode == TwinModeV1.Shadow ? PredictiveDecisionMode.Shadow : PredictiveDecisionMode.IntegratedSilPredictive,
-                DataSourceDomainV1.SimulationEstimated, reference, options, manifest,
+                decisionMode, dataDomain, reference, options, manifest,
                 _tasks.Revision, _loopTask.Revision, _runtimeWorldModel.Capture().Revision, _loopWorld.Revision,
-                (NowUtc() - observed).TotalSeconds, SimulationActuationGate.MaxControlAgeMs / 1000d);
+                stateAgeSec, maxStateAgeSec);
             LatestSilProposal = LastSilProposal;
-            if (!LastSilProposal.CausallyChangedFromReference || LastSilProposal.SelectedCandidateId != coast.CandidateId)
+            if (!LastSilProposal.CanEmitLiveCommand ||
+                !LastSilProposal.CausallyChangedFromReference ||
+                LastSilProposal.SelectedCandidateId != coast.CandidateId)
                 return intent;
             return intent with {
                 Kind = ControlIntentKind.HoldPosition, TargetPosition = estimate.Position,

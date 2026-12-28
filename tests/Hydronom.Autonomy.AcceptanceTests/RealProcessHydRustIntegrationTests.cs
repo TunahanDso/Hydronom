@@ -908,4 +908,400 @@ public sealed class RealProcessHydRustIntegrationTests
         _output.WriteLine(
             $"{profileId} multi-process PASS: rtPid={rt.RuntimeProcess.Id}, hrPid={lastAct.HydRustPid}, ch={lastAct.ChannelCount}, cmds={lastAct.HydRustCommandCount}, maxX={vehFrames.Max(v => Math.Abs(v.X)):F2}m, maxY={vehFrames.Max(v => Math.Abs(v.Y)):F2}m, maxYaw={vehFrames.Max(v => Math.Abs(v.YawDeg)):F2}deg");
     }
+
+    private sealed record SilSessionTickTrace(
+        long Tick,
+        double SimTimeSec,
+        int RuntimePid,
+        int? HydRustPid,
+        string ProfileId,
+        string VehicleId,
+        string ControlMode,
+        long HydRustCommandCount,
+        long CSharpAllocatorCallCount,
+        long PhysicalOutputCount,
+        long DecisionTruthReadCount,
+        byte OutputDomainCode,
+        bool HydRustFaultLatched,
+        bool HydRustNeutralized,
+        byte HydRustChannelCount,
+        ulong HydRustStepNs,
+        string HydRustReason,
+        bool SilProposalEvaluated,
+        bool SilProposalChanged,
+        bool SilProposalCanEmitLive,
+        string SilProposalCandidateId,
+        string SilProposalReason,
+        string ConsumedIntentKind,
+        string ConsumedIntentReason,
+        double DesiredFx,
+        double DesiredFy,
+        double DesiredFz,
+        double DesiredTz,
+        double AchievedFx,
+        double AchievedFy,
+        double AchievedFz,
+        double AchievedTz,
+        double PosX,
+        double PosY,
+        double PosZ,
+        double VelX,
+        double VelY,
+        double VelZ,
+        double YawDeg,
+        double EstX,
+        double EstY,
+        double EstZ,
+        double EstYawDeg);
+
+    private static async Task<List<SilSessionTickTrace>> RunDeterministicRealMultiProcessSilSessionAsync(
+        string repoRoot,
+        string hydRustExe,
+        string profileId,
+        string twinMode,
+        double silEnergyWh,
+        string taskName = "HeadingHold",
+        double tx = 0.0,
+        double ty = 30.0,
+        double tz = 0.0,
+        int ticks = 40,
+        double? windNorthMps = -3.0,
+        double currentEastMps = 0.0,
+        double rolloutDeadlineMs = 100.0,
+        double? sensorUncertaintyStdM = null,
+        double? maxUncertaintyM = null,
+        double? observedAgeBiasMs = null,
+        double? maxEstimateAgeMs = null,
+        bool simulateUnavailable = false)
+    {
+        string runtimeBin = Path.Combine(repoRoot, "src", "Hydronom.Runtime", "bin", "Release", "net8.0");
+        string runtimeDll = Path.Combine(runtimeBin, "Hydronom.Runtime.dll");
+        Assert.True(File.Exists(runtimeDll), "Hydronom.Runtime.dll (Release) must be built first.");
+
+        string profilesRoot = Path.Combine(repoRoot, "src", "Hydronom.Runtime", "Vehicles", "Profiles");
+        var profile = new VehicleProfileJsonLoader()
+            .LoadProfilesFromRoot(profilesRoot, failOnInvalid: true)
+            .Single(p => string.Equals(p.Identity.ProfileId, profileId, StringComparison.OrdinalIgnoreCase));
+
+        string cfgPath = Path.Combine(Path.GetTempPath(), $"hydronom_sil_sess_{Guid.NewGuid():N}.json");
+        var cfg = new Dictionary<string, object?>
+        {
+            ["Simulation"] = new Dictionary<string, object?>
+            {
+                ["Mode"] = "Sim",
+                ["AllowExternalPoseOverride"] = false,
+                ["WindNorthMps"] = windNorthMps?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["CurrentEastMps"] = currentEastMps.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            },
+            ["SensorSource"] = new { Type = "None" },
+            ["VehicleProfile"] = new
+            {
+                Enabled = true,
+                ProfilesRoot = profilesRoot,
+                ProfileId = profile.Identity.ProfileId,
+                VehicleId = profile.Identity.VehicleId,
+                SensorSource = "Profile"
+            },
+            ["Execution"] = new
+            {
+                HydRustHost = new
+                {
+                    Enabled = true,
+                    ExecutablePath = hydRustExe,
+                    ExecutorId = "hydrust-adt08",
+                    LocalVirtualArm = true,
+                    StepBudgetUs = 4000,
+                    ReadTimeoutMs = 2000,
+                    SessionId = 8001,
+                    SessionEpoch = 1
+                }
+            },
+            ["ActiveDigitalTwin"] = new Dictionary<string, object?>
+            {
+                ["Mode"] = twinMode,
+                ["SilEnergyWh"] = silEnergyWh.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["RolloutDeadlineMs"] = rolloutDeadlineMs.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["SensorUncertaintyStdM"] = sensorUncertaintyStdM?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["MaxUncertaintyM"] = maxUncertaintyM?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["ObservedAgeBiasMs"] = observedAgeBiasMs?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["MaxEstimateAgeMs"] = maxEstimateAgeMs?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["SimulateUnavailable"] = simulateUnavailable ? "true" : "false"
+            },
+            ["SilSession"] = new
+            {
+                Ticks = ticks,
+                TaskName = taskName,
+                TargetX = tx,
+                TargetY = ty,
+                TargetZ = tz,
+                Arm = true
+            },
+            ["ScenarioRuntime"] = new { Enabled = false },
+            ["MotorController"] = new { Type = "Mock" },
+            ["AI"] = new { Provider = "disabled" },
+            ["Runtime"] = new
+            {
+                TickMs = 50,
+                DecisionStateMode = "EstimatedOnly",
+                EnforceMissionObservability = true,
+                UseSyntheticStateWhenNoExternal = true,
+                Cognition = new { Enabled = false },
+                TelemetrySummary = new
+                {
+                    Enabled = true,
+                    VehicleId = profile.Identity.VehicleId,
+                    Every = 1,
+                    RandomSeed = 1337,
+                    EnableDefaultSimSensors = true
+                }
+            }
+        };
+
+        File.WriteAllText(cfgPath, JsonSerializer.Serialize(cfg), Encoding.UTF8);
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = "dotnet",
+                WorkingDirectory = runtimeBin,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+            psi.ArgumentList.Add(runtimeDll);
+            psi.ArgumentList.Add("--sil-session");
+            psi.ArgumentList.Add(cfgPath);
+
+            using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start --sil-session process.");
+            var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+            var stderrTask = proc.StandardError.ReadToEndAsync();
+
+            bool exited = await Task.Run(() => proc.WaitForExit(30_000));
+            if (!exited)
+            {
+                proc.Kill(entireProcessTree: true);
+                Assert.Fail($"--sil-session timed out for {profileId} ({twinMode}).");
+            }
+
+            string stdout = await stdoutTask;
+            string stderr = await stderrTask;
+            Assert.True(proc.ExitCode == 0,
+                $"--sil-session failed for {profileId} ({twinMode}, exit={proc.ExitCode}):\n{stderr}");
+
+            var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+            var trace = stdout
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(line => JsonSerializer.Deserialize<SilSessionTickTrace>(line, opts)!)
+                .ToList();
+
+            Assert.Equal(ticks, trace.Count);
+
+            // Verify zero orphan hydrust-host child process after Runtime exited!
+            int? childPid = trace.Last().HydRustPid;
+            Assert.NotNull(childPid);
+            Assert.NotEqual(trace.Last().RuntimePid, childPid!.Value);
+            bool childStillAlive = false;
+            try
+            {
+                using var child = Process.GetProcessById(childPid.Value);
+                childStillAlive = !child.WaitForExit(3_000);
+            }
+            catch (ArgumentException)
+            {
+                childStillAlive = false;
+            }
+            Assert.False(childStillAlive, $"Orphan hydrust-host PID {childPid} survived after Runtime --sil-session exit!");
+
+            return trace;
+        }
+        finally
+        {
+            try { File.Delete(cfgPath); } catch { }
+        }
+    }
+
+    private static object CanonicalMotionSnapshot(SilSessionTickTrace t) => (
+        t.Tick,
+        t.ControlMode,
+        t.ConsumedIntentKind,
+        t.ConsumedIntentReason,
+        t.HydRustCommandCount,
+        t.DesiredFx, t.DesiredFy, t.DesiredFz, t.DesiredTz,
+        t.AchievedFx, t.AchievedFy, t.AchievedFz, t.AchievedTz,
+        t.PosX, t.PosY, t.PosZ,
+        t.YawDeg);
+
+    [Theory]
+    [InlineData("hydronom_usv_mavera_2026", "HeadingHold", 0.0, 30.0, 0.0, 2, true)]
+    [InlineData("hydronom_uuv_main_2026", "HeadingHold", 0.0, 30.0, -1.0, 6, true)]
+    [InlineData("hydronom_ugv_arazi_ref", "HeadingHold", 0.0, 30.0, 0.0, 4, true)]
+    [InlineData("hydronom_vtol_demirag_2026", "GoToPoint", 30.0, 0.0, 0.0, 5, true)]
+    [InlineData("hydronom_sailboat_yelkin_2026", "HeadingHold", 0.0, 30.0, 0.0, 2, false)]
+    public async Task HydAdt08_AllFiveFamilies_RealMultiProcess_OffVsShadowEquivalence_AndPredictiveCausalTrace(
+        string profileId,
+        string taskName,
+        double tx,
+        double ty,
+        double tz,
+        byte expectedChannels,
+        bool hasMotorThrusters)
+    {
+        string repoRoot = FindRepoRoot();
+        string hydRustExe = ResolveHydRustHostBinary(repoRoot);
+
+        var off = await RunDeterministicRealMultiProcessSilSessionAsync(
+            repoRoot, hydRustExe, profileId, "Disabled", silEnergyWh: 10.03, taskName: taskName, tx: tx, ty: ty, tz: tz);
+        var shadow = await RunDeterministicRealMultiProcessSilSessionAsync(
+            repoRoot, hydRustExe, profileId, "Shadow", silEnergyWh: 10.03, taskName: taskName, tx: tx, ty: ty, tz: tz);
+        var predNormal = await RunDeterministicRealMultiProcessSilSessionAsync(
+            repoRoot, hydRustExe, profileId, "PredictiveAdvisory", silEnergyWh: 200.0, taskName: taskName, tx: tx, ty: ty, tz: tz);
+        var predLow = await RunDeterministicRealMultiProcessSilSessionAsync(
+            repoRoot, hydRustExe, profileId, "PredictiveAdvisory", silEnergyWh: 10.03, taskName: taskName, tx: tx, ty: ty, tz: tz);
+
+        // 1. Mandatory architectural invariants across ALL 4 multi-process runs
+        foreach (var run in new[] { off, shadow, predNormal, predLow })
+        {
+            Assert.All(run, t =>
+            {
+                Assert.Equal(profileId, t.ProfileId);
+                Assert.Equal(0L, t.DecisionTruthReadCount);
+                Assert.Equal(0L, t.CSharpAllocatorCallCount);
+                Assert.Equal(0L, t.PhysicalOutputCount);
+                Assert.NotNull(t.HydRustPid);
+                Assert.NotEqual(t.RuntimePid, t.HydRustPid!.Value);
+                if (t.HydRustCommandCount > 0)
+                {
+                    Assert.Equal((byte)1, t.OutputDomainCode); // VirtualSimulation ONLY
+                    Assert.Equal(expectedChannels, t.HydRustChannelCount);
+                }
+            });
+            if (!hasMotorThrusters)
+            {
+                // Yelkin Y01 invariant: strictly ZERO motor force on every tick!
+                Assert.All(run, t =>
+                {
+                    Assert.Equal(0.0, t.AchievedFx, 9);
+                    Assert.Equal(0.0, t.AchievedFy, 9);
+                    Assert.Equal(0.0, t.AchievedFz, 9);
+                });
+            }
+        }
+
+        // 2. OFF vs Shadow: EXACT matched-tick equivalence on targets, HydRust commands, actuator outputs, and trajectory;
+        //    Shadow MUST still run predictions (SilProposalEvaluated=true) with ZERO causal impact!
+        Assert.Equal(off.Select(CanonicalMotionSnapshot), shadow.Select(CanonicalMotionSnapshot));
+        Assert.Contains(shadow, t => t.SilProposalEvaluated);
+        Assert.DoesNotContain(shadow, t => t.SilProposalChanged);
+        Assert.True(off.Last().HydRustCommandCount > 0, $"{profileId}: OFF baseline must transmit real HR/2 commands to hydrust-host.");
+
+        // 3. Normal energy reserve (200 Wh): Predictive MUST produce ZERO false divergence vs OFF!
+        Assert.Equal(off.Select(CanonicalMotionSnapshot), predNormal.Select(CanonicalMotionSnapshot));
+        Assert.Contains(predNormal, t => t.SilProposalEvaluated);
+        Assert.DoesNotContain(predNormal, t => t.SilProposalChanged);
+
+        // 4. Low energy reserve (10.03 Wh): Full 8-hop causal trace across real separate Runtime + HydRust processes!
+        int firstProposalTick = predLow.FindIndex(t =>
+            t.SilProposalEvaluated &&
+            t.SilProposalChanged &&
+            t.SilProposalCanEmitLive &&
+            t.SilProposalReason.Contains("InfeasibleEnergyReserve", StringComparison.OrdinalIgnoreCase));
+        Assert.True(firstProposalTick >= 0, $"{profileId}: PredictiveAdvisory never emitted InfeasibleEnergyReserve proposal.");
+
+        // Hop 2 & 3: Decision reason & selected high-level motion target changed to HoldPosition (SIL_ENERGY_RESERVE)
+        Assert.Contains(predLow.Skip(firstProposalTick), t =>
+            t.ConsumedIntentKind == "HoldPosition" &&
+            t.ConsumedIntentReason == "SIL_ENERGY_RESERVE");
+
+        // Hop 4 & 5: Desired motion target & HydroLink/HydRust command stream diverged from OFF
+        bool targetAndLinkDiverged = Enumerable.Range(firstProposalTick, predLow.Count - firstProposalTick).Any(i =>
+            Math.Abs(predLow[i].DesiredTz - off[i].DesiredTz) > 1e-6 ||
+            Math.Abs(predLow[i].DesiredFx - off[i].DesiredFx) > 1e-6 ||
+            predLow[i].HydRustCommandCount != off[i].HydRustCommandCount);
+        Assert.True(targetAndLinkDiverged, $"{profileId}: Predictive decision did not change motion target / HydroLink commands.");
+
+        // Hop 6 & 7: Applied virtual actuator output & next simulated physical state diverged from OFF
+        bool physicalStateDiverged = Enumerable.Range(firstProposalTick, predLow.Count - firstProposalTick).Any(i =>
+            Math.Abs(predLow[i].YawDeg - off[i].YawDeg) > 1e-4 ||
+            Math.Abs(predLow[i].PosX - off[i].PosX) > 1e-4 ||
+            Math.Abs(predLow[i].PosY - off[i].PosY) > 1e-4);
+        Assert.True(physicalStateDiverged, $"{profileId}: Predictive change did not reach simulated physical state.");
+
+        // Hop 8: Subsequent fused sensor measurement estimate diverged from OFF
+        bool nextSensorEstimateDiverged = Enumerable.Range(firstProposalTick, predLow.Count - firstProposalTick).Any(i =>
+            !double.IsNaN(predLow[i].EstYawDeg) && !double.IsNaN(off[i].EstYawDeg) &&
+            (Math.Abs(predLow[i].EstYawDeg - off[i].EstYawDeg) > 1e-4 ||
+             Math.Abs(predLow[i].EstX - off[i].EstX) > 1e-4 ||
+             Math.Abs(predLow[i].EstY - off[i].EstY) > 1e-4));
+        Assert.True(nextSensorEstimateDiverged, $"{profileId}: Predictive state change did not propagate to subsequent sensor observation.");
+
+        _output.WriteLine(
+            $"HYD-ADT-08 {profileId} PASS | OFF==Shadow==Normal(exact 40 ticks, hrCmds={off.Last().HydRustCommandCount}) | LowEnergy causal divergence at tick={firstProposalTick}: OFF yaw={off.Last().YawDeg:F2}deg vs Pred yaw={predLow.Last().YawDeg:F2}deg, OFF estYaw={off.Last().EstYawDeg:F2}deg vs Pred estYaw={predLow.Last().EstYawDeg:F2}deg");
+    }
+
+    [Fact]
+    public async Task HydAdt08_Mavera_RealMultiProcess_AllSevenPredictiveConditions_DisturbanceDegradedStaleDeadlineUnavailableReplay()
+    {
+        string repoRoot = FindRepoRoot();
+        string hydRustExe = ResolveHydRustHostBinary(repoRoot);
+        const string mavera = "hydronom_usv_mavera_2026";
+
+        // Baseline OFF at borderline energy (10.08 Wh) & low energy (10.03 Wh)
+        var offLow = await RunDeterministicRealMultiProcessSilSessionAsync(
+            repoRoot, hydRustExe, mavera, "Disabled", silEnergyWh: 10.03);
+
+        // Condition 3: Increasing environmental disturbance (0.0 m/s vs -2.5 m/s opposing current at 10.15 Wh)
+        // Calm (0.0 m/s) consumes ~0.10 Wh -> remaining ~10.05 Wh > 10.0 Wh (FEASIBLE, matches OFF).
+        // Storm (-2.5 m/s) adds drag burden (~0.22 Wh) -> remaining ~9.93 Wh < 10.0 Wh (CAUSAL SIL_ENERGY_RESERVE).
+        var offCalm = await RunDeterministicRealMultiProcessSilSessionAsync(
+            repoRoot, hydRustExe, mavera, "Disabled", silEnergyWh: 10.15, currentEastMps: 0.0);
+        var predCalm = await RunDeterministicRealMultiProcessSilSessionAsync(
+            repoRoot, hydRustExe, mavera, "PredictiveAdvisory", silEnergyWh: 10.15, currentEastMps: 0.0);
+        var offStorm = await RunDeterministicRealMultiProcessSilSessionAsync(
+            repoRoot, hydRustExe, mavera, "Disabled", silEnergyWh: 10.15, currentEastMps: -2.5);
+        var predStorm = await RunDeterministicRealMultiProcessSilSessionAsync(
+            repoRoot, hydRustExe, mavera, "PredictiveAdvisory", silEnergyWh: 10.15, currentEastMps: -2.5);
+
+        Assert.Equal(offCalm.Select(CanonicalMotionSnapshot), predCalm.Select(CanonicalMotionSnapshot));
+        Assert.DoesNotContain(predCalm, t => t.SilProposalChanged);
+        Assert.Contains(predStorm, t => t.SilProposalChanged && t.ConsumedIntentReason == "SIL_ENERGY_RESERVE");
+        Assert.NotEqual(offStorm.Last().YawDeg, predStorm.Last().YawDeg);
+        Assert.NotEqual(offStorm.Last().EstYawDeg, predStorm.Last().EstYawDeg);
+
+        // Condition 4: Sensor quality degradation (uncertainty 25m > max 5m) -> abstains & matches OFF identically
+        var predDegraded = await RunDeterministicRealMultiProcessSilSessionAsync(
+            repoRoot, hydRustExe, mavera, "PredictiveAdvisory", silEnergyWh: 10.03,
+            sensorUncertaintyStdM: 25.0, maxUncertaintyM: 5.0);
+        Assert.Equal(offLow.Select(CanonicalMotionSnapshot), predDegraded.Select(CanonicalMotionSnapshot));
+        Assert.DoesNotContain(predDegraded, t => t.SilProposalChanged);
+
+        // Condition 5a: Stale sensor estimate (age bias 2000ms > 500ms) -> rejected & matches OFF identically
+        var predStale = await RunDeterministicRealMultiProcessSilSessionAsync(
+            repoRoot, hydRustExe, mavera, "PredictiveAdvisory", silEnergyWh: 10.03,
+            observedAgeBiasMs: 2000.0, maxEstimateAgeMs: 500.0);
+        Assert.Equal(offLow.Select(CanonicalMotionSnapshot), predStale.Select(CanonicalMotionSnapshot));
+        Assert.DoesNotContain(predStale, t => t.SilProposalChanged);
+
+        // Condition 5b: ReplayReadOnly mode -> NEVER emits live predictive override (CanEmitLiveCommand == false)
+        var replay = await RunDeterministicRealMultiProcessSilSessionAsync(
+            repoRoot, hydRustExe, mavera, "ReplayReadOnly", silEnergyWh: 10.03);
+        Assert.Equal(offLow.Select(CanonicalMotionSnapshot), replay.Select(CanonicalMotionSnapshot));
+        Assert.All(replay, t => Assert.False(t.SilProposalCanEmitLive));
+
+        // Condition 6: Prediction time budget exceeded (0.0001 ms deadline) -> rejected in real decision chain & matches OFF
+        var predDeadline = await RunDeterministicRealMultiProcessSilSessionAsync(
+            repoRoot, hydRustExe, mavera, "PredictiveAdvisory", silEnergyWh: 10.03,
+            rolloutDeadlineMs: 0.0001);
+        Assert.Equal(offLow.Select(CanonicalMotionSnapshot), predDeadline.Select(CanonicalMotionSnapshot));
+        Assert.DoesNotContain(predDeadline, t => t.SilProposalChanged);
+
+        // Condition 7: Digital Twin unavailable -> classic autonomy preserved identically to OFF
+        var predUnavailable = await RunDeterministicRealMultiProcessSilSessionAsync(
+            repoRoot, hydRustExe, mavera, "PredictiveAdvisory", silEnergyWh: 10.03,
+            simulateUnavailable: true);
+        Assert.Equal(offLow.Select(CanonicalMotionSnapshot), predUnavailable.Select(CanonicalMotionSnapshot));
+
+        _output.WriteLine(
+            $"HYD-ADT-08 Mavera 7-condition matrix PASS | Calm(0 m/s)==OFF, Storm(-2.5 m/s) causal yaw {offStorm.Last().YawDeg:F2}deg->{predStorm.Last().YawDeg:F2}deg, Degraded==OFF, Stale==OFF, ReplayNoLive==OFF, DeadlineExceeded==OFF, TwinUnavailable==OFF");
+    }
 }
