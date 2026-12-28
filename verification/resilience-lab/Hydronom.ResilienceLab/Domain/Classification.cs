@@ -67,9 +67,62 @@ public enum ExecutionScopeKind
     /// <summary>Real live Hydronom.Runtime.dll (TCP command/telemetry) + real hydrust-host OS supervision.</summary>
     ProductionLiveProcessSupervision,
 
+    /// <summary>Real production RuntimeAutonomyHost + real external hydrust-host OS process with direct proposal/observability inspection.</summary>
+    ProductionHostWithHydRust,
+
     /// <summary>Direct verification of production Hydronom.Core / Hydronom.Simulation classes (not --sil-session).</summary>
     CoreSimulationSubsystem,
 
     /// <summary>Not executed (unsupported, blocked, or invalid configuration).</summary>
     None
+}
+
+/// <summary>
+/// HYD-RL-14 — Explicitly tracks whether an experiment used the vehicle's original sensor profile
+/// or modified sensor configuration (e.g. auxiliary sensor added or profile sensor disabled).
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ProfileConfigurationMode
+{
+    OriginalProfile,
+    ModifiedSensorDisabled,
+    ModifiedAuxiliarySensorAdded
+}
+
+/// <summary>
+/// HYD-RL-15 — Strict verdict taxonomy for cross-version Hydronom commit comparison.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum VersionComparisonVerdict
+{
+    IMPROVED,
+    REGRESSED,
+    UNCHANGED,
+    INCONCLUSIVE,
+    UNSUPPORTED,
+    INVALID_COMPARISON
+}
+
+/// <summary>
+/// HYD-RL-14 — Separates historical defect reproduction from permanent PASS criteria.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum DefectProbeStatus
+{
+    DEFECT_REPRODUCED,
+    DEFECT_FIXED,
+    INCONCLUSIVE
+}
+
+/// <summary>
+/// HYD-RL-19 — Scenario inventory classification for automated regression campaigns.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ScenarioInventoryCategory
+{
+    ProductionSil,
+    SimulationSubsystem,
+    SyntheticFixture,
+    Unsupported,
+    Blocked
 }

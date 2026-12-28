@@ -27,9 +27,15 @@ public static class CapabilityMatrix
     {
         // --- Sensor GPS/GNSS ---
         new("sensor_gps", "static_loss", "sil_session", true, ExecutionScopeKind.ProductionSilTwoProcess,
-            "Supported via VehicleProfile:SensorSource=Config + Runtime:TelemetrySummary:EnableGps=false (triggers MissionObservabilityGate -> OBSERVABILITY_BLOCKED)."),
+            "Supported via VehicleProfile:SensorSource=Config + Runtime:TelemetrySummary:EnableGps=false (triggers MissionObservabilityGate -> OBSERVABILITY_BLOCKED or ESTIMATE_UNAVAILABLE)."),
         new("sensor_gps", "delayed_observation_age_bias", "sil_session", true, ExecutionScopeKind.ProductionSilTwoProcess,
-            "Supported via ActiveDigitalTwin:ObservedAgeBiasMs + MaxEstimateAgeMs staleness guard in Runtime SIL reserve evaluator."),
+            "Configurable via ActiveDigitalTwin:ObservedAgeBiasMs, but Program.SilSession.cs omits DecisionExplanation (GAP-05) so pure --sil-session yields INCONCLUSIVE."),
+        new("sensor_gps", "delayed_observation_age_bias", "runtime_host_hydrust", true, ExecutionScopeKind.ProductionHostWithHydRust,
+            "Supported with exact PredictiveDecisionIntegrator.DecisionExplanation capture over real RuntimeAutonomyHost + external hydrust-host OS process."),
+        new("sensor_gps", "all_measurements_unavailable", "sil_session", true, ExecutionScopeKind.ProductionSilTwoProcess,
+            "Supported via VehicleProfile:SensorSource=Config with IMU, GPS, Depth, and LiDAR all disabled."),
+        new("sensor_gps", "all_measurements_unavailable", "runtime_host_hydrust", true, ExecutionScopeKind.ProductionHostWithHydRust,
+            "Supported over real RuntimeAutonomyHost + external hydrust-host with all simulated sensors disabled."),
         new("sensor_gps", "temporary_loss", "sil_session", false, ExecutionScopeKind.None,
             "Mid-mission scheduled GPS dropout is NOT wired into SimGpsSensor or Program.SilSession.cs.",
             "Wire Hydronom.Simulation.Sensors.SensorFaultInjector / SimSensorFaultProfile into SimGpsSensor and SilSession config."),
@@ -264,9 +270,15 @@ public static class CapabilityMatrix
                 string.Equals(e.FaultType, fault.FaultType, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(e.ExecutionMode, scenario.ExecutionMode, StringComparison.OrdinalIgnoreCase));
 
-            // sil_link_proxy runs the exact same production --sil-session plus the local HR/2 proxy,
-            // so any fault supported by sil_session is also supported in sil_link_proxy multi-fault scenarios.
+        // sil_link_proxy and runtime_host_hydrust execute the same RuntimeHostEngine stack as sil_session.
             if (match is null && scenario.ExecutionMode.Equals("sil_link_proxy", StringComparison.OrdinalIgnoreCase))
+            {
+                match = Catalog.FirstOrDefault(e =>
+                    string.Equals(e.Domain, fault.Domain, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(e.FaultType, fault.FaultType, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(e.ExecutionMode, "sil_session", StringComparison.OrdinalIgnoreCase));
+            }
+            if (match is null && scenario.ExecutionMode.Equals("runtime_host_hydrust", StringComparison.OrdinalIgnoreCase))
             {
                 match = Catalog.FirstOrDefault(e =>
                     string.Equals(e.Domain, fault.Domain, StringComparison.OrdinalIgnoreCase) &&
@@ -329,6 +341,7 @@ public static class CapabilityMatrix
         "sil_session" => ExecutionScopeKind.ProductionSilTwoProcess,
         "sil_link_proxy" => ExecutionScopeKind.ProductionSilWithLinkProxy,
         "live_process_supervision" => ExecutionScopeKind.ProductionLiveProcessSupervision,
+        "runtime_host_hydrust" => ExecutionScopeKind.ProductionHostWithHydRust,
         "subsystem_simulation" => ExecutionScopeKind.CoreSimulationSubsystem,
         _ => ExecutionScopeKind.None
     };

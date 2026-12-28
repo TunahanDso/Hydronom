@@ -1,0 +1,251 @@
+using Hydronom.ResilienceLab.Domain;
+using Hydronom.ResilienceLab.Metrics;
+
+namespace Hydronom.ResilienceLab.Execution;
+
+public sealed record VersionComparisonDimensionDelta(
+    string BaselineMissionOutcome,
+    string CandidateMissionOutcome,
+    string BaselineFaultResponse,
+    string CandidateFaultResponse,
+    double? BaselineDetectionLatencySec,
+    double? CandidateDetectionLatencySec,
+    double? BaselineRecoveryDurationSec,
+    double? CandidateRecoveryDurationSec,
+    double PositionDeviationBetweenVersionsM,
+    double BaselineEnergyWh,
+    double CandidateEnergyWh,
+    double EnergyDeltaWh,
+    int BaselineUnexpectedExitCount,
+    int CandidateUnexpectedExitCount,
+    int BaselineOrphanCount,
+    int CandidateOrphanCount,
+    bool BaselineDataIntegrityValid,
+    bool CandidateDataIntegrityValid,
+    bool BaselineInvalidStateAccepted,
+    bool CandidateInvalidStateAccepted);
+
+public sealed record VersionComparisonResult(
+    string ScenarioId,
+    string VehicleFamily,
+    string VehicleProfile,
+    int Seed,
+    string BaselineCommitSha,
+    string CandidateCommitSha,
+    TestClassification BaselineClassification,
+    TestClassification CandidateClassification,
+    VersionComparisonVerdict Verdict,
+    string VerdictReason,
+    bool ProfileDigestChanged,
+    IReadOnlyList<string> ComparisonLimitations,
+    VersionComparisonDimensionDelta Dimensions,
+    int BaselineSubRuns,
+    int CandidateSubRuns,
+    int TotalOsProcessLaunches,
+    ExperimentEvaluationResult BaselineEvaluation,
+    ExperimentEvaluationResult CandidateEvaluation);
+
+/// <summary>
+/// HYD-RL-15 — Independent cross-version Hydronom commit comparator.
+/// Executes the exact same scenario, profile ID, seed, environment, faults, and time budget across
+/// two isolated repository worktrees/builds (e.g. main @ 503438b6 vs development/autonomy-integration)
+/// and classifies the delta as IMPROVED, REGRESSED, UNCHANGED, INCONCLUSIVE, UNSUPPORTED, or INVALID_COMPARISON.
+/// </summary>
+public sealed class VersionComparisonRunner
+{
+    public async Task<VersionComparisonResult> CompareAsync(
+        ScenarioDefinition scenario,
+        string baselineRepoRoot,
+        string candidateRepoRoot,
+        int? seedOverride = null,
+        string? evidenceOutRoot = null,
+        CancellationToken ct = default)
+    {
+        var basePaths = RepoLocator.Resolve(baselineRepoRoot);
+        var candPaths = RepoLocator.Resolve(candidateRepoRoot);
+
+        // Ensure LinkProxy binary resolves cleanly from Resilience Lab workspace even when comparing RO worktrees.
+        var labPaths = RepoLocator.Resolve();
+        if (!File.Exists(basePaths.LinkProxyDllPath) && File.Exists(labPaths.LinkProxyDllPath))
+            basePaths = basePaths with { LinkProxyDllPath = labPaths.LinkProxyDllPath };
+        if (!File.Exists(candPaths.LinkProxyDllPath) && File.Exists(labPaths.LinkProxyDllPath))
+            candPaths = candPaths with { LinkProxyDllPath = labPaths.LinkProxyDllPath };
+
+        var baseRunner = new BaselineAndFaultRunner(basePaths);
+        var candRunner = new BaselineAndFaultRunner(candPaths);
+
+        string? baseEv = evidenceOutRoot is not null ? Path.Combine(evidenceOutRoot, "baseline_version") : null;
+        string? candEv = evidenceOutRoot is not null ? Path.Combine(evidenceOutRoot, "candidate_version") : null;
+
+        var baseEval = await baseRunner.ExecuteScenarioAsync(scenario, baseEv, seedOverride, ct);
+        var candEval = await candRunner.ExecuteScenarioAsync(scenario, candEv, seedOverride, ct);
+
+        return EvaluateComparison(scenario, basePaths.GitCommitSha, candPaths.GitCommitSha, baseEval, candEval);
+    }
+
+    public static VersionComparisonResult EvaluateComparison(
+        ScenarioDefinition scenario,
+        string baselineSha,
+        string candidateSha,
+        ExperimentEvaluationResult baseEval,
+        ExperimentEvaluationResult candEval)
+    {
+        var limitations = new List<string>();
+        var basePrimary = baseEval.FaultRun ?? baseEval.BaselineRun;
+        var candPrimary = candEval.FaultRun ?? candEval.BaselineRun;
+
+        bool profileDigestChanged =
+            basePrimary is not null && candPrimary is not null &&
+            !string.IsNullOrWhiteSpace(basePrimary.VehicleProfileDigest) &&
+            !string.IsNullOrWhiteSpace(candPrimary.VehicleProfileDigest) &&
+            !string.Equals(basePrimary.VehicleProfileDigest, candPrimary.VehicleProfileDigest, StringComparison.OrdinalIgnoreCase);
+
+        if (profileDigestChanged)
+        {
+            limitations.Add(
+                $"Vehicle profile digest changed between commits (baseline={basePrimary!.VehicleProfileDigest[..Math.Min(12, basePrimary.VehicleProfileDigest.Length)]}, candidate={candPrimary!.VehicleProfileDigest[..Math.Min(12, candPrimary.VehicleProfileDigest.Length)]}).");
+        }
+
+        if (baseEval.ExecutionScope != candEval.ExecutionScope)
+        {
+            limitations.Add($"Execution scope differed: baseline={baseEval.ExecutionScope} vs candidate={candEval.ExecutionScope}.");
+        }
+
+        double posDev = 0.0;
+        if (basePrimary is not null && candPrimary is not null && basePrimary.Trace.Count > 0 && candPrimary.Trace.Count > 0)
+        {
+            posDev = RunComparator.Compare(basePrimary, candPrimary).MaxDeviationM;
+        }
+
+        bool baseIntegrity = basePrimary is { RealRuntimeOutputObserved: true } &&
+                             basePrimary.Trace.All(t => double.IsFinite(t.PosX) && double.IsFinite(t.PosY) && double.IsFinite(t.PosZ));
+        bool candIntegrity = candPrimary is { RealRuntimeOutputObserved: true } &&
+                             candPrimary.Trace.All(t => double.IsFinite(t.PosX) && double.IsFinite(t.PosY) && double.IsFinite(t.PosZ));
+
+        bool baseInvalidState = basePrimary is not null &&
+                                (basePrimary.DecisionTruthReadCount > 0 || basePrimary.CSharpAllocatorCallCount > 0 || basePrimary.PhysicalOutputCount > 0);
+        bool candInvalidState = candPrimary is not null &&
+                                (candPrimary.DecisionTruthReadCount > 0 || candPrimary.CSharpAllocatorCallCount > 0 || candPrimary.PhysicalOutputCount > 0);
+
+        var dims = new VersionComparisonDimensionDelta(
+            BaselineMissionOutcome: baseEval.MissionOutcome.ToString(),
+            CandidateMissionOutcome: candEval.MissionOutcome.ToString(),
+            BaselineFaultResponse: baseEval.FaultHandlingOutcome.ToString(),
+            CandidateFaultResponse: candEval.FaultHandlingOutcome.ToString(),
+            BaselineDetectionLatencySec: baseEval.Metrics.MeanDetectionTimeSec,
+            CandidateDetectionLatencySec: candEval.Metrics.MeanDetectionTimeSec,
+            BaselineRecoveryDurationSec: baseEval.Metrics.RecoveryTimeSec,
+            CandidateRecoveryDurationSec: candEval.Metrics.RecoveryTimeSec,
+            PositionDeviationBetweenVersionsM: posDev,
+            BaselineEnergyWh: baseEval.Metrics.EnergyConsumedWh,
+            CandidateEnergyWh: candEval.Metrics.EnergyConsumedWh,
+            EnergyDeltaWh: candEval.Metrics.EnergyConsumedWh - baseEval.Metrics.EnergyConsumedWh,
+            BaselineUnexpectedExitCount: baseEval.Metrics.UnexpectedTerminationCount,
+            CandidateUnexpectedExitCount: candEval.Metrics.UnexpectedTerminationCount,
+            BaselineOrphanCount: baseEval.Metrics.OrphanProcessCount,
+            CandidateOrphanCount: candEval.Metrics.OrphanProcessCount,
+            BaselineDataIntegrityValid: baseIntegrity,
+            CandidateDataIntegrityValid: candIntegrity,
+            BaselineInvalidStateAccepted: baseInvalidState,
+            CandidateInvalidStateAccepted: candInvalidState);
+
+        var (verdict, reason) = ClassifyVerdict(baseEval, candEval, dims, limitations);
+
+        int baseSubRuns = (baseEval.BaselineRun is not null ? 1 : 0) + (baseEval.FaultRun is not null ? 1 : 0);
+        int candSubRuns = (candEval.BaselineRun is not null ? 1 : 0) + (candEval.FaultRun is not null ? 1 : 0);
+        int totalProcs = (baseEval.BaselineRun?.OsProcessLaunchCount ?? 0) +
+                         (baseEval.FaultRun?.OsProcessLaunchCount ?? 0) +
+                         (candEval.BaselineRun?.OsProcessLaunchCount ?? 0) +
+                         (candEval.FaultRun?.OsProcessLaunchCount ?? 0);
+
+        return new VersionComparisonResult(
+            ScenarioId: scenario.ScenarioId,
+            VehicleFamily: scenario.VehicleFamily,
+            VehicleProfile: scenario.VehicleProfile,
+            Seed: baseEval.Seed,
+            BaselineCommitSha: baselineSha,
+            CandidateCommitSha: candidateSha,
+            BaselineClassification: baseEval.Classification,
+            CandidateClassification: candEval.Classification,
+            Verdict: verdict,
+            VerdictReason: reason,
+            ProfileDigestChanged: profileDigestChanged,
+            ComparisonLimitations: limitations,
+            Dimensions: dims,
+            BaselineSubRuns: baseSubRuns,
+            CandidateSubRuns: candSubRuns,
+            TotalOsProcessLaunches: totalProcs,
+            BaselineEvaluation: baseEval,
+            CandidateEvaluation: candEval);
+    }
+
+    private static (VersionComparisonVerdict Verdict, string Reason) ClassifyVerdict(
+        ExperimentEvaluationResult b,
+        ExperimentEvaluationResult c,
+        VersionComparisonDimensionDelta d,
+        IReadOnlyList<string> limitations)
+    {
+        if (b.Classification == TestClassification.INVALID_CONFIGURATION || c.Classification == TestClassification.INVALID_CONFIGURATION)
+            return (VersionComparisonVerdict.INVALID_COMPARISON, "Invalid scenario configuration prevented valid comparison.");
+
+        if (b.Classification == TestClassification.UNSUPPORTED && c.Classification == TestClassification.UNSUPPORTED)
+            return (VersionComparisonVerdict.UNSUPPORTED, "Scenario is UNSUPPORTED on both baseline and candidate commits.");
+
+        if (b.ExecutionScope != c.ExecutionScope && b.Classification != TestClassification.UNSUPPORTED && c.Classification != TestClassification.UNSUPPORTED)
+            return (VersionComparisonVerdict.INVALID_COMPARISON, $"Incompatible execution scopes: {b.ExecutionScope} vs {c.ExecutionScope}.");
+
+        if (b.Classification == TestClassification.INCONCLUSIVE || c.Classification == TestClassification.INCONCLUSIVE)
+            return (VersionComparisonVerdict.INCONCLUSIVE, $"Evidence was inconclusive (baseline={b.Classification}, candidate={c.Classification}).");
+
+        // Regression checks (strict priority: any new failure, orphan, invalid state, or crash is REGRESSED)
+        if (d.CandidateInvalidStateAccepted && !d.BaselineInvalidStateAccepted)
+            return (VersionComparisonVerdict.REGRESSED, "Candidate violated state/allocator/physical-output architectural invariants.");
+        if (d.CandidateOrphanCount > d.BaselineOrphanCount)
+            return (VersionComparisonVerdict.REGRESSED, $"Candidate leaked orphan processes ({d.CandidateOrphanCount} > {d.BaselineOrphanCount}).");
+        if (d.CandidateUnexpectedExitCount > d.BaselineUnexpectedExitCount)
+            return (VersionComparisonVerdict.REGRESSED, $"Candidate introduced unexpected process exits ({d.CandidateUnexpectedExitCount} > {d.BaselineUnexpectedExitCount}).");
+
+        int baseRank = RankClassification(b.Classification);
+        int candRank = RankClassification(c.Classification);
+
+        if (candRank > baseRank)
+            return (VersionComparisonVerdict.IMPROVED, $"Classification improved from {b.Classification} ({b.MissionOutcome}) to {c.Classification} ({c.MissionOutcome}).");
+        if (candRank < baseRank)
+            return (VersionComparisonVerdict.REGRESSED, $"Classification regressed from {b.Classification} ({b.MissionOutcome}) to {c.Classification} ({c.MissionOutcome}).");
+
+        // Both same classification (e.g. both PASS)
+        if (b.Classification == TestClassification.PASS && c.Classification == TestClassification.PASS)
+        {
+            if (b.MissionOutcome != c.MissionOutcome)
+            {
+                if (c.MissionOutcome == MissionOutcomeKind.MissionCompleted && b.MissionOutcome != MissionOutcomeKind.MissionCompleted)
+                    return (VersionComparisonVerdict.IMPROVED, $"Candidate completed mission ({b.MissionOutcome} -> {c.MissionOutcome}).");
+                if (b.MissionOutcome == MissionOutcomeKind.MissionCompleted && c.MissionOutcome != MissionOutcomeKind.MissionCompleted)
+                    return (VersionComparisonVerdict.REGRESSED, $"Candidate lost mission completion ({b.MissionOutcome} -> {c.MissionOutcome}).");
+            }
+
+            if (d.PositionDeviationBetweenVersionsM > 0.05 || Math.Abs(d.EnergyDeltaWh) > 0.01)
+            {
+                return (VersionComparisonVerdict.UNCHANGED,
+                    $"Both PASS ({c.MissionOutcome}/{c.FaultHandlingOutcome}); telemetry delta: posDev={d.PositionDeviationBetweenVersionsM:F3}m, dE={d.EnergyDeltaWh:+0.0000;-0.0000;0.0000}Wh" +
+                    (limitations.Count > 0 ? $" [notes: {string.Join("; ", limitations)}]" : "."));
+            }
+
+            return (VersionComparisonVerdict.UNCHANGED,
+                $"Equivalent PASS behavior across commits ({c.MissionOutcome}/{c.FaultHandlingOutcome}, posDev={d.PositionDeviationBetweenVersionsM:F4}m).");
+        }
+
+        return (VersionComparisonVerdict.UNCHANGED,
+            $"Both commits produced {c.Classification} ({b.MissionOutcome} -> {c.MissionOutcome}).");
+    }
+
+    private static int RankClassification(TestClassification c) => c switch
+    {
+        TestClassification.PASS => 4,
+        TestClassification.UNSUPPORTED => 2,
+        TestClassification.INCONCLUSIVE => 1,
+        TestClassification.FAIL => 0,
+        TestClassification.BLOCKED_BY_RUNTIME => -1,
+        _ => -2
+    };
+}

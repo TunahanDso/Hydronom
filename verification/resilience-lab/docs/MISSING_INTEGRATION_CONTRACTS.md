@@ -26,3 +26,10 @@ Per Hydronom V2.2 System Resilience Lab scope boundaries, production source file
 - **Location**: `src/Hydronom.Runtime/ProgramParts/Program.SyntheticPhysics.cs` and `Program.SilSession.cs`.
 - **Gap**: `IntegrateMarine` does not expose dynamic buoyancy offset (`neutralBuoyancyErrorKg`) for Derun UUV, and `SilSession` on `main` does not expose separate lateral tire grip or variable rolling resistance schedules for ARAZİ UGV.
 - **Proposed Contract**: Add `SilSession:BuoyancyOffsetN`, `SilSession:LateralGripScale`, and `SilSession:RollingResistanceScale` overrides in `Program.SilSession.cs`.
+
+## GAP-05 — `Program.SilSession.cs` Omits `LastSilProposal.DecisionExplanation` & `UsedClassicReferenceFallback`
+- **Location**: `src/Hydronom.Runtime/ProgramParts/Program.SilSession.cs` (lines 411–415) and `src/Hydronom.Runtime/DigitalTwin/HybridAiPhysicsAndPredictiveDecision.cs` (lines 189–193).
+- **Gap**: `PredictiveDecisionIntegrator.SelectHighLevelTarget` populates `DecisionExplanation` (`"Stale observation age ... > ...; fell back cleanly."`) and `UsedClassicReferenceFallback = true` on stale observation rejection, leaving `FirstDivergentPredictionReason = null`. `Program.SilSession.cs` only emits `silProposalReason = proposal?.FirstDivergentPredictionReason ?? "NONE"`, omitting `DecisionExplanation`.
+- **Impact**: Pure `--sil-session` JSONL traces cannot independently distinguish stale-age rejection from other reference fallbacks, so HYD-RL-13 classifies pure `--sil-session` `delayed_observation_age_bias` as `INCONCLUSIVE`. Resilience Lab captures exact `DecisionExplanation` via `RuntimeAutonomyHost` + external `hydrust-host` (`ProductionHostWithHydRust`).
+- **Proposed Contract**: Emit `silProposalExplanation = proposal?.DecisionExplanation ?? "NONE"` and `silProposalUsedReferenceFallback = proposal?.UsedClassicReferenceFallback ?? false` in `Program.SilSession.cs`.
+

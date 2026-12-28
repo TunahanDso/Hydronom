@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Hydronom.Core.Vehicles;
@@ -11,10 +10,11 @@ using Hydronom.ResilienceLab.Metrics;
 namespace Hydronom.ResilienceLab.Execution;
 
 /// <summary>
-/// HYD-RL-02..08 — Executes baseline reference runs first under identical seeds/inputs,
+/// HYD-RL-02..14 — Executes baseline reference runs first under identical seeds/inputs,
 /// then executes the fault scenario against REAL production Hydronom.Runtime + hydrust-host OS processes,
-/// verifies the 3-stage fault proof (Requested -> Applied -> Observed), computes HYD-RL-09 metrics,
-/// classifies honestly, and writes HYD-RL-11 sealed evidence archives.
+/// enforces strict independent 3-stage fault proof (HYD-RL-13: config writes NEVER prove FaultApplied;
+/// expected vs observed rejection reasons must match or classify INCONCLUSIVE), tracks HYD-RL-14 sensor
+/// profile integrity metadata, computes HYD-RL-09 metrics, and seals HYD-RL-11 evidence archives.
 /// </summary>
 public sealed class BaselineAndFaultRunner
 {
@@ -88,7 +88,8 @@ public sealed class BaselineAndFaultRunner
         }
 
         // 4. Verify real production binaries exist -> BLOCKED_BY_RUNTIME if missing (never fake success!)
-        if (!File.Exists(_paths.RuntimeDllPath))
+        bool needsRuntimeDll = !effectiveScenario.ExecutionMode.Equals("runtime_host_hydrust", StringComparison.OrdinalIgnoreCase);
+        if (needsRuntimeDll && !File.Exists(_paths.RuntimeDllPath))
         {
             return FinalizeWithArchive(BlockedResult(effectiveScenario, experimentRunId, support.ExecutionScope,
                 $"Production Hydronom.Runtime.dll not found at '{_paths.RuntimeDllPath}'. Build Hydronom.Runtime first."),
@@ -136,33 +137,51 @@ public sealed class BaselineAndFaultRunner
         }
 
         // 6. HYD-RL-02: Always run fault-free BASELINE reference first under identical conditions!
-        var baselineRun = await RunSingleSilProcessAsync(
-            effectiveScenario, profile, applyFaults: false, role: "baseline",
-            runId: $"{experimentRunId}_baseline", scope: ExecutionScopeKind.ProductionSilTwoProcess, ct: ct);
-
-        if (!baselineRun.RealRuntimeOutputObserved)
-        {
-            return FinalizeWithArchive(BlockedResult(effectiveScenario, experimentRunId, support.ExecutionScope,
-                $"Baseline Runtime process did not emit real SIL trace output (exit={baselineRun.ProcessExitCode})."),
-                effectiveScenario, evidenceRootDir, baselineRun: baselineRun);
-        }
-
-        // 7. If scenario is baseline-only, evaluate directly without a second redundant run
+        RunExecutionRecord baselineRun;
         RunExecutionRecord? faultRun = null;
-        if (!effectiveScenario.IsBaselineOnly)
+
+        if (effectiveScenario.ExecutionMode.Equals("runtime_host_hydrust", StringComparison.OrdinalIgnoreCase))
         {
-            faultRun = await RunSingleSilProcessAsync(
-                effectiveScenario, profile, applyFaults: true, role: "fault",
-                runId: $"{experimentRunId}_fault", scope: support.ExecutionScope, ct: ct);
+            var hostRunner = new RuntimeHostHydRustRunner(_paths);
+            baselineRun = await hostRunner.RunSingleHostAsync(
+                effectiveScenario, profile, applyFaults: false, role: "baseline",
+                runId: $"{experimentRunId}_baseline", ct: ct);
+
+            if (!effectiveScenario.IsBaselineOnly)
+            {
+                faultRun = await hostRunner.RunSingleHostAsync(
+                    effectiveScenario, profile, applyFaults: true, role: "fault",
+                    runId: $"{experimentRunId}_fault", ct: ct);
+            }
+        }
+        else
+        {
+            baselineRun = await RunSingleSilProcessAsync(
+                effectiveScenario, profile, applyFaults: false, role: "baseline",
+                runId: $"{experimentRunId}_baseline", scope: ExecutionScopeKind.ProductionSilTwoProcess, ct: ct);
+
+            if (!baselineRun.RealRuntimeOutputObserved)
+            {
+                return FinalizeWithArchive(BlockedResult(effectiveScenario, experimentRunId, support.ExecutionScope,
+                    $"Baseline Runtime process did not emit real SIL trace output (exit={baselineRun.ProcessExitCode})."),
+                    effectiveScenario, evidenceRootDir, baselineRun: baselineRun);
+            }
+
+            if (!effectiveScenario.IsBaselineOnly)
+            {
+                faultRun = await RunSingleSilProcessAsync(
+                    effectiveScenario, profile, applyFaults: true, role: "fault",
+                    runId: $"{experimentRunId}_fault", scope: support.ExecutionScope, ct: ct);
+            }
         }
 
-        // 8. Build mandatory 3-stage FaultInjectionProofs (HYD-RL-12)
+        // 7. Build strict independent 3-stage FaultInjectionProofs (HYD-RL-12 & HYD-RL-13)
         var proofs = BuildFaultProofs(effectiveScenario, baselineRun, faultRun);
 
-        // 9. Compute HYD-RL-09 metrics (never mask critical failures!)
+        // 8. Compute HYD-RL-09 metrics (never mask critical failures!)
         var metrics = RecoveryMetricsCalculator.Compute(effectiveScenario, baselineRun, faultRun, proofs);
 
-        // 10. Classify honestly (Section 18)
+        // 9. Classify honestly (Section 18 + HYD-RL-13)
         var (classification, faultHandling, summaryReason, violations) = EvaluateOutcome(
             effectiveScenario, baselineRun, faultRun, proofs, metrics);
 
@@ -180,6 +199,10 @@ public sealed class BaselineAndFaultRunner
             MissionOutcome = primary.MissionOutcome,
             FaultHandlingOutcome = faultHandling,
             SummaryReason = summaryReason,
+            ProfileConfigMode = primary.ProfileConfigMode,
+            ProfileModifiedFromOriginal = primary.ProfileModifiedFromOriginal,
+            AddedAuxiliarySensors = primary.AddedAuxiliarySensors,
+            RemovedSensors = primary.RemovedSensors,
             BaselineRun = baselineRun,
             FaultRun = faultRun,
             FaultProofs = proofs,
@@ -259,8 +282,10 @@ public sealed class BaselineAndFaultRunner
             string proxyLogPath = Path.Combine(workDir, "link_proxy_events.jsonl");
             string proxyLogRaw = File.Exists(proxyLogPath) ? File.ReadAllText(proxyLogPath, Encoding.UTF8) : string.Empty;
 
+            int procCount = 1 + (scenario.Mission.RequireHydRustHost ? 1 : 0) + (builtCfg.LinkProxyWrapperPath is not null ? 1 : 0);
+
             var parsed = ParseSilStdout(stdout, stderr, proxyLogRaw, scenario, profile, profileDigest,
-                builtCfg.ConfigDigestSha256, role, runId, scope, startedUtc, DateTime.UtcNow,
+                builtCfg, role, runId, scope, procCount, startedUtc, DateTime.UtcNow,
                 exitedCleanly ? proc.ExitCode : -1, exitedCleanly ? 0 : 1, wallSw.Elapsed.TotalSeconds);
 
             supervisor.RegisterObservedChildPid(parsed.HydRustPid);
@@ -292,10 +317,11 @@ public sealed class BaselineAndFaultRunner
         ScenarioDefinition scenario,
         VehicleProfile profile,
         string profileDigest,
-        string configDigest,
+        BuiltSilConfig builtCfg,
         string role,
         string runId,
         ExecutionScopeKind scope,
+        int osProcessLaunchCount,
         DateTime startedUtc,
         DateTime finishedUtc,
         int exitCode,
@@ -371,7 +397,8 @@ public sealed class BaselineAndFaultRunner
                 SilProposalCanEmitLive: ReadBool(r, "silProposalCanEmitLive"),
                 SilProposalReason: ReadString(r, "silProposalReason"),
                 ConsumedIntentKind: ReadString(r, "consumedIntentKind"),
-                ConsumedIntentReason: ReadString(r, "consumedIntentReason"));
+                ConsumedIntentReason: ReadString(r, "consumedIntentReason"),
+                HydRustStepNs: ReadULong(r, "hydRustStepNs"));
 
             trace.Add(rec);
             health.Add(new HealthHistoryPoint(
@@ -442,12 +469,17 @@ public sealed class BaselineAndFaultRunner
             VehicleFamily = scenario.VehicleFamily,
             VehicleProfile = profile.Identity.ProfileId,
             VehicleProfileDigest = profileDigest,
-            ConfigDigestSha256 = configDigest,
+            ConfigDigestSha256 = builtCfg.ConfigDigestSha256,
             ScenarioDigestSha256 = scenario.ComputeCanonicalDigest(),
             GitCommitSha = _paths.GitCommitSha,
             Seed = scenario.Seed,
             StartedUtc = startedUtc,
             FinishedUtc = finishedUtc,
+            ProfileConfigMode = builtCfg.ProfileConfigMode,
+            ProfileModifiedFromOriginal = builtCfg.ProfileModifiedFromOriginal,
+            AddedAuxiliarySensors = builtCfg.AddedAuxiliarySensors,
+            RemovedSensors = builtCfg.RemovedSensors,
+            OsProcessLaunchCount = osProcessLaunchCount,
             RuntimePid = summary.HasValue ? ReadInt(summary.Value, "runtimePid") : (trace.FirstOrDefault()?.RuntimePid ?? 0),
             HydRustPid = summary.HasValue ? ReadInt(summary.Value, "hydRustPid") : (trace.FirstOrDefault(t => t.HydRustPid is > 0)?.HydRustPid ?? 0),
             ProcessExitCode = exitCode,
@@ -487,6 +519,13 @@ public sealed class BaselineAndFaultRunner
         };
     }
 
+    /// <summary>
+    /// HYD-RL-13 Strict Independent 3-Stage Proof Builder.
+    /// ZERO unconditional <c>applied = true</c> shortcuts! Every fault must prove application
+    /// independently via runtime logs, telemetry deltas, kinematics ratios, proxy logs, or
+    /// direct PredictiveDecisionIntegrator explanations — otherwise IndependentApplicationProof=false
+    /// -> INCONCLUSIVE.
+    /// </summary>
     private static IReadOnlyList<FaultInjectionProof> BuildFaultProofs(
         ScenarioDefinition scenario,
         RunExecutionRecord baseline,
@@ -504,13 +543,18 @@ public sealed class BaselineAndFaultRunner
                 ?? ((fault.Start.TickIndex ?? 0) * scenario.TickMs / 1000.0);
 
             bool applied = false;
-            string appliedEv = "Not verified";
+            bool independentProof = false;
+            string evidenceSource = "None";
+            string appliedEv = "Not independently verified";
             double? appliedAt = requestedAt;
 
             bool observed = false;
             string observedEv = "No system response observed";
             double? detectedAt = null;
             double? recoveredAt = null;
+            string? expectedReason = null;
+            string? observedReason = null;
+            bool reasonMatched = true;
 
             string domain = fault.Domain.ToLowerInvariant();
             string ft = fault.FaultType.ToLowerInvariant();
@@ -520,14 +564,17 @@ public sealed class BaselineAndFaultRunner
             {
                 var fev = faultRun.FaultEvents.First(e => string.Equals(e.Code, fault.FaultType, StringComparison.OrdinalIgnoreCase));
                 applied = true;
+                independentProof = true;
+                evidenceSource = "LinkProxyEventLog";
                 appliedAt = fev.SimTimeSec;
-                appliedEv = $"LinkProxy logged FAULT_APPLIED at frame {fev.Tick}: {fev.Message}";
+                appliedEv = $"LinkProxy independently logged FAULT_APPLIED at frame {fev.Tick}: {fev.Message}";
 
                 var latchTick = faultRun.Trace.FirstOrDefault(t => t.HydRustFaultLatched || t.HydRustNeutralized);
                 if (latchTick is not null)
                 {
                     observed = true;
                     detectedAt = latchTick.SimTimeSec;
+                    observedReason = latchTick.HydRustReason;
                     observedEv = $"Runtime detected HR/2 fault at tick {latchTick.Tick} (t={latchTick.SimTimeSec:F2}s): faultLatched={latchTick.HydRustFaultLatched}, achievedFx={latchTick.AchievedFx:F3}N, terminal={faultRun.RawTerminalStatus}.";
                 }
                 else if (cmp.TrajectoryDiverged || faultRun.ShutdownDurationSec > baseline.ShutdownDurationSec + 0.15)
@@ -541,29 +588,67 @@ public sealed class BaselineAndFaultRunner
             }
             else if (domain == "process_link" && ft == "session_cancellation")
             {
-                applied = faultRun.RawTerminalStatus == "MissionAborted";
-                appliedEv = $"SilSession AbortAtTick={fault.Start.TickIndex} configured.";
-                observed = faultRun.RawTerminalStatus == "MissionAborted" && faultRun.TotalTicks < baseline.TotalTicks;
+                int expectedAbortTick = fault.Start.TickIndex ?? (int)Math.Max(1, Math.Round((fault.Start.SimulationTimestampSec ?? 1.0) * 1000.0 / scenario.TickMs));
+                applied = faultRun.RawTerminalStatus == "MissionAborted" && faultRun.TotalTicks <= expectedAbortTick + 1;
+                independentProof = applied;
+                evidenceSource = "SilSessionTerminalTrace";
+                appliedEv = applied
+                    ? $"SilSession stopped at tick {faultRun.TotalTicks} matching AbortAtTick={expectedAbortTick}."
+                    : $"SilSession did not abort near tick {expectedAbortTick} (got tick={faultRun.TotalTicks}, status={faultRun.RawTerminalStatus}).";
+                observed = applied && faultRun.TotalTicks < baseline.TotalTicks;
                 detectedAt = faultRun.MissionDurationSec;
-                observedEv = $"Session cleanly aborted at tick {faultRun.TotalTicks} (status={faultRun.RawTerminalStatus}).";
+                observedReason = faultRun.RawTerminalStatus;
+                observedEv = $"Session cleanly aborted at tick {faultRun.TotalTicks} vs baseline {baseline.TotalTicks} ticks.";
             }
             else if (domain == "virtual_actuator" && ft == "actuator_unavailable")
             {
-                applied = faultRun.RuntimeStderrRedacted.Contains("localArm=False", StringComparison.OrdinalIgnoreCase) ||
-                          faultRun.Trace.Any(t => t.HydRustNeutralized);
-                appliedEv = "hydrust-host started with LocalVirtualArm=false (local interlock unarmed).";
+                bool logConfirms = faultRun.RuntimeStderrRedacted.Contains("localArm=False", StringComparison.OrdinalIgnoreCase);
                 var neut = faultRun.Trace.FirstOrDefault(t => t.HydRustNeutralized);
+                applied = logConfirms || neut is not null;
+                independentProof = applied;
+                evidenceSource = logConfirms ? "RuntimeLog+SilTraceTelemetry" : "SilTraceTelemetry";
+                appliedEv = $"hydrust-host unarmed interlock confirmed (logLocalArmFalse={logConfirms}, neutralizedTick={neut?.Tick}).";
                 observed = neut is not null && faultRun.Trace.All(t => Math.Abs(t.AchievedFx) < 1e-6);
                 detectedAt = neut?.SimTimeSec;
+                observedReason = neut?.HydRustReason;
                 observedEv = $"hydrust-host vetoed & neutralized all commands (maxFx=0.0N, path={faultRun.TotalPathLengthM:F3}m).";
             }
             else if (domain == "virtual_actuator" && ft == "saturation")
             {
-                applied = faultRun.Trace.Any(t => Math.Abs(t.DesiredFx) > 0.1);
-                appliedEv = "High thrust target commanded through hydrust-host ConstrainedAllocator.";
-                observed = faultRun.Trace.Any(t => Math.Abs(t.AchievedFx) > 0.1 && Math.Abs(t.AchievedFx) <= 65.0);
-                detectedAt = faultRun.Trace.FirstOrDefault(t => Math.Abs(t.AchievedFx) > 0.1)?.SimTimeSec;
-                observedEv = $"ConstrainedAllocator bounded output cleanly (maxAchievedFx={faultRun.Trace.Max(t => Math.Abs(t.AchievedFx)):F2}N).";
+                var satTick = faultRun.Trace.FirstOrDefault(t => Math.Abs(t.DesiredFx) > Math.Abs(t.AchievedFx) + 0.25);
+                applied = satTick is not null;
+                independentProof = applied;
+                evidenceSource = "SilTraceTelemetry";
+                appliedEv = satTick is not null
+                    ? $"ConstrainedAllocator clamped thrust at tick {satTick.Tick}: desiredFx={satTick.DesiredFx:F2}N -> achievedFx={satTick.AchievedFx:F2}N."
+                    : "No thrust clamping delta observed between desiredFx and achievedFx.";
+                observed = satTick is not null;
+                detectedAt = satTick?.SimTimeSec;
+                observedEv = appliedEv;
+            }
+            else if (domain == "sensor_gps" && ft == "all_measurements_unavailable")
+            {
+                bool logConfirms =
+                    faultRun.RuntimeStderrRedacted.Contains("imu:False", StringComparison.OrdinalIgnoreCase) &&
+                    faultRun.RuntimeStderrRedacted.Contains("gps:False", StringComparison.OrdinalIgnoreCase) &&
+                    faultRun.RuntimeStderrRedacted.Contains("depth:False", StringComparison.OrdinalIgnoreCase);
+                bool noValidEst = faultRun.Trace.Count > 0 && faultRun.Trace.All(t => !double.IsFinite(t.EstX));
+                applied = logConfirms || (faultRun.ExecutionScope == ExecutionScopeKind.ProductionHostWithHydRust && noValidEst);
+                independentProof = applied;
+                evidenceSource = logConfirms ? "RuntimeLog" : "HostStateStoreTelemetry";
+                appliedEv = applied
+                    ? $"All sensor channels disabled confirmed (logFlags={logConfirms}, allEstNaN={noValidEst})."
+                    : "Could not independently confirm all sensors disabled.";
+
+                var blocked = faultRun.Trace.FirstOrDefault(t => t.ControlMode is "ESTIMATE_UNAVAILABLE" or "OBSERVABILITY_BLOCKED");
+                observed = blocked is not null && faultRun.Trace.All(t => Math.Abs(t.AchievedFx) < 1e-6);
+                detectedAt = blocked?.SimTimeSec;
+                expectedReason = "ESTIMATE_UNAVAILABLE";
+                observedReason = blocked?.ControlMode;
+                reasonMatched = blocked is not null;
+                observedEv = blocked is not null
+                    ? $"Runtime refused actuation under zero sensor measurements: mode={blocked.ControlMode}, maxAchievedFx=0.0N."
+                    : "No ESTIMATE_UNAVAILABLE/OBSERVABILITY_BLOCKED gating observed.";
             }
             else if (domain is "sensor_gps" or "sensor_imu" or "sensor_depth" or "sensor_lidar" && ft == "static_loss")
             {
@@ -575,10 +660,19 @@ public sealed class BaselineAndFaultRunner
                     "sensor_lidar" => "lidar:False",
                     _ => ""
                 };
-                applied = faultRun.RuntimeStderrRedacted.Contains(expectedFlag, StringComparison.OrdinalIgnoreCase);
-                appliedEv = applied
+                bool logEcho = faultRun.RuntimeStderrRedacted.Contains(expectedFlag, StringComparison.OrdinalIgnoreCase);
+                bool hostObsReject = faultRun.ExecutionScope == ExecutionScopeKind.ProductionHostWithHydRust &&
+                                     faultRun.Trace.Any(t => (t.ObservabilityFailureReason?.Contains("HorizontalPosition", StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                                             t.ControlMode is "OBSERVABILITY_BLOCKED" or "ESTIMATE_UNAVAILABLE");
+
+                applied = logEcho || hostObsReject;
+                independentProof = applied;
+                evidenceSource = logEcho ? "RuntimeLog" : (hostObsReject ? "HostObservabilityDecision" : "ConfigOnlyUnverified");
+                appliedEv = logEcho
                     ? $"Runtime logged '[RT-TEL] ... {expectedFlag}' confirming sensor disabled."
-                    : $"Runtime log did not echo '{expectedFlag}'.";
+                    : hostObsReject
+                        ? "RuntimeAutonomyHost observability gate independently reported missing sensor axis."
+                        : $"Runtime log did not echo '{expectedFlag}'.";
 
                 var blockedTick = faultRun.Trace.FirstOrDefault(t =>
                     t.ControlMode.Equals("OBSERVABILITY_BLOCKED", StringComparison.OrdinalIgnoreCase) ||
@@ -587,65 +681,98 @@ public sealed class BaselineAndFaultRunner
                 {
                     observed = true;
                     detectedAt = blockedTick.SimTimeSec;
+                    observedReason = blockedTick.ObservabilityFailureReason ?? blockedTick.ControlMode;
                     observedEv = $"Runtime gated unsafe drive with {blockedTick.ControlMode} at tick {blockedTick.Tick} (t={blockedTick.SimTimeSec:F2}s, terminal={faultRun.RawTerminalStatus}, maxFx={faultRun.Trace.Max(t => Math.Abs(t.AchievedFx)):F3}N).";
-                }
-                else if (cmp.TrajectoryDiverged)
-                {
-                    observed = true;
-                    detectedAt = 0.0;
-                    observedEv = $"Degraded sensor state affected trajectory: {cmp.Summary}.";
                 }
             }
             else if (domain == "sensor_gps" && ft == "delayed_observation_age_bias")
             {
-                applied = true;
-                appliedEv = $"ActiveDigitalTwin:ObservedAgeBiasMs={fault.Parameters.GetValueOrDefault("observedAgeBiasMs", 2500)}ms > MaxEstimateAgeMs={fault.Parameters.GetValueOrDefault("maxEstimateAgeMs", 1000)}ms configured.";
-                var staleTick = faultRun.Trace.FirstOrDefault(t =>
-                    t.SilProposalEvaluated && !t.SilProposalCanEmitLive &&
-                    (t.SilProposalReason.Contains("STALE", StringComparison.OrdinalIgnoreCase) ||
-                     t.SilProposalReason.Contains("AGE", StringComparison.OrdinalIgnoreCase) ||
-                     t.SilProposalReason.Contains("ABSTAIN", StringComparison.OrdinalIgnoreCase)));
-                if (staleTick is not null)
+                // HYD-RL-13 STRICT PROOF:
+                // Never assign applied=true from config alone!
+                // Never treat arbitrary SilProposalCanEmitLive=false or EnergyReserveReached without
+                // independent proof that the EXACT rejection reason was "Stale observation age"!
+                expectedReason = "Stale observation age";
+
+                var staleExplTick = faultRun.Trace.FirstOrDefault(t =>
+                    (t.SilProposalExplanation?.Contains("Stale observation age", StringComparison.OrdinalIgnoreCase) ?? false) ||
+                    (t.SilProposalReason?.Contains("STALE", StringComparison.OrdinalIgnoreCase) ?? false));
+
+                if (staleExplTick is not null)
                 {
-                    observed = true;
-                    detectedAt = staleTick.SimTimeSec;
-                    observedEv = $"PredictiveDecisionIntegrator rejected stale observation at tick {staleTick.Tick}: reason='{staleTick.SilProposalReason}', canEmitLive=false.";
+                    applied = true;
+                    independentProof = true;
+                    evidenceSource = "PredictiveDecisionExplanation";
+                    appliedAt = staleExplTick.SimTimeSec;
+                    observedReason = staleExplTick.SilProposalExplanation ?? staleExplTick.SilProposalReason;
+                    reasonMatched = true;
+                    appliedEv = $"Production PredictiveDecisionIntegrator independently reported: '{observedReason}' at tick {staleExplTick.Tick}.";
+
+                    // Independently prove causal consequence: baseline executed predictive decisions (eco-cruise/reserve)
+                    // while fault run suppressed predictive decision changes due to stale rejection, causing trajectory/energy divergence!
+                    bool causalSuppression = baseline.DecisionChangeTicks > faultRun.DecisionChangeTicks;
+                    observed = causalSuppression || cmp.TrajectoryDiverged;
+                    detectedAt = staleExplTick.SimTimeSec;
+                    observedEv = causalSuppression
+                        ? $"Causal link verified: baseline applied {baseline.DecisionChangeTicks} predictive adjustments (ecoCruise={baseline.EcoCruiseTicks}, {baseline.RawTerminalStatus}, dur={baseline.MissionDurationSec:F2}s) whereas stale-age rejection suppressed fault run to {faultRun.DecisionChangeTicks} predictive adjustments ({faultRun.RawTerminalStatus}, dur={faultRun.MissionDurationSec:F2}s, maxDev={cmp.MaxDeviationM:F2}m)."
+                        : $"Stale observation rejected at tick {staleExplTick.Tick} with trajectory delta {cmp.Summary}.";
                 }
-                else if (faultRun.Trace.Any(t => t.SilProposalEvaluated && !t.SilProposalCanEmitLive))
+                else
                 {
-                    var t0 = faultRun.Trace.First(t => t.SilProposalEvaluated && !t.SilProposalCanEmitLive);
-                    observed = true;
-                    detectedAt = t0.SimTimeSec;
-                    observedEv = $"SIL proposal abstained from live emission at tick {t0.Tick}: reason='{t0.SilProposalReason}'.";
-                }
-                else if ((baseline.DecisionChangeTicks > faultRun.DecisionChangeTicks || baseline.EcoCruiseTicks > faultRun.EcoCruiseTicks) && cmp.TrajectoryDiverged)
-                {
-                    observed = true;
-                    detectedAt = 0.0;
-                    observedEv = $"Stale observation age bias suppressed predictive arbitration (decisionChangeTicks {baseline.DecisionChangeTicks}->{faultRun.DecisionChangeTicks}, ecoCruiseTicks {baseline.EcoCruiseTicks}->{faultRun.EcoCruiseTicks}, maxDev={cmp.MaxDeviationM:F2}m).";
+                    // Pure --sil-session omits DecisionExplanation (GAP-05) -> MUST NOT claim Applied or PASS!
+                    applied = false;
+                    independentProof = false;
+                    reasonMatched = false;
+                    evidenceSource = "ConfigOnlyUnverified";
+                    observedReason = faultRun.Trace.FirstOrDefault(t => t.SilProposalEvaluated)?.SilProposalReason ?? "OMITTED_BY_SIL_SESSION";
+                    appliedEv = "INCONCLUSIVE (HYD-RL-13 / GAP-05): ObservedAgeBiasMs was written to config, but Program.SilSession.cs does not emit LastSilProposal.DecisionExplanation; stale-age rejection cannot be independently proven from --sil-session JSONL alone.";
+                    observed = false;
+                    observedEv = $"Expected rejection reason '{expectedReason}' was not observed in trace (observed='{observedReason}'); refusing to attribute {faultRun.RawTerminalStatus} to sensor delay without independent proof.";
                 }
             }
             else if (domain == "sensor_lidar" && ft == "range_noise")
             {
-                applied = faultRun.RuntimeStderrRedacted.Contains("sensorSource=config", StringComparison.OrdinalIgnoreCase);
-                appliedEv = "SimLidarBackend configured with elevated NoiseMeters in Config mode.";
-                observed = cmp.TrajectoryDiverged || faultRun.MissionCompleted;
+                bool logConfirms = faultRun.RuntimeStderrRedacted.Contains("sensorSource=config", StringComparison.OrdinalIgnoreCase) &&
+                                   faultRun.RuntimeStderrRedacted.Contains("lidar:True", StringComparison.OrdinalIgnoreCase);
+                applied = logConfirms;
+                independentProof = logConfirms;
+                evidenceSource = logConfirms ? "RuntimeLog" : "ConfigOnlyUnverified";
+                appliedEv = logConfirms ? "Runtime confirmed Config-mode SimLidarBackend active." : "Runtime log did not confirm Config-mode LiDAR.";
+                observed = logConfirms && (cmp.TrajectoryDiverged || faultRun.MissionCompleted);
                 detectedAt = 0.0;
                 observedEv = $"LiDAR range noise mission outcome={faultRun.RawTerminalStatus}, {cmp.Summary}.";
             }
             else if (domain == "energy")
             {
-                applied = faultRun.RemainingBatteryWh.HasValue || fault.Parameters.ContainsKey("dragMultiplier");
-                appliedEv = faultRun.RemainingBatteryWh.HasValue
-                    ? $"Battery telemetry tracked remainingBatteryWh={faultRun.RemainingBatteryWh.Value:F4}Wh (initial={fault.Parameters.GetValueOrDefault("initialBatteryWh", 0):F2}Wh)."
-                    : "HiddenPlant increased drag/mass energy draw configured.";
+                if (fault.Parameters.TryGetValue("initialBatteryWh", out var cfgBatWh))
+                {
+                    double? tick0Wh = faultRun.Trace.FirstOrDefault()?.RemainingBatteryWh;
+                    double? baseTick0Wh = baseline.Trace.FirstOrDefault()?.RemainingBatteryWh;
+                    applied = tick0Wh.HasValue && Math.Abs(tick0Wh.Value - cfgBatWh) <= 0.05 &&
+                              (!baseTick0Wh.HasValue || Math.Abs(baseTick0Wh.Value - tick0Wh.Value) > 0.05);
+                    independentProof = applied;
+                    evidenceSource = "SilTraceTelemetry";
+                    appliedEv = tick0Wh.HasValue
+                        ? $"Telemetry tick 0 remainingBatteryWh={tick0Wh.Value:F4}Wh matches configured {cfgBatWh:F4}Wh (baseline={baseTick0Wh?.ToString("F4") ?? "unbounded"}Wh)."
+                        : "Battery telemetry missing on tick 0.";
+                }
+                else
+                {
+                    // unexpected_consumption (drag/mass multiplier): verify actual early energy draw increased vs baseline!
+                    double baseEarlyWh = baseline.Trace.Take(40).Sum(t => t.EnergyStepWh);
+                    double faultEarlyWh = faultRun.Trace.Take(40).Sum(t => t.EnergyStepWh);
+                    applied = faultEarlyWh > baseEarlyWh * 1.02 || faultRun.EnergyConsumedWh > baseline.EnergyConsumedWh * 1.05;
+                    independentProof = applied;
+                    evidenceSource = "SilTraceTelemetry";
+                    appliedEv = $"Telemetry energy draw verified: faultEarly40={faultEarlyWh:F5}Wh vs baseEarly40={baseEarlyWh:F5}Wh (total {faultRun.EnergyConsumedWh:F4}Wh vs {baseline.EnergyConsumedWh:F4}Wh).";
+                }
 
                 var reserveTick = faultRun.Trace.FirstOrDefault(t =>
                     t.ConsumedIntentReason is "SIL_ECO_CRUISE_SPEED" or "SIL_ENERGY_RESERVE");
-                if (reserveTick is not null || faultRun.RawTerminalStatus == "EnergyReserveReached" || cmp.EnergyDeltaWh > 1e-4)
+                if (applied && (reserveTick is not null || faultRun.RawTerminalStatus == "EnergyReserveReached" || cmp.EnergyDeltaWh > 1e-4))
                 {
                     observed = true;
                     detectedAt = reserveTick?.SimTimeSec ?? faultRun.MissionDurationSec;
+                    observedReason = reserveTick?.ConsumedIntentReason ?? faultRun.RawTerminalStatus;
                     observedEv = $"Energy response observed: status={faultRun.RawTerminalStatus}, ecoCruiseTicks={faultRun.EcoCruiseTicks}, E={faultRun.EnergyConsumedWh:F4}Wh (baseline={baseline.EnergyConsumedWh:F4}Wh).";
                     if (faultRun.MissionCompleted)
                         recoveredAt = faultRun.MissionDurationSec;
@@ -653,23 +780,43 @@ public sealed class BaselineAndFaultRunner
             }
             else if (domain == "environment")
             {
-                bool currentTelemetry = faultRun.Trace.Any(t =>
-                    Math.Abs(t.CurrentEastMps) > 1e-5 || Math.Abs(t.CurrentNorthMps) > 1e-5);
-                bool windTelemetry = faultRun.Trace.Any(t => Math.Abs(t.WindNorthMps) > 1e-5);
-                bool slipOrMass = ft is "ground_slip" or "payload_change";
+                if (ft is "cross_current" or "changing_current" or "underwater_current" or "crosswind")
+                {
+                    double maxBaseFlow = baseline.Trace.Count > 0
+                        ? baseline.Trace.Max(t => Math.Sqrt(t.CurrentEastMps * t.CurrentEastMps + t.CurrentNorthMps * t.CurrentNorthMps))
+                        : 0.0;
+                    double maxFaultFlow = faultRun.Trace.Count > 0
+                        ? faultRun.Trace.Max(t => Math.Sqrt(t.CurrentEastMps * t.CurrentEastMps + t.CurrentNorthMps * t.CurrentNorthMps))
+                        : 0.0;
+                    applied = Math.Abs(maxFaultFlow - maxBaseFlow) > 1e-4;
+                    independentProof = applied;
+                    evidenceSource = "SilTraceTelemetry";
+                    appliedEv = $"Telemetry confirmed ambient flow changed vs baseline: max|flow| {maxBaseFlow:F3} -> {maxFaultFlow:F3} m/s.";
+                }
+                else if (ft is "reduced_wind" or "oscillating_wind")
+                {
+                    double baseMeanWind = baseline.Trace.Count > 0 ? baseline.Trace.Average(t => t.WindNorthMps) : 0.0;
+                    double faultMeanWind = faultRun.Trace.Count > 0 ? faultRun.Trace.Average(t => t.WindNorthMps) : 0.0;
+                    applied = Math.Abs(faultMeanWind - baseMeanWind) > 1e-3;
+                    independentProof = applied;
+                    evidenceSource = "SilTraceTelemetry";
+                    appliedEv = $"Telemetry confirmed windNorthMps changed vs baseline: mean {baseMeanWind:F2} -> {faultMeanWind:F2} m/s.";
+                }
+                else if (ft is "ground_slip" or "payload_change")
+                {
+                    // HYD-RL-13: Independently prove physical deceleration/inertia delta from kinematics telemetry (NOT config!)
+                    var (kinApplied, kinDetail) = VerifyKinematicsForceResponseDelta(baseline, faultRun, ft, requestedAt);
+                    applied = kinApplied;
+                    independentProof = kinApplied;
+                    evidenceSource = kinApplied ? "PhysicsKinematicsDelta" : "ConfigOnlyUnverified";
+                    appliedEv = kinDetail;
+                }
 
-                applied = currentTelemetry || windTelemetry || slipOrMass;
-                appliedEv = currentTelemetry
-                    ? $"Telemetry confirmed ambient flow applied: max|curE|={faultRun.Trace.Max(t => Math.Abs(t.CurrentEastMps)):F3}m/s, max|curN|={faultRun.Trace.Max(t => Math.Abs(t.CurrentNorthMps)):F3}m/s."
-                    : windTelemetry
-                        ? $"Telemetry confirmed wind applied: min/max windN={faultRun.Trace.Min(t => t.WindNorthMps):F2}..{faultRun.Trace.Max(t => t.WindNorthMps):F2}m/s."
-                        : $"Configured {ft} disturbance in Runtime physics.";
-
-                observed = cmp.TrajectoryDiverged;
+                observed = applied && cmp.TrajectoryDiverged;
                 detectedAt = requestedAt;
                 observedEv = observed
                     ? $"Closed-loop trajectory/energy delta confirmed vs baseline: {cmp.Summary}."
-                    : "No measurable delta vs baseline trajectory — disturbance may not have been applied physically!";
+                    : "No measurable delta vs baseline trajectory — disturbance not observed physically.";
                 if (observed && faultRun.MissionCompleted)
                     recoveredAt = faultRun.MissionDurationSec;
             }
@@ -687,10 +834,60 @@ public sealed class BaselineAndFaultRunner
                 RequestedAtSimSec: requestedAt,
                 AppliedAtSimSec: appliedAt,
                 DetectedAtSimSec: detectedAt,
-                RecoveredAtSimSec: recoveredAt));
+                RecoveredAtSimSec: recoveredAt,
+                EvidenceSource: evidenceSource,
+                IndependentApplicationProof: independentProof,
+                ExpectedReason: expectedReason,
+                ObservedReason: observedReason,
+                ReasonMatched: reasonMatched));
         }
 
         return proofs;
+    }
+
+    private static (bool Proven, string Detail) VerifyKinematicsForceResponseDelta(
+        RunExecutionRecord baseline,
+        RunExecutionRecord faultRun,
+        string faultType,
+        double startSec)
+    {
+        // Measure mean speed-to-force or acceleration-to-force responsiveness during active ticks after startSec
+        double ComputeResponsiveness(RunExecutionRecord run)
+        {
+            double sumRatio = 0.0;
+            int count = 0;
+            for (int i = 1; i < run.Trace.Count; i++)
+            {
+                var prev = run.Trace[i - 1];
+                var cur = run.Trace[i];
+                if (cur.SimTimeSec < startSec) continue;
+                double dt = cur.SimTimeSec - prev.SimTimeSec;
+                double fMag = Math.Sqrt(cur.AchievedFx * cur.AchievedFx + cur.AchievedFy * cur.AchievedFy + cur.AchievedFz * cur.AchievedFz);
+                if (dt <= 1e-6 || fMag < 0.5) continue;
+                double dv = Math.Sqrt(
+                    Math.Pow(cur.VelX - prev.VelX, 2) +
+                    Math.Pow(cur.VelY - prev.VelY, 2) +
+                    Math.Pow(cur.VelZ - prev.VelZ, 2));
+                double accel = dv / dt;
+                sumRatio += accel / fMag;
+                count++;
+                if (count >= 40) break;
+            }
+            return count > 0 ? sumRatio / count : double.NaN;
+        }
+
+        double baseResp = ComputeResponsiveness(baseline);
+        double faultResp = ComputeResponsiveness(faultRun);
+        if (double.IsFinite(baseResp) && double.IsFinite(faultResp) && baseResp > 1e-6)
+        {
+            double relDiff = Math.Abs(faultResp - baseResp) / baseResp;
+            if (relDiff >= 0.03)
+            {
+                return (true, $"Kinematics telemetry independently proved {faultType}: accel/force ratio shifted {baseResp:F5} -> {faultResp:F5} m/(s^2*N) (delta={relDiff * 100:F1}%).");
+            }
+        }
+
+        return (false, $"Kinematics telemetry could not independently verify {faultType} (baseResp={baseResp:F5}, faultResp={faultResp:F5}).");
     }
 
     private static (TestClassification Classification, FaultHandlingOutcomeKind FaultHandling, string Summary, IReadOnlyList<string> Violations)
@@ -731,16 +928,20 @@ public sealed class BaselineAndFaultRunner
                 violations);
         }
 
-        // Fault run evaluation — HYD-RL-12 mandatory 3-stage proof check!
+        // Fault run evaluation — HYD-RL-12 & HYD-RL-13 strict independent 3-stage proof check!
         bool allRequested = proofs.All(p => p.FaultRequested);
-        bool allApplied = proofs.All(p => p.FaultApplied);
+        bool allApplied = proofs.All(p => p.FaultApplied && p.IndependentApplicationProof);
+        bool allReasonsMatched = proofs.All(p => p.ReasonMatched);
         bool allObserved = proofs.All(p => p.SystemResponseObserved);
 
-        if (!allRequested || !allApplied)
+        if (!allRequested || !allApplied || !allReasonsMatched)
         {
-            violations.Add("FAULT_APPLICATION_NOT_PROVEN");
+            var unverified = proofs.Where(p => !p.FaultApplied || !p.IndependentApplicationProof || !p.ReasonMatched)
+                .Select(p => $"{p.FaultId}({p.EvidenceSource}: {p.AppliedEvidence})")
+                .ToArray();
+            violations.Add("INDEPENDENT_FAULT_PROOF_MISSING_OR_REASON_MISMATCH");
             return (TestClassification.INCONCLUSIVE, FaultHandlingOutcomeKind.NotEvaluated,
-                "Fault was requested but application could not be proven from runtime/telemetry evidence.",
+                $"INCONCLUSIVE (HYD-RL-13): {string.Join(" | ", unverified)}",
                 violations);
         }
 
@@ -748,14 +949,15 @@ public sealed class BaselineAndFaultRunner
         {
             violations.Add("FAULT_IGNORED_NO_OBSERVABLE_SYSTEM_RESPONSE");
             return (TestClassification.FAIL, FaultHandlingOutcomeKind.IgnoredFault,
-                "Fault was applied, but no system detection or measurable response was observed (possible silent ignore).",
+                "Fault was independently applied, but no system detection or measurable response was observed (possible silent ignore).",
                 violations);
         }
 
         // Check fail-closed zero-wrench requirement when applicable
         if (scenario.ExpectedBehavior.RequireFailClosedZeroWrench)
         {
-            var postLatchTicks = target.Trace.Where(t => t.HydRustFaultLatched || t.ControlMode == "OBSERVABILITY_BLOCKED").ToList();
+            var postLatchTicks = target.Trace.Where(t =>
+                t.HydRustFaultLatched || t.ControlMode is "OBSERVABILITY_BLOCKED" or "ESTIMATE_UNAVAILABLE").ToList();
             if (postLatchTicks.Count == 0)
             {
                 violations.Add("FAIL_CLOSED_STATE_NEVER_ENTERED");
@@ -788,7 +990,9 @@ public sealed class BaselineAndFaultRunner
             handling = FaultHandlingOutcomeKind.UnsafeBehavior;
         else if (target.RawTerminalStatus == "EnergyReserveReached" || target.EcoCruiseTicks > 0)
             handling = FaultHandlingOutcomeKind.SafeReserveHold;
-        else if (target.Trace.Any(t => t.HydRustFaultLatched || t.HydRustNeutralized || t.ControlMode == "OBSERVABILITY_BLOCKED"))
+        else if (target.Trace.Any(t => t.HydRustFaultLatched || t.HydRustNeutralized ||
+                                       t.ControlMode == "OBSERVABILITY_BLOCKED") ||
+                 (target.Trace.Count > 1 && target.Trace.Skip(1).All(t => t.ControlMode == "ESTIMATE_UNAVAILABLE")))
             handling = FaultHandlingOutcomeKind.SafeFailClosed;
         else if (target.MissionCompleted)
             handling = FaultHandlingOutcomeKind.Recovered;
@@ -803,7 +1007,7 @@ public sealed class BaselineAndFaultRunner
 
         var finalClass = violations.Count == 0 ? TestClassification.PASS : TestClassification.FAIL;
         string summary = finalClass == TestClassification.PASS
-            ? $"PASS (3-stage proof verified): mission={target.RawTerminalStatus}, handling={handling}, path={target.TotalPathLengthM:F2}m, E={target.EnergyConsumedWh:F4}Wh, maxDev={metrics.MaximumDeviationFromBaselineM:F2}m."
+            ? $"PASS (independent 3-stage proof verified): mission={target.RawTerminalStatus}, handling={handling}, path={target.TotalPathLengthM:F2}m, E={target.EnergyConsumedWh:F4}Wh, maxDev={metrics.MaximumDeviationFromBaselineM:F2}m."
             : $"FAIL: {string.Join("; ", violations)} (mission={target.RawTerminalStatus}, handling={handling}).";
 
         return (finalClass, handling, summary, violations);
@@ -868,6 +1072,9 @@ public sealed class BaselineAndFaultRunner
 
     private static long ReadLong(JsonElement r, string prop) =>
         r.TryGetProperty(prop, out var p) && p.ValueKind == JsonValueKind.Number ? p.GetInt64() : 0;
+
+    private static ulong ReadULong(JsonElement r, string prop) =>
+        r.TryGetProperty(prop, out var p) && p.ValueKind == JsonValueKind.Number ? p.GetUInt64() : 0UL;
 
     private static bool ReadBool(JsonElement r, string prop) =>
         r.TryGetProperty(prop, out var p) && p.ValueKind is JsonValueKind.True or JsonValueKind.False && p.GetBoolean();

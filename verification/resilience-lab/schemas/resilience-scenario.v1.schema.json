@@ -21,7 +21,7 @@
     "category": { "type": "string" },
     "executionMode": {
       "type": "string",
-      "enum": ["sil_session", "sil_link_proxy", "live_process_supervision", "subsystem_simulation"]
+      "enum": ["sil_session", "sil_link_proxy", "live_process_supervision", "runtime_host_hydrust", "subsystem_simulation"]
     },
     "vehicleFamily": {
       "type": "string",
