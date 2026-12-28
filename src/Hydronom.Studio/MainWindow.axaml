@@ -1,7 +1,10 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        x:Class="Hydronom.Studio.MainWindow" Title="Hydronom Studio"
-        Width="900" Height="640" MinWidth="640" MinHeight="540"
+        xmlns:vm="using:Hydronom.Studio.Client.ViewModels"
+        x:Class="Hydronom.Studio.MainWindow"
+        x:DataType="vm:StudioShellViewModel"
+        Title="Hydronom Studio"
+        Width="1040" Height="720" MinWidth="720" MinHeight="560"
         Background="#101820" Foreground="#E7EDF3">
   <Window.Styles>
     <Style Selector="TextBlock.label">
@@ -21,34 +24,102 @@
       <Setter Property="Padding" Value="18"/>
     </Style>
   </Window.Styles>
-  <ScrollViewer>
-    <StackPanel Margin="30" Spacing="18">
-      <TextBlock Text="HYDRONOM" Foreground="#F1A052" FontWeight="Bold" FontSize="15"/>
-      <TextBlock Text="Studio" FontSize="36" FontWeight="SemiBold"/>
-      <Border Classes="panel">
-        <StackPanel Spacing="12">
-          <TextBlock Text="Gateway connection" FontSize="18" FontWeight="SemiBold"/>
-          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
-            <TextBox x:Name="GatewayAddress" Text="http://127.0.0.1:5186" Watermark="Gateway origin"/>
-            <Button x:Name="ConnectButton" Grid.Column="1" Click="ConnectClicked"
-                    Background="#E68A42" Foreground="#101820" Content="Monitor"/>
-            <Button x:Name="StopButton" Grid.Column="2" Click="StopClicked" IsEnabled="False" Content="Stop"/>
-          </Grid>
-          <TextBlock x:Name="ConnectionStatus" Text="Not monitoring" FontWeight="SemiBold" TextWrapping="Wrap"/>
-          <TextBlock Text="Local Gateway · read-only · refresh every second after a response" Classes="label" TextWrapping="Wrap"/>
-        </StackPanel>
-      </Border>
-      <TextBlock Text="Runtime observations" FontSize="21" FontWeight="SemiBold"/>
-      <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="12">
-        <Border Classes="panel"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Runtime link"/><TextBlock x:Name="RuntimeLink" Classes="value" Text="—"/></StackPanel></Border>
-        <Border Classes="panel" Grid.Column="1"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Messages received"/><TextBlock x:Name="Messages" Classes="value" Text="—"/></StackPanel></Border>
-        <Border Classes="panel" Grid.Row="1"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Reported vehicle"/><TextBlock x:Name="Vehicle" Classes="value" Text="—"/></StackPanel></Border>
-        <Border Classes="panel" Grid.Row="1" Grid.Column="1"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Runtime sensor summary"/><TextBlock x:Name="Sensor" Classes="value" Text="—"/></StackPanel></Border>
-        <Border Classes="panel" Grid.Row="2"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Last runtime message (UTC)"/><TextBlock x:Name="Ingress" Classes="value" Text="—"/></StackPanel></Border>
-        <Border Classes="panel" Grid.Row="2" Grid.Column="1"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Last vehicle telemetry (UTC)"/><TextBlock x:Name="Telemetry" Classes="value" Text="—"/></StackPanel></Border>
-      </Grid>
-      <TextBlock x:Name="Observed" Classes="label" Text="No Gateway observation."/>
-      <TextBlock Classes="label" TextWrapping="Wrap" Text="Observations older than 5 seconds are stale. This screen does not authorize physical outputs or establish hardware safety."/>
+  <DockPanel Margin="20">
+    <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,14">
+      <StackPanel Orientation="Horizontal" Spacing="12">
+        <TextBlock Text="HYDRONOM" Foreground="#F1A052" FontWeight="Bold" FontSize="15" VerticalAlignment="Center"/>
+        <TextBlock Text="Studio" FontSize="26" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        <TextBlock Text="{Binding WorkspaceName}" Classes="label" VerticalAlignment="Center" Margin="12,0,0,0"/>
+      </StackPanel>
+      <TextBlock Text="{Binding WorkspaceStatusMessage}" Classes="label"/>
     </StackPanel>
-  </ScrollViewer>
+
+    <TabControl SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}">
+      <TabItem Header="Overview / Ops">
+        <ScrollViewer Margin="0,12,0,0">
+          <StackPanel Spacing="16">
+            <Border Classes="panel">
+              <StackPanel Spacing="12">
+                <TextBlock Text="Gateway connection" FontSize="18" FontWeight="SemiBold"/>
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+                  <TextBox x:Name="GatewayAddress" Text="{Binding GatewayAddress, Mode=TwoWay}" Watermark="Gateway origin"/>
+                  <Button x:Name="ConnectButton" Grid.Column="1" Click="ConnectClicked"
+                          Background="#E68A42" Foreground="#101820" Content="Monitor"/>
+                  <Button x:Name="StopButton" Grid.Column="2" Click="StopClicked" IsEnabled="False" Content="Stop"/>
+                </Grid>
+                <TextBlock x:Name="ConnectionStatus" Text="{Binding ConnectionStatus}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <TextBlock Text="Local Gateway · read-only · refresh every second after a response" Classes="label" TextWrapping="Wrap"/>
+              </StackPanel>
+            </Border>
+            <TextBlock Text="Runtime observations" FontSize="20" FontWeight="SemiBold"/>
+            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="12">
+              <Border Classes="panel"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Runtime link"/><TextBlock x:Name="RuntimeLink" Classes="value" Text="{Binding RuntimeLink}"/></StackPanel></Border>
+              <Border Classes="panel" Grid.Column="1"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Messages received"/><TextBlock x:Name="Messages" Classes="value" Text="{Binding MessagesReceived}"/></StackPanel></Border>
+              <Border Classes="panel" Grid.Row="1"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Reported vehicle"/><TextBlock x:Name="Vehicle" Classes="value" Text="{Binding ReportedVehicle}"/></StackPanel></Border>
+              <Border Classes="panel" Grid.Row="1" Grid.Column="1"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Runtime sensor summary"/><TextBlock x:Name="Sensor" Classes="value" Text="{Binding RuntimeSensorSummary}"/></StackPanel></Border>
+              <Border Classes="panel" Grid.Row="2"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Last runtime message (UTC)"/><TextBlock x:Name="Ingress" Classes="value" Text="{Binding LastIngressUtc}"/></StackPanel></Border>
+              <Border Classes="panel" Grid.Row="2" Grid.Column="1"><StackPanel Spacing="7"><TextBlock Classes="label" Text="Last vehicle telemetry (UTC)"/><TextBlock x:Name="Telemetry" Classes="value" Text="{Binding LastVehicleTelemetryUtc}"/></StackPanel></Border>
+            </Grid>
+            <TextBlock x:Name="Observed" Classes="label" Text="{Binding ObservedSummary}"/>
+            <TextBlock Classes="label" TextWrapping="Wrap" Text="Observations older than 5 seconds are stale. This screen does not authorize physical outputs or establish hardware safety."/>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <TabItem Header="Vehicle Studio">
+        <Border Classes="panel" Margin="0,12,0,0">
+          <StackPanel Spacing="10">
+            <TextBlock Text="Vehicle Studio" FontSize="20" FontWeight="SemiBold"/>
+            <TextBlock Classes="label" Text="{Binding ActiveProfileId, StringFormat='Active vehicle profile: {0}'}"/>
+            <TextBlock Classes="label" Text="Strict schema validation, physics/sensor/actuator diff editor, and atomic profile save." TextWrapping="Wrap"/>
+          </StackPanel>
+        </Border>
+      </TabItem>
+
+      <TabItem Header="Scenario &amp; Mission">
+        <Border Classes="panel" Margin="0,12,0,0">
+          <StackPanel Spacing="10">
+            <TextBlock Text="Scenario &amp; Mission Editor" FontSize="20" FontWeight="SemiBold"/>
+            <TextBlock Classes="label" Text="2D mission canvas, waypoint/geofence validation, and preview-only task graph compilation." TextWrapping="Wrap"/>
+          </StackPanel>
+        </Border>
+      </TabItem>
+
+      <TabItem Header="Simulation &amp; Replay">
+        <Border Classes="panel" Margin="0,12,0,0">
+          <StackPanel Spacing="10">
+            <TextBlock Text="Simulation &amp; Replay" FontSize="20" FontWeight="SemiBold"/>
+            <TextBlock Classes="label" Text="Deterministic archive replay timeline, Active Digital Twin residual comparison, and report export." TextWrapping="Wrap"/>
+          </StackPanel>
+        </Border>
+      </TabItem>
+
+      <TabItem Header="Telemetry &amp; Debug">
+        <Border Classes="panel" Margin="0,12,0,0">
+          <StackPanel Spacing="10">
+            <TextBlock Text="Telemetry &amp; Debug" FontSize="20" FontWeight="SemiBold"/>
+            <TextBlock Classes="label" Text="Fixed-capacity ring-buffer telemetry charts synchronized to UTC replay cursor." TextWrapping="Wrap"/>
+          </StackPanel>
+        </Border>
+      </TabItem>
+
+      <TabItem Header="3D Viewport">
+        <Border Classes="panel" Margin="0,12,0,0">
+          <StackPanel Spacing="10">
+            <TextBlock Text="3D Viewport (Rust + wgpu)" FontSize="20" FontWeight="SemiBold"/>
+            <TextBlock Classes="label" Text="Isolated native Rust/wgpu scene renderer bound via versioned C-ABI and VizSceneDeltaV1." TextWrapping="Wrap"/>
+          </StackPanel>
+        </Border>
+      </TabItem>
+
+      <TabItem Header="Settings">
+        <Border Classes="panel" Margin="0,12,0,0">
+          <StackPanel Spacing="10">
+            <TextBlock Text="Workspace &amp; Studio Settings" FontSize="20" FontWeight="SemiBold"/>
+            <TextBlock Classes="label" Text="{Binding WorkspaceRevision, StringFormat='Workspace revision: {0}'}"/>
+          </StackPanel>
+        </Border>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
 </Window>

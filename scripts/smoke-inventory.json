@@ -195,6 +195,11 @@
     "reason": "Run with actual localhost Gateway in workflow / CI'da gerçek yerel Gateway"
   },
   {
+    "project": "tests/Hydronom.Studio.Tests/Hydronom.Studio.Tests.csproj",
+    "mode": "xunit",
+    "reason": "Executed via dotnet test (xUnit Studio MVVM, transactional workspace lifecycle, editors, ops, and visualization contract suite) / dotnet test ile çalıştırılır (xUnit Studio MVVM ve çalışma alanı test paketi)"
+  },
+  {
     "project": "tests/Hydronom.VehicleProfile.SmokeTest/Hydronom.VehicleProfile.SmokeTest.csproj",
     "mode": "standalone",
     "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
