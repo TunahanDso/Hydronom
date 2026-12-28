@@ -1,99 +1,364 @@
-//! Embedded WGSL shaders for Hydronom wgpu rendering pipeline (HYD-F09-03):
-//! - PBR metallic-roughness + directional shadow lighting
-//! - Gerstner visual-only water surface shading
-//! - Underwater volumetric Beer-Lambert fog & caustic attenuation
+//! Embedded WGSL. One uniform block feeds sky, environment, lit meshes, translucent shapes and lines.
+//! Waves, fog, sky and light are visual only and never influence simulation.
 
-pub const PBR_STANDARD_WGSL: &str = r#"
-struct CameraUniform {
+const COMMON: &str = r#"
+struct Globals {
     view_proj: mat4x4<f32>,
-    camera_pos: vec4<f32>,
-    sun_dir: vec4<f32>,
+    inv_view_proj: mat4x4<f32>,
+    light_vp: mat4x4<f32>,
+    cam_time: vec4<f32>,      // eye xyz, visual time
+    sun: vec4<f32>,           // direction to sun, intensity
+    env: vec4<f32>,           // domain, wave amplitude, visibility, grid switch
+    viewport: vec4<f32>,      // width, height, origin offset x/y for stable patterns
+    focus: vec4<f32>,         // focus xy, seabed z, surface z
 };
-@group(0) @binding(0) var<uniform> u_cam: CameraUniform;
+@group(0) @binding(0) var<uniform> g: Globals;
 
-struct VertexIn {
-    @location(0) position: vec3<f32>,
-    @location(1) normal: vec3<f32>,
-    @location(2) base_color: vec4<f32>,
-};
-struct VertexOut {
-    @builtin(position) clip_pos: vec4<f32>,
-    @location(0) world_pos: vec3<f32>,
-    @location(1) world_normal: vec3<f32>,
-    @location(2) base_color: vec4<f32>,
-};
-
-@vertex
-fn vs_main(v: VertexIn) -> VertexOut {
-    var out: VertexOut;
-    out.clip_pos = u_cam.view_proj * vec4<f32>(v.position, 1.0);
-    out.world_pos = v.position;
-    out.world_normal = normalize(v.normal);
-    out.base_color = v.base_color;
-    return out;
+fn hash2(p: vec2<f32>) -> f32 {
+    // Integer lattice hash: neighbouring cells agree exactly, so noise has no seams.
+    let q = vec2<u32>(vec2<i32>(p));
+    var h = q.x * 374761393u + q.y * 668265263u;
+    h = (h ^ (h >> 13u)) * 1274126177u;
+    h = h ^ (h >> 16u);
+    return f32(h & 0xffffffu) / 16777215.0;
 }
-
-@fragment
-fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-    let n = normalize(in.world_normal);
-    let l = normalize(u_cam.sun_dir.xyz);
-    let ndotl = max(dot(n, l), 0.0);
-    let lit = in.base_color.rgb * (0.22 + 0.78 * ndotl);
-    return vec4<f32>(lit, in.base_color.a);
+fn noise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash2(i), hash2(i + vec2<f32>(1.0, 0.0)), u.x),
+               mix(hash2(i + vec2<f32>(0.0, 1.0)), hash2(i + vec2<f32>(1.0, 1.0)), u.x), u.y);
+}
+fn fbm(p0: vec2<f32>) -> f32 {
+    var p = p0;
+    var a = 0.5;
+    var s = 0.0;
+    for (var i = 0; i < 4; i = i + 1) {
+        s = s + a * noise(p);
+        p = vec2<f32>(p.x * 1.6 - p.y * 1.2, p.x * 1.2 + p.y * 1.6) + 7.3;
+        a = a * 0.5;
+    }
+    return s;
+}
+fn horizon_color() -> vec3<f32> {
+    let day = clamp(g.sun.z * 3.0 + 0.15, 0.05, 1.0);
+    let warm = clamp(1.0 - g.sun.z * 2.5, 0.0, 1.0);
+    return mix(vec3<f32>(0.56, 0.70, 0.84), vec3<f32>(0.95, 0.58, 0.36), warm * 0.75) * day;
+}
+fn sky(dir: vec3<f32>, detail: bool) -> vec3<f32> {
+    let day = clamp(g.sun.z * 3.0 + 0.15, 0.05, 1.0);
+    let up = max(dir.z, 0.0);
+    var c = mix(horizon_color(), vec3<f32>(0.10, 0.27, 0.56) * day, pow(up, 0.45));
+    let s = max(dot(dir, g.sun.xyz), 0.0);
+    c = c + vec3<f32>(1.0, 0.86, 0.66) * (0.22 * pow(s, 24.0)) * day;
+    if (detail) {
+        c = c + vec3<f32>(9.0, 8.4, 7.2) * smoothstep(0.99955, 0.99985, s);
+        if (dir.z > 0.015) {
+            let p = dir.xy / (dir.z + 0.12) * 1.5 + vec2<f32>(g.cam_time.w * 0.002, 0.0);
+            let cover = smoothstep(0.50, 0.80, fbm(p));
+            let lit = mix(vec3<f32>(0.70, 0.75, 0.82), vec3<f32>(1.0, 0.98, 0.95), smoothstep(0.5, 0.95, fbm(p + g.sun.xy * 0.22)));
+            c = mix(c, lit * day * 1.05, cover * smoothstep(0.015, 0.22, dir.z) * 0.8);
+        }
+    }
+    return c;
+}
+fn water_tint() -> vec3<f32> { return vec3<f32>(0.012, 0.115, 0.155); }
+fn visibility() -> f32 {
+    if (g.env.z > 0.0) { return g.env.z; }
+    if (g.env.x == 1.0) { return 14.0; }
+    return 1400.0;
+}
+fn fog(color: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+    let to = world - g.cam_time.xyz;
+    let d = length(to);
+    if (g.env.x == 1.0) {
+        let t = exp(-vec3<f32>(1.9, 1.05, 0.9) * d / visibility());
+        let light = clamp(1.0 + (world.z - g.focus.w) * 0.045, 0.15, 1.0);
+        return color * t * light + water_tint() * 2.3 * light * (1.0 - t);
+    }
+    let v = visibility();
+    let k = 1.0 - exp(-pow(d / v, 1.6) * 2.4);
+    return mix(color, horizon_color(), k);
+}
+fn finish(linear: vec3<f32>) -> vec3<f32> {
+    let x = linear * 0.92;
+    let mapped = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+    return pow(mapped, vec3<f32>(1.0 / 2.2));
 }
 "#;
 
-pub const WATER_SURFACE_WGSL: &str = r#"
-struct WaterUniform {
-    view_proj: mat4x4<f32>,
-    time_and_amp: vec4<f32>,
-};
-@group(0) @binding(0) var<uniform> u_water: WaterUniform;
-
-@vertex
-fn vs_water(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
-    let wave = sin(pos.x * 0.45 + u_water.time_and_amp.x) * u_water.time_and_amp.y;
-    return u_water.view_proj * vec4<f32>(pos.x, pos.y, pos.z + wave, 1.0);
-}
-
-@fragment
-fn fs_water() -> @location(0) vec4<f32> {
-    return vec4<f32>(0.08, 0.30, 0.48, 0.88);
-}
-"#;
-
-pub const UNDERWATER_FOG_WGSL: &str = r#"
-struct FogUniform {
-    fog_color_density: vec4<f32>,
-};
-@group(0) @binding(0) var<uniform> u_fog: FogUniform;
-
-@vertex
-fn vs_fullscreen(@builtin(vertex_index) idx: u32) -> @builtin(position) vec4<f32> {
-    let x = f32((idx << 1u) & 2u) * 2.0 - 1.0;
-    let y = f32(idx & 2u) * 2.0 - 1.0;
-    return vec4<f32>(x, y, 0.0, 1.0);
-}
-
-@fragment
-fn fs_underwater_fog(@location(0) depth_m: f32) -> @location(0) vec4<f32> {
-    let factor = 1.0 - exp(-max(depth_m, 0.0) * u_fog.fog_color_density.w);
-    return vec4<f32>(u_fog.fog_color_density.rgb, clamp(factor, 0.0, 0.92));
+const SHADOW_LOOKUP: &str = r#"
+@group(0) @binding(1) var shadow_map: texture_depth_2d;
+@group(0) @binding(2) var shadow_cmp: sampler_comparison;
+fn sun_visibility(world: vec3<f32>, n: vec3<f32>) -> f32 {
+    let p = g.light_vp * vec4<f32>(world + n * 0.012, 1.0);
+    let uv = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+    let inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0) * step(0.0, p.z);
+    let texel = 1.0 / 1024.0;
+    var s = 0.0;
+    for (var i = -1; i <= 1; i = i + 1) {
+        for (var j = -1; j <= 1; j = j + 1) {
+            s = s + textureSampleCompareLevel(shadow_map, shadow_cmp, uv + vec2<f32>(f32(i), f32(j)) * texel, p.z + 0.0015);
+        }
+    }
+    return mix(1.0, s / 9.0, inside);
 }
 "#;
 
+const SKY: &str = r#"
+struct SkyOut { @builtin(position) pos: vec4<f32>, @location(0) ndc: vec2<f32> };
+@vertex
+fn vs_sky(@builtin(vertex_index) i: u32) -> SkyOut {
+    var o: SkyOut;
+    let p = vec2<f32>(f32((i << 1u) & 2u) * 2.0 - 1.0, f32(i & 2u) * 2.0 - 1.0);
+    o.pos = vec4<f32>(p, 0.0, 1.0);
+    o.ndc = p;
+    return o;
+}
+@fragment
+fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
+    let a = g.inv_view_proj * vec4<f32>(in.ndc, 1.0, 1.0);
+    let b = g.inv_view_proj * vec4<f32>(in.ndc, 0.2, 1.0);
+    let dir = normalize(b.xyz / b.w - a.xyz / a.w);
+    if (g.env.x == 1.0) {
+        let glow = pow(max(dir.z, 0.0), 1.5);
+        let depth = clamp(1.0 + (g.cam_time.z - g.focus.w) * 0.045, 0.15, 1.0);
+        return vec4<f32>(finish(water_tint() * 2.3 * depth + vec3<f32>(0.10, 0.36, 0.40) * glow * depth), 1.0);
+    }
+    return vec4<f32>(finish(sky(dir, true)), 1.0);
+}
+"#;
+
+const ENVIRONMENT: &str = r#"
+struct EnvOut { @builtin(position) pos: vec4<f32>, @location(0) world: vec3<f32>, @location(1) plane: vec2<f32> };
+
+fn wave(p: vec2<f32>, dir: vec2<f32>, len: f32, amp: f32) -> vec3<f32> {
+    let k = 6.2831853 / len;
+    let phase = dot(dir, p) * k - sqrt(9.81 * k) * g.cam_time.w;
+    let slope = cos(phase) * amp * k;
+    return vec3<f32>(sin(phase) * amp, slope * dir.x, slope * dir.y);
+}
+fn swell(p: vec2<f32>) -> vec3<f32> {
+    let a = g.env.y;
+    return wave(p, vec2<f32>(0.94, 0.34), 9.7, a * 0.55) + wave(p, vec2<f32>(0.64, 0.77), 6.1, a * 0.34)
+         + wave(p, vec2<f32>(0.99, -0.12), 3.7, a * 0.20) + wave(p, vec2<f32>(0.28, 0.96), 2.3, a * 0.12);
+}
+fn ripples(p: vec2<f32>, fade: f32) -> vec2<f32> {
+    let a = 0.35 + min(g.env.y, 0.6) * 2.2;
+    let t = g.cam_time.w;
+    let e = 0.09;
+    let q = p * 1.9 + vec2<f32>(t * 0.42, t * 0.23);
+    let r = p * 4.7 - vec2<f32>(t * 0.31, t * -0.52);
+    let c = noise(q) + 0.45 * noise(r);
+    let dx = noise(q + vec2<f32>(e, 0.0)) + 0.45 * noise(r + vec2<f32>(e, 0.0)) - c;
+    let dy = noise(q + vec2<f32>(0.0, e)) + 0.45 * noise(r + vec2<f32>(0.0, e)) - c;
+    return vec2<f32>(dx, dy) / e * 0.13 * a * fade;
+}
+fn grid_mask(p: vec2<f32>, cell: f32, width: f32) -> f32 {
+    let q = p / cell;
+    let d = abs(fract(q - 0.5) - 0.5) / max(fwidth(q), vec2<f32>(1e-6));
+    let density = max(fwidth(q).x, fwidth(q).y);
+    return (1.0 - min(min(d.x, d.y) / width, 1.0)) * (1.0 - smoothstep(0.15, 0.5, density));
+}
+
+@vertex
+fn vs_env(@location(0) polar: vec2<f32>) -> EnvOut {
+    var o: EnvOut;
+    let center = g.focus.xy;
+    let xy = center + polar;
+    let r = length(polar);
+    var z = g.focus.w;
+    if (g.env.x == 0.0) { z = z + swell(xy + g.viewport.zw).x * (1.0 - smoothstep(60.0, 220.0, r)); }
+    if (g.env.x == 1.0) { z = g.focus.z + (fbm((xy + g.viewport.zw) * 0.22) - 0.5) * 0.9; }
+    o.world = vec3<f32>(xy, z);
+    o.plane = xy + g.viewport.zw;
+    o.pos = g.view_proj * vec4<f32>(o.world, 1.0);
+    return o;
+}
+
+@fragment
+fn fs_env(in: EnvOut) -> @location(0) vec4<f32> {
+    let v = normalize(g.cam_time.xyz - in.world);
+    let d = length(g.cam_time.xyz - in.world);
+    let sun_light = vec3<f32>(1.0, 0.95, 0.86) * g.sun.w;
+    let fine = 1.0 - smoothstep(15.0, 90.0, d);
+    var color: vec3<f32>;
+    var alpha = 1.0;
+    if (g.env.x == 0.0) {
+        let far = 1.0 - smoothstep(40.0, 260.0, d);
+        let slope = swell(in.plane).yz * far + ripples(in.plane, mix(0.18, 1.0, far));
+        let n = normalize(vec3<f32>(-slope, 1.0));
+        let shade = sun_visibility(in.world, vec3<f32>(0.0, 0.0, 1.0));
+        let nv = max(dot(n, v), 0.02);
+        let fresnel = 0.02 + 0.98 * pow(1.0 - nv, 5.0);
+        var r = reflect(-v, n);
+        r.z = abs(r.z);
+        let deep = vec3<f32>(0.006, 0.060, 0.095);
+        let scatter = vec3<f32>(0.014, 0.115, 0.135) * (0.35 + 0.65 * max(dot(n, g.sun.xyz), 0.0));
+        let body = (deep + scatter * 0.55) * mix(0.55, 1.0, shade) * clamp(g.sun.w, 0.1, 1.2);
+        color = mix(body, sky(r, false), fresnel);
+        let half_v = normalize(v + g.sun.xyz);
+        let sparkle = pow(max(dot(n, half_v), 0.0), mix(90.0, 420.0, far));
+        color = color + sun_light * sparkle * 2.6 * shade;
+        alpha = mix(0.90, 1.0, clamp(fresnel + d * 0.02, 0.0, 1.0));
+    } else {
+        let underwater = g.env.x == 1.0;
+        let large = fbm(in.plane * 0.045);
+        let small = fbm(in.plane * 1.3);
+        let grain = noise(in.plane * 21.0) * fine;
+        var albedo: vec3<f32>;
+        if (underwater) {
+            albedo = mix(vec3<f32>(0.36, 0.31, 0.22), vec3<f32>(0.20, 0.21, 0.17), large) * (0.75 + 0.3 * small + 0.12 * grain);
+        } else {
+            let grass = mix(vec3<f32>(0.115, 0.165, 0.055), vec3<f32>(0.19, 0.215, 0.09), small);
+            let soil = mix(vec3<f32>(0.25, 0.20, 0.135), vec3<f32>(0.33, 0.275, 0.195), small);
+            albedo = mix(grass, soil, smoothstep(0.42, 0.60, large)) * (0.82 + 0.3 * grain);
+        }
+        let e = 0.12;
+        let bump = vec2<f32>(fbm((in.plane + vec2<f32>(e, 0.0)) * 1.3) - small, fbm((in.plane + vec2<f32>(0.0, e)) * 1.3) - small) / e;
+        let n = normalize(vec3<f32>(-bump * 0.35 * (0.2 + 0.8 * fine), 1.0));
+        let shade = sun_visibility(in.world, vec3<f32>(0.0, 0.0, 1.0));
+        color = albedo * (sun_light * max(dot(n, g.sun.xyz), 0.0) * shade * 1.5 + horizon_color() * 0.42);
+        if (underwater) {
+            let c = in.plane * 1.1;
+            let t = g.cam_time.w * 0.5;
+            let caustic = pow(1.0 - abs(noise(c + t) - noise(c * 1.3 - t)), 9.0);
+            color = color * (0.75 + 1.1 * caustic);
+        }
+    }
+    color = fog(color, in.world);
+    var out = finish(color);
+    if (g.env.w > 0.5) {
+        let line = max(grid_mask(in.plane, 1.0, 1.0) * 0.16, grid_mask(in.plane, 10.0, 1.4) * 0.42);
+        out = mix(out, vec3<f32>(0.78, 0.92, 0.98), line);
+        alpha = max(alpha, line);
+    }
+    return vec4<f32>(out, alpha);
+}
+"#;
+
+const MESH: &str = r#"
+struct Object { model: mat4x4<f32>, tint: vec4<f32>, params: vec4<f32> };
+@group(1) @binding(0) var<uniform> obj: Object;
+struct MeshIn { @location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) color: vec4<f32> };
+struct MeshOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) world: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) color: vec4<f32>,
+};
+@vertex
+fn vs_mesh(v: MeshIn) -> MeshOut {
+    var o: MeshOut;
+    let w = obj.model * vec4<f32>(v.pos, 1.0);
+    o.world = w.xyz;
+    o.normal = (obj.model * vec4<f32>(v.normal, 0.0)).xyz;
+    o.color = v.color;
+    o.pos = g.view_proj * w;
+    return o;
+}
+@fragment
+fn fs_mesh(in: MeshOut) -> @location(0) vec4<f32> {
+    var n = normalize(in.normal);
+    let v = normalize(g.cam_time.xyz - in.world);
+    if (dot(n, v) < -0.15) { n = -n; }
+    let albedo = pow(in.color.rgb, vec3<f32>(2.2)) * obj.tint.rgb;
+    if (obj.params.x > 0.5) {
+        // Translucent stand-in. Rim lighting keeps the silhouette readable.
+        let rim = pow(1.0 - max(dot(n, v), 0.0), 2.0);
+        return vec4<f32>(obj.tint.rgb * (0.45 + 0.55 * max(n.z, 0.0) + rim * 0.5), clamp(obj.tint.a * (0.55 + rim), 0.0, 1.0));
+    }
+    let shade = sun_visibility(in.world, n);
+    let nl = max(dot(n, g.sun.xyz), 0.0) * shade;
+    let nv = max(dot(n, v), 1e-3);
+    let gloss = in.color.a;
+    let h = normalize(v + g.sun.xyz);
+    let power = exp2(2.0 + gloss * 8.0);
+    let f = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
+    let spec = pow(max(dot(n, h), 0.0), power) * (power + 8.0) / 25.0 * 0.05 * nl;
+    let ambient = mix(vec3<f32>(0.10, 0.13, 0.14), horizon_color() * 0.75, n.z * 0.5 + 0.5);
+    var r = reflect(-v, n);
+    r.z = abs(r.z);
+    var color = albedo * (vec3<f32>(1.0, 0.95, 0.86) * g.sun.w * nl * 1.7 + ambient);
+    color = color + vec3<f32>(1.0, 0.95, 0.88) * spec * g.sun.w + sky(r, false) * f * gloss * 0.55;
+    return vec4<f32>(finish(fog(color, in.world)), 1.0);
+}
+"#;
+
+const SHADOW: &str = r#"
+struct Object { model: mat4x4<f32>, tint: vec4<f32>, params: vec4<f32> };
+@group(1) @binding(0) var<uniform> obj: Object;
+@vertex
+fn vs_shadow(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
+    return g.light_vp * obj.model * vec4<f32>(pos, 1.0);
+}
+@fragment
+fn fs_shadow() {}
+"#;
+
+const OVERLAY: &str = r#"
+struct FlatOut { @builtin(position) pos: vec4<f32>, @location(0) color: vec4<f32> };
+@vertex
+fn vs_flat(@location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) color: vec4<f32>) -> FlatOut {
+    var o: FlatOut;
+    o.pos = g.view_proj * vec4<f32>(pos, 1.0);
+    o.color = color;
+    return o;
+}
+@vertex
+fn vs_line(@builtin(vertex_index) i: u32, @location(0) a: vec3<f32>, @location(1) b: vec3<f32>,
+           @location(2) color: vec4<f32>, @location(3) width: f32) -> FlatOut {
+    var ca = g.view_proj * vec4<f32>(a, 1.0);
+    var cb = g.view_proj * vec4<f32>(b, 1.0);
+    // Clip against the near plane so a segment that passes the eye keeps its direction.
+    let near = 0.01;
+    if (ca.w < near && cb.w > near) { ca = mix(ca, cb, (near - ca.w) / (cb.w - ca.w)); }
+    if (cb.w < near && ca.w > near) { cb = mix(cb, ca, (near - cb.w) / (ca.w - cb.w)); }
+    let sa = ca.xy / ca.w * g.viewport.xy;
+    let sb = cb.xy / cb.w * g.viewport.xy;
+    var dir = sb - sa;
+    let len = length(dir);
+    if (len > 1e-4) { dir = dir / len; } else { dir = vec2<f32>(1.0, 0.0); }
+    let side = vec2<f32>(-dir.y, dir.x);
+    let end = i == 1u || i == 2u || i == 4u;
+    let left = i == 0u || i == 1u || i == 3u;
+    var c = ca;
+    if (end) { c = cb; }
+    var s = -1.0;
+    if (left) { s = 1.0; }
+    var along = -0.5;
+    if (end) { along = 0.5; }
+    let offset = (side * s + dir * along) * width / g.viewport.xy;
+    var o: FlatOut;
+    o.pos = vec4<f32>(c.xy + offset * c.w, c.z, c.w);
+    if (ca.w < near && cb.w < near) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
+    o.color = color;
+    return o;
+}
+@fragment
+fn fs_flat(in: FlatOut) -> @location(0) vec4<f32> { return in.color; }
+"#;
+
+pub struct ShaderModule {
+    pub name: &'static str,
+    pub source: String,
+    pub entry_points: &'static [&'static str],
+}
+
+pub fn modules() -> [ShaderModule; 5] {
+    let make = |name, parts: &[&str], entry_points| ShaderModule { name, source: parts.concat(), entry_points };
+    [
+        make("sky", &[COMMON, SKY], &["vs_sky", "fs_sky"]),
+        make("environment", &[COMMON, SHADOW_LOOKUP, ENVIRONMENT], &["vs_env", "fs_env"]),
+        make("mesh", &[COMMON, SHADOW_LOOKUP, MESH], &["vs_mesh", "fs_mesh"]),
+        make("shadow", &[COMMON, SHADOW], &["vs_shadow", "fs_shadow"]),
+        make("overlay", &[COMMON, OVERLAY], &["vs_flat", "vs_line", "fs_flat"]),
+    ]
+}
+
+/// Structural check that needs no GPU. Real compilation is covered by the renderer tests.
 pub fn validate_all_wgsl_modules() -> Result<(), &'static str> {
-    for (name, src) in [
-        ("pbr_standard", PBR_STANDARD_WGSL),
-        ("water_surface", WATER_SURFACE_WGSL),
-        ("underwater_fog", UNDERWATER_FOG_WGSL),
-    ] {
-        if !src.contains("@vertex") || !src.contains("@fragment") || !src.contains("@group(0) @binding(0)") {
-            return Err(match name {
-                "pbr_standard" => "PBR WGSL missing required entry points or uniform binding",
-                "water_surface" => "Water WGSL missing required entry points or uniform binding",
-                _ => "Underwater fog WGSL missing required entry points or uniform binding",
-            });
+    for m in modules() {
+        if !m.source.contains("@group(0) @binding(0)") || m.entry_points.iter().any(|e| !m.source.contains(&format!("fn {e}("))) {
+            return Err(m.name);
         }
     }
     Ok(())

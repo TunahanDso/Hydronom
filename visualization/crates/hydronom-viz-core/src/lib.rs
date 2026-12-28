@@ -3,8 +3,12 @@
 //! GPU rendering uses gpu::render. The CPU rasterizer is retained as a diagnostic reference.
 pub mod gpu;
 
-pub mod shaders;
+pub mod math;
+pub mod model;
+pub mod overlay;
 pub mod parser;
+pub mod shaders;
+pub mod view;
 
 use std::collections::BTreeMap;
 
@@ -98,6 +102,41 @@ pub struct RoutePointV1 {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct EstimateOverlayV1 {
+    pub position: Vec3f,
+    pub roll_deg: f64,
+    pub pitch_deg: f64,
+    pub yaw_deg: f64,
+    pub position_std_m: f64,
+}
+
+/// Optional engineering data for the first vehicle. Fields stay empty when the source did not report them.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SceneOverlayV1 {
+    pub geofence_radius_m: f64,
+    pub acceptance_radius_m: f64,
+    pub active_waypoint: Option<u32>,
+    pub route_completed: bool,
+    pub estimate: Option<EstimateOverlayV1>,
+    pub velocity_world_mps: Option<[f64; 3]>,
+    pub force_body_n: Option<[f64; 3]>,
+    pub thrust_n: Vec<(String, f64)>,
+}
+
+impl SceneOverlayV1 {
+    fn is_finite(&self) -> bool {
+        self.geofence_radius_m.is_finite()
+            && self.acceptance_radius_m.is_finite()
+            && self.velocity_world_mps.iter().chain(&self.force_body_n).flatten().all(|v| v.is_finite())
+            && self.thrust_n.iter().all(|(_, v)| v.is_finite())
+            && self.estimate.as_ref().map_or(true, |e| {
+                e.position.is_finite()
+                    && [e.roll_deg, e.pitch_deg, e.yaw_deg, e.position_std_m].iter().all(|v| v.is_finite())
+            })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct VizSceneDeltaV1 {
     pub schema_version: u32,
     pub schema_id: String,
@@ -117,6 +156,7 @@ pub struct VizSceneDeltaV1 {
     pub obstacles: Vec<ObstacleNodeV1>,
     pub route_points: Vec<RoutePointV1>,
     pub lidar_ray_count: u32,
+    pub overlay: SceneOverlayV1,
 }
 
 impl VizSceneDeltaV1 {
@@ -152,6 +192,9 @@ impl VizSceneDeltaV1 {
             if !o.position_world_m.is_finite() || !o.radius_m.is_finite() || o.radius_m < 0.0 || !o.height_m.is_finite() {
                 return Err(VizError::NonFiniteValue);
             }
+        }
+        if self.route_points.iter().any(|p| !(p.x.is_finite() && p.y.is_finite() && p.z.is_finite())) || !self.overlay.is_finite() {
+            return Err(VizError::NonFiniteValue);
         }
         Ok(())
     }
@@ -216,6 +259,11 @@ pub struct SceneWorld {
     pub lidar_ray_count: u32,
     pub budget: GpuResourceBudget,
     pub stats: RenderFrameStats,
+    pub overlay: SceneOverlayV1,
+    /// Past positions supplied by the host. The renderer never extrapolates.
+    pub trail: Vec<Vec3f>,
+    pub view: view::ViewSettings,
+    models: BTreeMap<String, (model::VehicleModel, u64)>,
     /// Invariant (HYD-Z03): visual rendering NEVER feeds any force back into physics.
     pub visual_only_no_physics_feedback: bool,
 }
@@ -247,8 +295,32 @@ impl SceneWorld {
             lidar_ray_count: 0,
             budget,
             stats: RenderFrameStats::default(),
+            overlay: SceneOverlayV1::default(),
+            trail: Vec::new(),
+            view: view::ViewSettings::default(),
+            models: BTreeMap::new(),
             visual_only_no_physics_feedback: true,
         })
+    }
+
+    pub fn set_model(&mut self, model: model::VehicleModel) {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        format!("{model:?}").hash(&mut h);
+        self.models.insert(model.profile_id.clone(), (model, h.finish()));
+    }
+
+    pub fn model_for(&self, profile_id: &str) -> &model::VehicleModel {
+        self.model_entry(profile_id).0
+    }
+
+    /// Model plus a content hash that keys GPU mesh reuse.
+    pub(crate) fn model_entry(&self, profile_id: &str) -> (&model::VehicleModel, u64) {
+        static GENERIC: std::sync::OnceLock<model::VehicleModel> = std::sync::OnceLock::new();
+        match self.models.get(profile_id) {
+            Some((m, h)) => (m, *h),
+            None => (GENERIC.get_or_init(|| model::VehicleModel::generic("generic")), 0),
+        }
     }
 
     pub fn resize(&mut self, new_width: u32, new_height: u32) -> Result<(), VizError> {
@@ -293,6 +365,7 @@ impl SceneWorld {
                 self.obstacles.insert(o.obstacle_id.clone(), o.clone());
             }
             self.route_points = delta.route_points.clone();
+            self.overlay = delta.overlay.clone();
             self.lidar_ray_count = delta.lidar_ray_count;
             self.refresh_stats();
             return Ok(DeltaApplyStatus::Applied);
@@ -319,6 +392,7 @@ impl SceneWorld {
         self.visual_wave_amplitude_m = delta.visual_wave_amplitude_m;
         self.underwater_fog_density = delta.underwater_fog_density;
         self.lidar_ray_count = delta.lidar_ray_count;
+        self.overlay = delta.overlay.clone();
 
         for v in &delta.vehicles {
             let prev = self.vehicle_last_seq.get(&v.vehicle_id).copied().unwrap_or(0);
@@ -504,6 +578,7 @@ mod tests {
                 RoutePointV1 { x: 10025.0, y: 20010.0, z: 0.0 },
             ],
             lidar_ray_count: 181,
+            overlay: SceneOverlayV1::default(),
         }
     }
 

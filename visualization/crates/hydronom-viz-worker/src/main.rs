@@ -1,3 +1,4 @@
+use hydronom_viz_core::model::VehicleModel;
 use hydronom_viz_core::parser::decode_viz_scene_delta_json;
 use hydronom_viz_worker::*;
 use std::{
@@ -9,9 +10,16 @@ use std::{
 };
 fn main() -> Result<(), String> {
     let args: Vec<_> = env::args().collect();
-    if args.len() != 4 || !matches!(args[3].as_str(), "frames" | "mp4") {
-        return Err("usage: hydronom-viz-worker scene.ndjson NEW_DIRECTORY frames|mp4".into());
+    if !matches!(args.len(), 4 | 5) || !matches!(args[3].as_str(), "frames" | "mp4") {
+        return Err("usage: hydronom-viz-worker scene.ndjson NEW_DIRECTORY frames|mp4 [vehicle-model.json]".into());
     }
+    let models = match args.get(4) {
+        Some(path) => {
+            let json = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+            vec![VehicleModel::parse(&json).map_err(|e| format!("Vehicle model: {e:?}"))?]
+        }
+        None => vec![],
+    };
     let file = File::open(&args[1]).map_err(|e| e.to_string())?;
     if file.metadata().map_err(|e| e.to_string())?.len() > 256 * 1024 * 1024 {
         return Err("Replay exceeds 256 MiB".into());
@@ -33,6 +41,7 @@ fn main() -> Result<(), String> {
         keyframes: vec![],
         encoder_available: args[3] == "mp4",
         replay,
+        models,
     };
     let result =
         run_headless_cinematic_export(&request, Path::new(&args[2]), &AtomicBool::new(false))
