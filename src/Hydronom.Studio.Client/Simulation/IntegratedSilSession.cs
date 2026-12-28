@@ -16,6 +16,8 @@ public static class IntegratedSilRequest
         var found = new List<string>();
         if (mission.Legs.SkipLast(1).Any(l => l.HoldSeconds > 0)) found.Add("integrated.problem.hold");
         if (mission.Legs.Length > 0 && mission.Legs[^1].HoldSeconds > MaxFinalHoldSeconds) found.Add("integrated.problem.longHold");
+        // The session has one arrival radius for the whole mission.
+        if (mission.Legs.Select(l => l.ToleranceM).Distinct().Count() > 1 || mission.Legs.Any(l => l.ToleranceM is < 0.25 or > 10)) found.Add("integrated.problem.tolerance");
         if (mission.Obstacles?.Any(o => o.RadiusM < 0.25) == true) found.Add("integrated.problem.radius");
         return found;
     }
@@ -45,7 +47,7 @@ public static class IntegratedSilRequest
             SilSession = new
             {
                 LongMission = true, MaxSimSeconds = N(Math.Clamp(maxSimulatedSeconds, 5, 1800)), TaskName = TaskName(mission), Arm = true, EmitPerTick = true,
-                ArrivalRadiusM = N(ArrivalRadiusM), VerticalArrivalRadiusM = N(VerticalArrivalRadiusM), StationHoldSeconds = N(mission.Legs[^1].HoldSeconds),
+                ArrivalRadiusM = N(mission.Legs[0].ToleranceM ?? ArrivalRadiusM), VerticalArrivalRadiusM = N(VerticalArrivalRadiusM), StationHoldSeconds = N(mission.Legs[^1].HoldSeconds),
                 Waypoints = points,
                 Obstacles = (mission.Obstacles ?? []).Select(o => new { o.Id, X = N(o.X), Y = N(o.Y), Z = "0", RadiusM = N(o.RadiusM) }).ToArray()
             },

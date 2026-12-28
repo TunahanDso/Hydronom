@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using Hydronom.Contracts;
 using Hydronom.Studio.Client.Projects;
 using Hydronom.Studio.Client.Visualization;
 
@@ -38,6 +39,10 @@ public sealed class SceneViewport : Control, IDisposable
     private PlanarPoint? _dragTarget;
     private (SceneHandle Handle, Point At)[] _handles = []; // Positions are fractions of the picture.
     private StudioSceneFrame? _shown;
+    private (int Axis, Point[] Line)[] _gizmo = [];
+    private (SceneMark Mark, Point From, Point To)[] _marks = [];
+    private (SceneGizmo Gizmo, int Axis, double Last, double Total)? _turning;
+    private int _hoverAxis = -1;
 
     static SceneViewport() => AffectsRender<SceneViewport>(BoundsProperty);
 
@@ -82,7 +87,7 @@ public sealed class SceneViewport : Control, IDisposable
         if (_busy || Bounds.Width < 8 || Bounds.Height < 8 || Environment.TickCount64 < _retryAt || Scene is not { } scene) return;
         if (scene.NextFrame() is not { } frame)
         {
-            if (_front >= 0 || _message is null) { _front = -1; _message = scene.EmptyText; _handles = []; InvalidateVisual(); }
+            if (_front >= 0 || _message is null) { _front = -1; _message = scene.EmptyText; (_handles, _gizmo, _marks) = ([], [], []); InvalidateVisual(); }
             return;
         }
         _busy = true;
@@ -94,9 +99,9 @@ public sealed class SceneViewport : Control, IDisposable
         byte[]? model = ReferenceEquals(scene.VehicleModel, _model) ? null : _model = scene.VehicleModel;
         double[]? trail = frame.TrailVersion != _trailVersion || !ReferenceEquals(scene, _drawn) ? frame.Trail : null;
         (_trailVersion, _drawn) = (frame.TrailVersion, scene);
-        var handles = scene.Handles;
+        var overlay = new Overlay(scene.Handles, scene.Gizmo, scene.Marks);
         int target = (_front + 1) % _bitmaps.Length;
-        _ = Task.Run(() => RenderInto(target, size, frame, view, model, trail, handles));
+        _ = Task.Run(() => RenderInto(target, size, frame, view, model, trail, overlay));
     }
 
     private PixelSize TargetSize()
@@ -107,11 +112,35 @@ public sealed class SceneViewport : Control, IDisposable
         return new PixelSize(Math.Clamp((int)(w * shrink), 16, 8192), Math.Clamp((int)(h * shrink), 16, 8192));
     }
 
-    private void RenderInto(int slot, PixelSize size, StudioSceneFrame frame, VizNativeView view, byte[]? model, double[]? trail, IReadOnlyList<SceneHandle> handles)
+    private sealed record Overlay(IReadOnlyList<SceneHandle> Handles, SceneGizmo? Gizmo, IReadOnlyList<SceneMark> Marks);
+
+    /// <summary>Overlay in fractions of the picture, projected with the camera of the same frame.</summary>
+    private sealed record Placed((SceneHandle, Point)[] Handles, (int, Point[])[] Gizmo, (SceneMark, Point, Point)[] Marks);
+
+    private Placed Place(Overlay overlay, PixelSize size)
+    {
+        Point? At(Vector3SiV1 p) => _renderer.TryProject(p.X, p.Y, p.Z, out double x, out double y) ? new Point(x / size.Width, y / size.Height) : null;
+        var gizmo = new List<(int, Point[])>();
+        if (overlay.Gizmo is { } g)
+            for (int axis = 0; axis < g.Axes.Count; axis++)
+            {
+                IEnumerable<Vector3SiV1> line = [g.Origin, GizmoMath.Add(g.Origin, g.Axes[axis], g.LengthM)];
+                if (g.Turns)
+                {
+                    var (u, v) = GizmoMath.Across(g.Axes[axis]);
+                    line = Enumerable.Range(0, 49).Select(i => Math.SinCos(i * Math.Tau / 48)).Select(a => GizmoMath.Add(GizmoMath.Add(g.Origin, u, a.Cos * g.LengthM), v, a.Sin * g.LengthM));
+                }
+                gizmo.Add((axis, line.Select(At).OfType<Point>().ToArray()));
+            }
+        return new([.. from h in overlay.Handles let p = At(new(h.X, h.Y, h.Z)) where p != null select (h, p.Value)], [.. gizmo.Where(l => l.Item2.Length > 1)],
+            [.. from m in overlay.Marks let a = At(m.From) let b = At(m.To) where a != null && b != null select (m, a.Value, b.Value)]);
+    }
+
+    private void RenderInto(int slot, PixelSize size, StudioSceneFrame frame, VizNativeView view, byte[]? model, double[]? trail, Overlay overlay)
     {
         string? error = null;
         double milliseconds = 0;
-        var placed = new List<(SceneHandle, Point)>(handles.Count);
+        var placed = new Placed([], [], []);
         try
         {
             long start = Stopwatch.GetTimestamp();
@@ -134,17 +163,16 @@ public sealed class SceneViewport : Control, IDisposable
                 int row = size.Width * 4;
                 if (target.RowBytes == row) Marshal.Copy(_pixels, 0, target.Address, bytes);
                 else for (int y = 0; y < size.Height; y++) Marshal.Copy(_pixels, y * row, target.Address + y * target.RowBytes, row);
-                foreach (var h in handles)
-                    if (_renderer.TryProject(h.X, h.Y, h.Z, out double x, out double y)) placed.Add((h, new Point(x / size.Width, y / size.Height)));
+                placed = Place(overlay, size);
                 milliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             }
         }
         catch (ObjectDisposedException) when (_disposed) { return; }
         catch (Exception e) when (e is IOException or InvalidOperationException or ArgumentException or OutOfMemoryException) { error = e.Message; }
-        Dispatcher.UIThread.Post(() => Present(slot, size, frame, placed.ToArray(), milliseconds, error), DispatcherPriority.Render);
+        Dispatcher.UIThread.Post(() => Present(slot, size, frame, placed, milliseconds, error), DispatcherPriority.Render);
     }
 
-    private void Present(int slot, PixelSize size, StudioSceneFrame frame, (SceneHandle, Point)[] handles, double milliseconds, string? error)
+    private void Present(int slot, PixelSize size, StudioSceneFrame frame, Placed placed, double milliseconds, string? error)
     {
         _busy = false;
         if (_disposed) return;
@@ -166,7 +194,7 @@ public sealed class SceneViewport : Control, IDisposable
             _failed = false;
             _front = slot;
             _shown = frame;
-            _handles = handles;
+            (_handles, _gizmo, _marks) = (placed.Handles, placed.Gizmo, placed.Marks);
             _message = null;
             RenderSize = size;
             RenderMilliseconds = RenderMilliseconds == 0 ? milliseconds : RenderMilliseconds * 0.9 + milliseconds * 0.1;
@@ -197,7 +225,12 @@ public sealed class SceneViewport : Control, IDisposable
             };
             context.DrawText(text, new Point(30, area.Height / 2 - text.Height / 2));
         }
-        if (_front >= 0) foreach (var (handle, _) in _handles) DrawHandle(context, handle);
+        if (_front >= 0)
+        {
+            foreach (var (handle, _) in _handles) DrawHandle(context, handle);
+            foreach (var (axis, line) in _gizmo) DrawAxis(context, axis, line, Scene?.Gizmo?.Turns == true);
+            foreach (var (mark, from, to) in _marks) DrawMark(context, mark, OnScreen(from), OnScreen(to));
+        }
         if (_dragTarget is { } drag && ToScreen(drag, _drag!.Z) is { } at)
         {
             var pen = new Pen(Accent, 2);
@@ -222,6 +255,65 @@ public sealed class SceneViewport : Control, IDisposable
         context.DrawRectangle(Shade, null, new Rect(corner, new Size(text.Width, text.Height)).Inflate(new Thickness(6, 3)), 3, 3);
         context.DrawText(text, corner);
     }
+
+    // Forward, left and up in the colours of the axes that the renderer draws.
+    private static readonly IBrush[] AxisInk = [new SolidColorBrush(Color.Parse("#E5533D")), new SolidColorBrush(Color.Parse("#4CAF50")), new SolidColorBrush(Color.Parse("#4A90E2"))];
+    private static readonly string[] AxisName = ["X", "Y", "Z"];
+
+    private void DrawAxis(DrawingContext context, int axis, Point[] line, bool turns)
+    {
+        bool active = (_turning?.Axis ?? _hoverAxis) == axis;
+        var pen = new Pen(AxisInk[axis], active ? 4.5 : 2.5) { LineCap = PenLineCap.Round };
+        for (int i = 1; i < line.Length; i++) context.DrawLine(pen, OnScreen(line[i - 1]), OnScreen(line[i]));
+        var end = OnScreen(turns ? line[line.Length / 8] : line[^1]);
+        context.DrawEllipse(AxisInk[axis], null, end, 9, 9);
+        var name = new FormattedText(AxisName[axis], CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, 11, new SolidColorBrush(Color.Parse("#0D1217")));
+        context.DrawText(name, end - new Point(name.Width / 2, name.Height / 2));
+    }
+
+    private void DrawMark(DrawingContext context, SceneMark mark, Point from, Point to)
+    {
+        var pen = new Pen(Accent, 2) { DashStyle = DashStyle.Dash };
+        context.DrawLine(pen, from, to);
+        foreach (var p in new[] { from, to }) context.DrawEllipse(Shade, AccentRim, p, 4, 4);
+        if (mark.Label.Length == 0) return;
+        var text = new FormattedText(mark.Label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, 13, Ink);
+        var corner = new Point(Math.Clamp((from.X + to.X - text.Width) / 2, 8, Math.Max(8, Bounds.Width - text.Width - 8)), Math.Max(4, (from.Y + to.Y) / 2 - text.Height - 12));
+        context.DrawRectangle(Shade, null, new Rect(corner, new Size(text.Width, text.Height)).Inflate(new Thickness(6, 3)), 3, 3);
+        context.DrawText(text, corner);
+    }
+
+    /// <summary>The axis whose line runs under the pointer, or -1.</summary>
+    private int AxisAt(Point p)
+    {
+        static double ToSegment(Point p, Point a, Point b)
+        {
+            Point d = b - a, w = p - a;
+            double t = Math.Clamp((w.X * d.X + w.Y * d.Y) / Math.Max(1e-9, d.X * d.X + d.Y * d.Y), 0, 1);
+            return Distance(p, a + d * t);
+        }
+        // The first part of an arrow belongs to the handle in the middle.
+        double Near(Point[] line) => Enumerable.Range(1, line.Length - 1).Min(i => ToSegment(p, line.Length == 2 ? OnScreen(line[0] + (line[1] - line[0]) * 0.25) : OnScreen(line[i - 1]), OnScreen(line[i])));
+        var nearest = _gizmo.Select(g => (g.Axis, Distance: Near(g.Line))).OrderBy(g => g.Distance).FirstOrDefault((-1, double.MaxValue));
+        return nearest.Item2 < 9 ? nearest.Item1 : -1;
+    }
+
+    private double? AlongGizmo(SceneGizmo gizmo, int axis, Point p) => ToRay(p) is not { } ray ? null
+        : gizmo.Turns ? GizmoMath.AngleAround(ray, gizmo.Origin, gizmo.Axes[axis]) : GizmoMath.AlongAxis(ray, gizmo.Origin, gizmo.Axes[axis]);
+
+    private (double X, double Y) ToPixel(Point p) => (p.X / Bounds.Width * RenderSize.Width, p.Y / Bounds.Height * RenderSize.Height);
+    private SceneRay? ToRay(Point p) => RenderSize.Width == 0 ? null : _renderer.Ray(ToPixel(p).X, ToPixel(p).Y);
+
+    private void Measure(ISceneSource scene)
+    {
+        // A handle near the pointer is meant exactly.
+        if (HandleAt(_pressed) is { } near) scene.Measure(new(near.X, near.Y, near.Z));
+        else if (scene.Measuring == MeasureTarget.Ground) { if (ToWorld(_pressed) is { } ground) scene.Measure(new(ground.X, ground.Y, 0)); }
+        else if (RenderSize.Width > 0 && _renderer.PickVehicle(ToPixel(_pressed).X, ToPixel(_pressed).Y) is { } surface) scene.Measure(surface);
+    }
+
+    private SceneHandle? HandleAt(Point p) =>
+        _handles.Select(h => (h.Handle, Distance: Distance(OnScreen(h.At), p))).Where(h => h.Distance < HandleHitPixels).OrderBy(h => h.Distance).FirstOrDefault().Handle;
 
     public void SaveImage(string file)
     {
@@ -251,11 +343,13 @@ public sealed class SceneViewport : Control, IDisposable
         _drag = null;
         if (Scene is { } scene && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
-            var hit = _handles.Select(h => (h.Handle, Distance: Distance(OnScreen(h.At), _pressed))).Where(h => h.Distance < HandleHitPixels).OrderBy(h => h.Distance).FirstOrDefault().Handle;
-            if (hit != null)
+            bool add = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+            if (scene.Measuring != MeasureTarget.None) { }
+            else if (scene.Gizmo is { } gizmo && AxisAt(_pressed) is >= 0 and var axis && AlongGizmo(gizmo, axis, _pressed) is { } start) _turning = (gizmo, axis, start, 0);
+            else if (HandleAt(_pressed) is { } hit)
             {
-                _drag = hit;
-                scene.SelectHandle(hit.Id);
+                if (!add) _drag = hit;
+                scene.SelectHandle(hit.Id, add);
             }
         }
         e.Pointer.Capture(this);
@@ -265,12 +359,22 @@ public sealed class SceneViewport : Control, IDisposable
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (Scene is not { } scene || !ReferenceEquals(e.Pointer.Captured, this)) return;
         var now = e.GetPosition(this);
+        if (Scene is not { } scene) return;
+        if (!ReferenceEquals(e.Pointer.Captured, this)) { _hoverAxis = AxisAt(now); return; }
         if (!_moved && Distance(now, _pressed) < 4) return;
         _moved = true;
         var properties = e.GetCurrentPoint(this).Properties;
-        if (_drag is { CanMove: true } drag)
+        if (_turning is { } turn)
+        {
+            if (AlongGizmo(turn.Gizmo, turn.Axis, now) is { } at)
+            {
+                double step = turn.Gizmo.Turns ? Math.IEEERemainder(at - turn.Last, 360) : at - turn.Last;
+                _turning = turn with { Last = at, Total = turn.Total + step };
+                scene.DragGizmo(turn.Axis, turn.Total + step, done: false);
+            }
+        }
+        else if (_drag is { CanMove: true } drag)
         {
             _dragTarget = ToWorld(now, drag.Z) ?? _dragTarget;
             InvalidateVisual();
@@ -297,11 +401,14 @@ public sealed class SceneViewport : Control, IDisposable
         e.Pointer.Capture(null);
         if (Scene is { } scene)
         {
-            if (_drag is { } drag) { if (_dragTarget is { } target) scene.MoveHandle(drag.Id, target); }
+            if (_turning is { } turn) scene.DragGizmo(turn.Axis, _moved ? turn.Total : 0, done: true);
+            else if (scene.Measuring != MeasureTarget.None) { if (!_moved && e.InitialPressMouseButton == MouseButton.Left) Measure(scene); }
+            else if (_drag is { } drag) { if (_dragTarget is { } target) scene.MoveHandle(drag.Id, target); }
             else if (scene.CanPlace && !_moved && e.InitialPressMouseButton == MouseButton.Left && ToWorld(_pressed) is { } p) scene.Place(p);
         }
         _drag = null;
         _dragTarget = null;
+        _turning = null;
         InvalidateVisual();
     }
 

@@ -8,9 +8,11 @@ namespace Hydronom.Studio.Client.Projects;
 public sealed record PlanarPoint(double X, double Y);
 
 /// <summary>One mission leg. Z is up; depth is negative. The Runtime ignores X and Y of vertical legs.</summary>
-public sealed record MissionPoint(double X, double Y, double Z = 0, SilLegKindV2 Kind = SilLegKindV2.Waypoint, double HoldSeconds = 0)
+/// <param name="ToleranceM">Arrival distance. Null leaves it to the Runtime.</param>
+public sealed record MissionPoint(double X, double Y, double Z = 0, SilLegKindV2 Kind = SilLegKindV2.Waypoint, double HoldSeconds = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? ToleranceM = null)
 {
-    public SilLegV2 ToLeg() => new(Kind, X, Y, Z, HoldSeconds);
+    public SilLegV2 ToLeg() => new(Kind, X, Y, Z, HoldSeconds, ToleranceM);
 }
 
 /// <summary>
@@ -30,6 +32,9 @@ public sealed record StudioProject
     public double MinZ { get; init; } = -30;
     public double MaxZ { get; init; } = 60;
     public IReadOnlyList<WorldObject> World { get; init; } = [];
+    /// <summary>Layers that are hidden or locked. A layer that is not listed is visible and open.</summary>
+    public IReadOnlyList<WorldLayer> Layers { get; init; } = [];
+    public WorldLayer LayerOf(WorldObject o) => Layers.FirstOrDefault(l => l.Name == o.Layer) ?? new(o.Layer);
     /// <summary>The part of <see cref="World"/> that the Runtime receives.</summary>
     [JsonIgnore] public IReadOnlyList<SilObstacleV1> Obstacles => World.Where(o => o.AffectsRuntime).Select(o => o.ToObstacle()).ToArray();
     public SilEnvironmentV1 Environment { get; init; } = new(0, 0);
@@ -107,8 +112,8 @@ public sealed record StudioProject
             if (obstacles.Any(o => o?.Id is null)) throw new InvalidDataException("The project file has an incomplete obstacle");
             p = p with { Version = CurrentVersion, World = obstacles.Select(o => WorldObject.From(o!)).ToArray() };
         }
-        return p is { Version: CurrentVersion, Waypoints: not null, World: not null, Environment: not null, Atmosphere: not null } &&
-            !string.IsNullOrWhiteSpace(p.ProfileId) && p.Waypoints.All(w => w is not null) && p.World.All(o => o is not null)
+        return p is { Version: CurrentVersion, Waypoints: not null, World: not null, Layers: not null, Environment: not null, Atmosphere: not null } &&
+            !string.IsNullOrWhiteSpace(p.ProfileId) && p.Waypoints.All(w => w is not null) && p.World.All(o => o is not null) && p.Layers.All(l => l?.Name is not null)
             ? p : throw new InvalidDataException("Not a Hydronom Studio project (version 1 to 3)");
     }
 }

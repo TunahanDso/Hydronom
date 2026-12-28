@@ -39,14 +39,16 @@ public sealed class WaypointRow(int number, MissionPoint value, Action<WaypointR
     public double Y { get => _value.Y; set => Change(_value with { Y = value }); }
     public double Z { get => _value.Z; set => Change(_value with { Z = value }); }
     public double HoldSeconds { get => _value.HoldSeconds; set => Change(_value with { HoldSeconds = Math.Clamp(value, 0, SilLegV2.MaxHoldSeconds) }); }
+    /// <summary>Zero leaves the arrival distance to the Runtime.</summary>
+    public double ToleranceM { get => _value.ToleranceM ?? 0; set => Change(_value with { ToleranceM = value > 0 ? Math.Min(value, SilLegV2.MaxToleranceM) : null }); }
     public IReadOnlyList<LegKindOption> Kinds { get; } = Enum.GetValues<SilLegKindV2>().Select(k => new LegKindOption(k)).ToArray();
     public LegKindOption Kind { get => new(_value.Kind); set { if (value != null) Change(_value with { Kind = value.Kind }); } }
     public bool HasPlanarTarget => _value.Kind == SilLegKindV2.Waypoint;
-    public string Summary => (HasPlanarTarget ? $"{Show.N(X)}, {Show.N(Y)}, " : "Z ") + Show.N(Z) + " m" + (HoldSeconds > 0 ? $" · {Show.N(HoldSeconds, "0.#")} s" : "");
+    public string Summary => (HasPlanarTarget ? $"{Show.N(X)}, {Show.N(Y)}, " : "Z ") + Show.N(Z) + " m" + (HoldSeconds > 0 ? $" · {Show.N(HoldSeconds, "0.#")} s" : "") + (ToleranceM > 0 ? $" · ±{Show.N(ToleranceM)}" : "");
 
     private void Change(MissionPoint next)
     {
-        if (next == _value || !double.IsFinite(next.X + next.Y + next.Z + next.HoldSeconds)) return;
+        if (next == _value || !double.IsFinite(next.X + next.Y + next.Z + next.HoldSeconds + (next.ToleranceM ?? 0))) return;
         _value = next;
         changed(this);
         RaiseAll();
@@ -59,7 +61,7 @@ public sealed class WaypointRow(int number, MissionPoint value, Action<WaypointR
         RaiseAll();
     }
 
-    internal void RaiseAll() { foreach (string n in new[] { nameof(X), nameof(Y), nameof(Z), nameof(HoldSeconds), nameof(Kind), nameof(HasPlanarTarget), nameof(Summary) }) Raise(n); }
+    internal void RaiseAll() { foreach (string n in new[] { nameof(X), nameof(Y), nameof(Z), nameof(HoldSeconds), nameof(ToleranceM), nameof(Kind), nameof(HasPlanarTarget), nameof(Summary) }) Raise(n); }
 }
 
 /// <summary>What the Runtime's gate rules say about one kind of leg for the selected vehicle.</summary>

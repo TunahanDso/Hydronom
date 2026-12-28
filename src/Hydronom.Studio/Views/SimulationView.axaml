@@ -20,7 +20,7 @@
       </StackPanel>
     </Border>
     <Border Classes="hud" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10,58,10,10" IsVisible="{Binding EditRoute}">
-      <StackPanel Spacing="6" Width="190">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled"><StackPanel Spacing="6" Width="190">
         <ListBox ItemsSource="{Binding Tools}" SelectedItem="{Binding Tool}" Background="Transparent">
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="vm:WorldTool">
@@ -32,8 +32,26 @@
           </ListBox.ItemTemplate>
         </ListBox>
         <TextBlock Classes="muted" Text="{Binding Tool.Effect}" TextWrapping="Wrap"/>
+        <TextBlock Classes="value" Text="{Binding MeasureText}" IsVisible="{Binding Tool.Measures}" TextWrapping="Wrap" HorizontalAlignment="Left"/>
+        <Grid ColumnDefinitions="*,92" ColumnSpacing="6"><TextBlock Classes="muted" Text="{c:Tr snap.title}" VerticalAlignment="Center"/><ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding GridSteps}" SelectedItem="{Binding GridStep}" AutomationProperties.Name="{c:Tr snap.move}"/></Grid>
+        <Button HorizontalAlignment="Stretch" Content="{Binding SelectionText}">
+          <Button.Flyout>
+            <Flyout Placement="RightEdgeAlignedTop">
+              <StackPanel Spacing="5" Width="230">
+                <TextBlock Classes="muted" Text="{c:Tr world.selectHint}" TextWrapping="Wrap"/>
+                <UniformGrid Columns="2">
+                  <Button Margin="0,0,3,4" HorizontalAlignment="Stretch" Command="{Binding GroupCommand}" Content="{c:Tr world.group}"/><Button Margin="0,0,0,4" HorizontalAlignment="Stretch" Command="{Binding UngroupCommand}" Content="{c:Tr world.ungroup}"/>
+                  <Button Margin="0,0,3,4" HorizontalAlignment="Stretch" Command="{Binding AlignXCommand}" Content="{c:Tr world.alignX}"/><Button Margin="0,0,0,4" HorizontalAlignment="Stretch" Command="{Binding AlignYCommand}" Content="{c:Tr world.alignY}"/>
+                  <Button Margin="0,0,3,4" HorizontalAlignment="Stretch" Command="{Binding CopySelectionCommand}" Content="{c:Tr world.copy}"/><Button Margin="0,0,0,4" HorizontalAlignment="Stretch" Command="{Binding PasteCommand}" Content="{c:Tr world.paste}"/>
+                  <Button Margin="0,0,3,4" HorizontalAlignment="Stretch" Command="{Binding DistributeCommand}" Content="{c:Tr world.distribute}"/><Button Margin="0,0,0,4" HorizontalAlignment="Stretch" Command="{Binding SelectAllCommand}" Content="{c:Tr world.selectAll}"/>
+                </UniformGrid>
+                <TextBlock Classes="muted" Text="{c:Tr world.alignNote}" TextWrapping="Wrap"/>
+              </StackPanel>
+            </Flyout>
+          </Button.Flyout>
+        </Button>
         <Button HorizontalAlignment="Stretch" Command="{Binding DeleteSelectionCommand}" Content="{c:Tr tool.delete}"/>
-      </StackPanel>
+      </StackPanel></ScrollViewer>
     </Border>
     <Border Classes="hud" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10" IsHitTestVisible="False" IsVisible="{Binding HasProject}">
       <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="2">

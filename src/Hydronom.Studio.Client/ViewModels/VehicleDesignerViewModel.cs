@@ -13,7 +13,7 @@ namespace Hydronom.Studio.Client.ViewModels;
 /// Edits a user's copy of a vehicle package. Only members of the profile schema can be edited, and the Runtime's own
 /// validator judges the draft. Shipped packages are shown but never changed.
 /// </summary>
-public sealed class VehicleDesignerViewModel : ObservableObject, ISceneSource, IDisposable
+public sealed partial class VehicleDesignerViewModel : ObservableObject, ISceneSource, IDisposable
 {
     private const string Thrusters = "thrusters", Sensors = "sensors", Actuation = "actuation.json", Sensing = "sensors.json";
     private readonly Action<Action> _post;
@@ -50,7 +50,8 @@ public sealed class VehicleDesignerViewModel : ObservableObject, ISceneSource, I
         RemoveMountCommand = new(() => guard(Remove), () => CanEdit && _mount != null);
         UseCommand = new(() => { if (_package is { IsDirty: false }) UseRequested?.Invoke(_package.ProfileId); }, () => _package is { IsDirty: false });
         RemoveMeshCommand = new(() => guard(() => Change(p => p.SetFile(VehiclePackageDocument.VisualFile, null))), () => CanEdit && HasMesh);
-        _commands = [CopyCommand, NewCommand, SaveCommand, DiscardCommand, UndoCommand, RedoCommand, AddActuatorCommand, AddSensorCommand, DuplicateMountCommand, RemoveMountCommand, UseCommand, RemoveMeshCommand];
+        CalibrateCommand = new(() => guard(Calibrate), () => CanEdit && HasMesh && HasMeasure);
+        _commands = [CalibrateCommand, CopyCommand, NewCommand, SaveCommand, DiscardCommand, UndoCommand, RedoCommand, AddActuatorCommand, AddSensorCommand, DuplicateMountCommand, RemoveMountCommand, UseCommand, RemoveMeshCommand];
     }
 
     private static Localizer L => Localizer.Instance;
@@ -147,6 +148,9 @@ public sealed class VehicleDesignerViewModel : ObservableObject, ISceneSource, I
     {
         _package = package;
         _mount = null;
+        _fixedPart = Body;
+        _preview = null;
+        IsMeasuring = false;
         Refresh(reset: true);
         Camera.Inspect(Extent * 2.6);
     }
@@ -222,6 +226,7 @@ public sealed class VehicleDesignerViewModel : ObservableObject, ISceneSource, I
         if (row != null) TabIndex = row.Array == Thrusters ? 1 : 2;
         BuildMountFields();
         Raise(nameof(SelectedActuator)); Raise(nameof(SelectedSensor)); Raise(nameof(HasMount));
+        RaisePart();
         RefreshCommands();
     }
 
@@ -391,6 +396,7 @@ public sealed class VehicleDesignerViewModel : ObservableObject, ISceneSource, I
         else foreach (var f in MeshSections.SelectMany(x => x.Fields)) f.Refresh();
         RefreshMesh();
         RefreshDerived();
+        BuildParts();
 
         foreach (string name in new[]
         {
@@ -413,7 +419,8 @@ public sealed class VehicleDesignerViewModel : ObservableObject, ISceneSource, I
         double up = s.Actuators.Where(a => a.Enabled).Sum(a => a.MaxForwardThrustN * Unit(a.DirectionOrRotation).Z);
         Derived.Add(new ValueRow("prop.totalForward", Show.N(forward, "0.#"), "N"));
         Derived.Add(new ValueRow("prop.totalUp", Show.N(up, "0.#"), "N"));
-        Derived.Add(new ValueRow("prop.weight", Show.N(s.MassKg * 9.80665, "0.#"), "N"));
+        Derived.Add(new ValueRow("prop.weight", Show.N(s.MassKg * G, "0.#"), "N"));
+        RefreshMassNotes(s, displaced);
     }
 
     private static Vector3SiV1 Unit(Vector3SiV1 v) => SimulationRun.Length(v) is > 1e-9 and var n ? new(v.X / n, v.Y / n, v.Z / n) : v;
@@ -516,16 +523,25 @@ public sealed class VehicleDesignerViewModel : ObservableObject, ISceneSource, I
         return new(scene.ToCanonicalUtf8(), 0, 0, [], null);
     }
 
-    public IReadOnlyList<SceneHandle> Handles => Actuators.Concat(SensorMounts)
-        .Select(r => new SceneHandle(r.HandleId, r.Device.PositionM.X, r.Device.PositionM.Y, r.Device.PositionM.Z, ReferenceEquals(r, _mount) ? r.Name : "", ReferenceEquals(r, _mount), CanEdit)).ToArray();
+    public IReadOnlyList<SceneHandle> Handles
+    {
+        get
+        {
+            SceneHandle Of(string id, Vector3SiV1 p, string name) => new(id, p.X, p.Y, p.Z, PartId == id ? name : "", PartId == id, CanEdit);
+            var mounts = Actuators.Concat(SensorMounts).Select(r => Of(r.HandleId, r.Device.PositionM, r.Name));
+            // The centres are points of the physical model. They can be picked while they are drawn or chosen in the tree.
+            var centers = new (string Id, string Name)[] { (Mass, "prop.centerOfMass"), (Buoyancy, "prop.centerOfBuoyancy") }.Where(c => ShowCenters || PartId == c.Id);
+            return [.. mounts, .. from c in centers let at = PlaceOf(c.Id) where at != null select Of(c.Id, ReadVector(at.Value.File, at.Value.Path), L[c.Name])];
+        }
+    }
 
-    public void SelectHandle(string id) => Select(Actuators.Concat(SensorMounts).FirstOrDefault(r => r.HandleId == id));
+    public void SelectHandle(string id, bool add) => SelectPart(id);
 
     public void MoveHandle(string id, PlanarPoint to)
     {
-        if (Actuators.Concat(SensorMounts).FirstOrDefault(r => r.HandleId == id) is not { } row) return;
-        var (file, name) = Place(row.Array);
-        _guard(() => Change(p => p.Set(file, $"{name}.{row.Index}.positionM", new JsonObject { ["x"] = Math.Round(to.X, 3), ["y"] = Math.Round(to.Y, 3), ["z"] = row.Device.PositionM.Z })));
+        if (PlaceOf(id) is not { } at) return;
+        var next = new Vector3SiV1(GizmoMath.Snap(to.X, MoveSnap.Value), GizmoMath.Snap(to.Y, MoveSnap.Value), ReadVector(at.File, at.Path).Z);
+        _guard(() => Change(p => p.Set(at.File, at.Path, Json(next, 4))));
     }
 
     public void Dispose() => _check?.Cancel();
