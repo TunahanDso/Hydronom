@@ -54,11 +54,13 @@ public sealed class TwinTelemetryAndCameraTests : IDisposable
         Assert.Equal([TwinLayerKind.Forecast], twin.Rows.Where(r => !r.IsAvailable).Select(r => r.Kind));
         Assert.Equal(("1.050", "0.000", "0.200"), (twin.Compare[1].Estimate, twin.Compare[2].Truth, twin.Compare[2].Twin) is var c ? ("1.050", c.Truth, c.Twin) : default);
         Assert.Equal(("0.100", "0.200"), (twin.Compare[6].Estimate, twin.Compare[6].Twin));
+        Assert.DoesNotContain("\"forecast\":[", System.Text.Encoding.UTF8.GetString(app.NextFrame()!.SceneUtf8));
+        Assert.Equal("PENDING_RUNTIME_DATA", Assert.Single(twin.Forecast).Value);
         var all = twin.Layers;
         var expected = new Dictionary<TwinLayerKind, ViewportLayers>
         {
             [TwinLayerKind.Truth] = ViewportLayers.HideTruth, [TwinLayerKind.Estimate] = ViewportLayers.Estimate, [TwinLayerKind.Twin] = ViewportLayers.Twin,
-            [TwinLayerKind.Uncertainty] = ViewportLayers.Uncertainty, [TwinLayerKind.Forecast] = 0, [TwinLayerKind.Planned] = ViewportLayers.Route, [TwinLayerKind.Executed] = ViewportLayers.Trail
+            [TwinLayerKind.Uncertainty] = ViewportLayers.Uncertainty, [TwinLayerKind.Forecast] = ViewportLayers.Forecast, [TwinLayerKind.Planned] = ViewportLayers.Route, [TwinLayerKind.Executed] = ViewportLayers.Trail
         };
         foreach (var row in twin.Rows)
         {

@@ -23,6 +23,14 @@ pub mod layer {
     /// Hides the vehicle at its simulated true pose, to compare the other layers alone.
     pub const HIDE_TRUTH: u32 = 1 << 15;
     pub const UNCERTAINTY: u32 = 1 << 16;
+    /// Requested and achieved force and torque of the whole vehicle.
+    pub const WRENCH: u32 = 1 << 17;
+    /// Wind, apparent wind and current.
+    pub const FLOW: u32 = 1 << 18;
+    /// What sensors measured, as opposed to the declared volume of SENSORS.
+    pub const MEASUREMENTS: u32 = 1 << 19;
+    pub const FORECAST: u32 = 1 << 20;
+    pub const WORLD_AXES: u32 = 1 << 21;
     pub const DEFAULT: u32 = ROUTE | TRAIL | OBSTACLES | WAKE;
 }
 

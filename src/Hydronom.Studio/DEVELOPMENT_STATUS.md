@@ -6,10 +6,10 @@ Branch `development/studio-integration`, started from `96a8187b` (`development/s
 |---|---|---|
 | STI-01 HydRust integrated SIL host | Done | Real `--sil-session` with `hydrust-host`; batch only. Interactive control is a [proposal](../../docs/architecture/roadmap-v2/SIL_SESSION_PROTOCOL_PROPOSAL.md) |
 | STI-02 Session manager | Done | Several sessions, background sessions, crash-safe recording |
-| STI-03 Sensor layer | Open | |
-| STI-04 Actuator and force layer | Open | |
-| STI-05 Twin comparison | Open | |
-| STI-07 Engineering inspector | Open | |
+| STI-03 Sensor layer | Partial | Health, age, mounting axes and declared volumes are real. Measured values are `PENDING_RUNTIME_DATA`; drawing them works with the Runtime change of the [proposal](../../docs/architecture/roadmap-v2/SIL_SENSOR_MEASUREMENT_PROPOSAL.md) |
+| STI-04 Actuator and force layer | Partial | Thrust, saturation, health, requested and achieved wrench, residual, wind, current. The Runtime reports no wheel contact, slip, sail or aerodynamic force |
+| STI-05 Twin comparison | Partial | Truth, estimate, twin, errors, age. Forecasts are compared at their target time; no Runtime mode reports one yet |
+| STI-07 Engineering inspector | Partial | The whole chain of one tick with its revisions. Rejected candidates are not reported by the Runtime |
 | STI-06 Experiment comparison | Open | |
 | STI-11 Replay and archive | Open | |
 | STI-08 Vehicle designer | Open | |

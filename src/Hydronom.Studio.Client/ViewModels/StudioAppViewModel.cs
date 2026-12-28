@@ -55,6 +55,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         Preferences = StudioPreferences.Load(paths.PreferencesFile, out string? damaged);
         if (Preferences.Language.Length > 0) Text.Use(Preferences.Language);
         Twin = new TwinWorkspaceViewModel(this);
+        Engineering = new EngineeringInspectorViewModel(this);
         Designer = CreateDesigner();
         Video = new VideoExportViewModel(this, post, AppContext.BaseDirectory);
         _sessions = new(openSession is null
@@ -542,7 +543,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
             _trailVersion++;
         }
         var sample = run.Sample(Head.Seconds)!;
-        return new(SimulationScene.Build(sample, run.Mission, _vehicle.Domain, ++_sceneSequence, 0, run.World, _twinPath).ToCanonicalUtf8(), Head.Seconds, _trailVersion, _trail, sample);
+        return new(SimulationScene.Build(sample, run.Mission, _vehicle.Domain, ++_sceneSequence, 0, run.World, _twinPath, run).ToCanonicalUtf8(), Head.Seconds, _trailVersion, _trail, sample);
     }
 
     /// <summary>Shows a validated Gateway SIL scene while no local run or recording is open. Null ends the live view.</summary>
@@ -625,6 +626,8 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
     private void UpdateValues()
     {
         Twin.Refresh();
+        UpdateLegend();
+        if (BottomIndex == InspectorPanel) Engineering.Refresh();
         void Put(ObservableCollection<ValueRow> rows, int i, string value, string unit = "") { rows[i].Value = value; rows[i].Unit = value == "—" ? "" : unit; }
         var run = _run;
         if (run is not { Count: > 0 })
@@ -811,10 +814,20 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         if (node?.Kind == StudioNodeKind.Environment) InspectorIndex = 2;
     }
 
-    private const int VideoPanel = 5, SessionPanel = 6;
+    public const int VideoPanel = 5, SessionPanel = 6, InspectorPanel = 7;
     private int _inspectorIndex, _bottomIndex;
     public int InspectorIndex { get => _inspectorIndex; set => Set(ref _inspectorIndex, value); }
-    public int BottomIndex { get => _bottomIndex; set { if (Set(ref _bottomIndex, value) && value == VideoPanel) Video.Refresh(); } }
+    public int BottomIndex { get => _bottomIndex; set { if (Set(ref _bottomIndex, value) && value == VideoPanel) Video.Refresh(); else if (value == InspectorPanel) Engineering.Refresh(); } }
+    public EngineeringInspectorViewModel Engineering { get; }
+    /// <summary>Asks the view to show one chart.</summary>
+    public event Action<string>? ChartRequested;
+    internal void FocusChart(string key)
+    {
+        if (_charts.All(c => c.TitleKey != key)) return;
+        ShowChart(key, true);
+        BottomIndex = 0;
+        ChartRequested?.Invoke(key);
+    }
 
     private void BuildTree()
     {
@@ -900,6 +913,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         RebuildSupport();
         Designer.Relabel();
         Twin.Relabel();
+        Engineering.Relabel();
         foreach (var s in Sessions) s.Refresh(force: true);
         BuildSessionDetails();
         Raise(nameof(SimulationMode));

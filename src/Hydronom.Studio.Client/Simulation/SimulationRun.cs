@@ -39,6 +39,8 @@ public sealed class SimulationRun
     public SessionRecord? Session { get; set; }
     /// <summary>Whether the samples are still those that were recorded.</summary>
     public RunIntegrity Integrity { get; set; }
+    /// <summary>The Runtime reported at least one forecast.</summary>
+    public bool HasForecasts { get; private set; }
     /// <summary>Closing record of a batch session.</summary>
     public SessionTerminal? Terminal { get; set; }
     public SimulationOutcome Outcome { get; set; }
@@ -61,6 +63,7 @@ public sealed class SimulationRun
             Volatile.Write(ref _items, grown);
         }
         _items[n] = sample;
+        if (sample.Detail?.Forecasts is { Length: > 0 }) HasForecasts = true;
         Measure(n > 0 ? _items[n - 1] : null, sample);
         Volatile.Write(ref _count, n + 1);
     }
@@ -165,14 +168,25 @@ public sealed class SimulationRun
 
 public static class SimulationScene
 {
+    /// <summary>A command of this size leaves the actuator no reserve.</summary>
+    public const double SaturatedCommand = 0.99;
+
     /// <summary>Builds the visual scene for one observation. Quantities the Runtime did not report stay absent.</summary>
-    public static VizSceneDeltaV1 Build(SilObservationV1 s, SilMissionV2 mission, VizSceneDomainV1 domain, long sequence, double waveAmplitudeM = 0, IReadOnlyList<WorldObject>? world = null, IReadOnlyList<VizPointV1>? twinPath = null)
+    public static VizSceneDeltaV1 Build(SilObservationV1 s, SilMissionV2 mission, VizSceneDomainV1 domain, long sequence, double waveAmplitudeM = 0, IReadOnlyList<WorldObject>? world = null,
+        IReadOnlyList<VizPointV1>? twinPath = null, SimulationRun? run = null)
     {
         // An obstacle is always drawn where the Runtime has it. The placed object adds only its look.
         IEnumerable<VizObstacleNodeV1> obstacles = (mission.Obstacles ?? []).Select(o => (world?.FirstOrDefault(w => w.Id == o.Id && w.AffectsRuntime) is { } w
             ? w with { X = o.X, Y = o.Y, RadiusM = o.RadiusM } : WorldObject.From(o)).ToNode());
         static VizPointV1 P(Vector3SiV1 v) => new(v.X, v.Y, v.Z);
+        static VizPointV1? F(SilWrenchV1? w) => w is { Fx: { } x, Fy: { } y, Fz: { } z } ? new(x, y, z) : null;
+        static VizPointV1? T(SilWrenchV1? w) => w is { Tz: { } z } ? new(w.Tx ?? 0, w.Ty ?? 0, z) : null;
         var d = s.Detail;
+        // Wind and current are inputs of the simulation. The sail report has the wind that the physics used.
+        var env = mission.Environment;
+        double north = d?.Sail?.WindNorthMps ?? env?.WindNorthMps ?? 0;
+        var measured = (d?.Sensors ?? []).Where(q => q.Measurement != null).Select(q => q.Measurement!).ToArray();
+        SilObservationV1 Then(double seconds) => run is { Count: > 0 } ? run.Sample(seconds)! : s;
         return new VizSceneDeltaV1
         {
             Epoch = 1, BaseRevision = 0, Sequence = sequence, IsFullSnapshot = true, SimTimeSeconds = s.Seconds,
@@ -193,7 +207,17 @@ public static class SimulationScene
                 VelocityWorldMps = d is null ? null : P(d.VelocityWorldMps),
                 ForceBodyN = d is null ? null : P(d.ForceBodyN),
                 RudderDeg = d?.Sail?.RudderDeg,
-                Thrusters = d?.Thrusters.Select(t => new VizThrustV1(t.Id, t.ThrustN)).ToArray()
+                Thrusters = d?.Thrusters.Select(t => new VizThrustV1(t.Id, t.ThrustN, Math.Abs(t.Command) >= SaturatedCommand, !t.Healthy)).ToArray(),
+                TorqueBodyNm = d is null ? null : P(d.TorqueBodyNm),
+                RequestedForceBodyN = F(d?.Requested), RequestedTorqueBodyNm = T(d?.Requested),
+                WindWorldMps = d != null && north != 0 ? new(0, north, 0) : null,
+                ApparentWindWorldMps = d != null && north != 0 ? new(-d.VelocityWorldMps.X, north - d.VelocityWorldMps.Y, -d.VelocityWorldMps.Z) : null,
+                CurrentWorldMps = d != null && env is { } c && (c.CurrentEastMps != 0 || c.CurrentNorthMps != 0) ? new(c.CurrentEastMps, c.CurrentNorthMps, 0) : null,
+                Sensors = d?.Sensors?.Select(q => new VizSensorV1(q.Id, q.Health switch { "Healthy" or "Simulated" => 0, "Degraded" or "Stale" or "Unknown" => 1, _ => 2 })).ToArray(),
+                Fixes = measured.Where(m => m.PositionM != null).Select(m => new VizFixV1(P(m.PositionM!), s.Seconds - m.Seconds)).ToArray(),
+                Scans = measured.Where(m => m.Scan != null).Select(m => (m, at: Then(m.Seconds))).Select(x =>
+                    new VizScanV1(P(x.at.Position), x.at.YawDeg, x.m.Scan!.FirstAngleDeg, x.m.Scan.StepDeg, x.m.Scan.RangesM, s.Seconds - x.m.Seconds)).ToArray(),
+                Forecast = d?.Forecasts?.Where(q => q.TargetSeconds > s.Seconds).OrderBy(q => q.TargetSeconds).Select(q => new VizForecastV1(P(q.Position), q.PositionStdM)).ToArray()
             }
         };
     }

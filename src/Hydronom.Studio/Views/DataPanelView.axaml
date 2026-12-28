@@ -136,6 +136,51 @@
         </ScrollViewer>
       </Grid>
     </TabItem>
+    <TabItem Header="{c:Tr panel.inspector}">
+      <DockPanel Margin="12,6" DataContext="{Binding Engineering}" x:DataType="vm:EngineeringInspectorViewModel">
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
+          <Button Command="{Binding PreviousCommand}" Content="{c:Tr inspect.previous}"/>
+          <Button Command="{Binding NextCommand}" Content="{c:Tr inspect.next}"/>
+          <TextBlock Classes="value" VerticalAlignment="Center" Text="{Binding Tick}"/>
+          <TextBlock Classes="muted" VerticalAlignment="Center" Text="{Binding Correlation}" ToolTip.Tip="{c:Tr inspect.correlationHint}"/>
+        </StackPanel>
+        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+          <ItemsControl ItemsSource="{Binding Cards}">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:InspectCard">
+                <Border Width="292" Padding="10,7" BorderThickness="1" CornerRadius="3" BorderBrush="{StaticResource HsBorder}">
+                  <DockPanel>
+                    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+                      <StackPanel>
+                        <TextBlock Classes="section" Text="{Binding Title}"/>
+                        <TextBlock Classes="bad" Text="{Binding StateText}" IsVisible="{Binding IsMissing}"/>
+                      </StackPanel>
+                      <Button Grid.Column="1" Padding="6,2" VerticalAlignment="Top" Click="ShowInspectChart" Content="{c:Tr inspect.chart}" IsVisible="{Binding HasChart}"/>
+                    </Grid>
+                    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                      <StackPanel Spacing="2">
+                        <ItemsControl ItemsSource="{Binding Rows}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:InspectRow">
+                              <Grid ColumnDefinitions="100,*" ColumnSpacing="6" Margin="0,1">
+                                <TextBlock Classes="muted" Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}"/>
+                                <TextBlock Grid.Column="1" Classes="value" Classes.bad="{Binding IsWarning}" TextWrapping="Wrap"><Run Text="{Binding Value}"/><Run Text=" "/><Run Text="{Binding Unit}" Foreground="{StaticResource HsTextMuted}"/></TextBlock>
+                              </Grid>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Classes="muted" Text="{Binding Note}" TextWrapping="Wrap"/>
+                      </StackPanel>
+                    </ScrollViewer>
+                  </DockPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </DockPanel>
+    </TabItem>
     <TabItem Header="{c:Tr panel.console}">
       <ListBox Name="Log" ItemsSource="{Binding Console}" Background="Transparent">
         <ListBox.ItemTemplate>

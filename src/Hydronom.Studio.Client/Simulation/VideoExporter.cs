@@ -129,7 +129,7 @@ public static class VideoExporter
                 yawDeg = v.YawDeg, pitchDeg = v.PitchDeg, distanceM = v.DistanceM, fovDeg = v.FovDeg, timeS = v.TimeS, waveAmplitudeM = v.WaveAmplitudeM, visibilityM = v.VisibilityM,
                 sunAzimuthDeg = v.SunAzimuthDeg, sunElevationDeg = v.SunElevationDeg, floorDepthM = v.FloorDepthM,
                 trail = Enumerable.Range(drawnTo, index + 1 - drawnTo).Select(k => r.Run[k].Position).Select(p => new[] { p.X, p.Y, p.Z }),
-                scene = System.Text.Encoding.UTF8.GetString(SimulationScene.Build(s, r.Run.Mission, r.Domain, i + 1, 0, r.Run.World, twin).ToCanonicalUtf8())
+                scene = System.Text.Encoding.UTF8.GetString(SimulationScene.Build(s, r.Run.Mission, r.Domain, i + 1, 0, r.Run.World, twin, r.Run).ToCanonicalUtf8())
             });
             drawnTo = index + 1;
         }

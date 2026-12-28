@@ -1,6 +1,7 @@
 //! Typed decoding shared by the C ABI and the isolated worker.
 use crate::{
-    CameraMode, EstimateOverlayV1, ObstacleNodeV1, RoutePointV1, SceneDomainKind, SceneOverlayV1, Vec3f, VehicleNodeV1,
+    CameraMode, EstimateOverlayV1, ForecastPointV1, ObstacleNodeV1, PositionFixV1, RoutePointV1, ScanV1, SceneDomainKind,
+    SceneOverlayV1, SensorStateV1, Vec3f, VehicleNodeV1,
     VizError, VizSceneDeltaV1,
 };
 use serde::Deserialize;
@@ -76,6 +77,42 @@ struct WireEstimate {
 struct WireThrust {
     id: String,
     thrust_n: f64,
+    #[serde(default)]
+    saturated: bool,
+    #[serde(default)]
+    failed: bool,
+}
+
+#[derive(Deserialize)]
+struct WireSensor {
+    id: String,
+    level: u8,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireFix {
+    position: WireVec,
+    age_seconds: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireScan {
+    position: WireVec,
+    yaw_deg: f64,
+    first_angle_deg: f64,
+    step_deg: f64,
+    ranges_m: Vec<Option<f64>>,
+    age_seconds: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireForecast {
+    position: WireVec,
+    #[serde(default)]
+    position_std_m: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -105,10 +142,34 @@ struct WireOverlay {
     force_scale_m_per_n: Option<f64>,
     #[serde(default)]
     rudder_deg: Option<f64>,
+    #[serde(default)]
+    torque_body_nm: Option<WireVec>,
+    #[serde(default)]
+    requested_force_body_n: Option<WireVec>,
+    #[serde(default)]
+    requested_torque_body_nm: Option<WireVec>,
+    #[serde(default)]
+    wind_world_mps: Option<WireVec>,
+    #[serde(default)]
+    apparent_wind_world_mps: Option<WireVec>,
+    #[serde(default)]
+    current_world_mps: Option<WireVec>,
+    #[serde(default)]
+    sensors: Option<Vec<WireSensor>>,
+    #[serde(default)]
+    fixes: Option<Vec<WireFix>>,
+    #[serde(default)]
+    scans: Option<Vec<WireScan>>,
+    #[serde(default)]
+    forecast: Option<Vec<WireForecast>>,
 }
 
 fn overlay(w: WireOverlay) -> SceneOverlayV1 {
     let a = |v: WireVec| [v.x, v.y, v.z];
+    let at = |v: WireVec| Vec3f { x: v.x, y: v.y, z: v.z };
+    let thrusters = w.thrusters.unwrap_or_default();
+    let named = |pick: fn(&WireThrust) -> bool| thrusters.iter().filter(|t| pick(t)).map(|t| t.id.clone()).collect::<Vec<_>>();
+    let (saturated, failed) = (named(|t| t.saturated), named(|t| t.failed));
     let pose = |e: WireEstimate| EstimateOverlayV1 {
         position: Vec3f { x: e.position.x, y: e.position.y, z: e.position.z },
         roll_deg: e.roll_deg,
@@ -128,7 +189,36 @@ fn overlay(w: WireOverlay) -> SceneOverlayV1 {
         rudder_deg: w.rudder_deg,
         velocity_world_mps: w.velocity_world_mps.map(a),
         force_body_n: w.force_body_n.map(a),
-        thrust_n: w.thrusters.unwrap_or_default().into_iter().map(|t| (t.id, t.thrust_n)).collect(),
+        thrust_n: thrusters.into_iter().map(|t| (t.id, t.thrust_n)).collect(),
+        saturated,
+        failed,
+        torque_body_nm: w.torque_body_nm.map(a),
+        requested_force_body_n: w.requested_force_body_n.map(a),
+        requested_torque_body_nm: w.requested_torque_body_nm.map(a),
+        wind_world_mps: w.wind_world_mps.map(a),
+        apparent_wind_world_mps: w.apparent_wind_world_mps.map(a),
+        current_world_mps: w.current_world_mps.map(a),
+        sensors: w.sensors.unwrap_or_default().into_iter().map(|s| SensorStateV1 { id: s.id, level: s.level }).collect(),
+        fixes: w.fixes.unwrap_or_default().into_iter().map(|f| PositionFixV1 { position: at(f.position), age_s: f.age_seconds }).collect(),
+        scans: w
+            .scans
+            .unwrap_or_default()
+            .into_iter()
+            .map(|s| ScanV1 {
+                position: at(s.position),
+                yaw_deg: s.yaw_deg,
+                first_angle_deg: s.first_angle_deg,
+                step_deg: s.step_deg,
+                ranges_m: s.ranges_m,
+                age_s: s.age_seconds,
+            })
+            .collect(),
+        forecast: w
+            .forecast
+            .unwrap_or_default()
+            .into_iter()
+            .map(|f| ForecastPointV1 { position: at(f.position), position_std_m: f.position_std_m.unwrap_or(0.) })
+            .collect(),
     }
 }
 

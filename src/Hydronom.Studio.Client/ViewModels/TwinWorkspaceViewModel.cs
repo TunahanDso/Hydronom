@@ -71,7 +71,7 @@ public sealed class TwinWorkspaceViewModel : ObservableObject, ISceneSource
     }
 
     public IReadOnlyList<TwinLayerRow> Rows { get; }
-    public IReadOnlyList<TwinCompareRow> Compare { get; } = [.. new[] { "twinCompare.time", "twinCompare.x", "twinCompare.y", "twinCompare.z", "twinCompare.yaw", "twinCompare.speed", "twinCompare.difference", "twinCompare.std" }.Select(k => new TwinCompareRow(k))];
+    public IReadOnlyList<TwinCompareRow> Compare { get; } = [.. new[] { "twinCompare.time", "twinCompare.x", "twinCompare.y", "twinCompare.z", "twinCompare.yaw", "twinCompare.speed", "twinCompare.difference", "twinCompare.depthError", "twinCompare.yawError", "twinCompare.speedError", "twinCompare.age", "twinCompare.std", "twinCompare.model" }.Select(k => new TwinCompareRow(k))];
     private TwinLayerRow this[TwinLayerKind kind] => Rows[(int)kind];
 
     // ---- Mode ------------------------------------------------------------------------------------------------
@@ -97,7 +97,7 @@ public sealed class TwinWorkspaceViewModel : ObservableObject, ISceneSource
             ViewportLayers On(TwinLayerKind kind, ViewportLayers layer) => this[kind].IsOn ? layer : 0;
             return ViewportLayers.Obstacles | On(TwinLayerKind.Estimate, ViewportLayers.Estimate) | On(TwinLayerKind.Twin, ViewportLayers.Twin) |
                 On(TwinLayerKind.Uncertainty, ViewportLayers.Uncertainty) | On(TwinLayerKind.Planned, ViewportLayers.Route) | On(TwinLayerKind.Executed, ViewportLayers.Trail) |
-                (this[TwinLayerKind.Truth].IsOn ? 0 : ViewportLayers.HideTruth);
+                On(TwinLayerKind.Forecast, ViewportLayers.Forecast) | (this[TwinLayerKind.Truth].IsOn ? 0 : ViewportLayers.HideTruth);
         }
     }
 
@@ -115,7 +115,7 @@ public sealed class TwinWorkspaceViewModel : ObservableObject, ISceneSource
         string? off = run != null && IsOff ? "twinState.off" : null;
         Put(TwinLayerKind.Twin, twin != null, twin?.IsFresh == false ? "twinState.stale" : "twinState.available", off);
         Put(TwinLayerKind.Uncertainty, twin is { PositionStdM: > 0 }, absent: off);
-        Put(TwinLayerKind.Forecast, false, absent: "twinState.noForecast");
+        Put(TwinLayerKind.Forecast, s?.Detail?.Forecasts is { Length: > 0 }, absent: off ?? "twinState.noForecast");
         Put(TwinLayerKind.Planned, _studio.Project?.Waypoints.Count > 0 || run?.Mission.Legs.Length > 0, absent: "twinState.noMission");
         Put(TwinLayerKind.Executed, run is { Count: > 1 });
 
@@ -128,10 +128,38 @@ public sealed class TwinWorkspaceViewModel : ObservableObject, ISceneSource
         Row(4, Show.N(s?.YawDeg), Show.N(estimate?.YawDeg), Show.N(twin?.YawDeg));
         Row(5, s?.Detail is { } d ? Show.N(SimulationRun.Speed(d)) : "—", estimate is null ? "—" : Show.N(SimulationRun.Length(estimate.VelocityMps)), "—");
         Row(6, "—", estimate is null ? "—" : Show.N(SimulationRun.Distance(estimate.Position, s!.Position), "0.000"), plant is null ? "—" : Show.N(SimulationRun.Distance(twin!.Position, plant.Position), "0.000"));
-        Row(7, "—", "—", Show.N(twin?.PositionStdM, "0.000"));
+        // Each source is compared with the plant at its own time.
+        Row(7, "—", Show.N(estimate is null ? null : Math.Abs(estimate.Position.Z - s!.Position.Z), "0.000"), Show.N(plant is null ? null : Math.Abs(twin!.Position.Z - plant.Position.Z), "0.000"));
+        Row(8, "—", Show.N(estimate is null ? null : Math.Abs(Math.IEEERemainder(estimate.YawDeg - s!.YawDeg, 360))), Show.N(plant is null ? null : Math.Abs(Math.IEEERemainder(twin!.YawDeg - plant.YawDeg, 360))));
+        Row(9, "—", Show.N(estimate is null || s?.Detail is null ? null : Math.Abs(SimulationRun.Length(estimate.VelocityMps) - SimulationRun.Speed(s.Detail)), "0.000"), "—");
+        Row(10, "—", "—", Show.N(s?.Seconds - twin?.Seconds, "0.000"));
+        Row(11, "—", "—", Show.N(twin?.PositionStdM, "0.000"));
+        Row(12, "—", "—", twin?.ModelHash is { Length: > 7 } hash ? hash[..7] : "—");
+        BuildForecast(run, s);
         if (_mode == Mode) return;
         _mode = Mode;
         RaiseMode();
+    }
+
+    // ---- Forecast --------------------------------------------------------------------------------------------
+    private IReadOnlyList<InspectRow> _forecast = [];
+    /// <summary>Errors of forecasts whose target time was reached at the shown time.</summary>
+    public IReadOnlyList<InspectRow> Forecast { get => _forecast; private set { if (!_forecast.SequenceEqual(value)) Set(ref _forecast, value); } }
+
+    private void BuildForecast(SimulationRun? run, SilObservationV1? s)
+    {
+        static InspectRow Line(string key, string value, string unit = "") => new(Localizer.Instance["forecast." + key], value, unit);
+        if (run is null || s is null) { Forecast = []; return; }
+        if (!run.HasForecasts) { Forecast = [Line("state", "PENDING_RUNTIME_DATA")]; return; }
+        var done = ForecastEvaluation.Of(run, s.Seconds);
+        var last = done.Count > 0 ? done[^1] : null;
+        Forecast =
+        [
+            Line("compared", done.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)), Line("made", Show.N(last?.Forecast.CreatedSeconds), "s"), Line("target", Show.N(last?.Forecast.TargetSeconds), "s"),
+            Line("horizon", Show.N(last?.HorizonSeconds), "s"), Line("error", Show.N(last?.PositionErrorM, "0.000"), "m"), Line("rmse", Show.N(done.Count == 0 ? null : Math.Sqrt(done.Average(e => e.PositionErrorM * e.PositionErrorM)), "0.000"), "m"),
+            Line("yaw", Show.N(last?.YawErrorDeg), "°"), Line("speed", Show.N(last?.SpeedErrorMps, "0.000"), "m/s"), Line("depth", Show.N(last?.DepthErrorM, "0.000"), "m"),
+            Line("model", last is null ? "—" : $"{last.Forecast.Model} {last.Forecast.ModelVersion}"), Line("confidence", Show.N(last?.Forecast.Confidence * 100, "0"), "%")
+        ];
     }
 
     private void RaiseMode() { foreach (string n in new[] { nameof(Mode), nameof(ModeText), nameof(IsOff), nameof(IsShadow), nameof(IsAdvisory) }) Raise(n); }

@@ -125,6 +125,20 @@ public sealed partial class StudioAppViewModel
     public ViewportLayers Layers
     {
         get => (ViewportLayers)Preferences.Layers & ViewportLayers.Selectable;
-        set { Preferences = Preferences with { Layers = (uint)(value & ViewportLayers.Selectable) }; Raise(); }
+        set { Preferences = Preferences with { Layers = (uint)(value & ViewportLayers.Selectable) }; Raise(); UpdateLegend(); }
+    }
+
+    private IReadOnlyList<LegendRow> _legend = [];
+    public IReadOnlyList<LegendRow> Legend => _legend;
+    public bool HasLegend => _legend.Count > 0;
+
+    private void UpdateLegend()
+    {
+        var rows = Document == StudioDocument.Simulation ? SceneLegend.Build(_run, Head.Seconds, Layers) : [];
+        if (rows.SequenceEqual(_legend)) return;
+        bool had = HasLegend;
+        _legend = rows;
+        Raise(nameof(Legend));
+        if (had != HasLegend) Raise(nameof(HasLegend));
     }
 }

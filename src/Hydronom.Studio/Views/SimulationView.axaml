@@ -43,6 +43,20 @@
         <TextBlock Grid.Row="3" Classes="muted" Text="{c:Tr value.mode}"/><TextBlock Grid.Row="3" Grid.Column="1" Classes="value" HorizontalAlignment="Right" Text="{Binding LiveValues[1].Value}"/>
       </Grid>
     </Border>
+    <Border Classes="hud" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10" IsHitTestVisible="False" IsVisible="{Binding HasLegend}">
+      <ItemsControl ItemsSource="{Binding Legend}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:LegendRow">
+            <Grid ColumnDefinitions="14,130,Auto,Auto" ColumnSpacing="8">
+              <Border Height="4" CornerRadius="2" VerticalAlignment="Center" Background="{Binding Color}"/>
+              <TextBlock Grid.Column="1" Classes="muted" Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Grid.Column="2" Classes="value" Classes.bad="{Binding IsMissing}"><Run Text="{Binding Value}"/><Run Text=" "/><Run Text="{Binding Unit}"/></TextBlock>
+              <TextBlock Grid.Column="3" Classes="muted" Text="{Binding Frame}"/>
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </Border>
     <Border Name="PerformanceHud" Classes="hud" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="10" IsHitTestVisible="False" IsVisible="False"><TextBlock Name="PerformanceText" Classes="muted value"/></Border>
     <v:TimelineView Grid.Row="1" Name="TimelineBar"/>
   </Grid>
