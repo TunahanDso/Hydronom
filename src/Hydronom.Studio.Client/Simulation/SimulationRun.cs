@@ -170,6 +170,7 @@ public static class SimulationScene
                     ? new(P(e.Position), e.RollDeg, e.PitchDeg, e.YawDeg, d.Twin is { IsFresh: true } twin ? twin.PositionStdM : 0) : null,
                 VelocityWorldMps = d is null ? null : P(d.VelocityWorldMps),
                 ForceBodyN = d is null ? null : P(d.ForceBodyN),
+                RudderDeg = d?.Sail?.RudderDeg,
                 Thrusters = d?.Thrusters.Select(t => new VizThrustV1(t.Id, t.ThrustN)).ToArray()
             }
         };

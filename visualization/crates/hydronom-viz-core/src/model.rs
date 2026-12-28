@@ -217,19 +217,25 @@ impl MeshBuilder {
         }
     }
     pub fn sphere(&mut self, c: V3, r: V3, col: [f32; 4]) {
+        self.rounded(c, r, 1., col);
+    }
+    /// Superellipsoid with half sizes `r`: `e` = 1 is an ellipsoid, towards 0 it becomes a box with soft edges.
+    fn rounded(&mut self, c: V3, r: V3, e: f32, col: [f32; 4]) {
+        let pow = |v: f32, e: f32| v.signum() * v.abs().powf(e);
         const A: usize = 24;
         const B: usize = 12;
         let at = |i: usize, j: usize| {
             let (st, ct) = (j as f32 / B as f32 * std::f32::consts::PI).sin_cos();
             let (sp, cp) = (i as f32 / A as f32 * std::f32::consts::TAU).sin_cos();
-            [st * cp, st * sp, ct]
+            let (p, n) = (|v: f32| pow(v, e), |v: f32| pow(v, 2. - e));
+            ([p(st) * p(cp), p(st) * p(sp), p(ct)], [n(st) * n(cp), n(st) * n(sp), n(ct)])
         };
         for i in 0..A {
             for j in 0..B {
                 let q = [at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j)];
                 for k in [0, 1, 2, 0, 2, 3] {
-                    let d = q[k];
-                    let n = normalize([d[0] / r[0], d[1] / r[1], d[2] / r[2]]);
+                    let (d, g) = q[k];
+                    let n = normalize([g[0] / r[0], g[1] / r[1], g[2] / r[2]]);
                     self.push(add(c, [d[0] * r[0], d[1] * r[1], d[2] * r[2]]), n, col);
                 }
             }
@@ -278,6 +284,29 @@ impl MeshBuilder {
         }
     }
 
+    /// Tapered aerofoil from `root` to `tip` (quarter-chord points), chord along x.
+    fn wing(&mut self, root: V3, tip: V3, root_chord: f32, tip_chord: f32, thickness: f32, col: [f32; 4]) {
+        // Chord position from the leading edge and half thickness, clockwise around the section.
+        const P: [(f32, f32); 12] = [
+            (0., 0.), (0.04, 0.3), (0.15, 0.47), (0.35, 0.5), (0.65, 0.32), (0.85, 0.15),
+            (1., 0.), (0.85, -0.15), (0.65, -0.32), (0.35, -0.5), (0.15, -0.47), (0.04, -0.3),
+        ];
+        let up = normalize(cross(sub(tip, root), [1., 0., 0.]));
+        let at = |o: V3, chord: f32, k: usize| {
+            let (x, t) = P[k % P.len()];
+            add(add(o, [(0.25 - x) * chord, 0., 0.]), scale(up, t * thickness * chord))
+        };
+        for k in 0..P.len() {
+            let (a, b, c, d) = (at(root, root_chord, k), at(root, root_chord, k + 1), at(tip, tip_chord, k + 1), at(tip, tip_chord, k));
+            let mid = scale(add(root, tip), 0.5);
+            let n = cross(sub(b, a), sub(d, a));
+            // Both sides of the aircraft use this section, so the winding follows the outward direction.
+            if dot(n, sub(scale(add(a, c), 0.5), mid)) >= 0. { self.quad(a, b, c, d, col) } else { self.quad(d, c, b, a, col) }
+            self.tri(sub(tip, [tip_chord * 0.25, 0., 0.]), d, c, col);
+            self.tri(sub(tip, [tip_chord * 0.25, 0., 0.]), c, d, col);
+        }
+    }
+
     fn thruster(&mut self, t: &ThrusterModel, size: f32, mount: V3) {
         let p = t.position.map(|v| v as f32);
         let d = normalize(t.direction.map(|v| v as f32));
@@ -305,12 +334,18 @@ impl MeshBuilder {
         let p = t.position.map(|v| v as f32);
         self.cylinder(sub(p, [0., 0., radius * 0.12]), add(p, [0., 0., radius * 0.12]), radius * 0.14, DARK);
         let top = add(p, [0., 0., radius * 0.13]);
-        for a in [0.4f32, 0.4 + std::f32::consts::PI] {
-            let d = [a.cos(), a.sin(), 0.];
-            let n = [-a.sin() * radius * 0.07, a.cos() * radius * 0.07, 0.];
-            let tip = add(top, scale(d, radius));
-            self.quad(sub(top, n), sub(tip, n), add(tip, n), add(top, n), DARK);
-            self.quad(add(top, n), add(tip, n), sub(tip, n), sub(top, n), DARK);
+        // A parked position per rotor. The blades never turn here: only a reported thrust draws the disc.
+        let park = 0.5 + p[0].signum() * 0.45 + p[1].signum() * 0.8;
+        for a in [park, park + std::f32::consts::PI] {
+            let (d, side) = ([a.cos(), a.sin(), 0.], [-a.sin(), a.cos(), 0.12]);
+            let at = |along: f32, width: f32| (add(top, add(scale(d, radius * along), scale(side, radius * width))), add(top, add(scale(d, radius * along), scale(side, -radius * width))));
+            let (r0, r1) = at(0.08, 0.05);
+            let (m0, m1) = at(0.35, 0.1);
+            let (t0, t1) = at(1., 0.045);
+            for (a0, a1, b0, b1) in [(r0, r1, m0, m1), (m0, m1, t0, t1)] {
+                self.quad(a1, b1, b0, a0, DARK);
+                self.quad(a0, b0, b1, a1, DARK);
+            }
         }
     }
 
@@ -388,9 +423,12 @@ pub fn build(m: &VehicleModel) -> BuiltModel {
     let deck_top;
 
     if kind.contains("underwater") || kind.contains("rov") {
-        // Open-frame vehicle with a buoyancy block and twin pressure housings.
-        b.cuboid([0., 0., h * 0.34], [l * 0.92, w * 0.8, h * 0.26], ACCENT);
-        b.cuboid([0., 0., h * 0.34], [l * 0.6, w * 0.82, h * 0.1], HULL);
+        // Open-frame vehicle with a buoyancy block and twin pressure housings. The profile may place thrusters
+        // outside the declared body, so the keel spine reaches as far as they do.
+        b.rounded([0., 0., h * 0.34], [l * 0.48, w * 0.42, h * 0.15], 0.35, ACCENT);
+        b.rounded([0., 0., h * 0.36], [l * 0.3, w * 0.435, h * 0.05], 0.3, HULL);
+        let reach = m.thrusters.iter().map(|t| t.position[0].abs() as f32).fold(l * 0.4, f32::max);
+        b.cylinder([-reach, 0., -h * 0.05], [reach, 0., -h * 0.05], h * 0.035, DARK);
         for y in [-0.22, 0.22] {
             b.cylinder([-l * 0.36, w * y, -h * 0.05], [l * 0.36, w * y, -h * 0.05], h * 0.14, METAL);
             b.sphere([l * 0.36, w * y, -h * 0.05], [h * 0.14; 3], GLASS);
@@ -404,20 +442,32 @@ pub fn build(m: &VehicleModel) -> BuiltModel {
         deck_top = h * 0.47;
         for t in &m.thrusters {
             let p = t.position.map(|v| v as f32);
-            b.thruster(t, l.min(w) * 0.13, [p[0] * 0.8, p[1] * 0.7, p[2] + h * 0.1]);
+            // On the centre line the spine carries it, elsewhere the nearest pressure housing.
+            let mount = if p[1].abs() < w * 0.1 { [p[0], 0., -h * 0.05] } else { [p[0].clamp(-l * 0.3, l * 0.3), p[1].signum() * w * 0.22, -h * 0.05] };
+            b.thruster(t, l.min(w) * 0.13, mount);
         }
     } else if kind.contains("ground") {
         let axle = m.thrusters.iter().find(|t| wheel(t)).map(|t| t.position[2] as f32).unwrap_or(-h * 0.25);
         let body = axle + h * 0.42;
-        b.cuboid([0., 0., body], [l * 0.92, w * 0.62, h * 0.34], DECK);
-        b.cuboid([-l * 0.04, 0., body + h * 0.23], [l * 0.6, w * 0.5, h * 0.14], ACCENT);
-        b.cuboid([l * 0.46, 0., body], [l * 0.05, w * 0.7, h * 0.18], DARK);
-        deck_top = body + h * 0.3;
+        b.rounded([0., 0., body], [l * 0.47, w * 0.32, h * 0.18], 0.25, DECK);
+        b.rounded([-l * 0.06, 0., body + h * 0.21], [l * 0.3, w * 0.26, h * 0.1], 0.3, ACCENT);
+        b.cuboid([-l * 0.06, 0., body + h * 0.315], [l * 0.4, w * 0.36, h * 0.02], PANEL);
+        b.cylinder([l * 0.49, -w * 0.3, body - h * 0.04], [l * 0.49, w * 0.3, body - h * 0.04], h * 0.04, DARK);
+        for y in [-0.2f32, 0.2] {
+            b.cylinder([l * 0.44, w * y, body + h * 0.04], [l * 0.475, w * y, body + h * 0.04], h * 0.05, HULL);
+        }
+        deck_top = body + h * 0.16;
         for t in &m.thrusters {
             let p = t.position.map(|v| v as f32);
             let (r, side) = (h * 0.3, if p[1] < 0. { -1. } else { 1. });
             b.cylinder([p[0], p[1] - side * w * 0.07, p[2]], [p[0], p[1] + side * w * 0.07, p[2]], r, DARK);
             b.cylinder([p[0], p[1] + side * w * 0.05, p[2]], [p[0], p[1] + side * w * 0.085, p[2]], r * 0.5, METAL);
+            b.cylinder([p[0], p[1], p[2]], [p[0] * 0.85, side * w * 0.2, body - h * 0.08], h * 0.035, METAL);
+            for k in 0..14 {
+                let (s, c) = (k as f32 / 14. * std::f32::consts::TAU).sin_cos();
+                let at = |y: f32| [p[0] + c * r, p[1] + y, p[2] + s * r];
+                b.cylinder(at(-w * 0.065), at(w * 0.065), r * 0.07, DARK);
+            }
         }
     } else if kind.contains("aerial") {
         let r = l.min(w);
@@ -425,14 +475,23 @@ pub fn build(m: &VehicleModel) -> BuiltModel {
         b.sphere([l * 0.3, 0., r * 0.03], [l * 0.14, r * 0.09, r * 0.075], GLASS);
         let fixed_wing = layout.contains("vtol") || layout.contains("wing") || w > l * 1.25;
         if fixed_wing {
-            b.cuboid([0., 0., r * 0.07], [l * 0.2, w * 0.98, r * 0.025], HULL);
-            b.cuboid([-l * 0.44, 0., r * 0.1], [l * 0.11, w * 0.34, r * 0.02], ACCENT);
-            b.cuboid([-l * 0.45, 0., r * 0.18], [l * 0.1, r * 0.02, r * 0.2], ACCENT);
+            for s in [-1., 1.] {
+                b.wing([0., 0., r * 0.075], [-l * 0.03, s * w * 0.49, r * 0.1], l * 0.21, l * 0.12, 0.12, HULL);
+                b.wing([-l * 0.44, 0., r * 0.1], [-l * 0.46, s * w * 0.17, r * 0.1], l * 0.12, l * 0.08, 0.12, ACCENT);
+            }
+            b.wing([-l * 0.44, 0., r * 0.08], [-l * 0.48, 0., r * 0.3], l * 0.13, l * 0.07, 0.12, ACCENT);
+        }
+        for s in [-1., 1.] {
+            b.cylinder([-l * 0.16, s * r * 0.13, -r * 0.2], [l * 0.18, s * r * 0.13, -r * 0.2], r * 0.012, DARK);
+            for x in [-0.09f32, 0.1] {
+                b.cylinder([l * x, s * r * 0.06, -r * 0.05], [l * x, s * r * 0.13, -r * 0.2], r * 0.01, DARK);
+            }
         }
         for t in &m.thrusters {
             let p = t.position.map(|v| v as f32);
             if vertical(t) {
-                b.cylinder([p[0] * 0.15, p[1] * 0.15, 0.], [p[0], p[1], p[2] - r * 0.02], r * 0.022, DARK);
+                let root = if fixed_wing { [0., p[1], r * 0.075] } else { [p[0] * 0.15, p[1] * 0.15, 0.] };
+                b.cylinder(root, [p[0], p[1], p[2] - r * 0.02], r * 0.022, DARK);
                 b.rotor(t, r * 0.2);
             } else {
                 b.thruster(t, r * 0.07, [p[0] * 0.8, p[1] * 0.5, 0.]);
