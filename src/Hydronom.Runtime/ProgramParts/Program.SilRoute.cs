@@ -3,6 +3,9 @@ using System.Globalization;
 using System.Text.Json;
 using Hydronom.Contracts;
 using Hydronom.Core.Control;
+using Hydronom.Runtime.DigitalTwin;
+using Hydronom.Core.Fusion.Models;
+using Hydronom.Core.State;
 using Hydronom.Core.Domain;
 using Hydronom.Core.Modules;
 using Hydronom.Core.Time;
@@ -138,8 +141,7 @@ partial class Program
             Intent = intent is null ? null : new(V(intent.TargetPosition), Real(intent.TargetHeadingDeg), Real(intent.DesiredForwardSpeedMps), Real(intent.DesiredDepthMeters),
                 Real(intent.DesiredAltitudeMeters), intent.HoldHeading, intent.HoldDepth, intent.AllowReverse, Real(intent.RiskLevel)),
             Chain = DescribeChain(result),
-            Proposal = host.LastSilProposal is { } p
-                ? new(p.SelectedCandidateId, p.CausallyChangedFromReference, p.UsedClassicReferenceFallback, p.FirstDivergentPredictionReason, p.DecisionExplanation) : null
+            Proposal = DescribeProposal(host.LastSilProposal), ProposalSkipped = host.SilProposalSkipped
         };
     }
 
@@ -182,8 +184,34 @@ partial class Program
         if (chain is null && state is null) return null;
         var seen = chain?.ObservedRevisions ?? default;
         return new(chain?.IsAuthorized, chain?.ReasonCode ?? "NOT_EVALUATED", chain?.MismatchedRevisions.ToArray() ?? [], seen.AuthorityEpoch, seen.TaskRevision,
-            seen.PlanRevision, seen.WorldRevision, seen.EstimateRevision, state?.SourceKind, state?.ReasonCode, state?.DecisionTruthReadCount);
+            seen.PlanRevision, seen.WorldRevision, seen.EstimateRevision, state?.SourceKind, state?.ReasonCode, state?.DecisionTruthReadCount)
+        {
+            StateSeconds = SimSeconds(state?.StateTimestampUtc), StateAgeMs = Finite(state?.StateAgeMs), StateAgeLimitMs = state?.MaxStateAgeMs,
+            StateRejection = state?.Rejection, Observations = DescribeObservations(state)
+        };
     }
+
+    private static double? SimSeconds(DateTime? at) => at is { } t && t != default ? (t - DeterministicSimulationClock.DefaultEpochUtc).TotalSeconds : null;
+    private static double? Finite(double? v) => v is { } x && double.IsFinite(x) ? x : null;
+
+    private static SilObservationRefV1[]? DescribeObservations(DecisionStateProvenanceRecord? state)
+    {
+        if (state?.Evidence is not { } e) return null;
+        SilObservationRefV1 Part(string name, FusionComponentEvidence c) => c.Observation is { } o
+            ? new(name, c.Mode.ToString(), o.SensorId, o.DataKind.ToString(), SimSeconds(o.CaptureUtc), (state.EvaluatedUtc - o.CaptureUtc).TotalMilliseconds)
+            : new(name, c.Mode.ToString(), null, null, null, null);
+        return [Part("HorizontalPosition", e.HorizontalPosition), Part("VerticalPosition", e.VerticalPosition), Part("Yaw", e.Yaw), Part("Roll", e.Roll),
+            Part("Pitch", e.Pitch), Part("HorizontalVelocity", e.HorizontalVelocity), Part("VerticalVelocity", e.VerticalVelocity), Part("AngularVelocity", e.AngularVelocity)];
+    }
+
+    private static SilProposalV1? DescribeProposal(PredictiveMotionTargetProposal? proposal) => proposal is not { } p ? null
+        : new(p.SelectedCandidateId, p.CausallyChangedFromReference, p.UsedClassicReferenceFallback, p.FirstDivergentPredictionReason, p.DecisionExplanation)
+        {
+            Code = p.ReasonCode, ObservationSeconds = SimSeconds(p.ObservationUtc), ObservationAgeMs = p.ObservationAgeSeconds * 1000,
+            ObservationAgeLimitMs = p.MaxObservationAgeSeconds * 1000, InjectedDelayMs = p.InjectedDelaySeconds * 1000, EstimateRevision = p.EstimateRevision,
+            Considered = [.. p.Considered.Select(c => new SilCandidateV1(c.CandidateId, c.IsReferencePlan, c.CandidateId == p.SelectedCandidateId, c.Status.ToString(), c.Reason,
+                Finite(c.PredictedEnergyWh), Finite(c.RemainingEnergyWh), Finite(c.MinObstacleClearanceM)))]
+        };
 
     private static SilMissionV2 ReadMission(JsonElement request, string line)
     {

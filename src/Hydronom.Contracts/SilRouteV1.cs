@@ -62,6 +62,8 @@ public sealed record SilDetailV1(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilIntentV1? Intent { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilDecisionChainV1? Chain { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilProposalV1? Proposal { get; init; }
+    /// <summary>Why this tick has no <see cref="Proposal"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? ProposalSkipped { get; init; }
     /// <summary>Forecasts that the Runtime made in this tick. No Runtime mode reports them today.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilForecastV1[]? Forecasts { get; init; }
     /// <summary>Quantities that this producer does not report although their members cannot be empty (true roll and pitch, for example).</summary>
@@ -110,10 +112,39 @@ public sealed record SilIntentV1(Vector3SiV1 TargetPosition, double TargetHeadin
 /// the actuation of one tick together.
 /// </summary>
 public sealed record SilDecisionChainV1(bool? Authorized, string Reason, string[] Mismatched, long AuthorityEpoch, long TaskRevision, long PlanRevision,
-    long WorldRevision, long EstimateRevision, string? StateSource, string? StateReason, long? DecisionTruthReads);
+    long WorldRevision, long EstimateRevision, string? StateSource, string? StateReason, long? DecisionTruthReads)
+{
+    /// <summary>Simulated time of the state that the decision read or refused, its age then, and the largest age allowed.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public double? StateSeconds { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public double? StateAgeMs { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public double? StateAgeLimitMs { get; init; }
+    /// <summary>Why an existing estimate was refused: STALE, FROM_THE_FUTURE or NOT_FINITE.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? StateRejection { get; init; }
+    /// <summary>The measurement behind each part of that state.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilObservationRefV1[]? Observations { get; init; }
+}
+
+/// <summary>Which measurement one part of the estimate rests on. A held or missing part says so in <see cref="Mode"/>.</summary>
+/// <param name="Mode">Measured, Derived, Held or Unavailable.</param>
+/// <param name="Seconds">Simulated time at which the sensor took the measurement, not the time of the estimate.</param>
+public sealed record SilObservationRefV1(string Part, string Mode, string? SensorId, string? Kind, double? Seconds, double? AgeMs);
 
 /// <summary>Predictive motion target. It exists only in the twin mode PredictiveAdvisory.</summary>
-public sealed record SilProposalV1(string Candidate, bool Changed, bool UsedReference, string? Divergence, string Explanation);
+public sealed record SilProposalV1(string Candidate, bool Changed, bool UsedReference, string? Divergence, string Explanation)
+{
+    /// <summary>Stable code of the explanation, such as STALE_OBSERVATION or REFERENCE_FEASIBLE.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Code { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public double? ObservationSeconds { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public double? ObservationAgeMs { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public double? ObservationAgeLimitMs { get; init; }
+    /// <summary>Delay that the experiment added to the age on purpose (ActiveDigitalTwin:ObservedAgeBiasMs). Absent without one.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public double? InjectedDelayMs { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public long? EstimateRevision { get; init; }
+    /// <summary>What the forecast said about every candidate, with the reason why one was not feasible.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilCandidateV1[]? Considered { get; init; }
+}
+
+public sealed record SilCandidateV1(string Id, bool Reference, bool Selected, string Status, string Reason, double? EnergyWh, double? RemainingWh, double? ClearanceM);
 
 /// <summary>A prediction for <see cref="TargetSeconds"/> that was made at <see cref="CreatedSeconds"/>. It is compared with the state at the target time only.</summary>
 public sealed record SilForecastV1(double CreatedSeconds, double TargetSeconds, Vector3SiV1 Position, double? YawDeg, Vector3SiV1? VelocityMps,

@@ -270,6 +270,8 @@ partial class Program
                 : 0.0;
 
         public PredictiveMotionTargetProposal? LastSilProposal { get; private set; }
+        /// <summary>Why this tick has no predictive proposal. Null when it has one.</summary>
+        public string? SilProposalSkipped { get; private set; }
         public PredictiveMotionTargetProposal? LatestSilProposal { get; private set; }
 
         // Isolated SIL energy-reserve evaluation. Preserves EstimatedOnly (zero truth reads), SimMode,
@@ -277,19 +279,19 @@ partial class Program
         // -> Decision -> Control -> SafetyLimiter -> SimulationActuationGate -> (optional external hydrust-host).
         private ControlIntent EvaluateSilReserve(ControlIntent intent, VehicleState estimate, DecisionStateProvenanceRecord source)
         {
+            ControlIntent Skip(string reason) { SilProposalSkipped = reason; return intent; }
+
             bool sensorSourceAllowed = _config["SensorSource:Type"] == "None" ||
                 (string.Equals(_config["SensorSource:Type"], "TcpJson", StringComparison.OrdinalIgnoreCase) &&
                  !ReadBool(_config, "SensorSource:PreferExternal", true));
-            if (!_runtime.SimMode ||
-                _runtime.AllowExternalPoseOverrideInSim ||
-                !sensorSourceAllowed || _config["MotorController:Type"] != "Mock" ||
-                _dualStateSources.Policy != DecisionStateSourcePolicy.EstimatedOnly || !source.Accepted ||
-                source.EstimationRevision == null || source.DecisionTruthReadCount != 0 ||
-                _activeVehicleContext.Profile is not { } profile ||
-                _digitalTwinSession?.Mode is not (TwinModeV1.PredictiveAdvisory or TwinModeV1.Shadow or TwinModeV1.ReplayReadOnly) ||
-                _runtimeTelemetryRuntime?.Pipeline.StateStore is not { AcceptedUpdateCount: > 0 } store ||
-                intent.Kind != ControlIntentKind.Navigate)
-                return intent;
+            if (!_runtime.SimMode || _runtime.AllowExternalPoseOverrideInSim || !sensorSourceAllowed || _config["MotorController:Type"] != "Mock")
+                return Skip("NOT_AN_ISOLATED_SIMULATION");
+            if (_dualStateSources.Policy != DecisionStateSourcePolicy.EstimatedOnly || source.DecisionTruthReadCount != 0) return Skip("DECISIONS_MAY_READ_TRUTH");
+            if (!source.Accepted || source.EstimationRevision is null) return Skip(source.Rejection is { } why ? $"ESTIMATE_{why}" : source.ReasonCode);
+            if (_activeVehicleContext.Profile is not { } profile) return Skip("NO_VEHICLE_PROFILE");
+            if (_digitalTwinSession?.Mode is not (TwinModeV1.PredictiveAdvisory or TwinModeV1.Shadow or TwinModeV1.ReplayReadOnly)) return Skip("TWIN_OFF");
+            if (_runtimeTelemetryRuntime?.Pipeline.StateStore is not { AcceptedUpdateCount: > 0 } store) return Skip("NO_ACCEPTED_ESTIMATE");
+            if (intent.Kind != ControlIntentKind.Navigate) return Skip("NOT_NAVIGATING");
 
             double energy;
             if (CurrentBatteryWhOverride is { } liveBattery && double.IsFinite(liveBattery) && liveBattery > 0.0)
@@ -299,15 +301,15 @@ partial class Program
             else if (!double.TryParse(_config["ActiveDigitalTwin:SilEnergyWh"], NumberStyles.Float,
                          CultureInfo.InvariantCulture, out energy) || !double.IsFinite(energy) || energy <= 0)
             {
-                return intent;
+                return Skip("BATTERY_UNKNOWN");
             }
 
             bool allowWithObstacles = ReadBool(_config, "ActiveDigitalTwin:AllowRolloutWithObstacles", false);
             if (!allowWithObstacles && _loopWorld.ActiveObjects.Any(o => o.IsBlocking || o.IsObstacleLike))
-                return intent;
+                return Skip("OBSTACLES_PRESENT");
 
             if (ReadBool(_config, "ActiveDigitalTwin:SimulateUnavailable", false))
-                return intent;
+                return Skip("TWIN_UNAVAILABLE");
 
             double deadlineMs = double.TryParse(_config["ActiveDigitalTwin:RolloutDeadlineMs"], NumberStyles.Float,
                 CultureInfo.InvariantCulture, out var parsedDeadline) && double.IsFinite(parsedDeadline) && parsedDeadline > 0
@@ -399,16 +401,19 @@ partial class Program
                 : PredictiveDecisionMode.IntegratedSilPredictive;
 
             double stateAgeSec = (NowUtc() - observed).TotalSeconds;
+            double? injectedDelaySec = null;
             if (double.TryParse(_config["ActiveDigitalTwin:ObservedAgeBiasMs"], NumberStyles.Float,
                 CultureInfo.InvariantCulture, out var ageBiasMs) && double.IsFinite(ageBiasMs) && ageBiasMs > 0)
             {
-                stateAgeSec += ageBiasMs / 1000.0;
+                injectedDelaySec = ageBiasMs / 1000.0;
+                stateAgeSec += injectedDelaySec.Value;
             }
 
             LastSilProposal = new PredictiveDecisionIntegrator().SelectHighLevelTarget(
                 decisionMode, dataDomain, reference, options, manifest,
                 _tasks.Revision, _loopTask.Revision, _runtimeWorldModel.Capture().Revision, _loopWorld.Revision,
-                stateAgeSec, maxStateAgeSec);
+                stateAgeSec, maxStateAgeSec) with { ObservationUtc = observed, EstimateRevision = source.EstimationRevision, InjectedDelaySeconds = injectedDelaySec };
+            SilProposalSkipped = null;
             LatestSilProposal = LastSilProposal;
             if (!LastSilProposal.CanEmitLiveCommand || !LastSilProposal.CausallyChangedFromReference)
                 return intent;

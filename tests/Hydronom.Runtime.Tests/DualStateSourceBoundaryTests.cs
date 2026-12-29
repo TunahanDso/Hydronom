@@ -4,6 +4,10 @@ using System.IO;
 using System.Threading.Tasks;
 using Hydronom.Core.Domain;
 using Hydronom.Core.State;
+using Hydronom.Core.State.Authority;
+using Hydronom.Core.State.Models;
+using Hydronom.Core.Sensors.Common.Models;
+using Hydronom.Core.Fusion.Models;
 using Hydronom.Core.Time;
 using Hydronom.Runtime.Hosting;
 using Hydronom.Runtime.Telemetry;
@@ -60,6 +64,7 @@ public sealed class DualStateSourceBoundaryTests
         bool okStale = registry.TryReadForDecision(3, FixedEpochUtc.AddSeconds(2), TimeSpan.FromMilliseconds(500), out _, out var provStale);
         Assert.False(okStale);
         Assert.Equal("ESTIMATED_STATE_STALE_OR_INVALID", provStale.ReasonCode);
+        Assert.Equal(("STALE", 2000.0, 500.0, 42L), (provStale.Rejection, provStale.StateAgeMs, provStale.MaxStateAgeMs, provStale.EstimationRevision));
         Assert.Equal(0, registry.DecisionTruthReadCount);
 
         // 4. Read-only referee inspects truth error without affecting decision truth read counter
@@ -74,6 +79,32 @@ public sealed class DualStateSourceBoundaryTests
         var guard = new TruthAccessForbiddingReader();
         Assert.Throws<UnauthorizedTruthAccessException>(() => guard.ReadTruthSnapshot());
         Assert.Equal(1, guard.ForbiddenAttemptCount);
+    }
+
+    /// <summary>The decision evidence names the original measurement with its own time, and nothing that is missing is filled in.</summary>
+    [Fact]
+    public void OperationalEstimate_KeepsMeasurementIdentityRatesAndTime()
+    {
+        var registry = new DualStateSourceRegistry(DecisionStateSourcePolicy.EstimatedOnly);
+        var gps = new FusionObservation("s-7", "gps0", "gps", SensorDataKind.Gps, FixedEpochUtc.AddMilliseconds(-400), null);
+        var evidence = new FusionTemporalEvidence(FusionInputDomain.ProceduralSimulation, FixedEpochUtc, FixedEpochUtc.AddMilliseconds(-400), FixedEpochUtc,
+            new(FusionComponentMode.Held, gps), default, default, default, default, default, default, default);
+        var state = VehicleOperationalState.CreateInitial("v") with
+        {
+            TimestampUtc = FixedEpochUtc, SourceKind = VehicleStateSourceKind.CSharpEstimator, Confidence = 0.9, TemporalEvidence = evidence,
+            Attitude = VehicleAttitude.Zero with { RollRateDegSec = 12, PitchRateDegSec = -7 }
+        };
+        Assert.NotNull(registry.PublishAcceptedOperationalEstimate(3, state));
+        Assert.True(registry.TryReadForDecision(1, FixedEpochUtc.AddMilliseconds(50), TimeSpan.FromMilliseconds(500), out var read, out var source));
+        Assert.Equal((12.0, -7.0), (read.AngularVelocity.X, read.AngularVelocity.Y));
+        Assert.Equal((3L, 50.0), (source.EstimationRevision, source.StateAgeMs));
+        Assert.Equal(gps, source.Evidence!.Value.HorizontalPosition.Observation);
+        Assert.Null(source.Evidence.Value.VerticalPosition.Observation);
+
+        Assert.False(registry.TryReadForDecision(2, FixedEpochUtc.AddMilliseconds(-1), TimeSpan.FromMilliseconds(500), out _, out var early));
+        Assert.Equal("FROM_THE_FUTURE", early.Rejection);
+        Assert.Null(registry.PublishAcceptedOperationalEstimate(4, state with { TimestampUtc = default }));
+        Assert.Equal(3, registry.CurrentEstimate!.EstimationRevision);
     }
 
     [Fact]

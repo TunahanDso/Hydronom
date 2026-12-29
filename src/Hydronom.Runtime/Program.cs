@@ -964,13 +964,13 @@ partial class Program
                 if (_latestPerception.Evidence is not { } input ||
                     !input.IsFresh(NowUtc(), NowMonotonicTicks()))
                 {
-                    _planningCache.SetError("PLANNING_INPUT_UNAVAILABLE");
+                    _planningCache.SetError("PLANNING_INPUT_UNAVAILABLE", NowUtc());
                     return RuntimeModuleTickResult.Warn("PLANNING_INPUT_UNAVAILABLE");
                 }
 
                 if (AutonomyState is not { } planningState)
                 {
-                    _planningCache.SetError("ESTIMATED_STATE_UNAVAILABLE");
+                    _planningCache.SetError("ESTIMATED_STATE_UNAVAILABLE", NowUtc());
                     return RuntimeModuleTickResult.Warn("ESTIMATED_STATE_UNAVAILABLE");
                 }
 
@@ -992,7 +992,7 @@ partial class Program
             }
             catch (Exception ex)
             {
-                _planningCache.SetError(ex.Message);
+                _planningCache.SetError(ex.Message, NowUtc());
                 return RuntimeModuleTickResult.Fail($"PLANNING_ERROR:{ex.Message}");
             }
         }
@@ -1118,6 +1118,7 @@ partial class Program
                 _loopState.NextLoopTicks = loopStartTicks + _loopState.PeriodTicks;
 
             LastSilProposal = null;
+            SilProposalSkipped = "NO_DECISION_IN_THIS_TICK";
             LastConsumedIntent = null;
             if (_loopState.TickIndex == 0 || !_timeSource.IsRealWallClock)
             {

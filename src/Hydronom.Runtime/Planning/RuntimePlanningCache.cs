@@ -31,7 +31,7 @@ public sealed class RuntimePlanningCache
         }
     }
 
-    public void SetError(string error)
+    public void SetError(string error, DateTime nowUtc)
     {
         lock (_gate)
         {
@@ -40,7 +40,7 @@ public sealed class RuntimePlanningCache
             _snapshot = RuntimePlanningSnapshot.Empty with
             {
                 Version = _version,
-                TimestampUtc = DateTime.UtcNow,
+                TimestampUtc = nowUtc,
                 HasPlan = false,
                 IsValid = false,
                 Summary = "PLANNING_ERROR",

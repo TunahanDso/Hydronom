@@ -1,3 +1,4 @@
+using System.Linq;
 using Hydronom.Contracts;
 using Hydronom.Core.Domain;
 using Hydronom.Core.Vehicles;
@@ -85,6 +86,7 @@ public sealed class HybridAiAndPredictiveDecisionTests
             refHyp, allHyps, manifest, 5, 5, 10, 10, observationAgeSeconds: 0.05);
         Assert.False(shadowDecision.CausallyChangedFromReference);
         Assert.Equal("straight_ref", shadowDecision.SelectedCandidateId);
+        Assert.Equal(PredictiveReason.ModeHasNoEffect, shadowDecision.ReasonCode);
         Assert.False(shadowDecision.EmitsDirectActuatorOutput);
 
         // 2. Integrated SIL Predictive: valid forecast CAUSALLY changes high-level target to clear alternative!
@@ -94,6 +96,9 @@ public sealed class HybridAiAndPredictiveDecisionTests
         Assert.True(silDecision.CausallyChangedFromReference);
         Assert.Equal("yaw_clear_alt", silDecision.SelectedCandidateId);
         Assert.NotNull(silDecision.FirstDivergentPredictionReason);
+        Assert.Equal(PredictiveReason.AlternativeSelected, silDecision.ReasonCode);
+        Assert.Equal(["straight_ref", "yaw_clear_alt"], silDecision.Considered.Select(c => c.CandidateId));
+        Assert.Contains(silDecision.Considered, c => c.CandidateId == "straight_ref" && c.Status != RolloutCandidateStatus.Feasible && c.Reason.Length > 0);
         Assert.False(silDecision.EmitsDirectActuatorOutput);
 
         // 3. Negative: Stale revision OR stale observation age OR unapproved Physical mode has ZERO effect!
@@ -102,16 +107,19 @@ public sealed class HybridAiAndPredictiveDecisionTests
             refHyp, allHyps, manifest, currentTaskRevision: 6, manifestTaskRevision: 5, 10, 10, 0.05);
         Assert.False(staleRev.CausallyChangedFromReference);
         Assert.Equal("straight_ref", staleRev.SelectedCandidateId);
+        Assert.Equal(PredictiveReason.RevisionMismatch, staleRev.ReasonCode);
 
         var staleAge = integrator.SelectHighLevelTarget(
             PredictiveDecisionMode.IntegratedSilPredictive, DataSourceDomainV1.SimulationEstimated,
             refHyp, allHyps, manifest, 5, 5, 10, 10, observationAgeSeconds: 3.5);
         Assert.False(staleAge.CausallyChangedFromReference);
+        Assert.Equal((PredictiveReason.StaleObservation, 3.5, 1.0), (staleAge.ReasonCode, staleAge.ObservationAgeSeconds, staleAge.MaxObservationAgeSeconds));
 
         var unauthPhysical = integrator.SelectHighLevelTarget(
             PredictiveDecisionMode.IntegratedSilPredictive, DataSourceDomainV1.Physical,
             refHyp, allHyps, manifest, 5, 5, 10, 10, 0.05, explicitPhysicalAuthorizationGranted: false);
         Assert.False(unauthPhysical.CausallyChangedFromReference);
+        Assert.Equal(PredictiveReason.PhysicalNotAuthorized, unauthPhysical.ReasonCode);
 
         // 4. Negative: Replay domain NEVER emits live commands!
         var replayDecision = integrator.SelectHighLevelTarget(
