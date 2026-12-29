@@ -1,5 +1,6 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -53,7 +54,7 @@ public sealed class HydRustHostProcessExecutor : IDisposable
     private readonly HydroLinkBoundedStreamFramerV2 _framer = new();
     private readonly List<HydroLinkDecodedFrameV2> _rxFrames = new();
     private readonly byte[] _txBuf = new byte[HydroLinkHandshakeV2.MaxFrameBytes];
-    private readonly byte[] _rxChunk = new byte[512];
+    private readonly BlockingCollection<byte[]> _received = new();
     private readonly StringBuilder _stderrLog;
     private readonly object _stderrLock;
     private readonly int _readTimeoutMs;
@@ -82,6 +83,29 @@ public sealed class HydRustHostProcessExecutor : IDisposable
         _stderrLog = stderrLog;
         _stderrLock = stderrLock;
         _readTimeoutMs = readTimeoutMs;
+        // Child-process pipes have no overlapped reads. ReadAsync waits for a thread-pool worker,
+        // so a busy pool can look like a dead host. A dedicated reader keeps the timeout about the host.
+        new Thread(ReadHost) { IsBackground = true, Name = "hydrust-host-reader" }.Start();
+    }
+
+    private void ReadHost()
+    {
+        var chunk = new byte[512];
+        try
+        {
+            int read;
+            while ((read = _stdout.Read(chunk, 0, chunk.Length)) > 0)
+                _received.Add(chunk.AsSpan(0, read).ToArray());
+        }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
+        {
+            // The host is gone or this side closed the pipe. The next command fails closed.
+        }
+        finally
+        {
+            try { _received.CompleteAdding(); }
+            catch (ObjectDisposedException) { }
+        }
     }
 
     /// <summary>
@@ -548,19 +572,16 @@ public sealed class HydRustHostProcessExecutor : IDisposable
                     return null;
                 }
 
-                var readTask = _stdout.ReadAsync(_rxChunk, 0, _rxChunk.Length);
-                if (!readTask.Wait(remainingMs))
+                if (!_received.TryTake(out var chunk, remainingMs))
                 {
+                    if (_received.IsCompleted)
+                        return null; // End of the stream.
                     LatchFault("HYDRUST_HOST_READ_TIMEOUT");
                     ForceKillForFaultTest();
                     return null;
                 }
 
-                int read = readTask.GetAwaiter().GetResult();
-                if (read <= 0)
-                    return null;
-
-                _framer.Feed(_rxChunk.AsSpan(0, read), _rxFrames);
+                _framer.Feed(chunk, _rxFrames);
             }
         }
         catch
@@ -606,6 +627,7 @@ public sealed class HydRustHostProcessExecutor : IDisposable
         {
             // Ignore teardown errors
         }
+        try { _received.Dispose(); } catch { /* ignore */ }
         _process.Dispose();
     }
 }
