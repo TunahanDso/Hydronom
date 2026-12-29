@@ -448,7 +448,7 @@ static async Task CommandAuthorityTransitions()
 {
     int port = ReserveLocalPort();
     var tasks = new RuntimeTaskAuthority(new AdvancedTaskManager());
-    var server = new CommandServer("127.0.0.1", port, tasks);
+    var server = new CommandServer("127.0.0.1", port, tasks, options: CommandServerOptions.CreateIsolatedLegacySilDevOptions());
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
     using var shutdown = new CancellationTokenSource();
     var running = server.StartAsync(shutdown.Token);
