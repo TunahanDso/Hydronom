@@ -109,8 +109,10 @@ namespace Hydronom.Core.Modules
         public int SuspendedPrimaryTaskCount => _suspendedPrimaryTasks.Count;
 
         private readonly double _arriveThresholdM;
-        private readonly double _dynamicAcceptanceTauSeconds;
-        private readonly double _maxArrivalThresholdM;
+        // Monotonic ticks in Stopwatch.Frequency. A simulation passes its own clock, so that waits and guards run in simulated time.
+        private readonly Func<long> _clockTicks;
+        private ArrivalVehicle _arrivalVehicle = ArrivalVehicle.Default;
+        private Vec3? _previousPosition;
 
         private readonly double _maxTaskDurationSeconds;
         private readonly double _maxNoProgressSeconds;
@@ -123,21 +125,15 @@ namespace Hydronom.Core.Modules
             double maxNoProgressSeconds = 60.0,
             double maxObstacleHoldSeconds = 120.0,
             double minProgressDeltaM = 0.25,
-            double dynamicAcceptanceTauSeconds = 0.60,
-            double maxArrivalThresholdM = 3.00)
+            Func<long>? clockTicks = null)
         {
+            _clockTicks = clockTicks ?? System.Diagnostics.Stopwatch.GetTimestamp;
             _arriveThresholdM = ClampPositive(arriveThresholdM, 0.75, min: 0.05);
 
             _maxTaskDurationSeconds = ClampPositive(maxTaskDurationSeconds, 600.0, min: 1.0);
             _maxNoProgressSeconds = ClampPositive(maxNoProgressSeconds, 60.0, min: 1.0);
             _maxObstacleHoldSeconds = ClampPositive(maxObstacleHoldSeconds, 120.0, min: 1.0);
             _minProgressDeltaM = ClampPositive(minProgressDeltaM, 0.25, min: 0.01);
-
-            _dynamicAcceptanceTauSeconds = ClampNonNegative(dynamicAcceptanceTauSeconds, fallback: 0.60);
-            _maxArrivalThresholdM = Math.Max(
-                _arriveThresholdM,
-                ClampPositive(maxArrivalThresholdM, 3.0, min: _arriveThresholdM)
-            );
 
             RefreshOrchestrationSnapshot("NO_TASK");
 
@@ -151,6 +147,13 @@ namespace Hydronom.Core.Modules
                 effectiveArrivalThresholdM: _arriveThresholdM
             );
         }
+
+        /// <summary>Son arrival değerlendirmesi. Konum yoksa null.</summary>
+        public ArrivalCheck? LastArrivalCheck { get; private set; }
+
+        /// <summary>Aracın kabiliyet değerlendirmesinden gelen durma ve dikey kontrol bilgisi.</summary>
+        public void SetArrivalVehicle(ArrivalVehicle vehicle) =>
+            _arrivalVehicle = vehicle ?? throw new ArgumentNullException(nameof(vehicle));
 
         /// <summary>
         /// Yeni primary görev yükler.
@@ -591,6 +594,7 @@ namespace Hydronom.Core.Modules
                 return;
             }
 
+            LastArrivalCheck = null;
             if (state is null)
             {
                 if (Phase != TaskPhase.Arrived)
@@ -605,7 +609,7 @@ namespace Hydronom.Core.Modules
                     distanceToWaypoint: 0.0,
                     distanceToFinal: 0.0,
                     speedMps: 0.0,
-                    effectiveArrivalThresholdM: GetTaskArrivalThreshold(task, 0.0)
+                    effectiveArrivalThresholdM: ArrivalToleranceM(task)
                 );
 
                 RefreshOrchestrationSnapshot(LastStatusReason);
@@ -629,7 +633,7 @@ namespace Hydronom.Core.Modules
                     distanceToWaypoint: 0.0,
                     distanceToFinal: 0.0,
                     speedMps: ComputeSpeedMps(state),
-                    effectiveArrivalThresholdM: GetTaskArrivalThreshold(task, ComputeSpeedMps(state))
+                    effectiveArrivalThresholdM: ArrivalToleranceM(task)
                 );
 
                 RefreshOrchestrationSnapshot(LastStatusReason);
@@ -639,15 +643,18 @@ namespace Hydronom.Core.Modules
             _currentIndex = ClampRouteIndex(_currentIndex);
 
             var s = state.Value;
-            var target = _routePoints[_currentIndex];
+            var check = CheckArrival(task, _currentIndex, s);
+            LastArrivalCheck = check;
+            _previousPosition = s.Position;
 
             double speedMps = ComputeSpeedMps(state);
-            double effectiveArrivalThresholdM = GetTaskArrivalThreshold(task, speedMps);
+            double effectiveArrivalThresholdM = check.ToleranceM;
+            double distToWaypoint = check.ErrorM;
+            double distToFinal = CheckArrival(task, _routePoints.Count - 1, s).ErrorM;
 
-            double distToWaypoint = Distance3D(s.Position, target);
-            double distToFinal = Distance3D(s.Position, _routePoints[^1]);
-
-            TrackProgress(nowTicks, distToWaypoint, state, insights);
+            // A vehicle that holds its position makes no progress, and that is not a stall.
+            if (Phase == TaskPhase.Arrived) ResetProgressTrackingClock(nowTicks);
+            else TrackProgress(nowTicks, distToWaypoint, state, insights);
             if (Phase == TaskPhase.Aborted)
             {
                 RefreshOrchestrationSnapshot("TASK_ABORTED_BY_NO_PROGRESS_GUARD");
@@ -658,11 +665,12 @@ namespace Hydronom.Core.Modules
                 Phase == TaskPhase.Arrived &&
                 _currentIndex == _routePoints.Count - 1 &&
                 ShouldHoldIndefinitelyOnFinal(task);
-            double arrivalCheckThresholdM = holdingFinal
-                ? effectiveArrivalThresholdM * 1.5
-                : effectiveArrivalThresholdM;
+            // The speed limit admits the vehicle to a hold. Inside the hold the position decides; an open-ended hold ends beyond 1.5 tolerances.
+            bool holding = check.Kind == ArrivalKind.HoldPosition && _waypointArriveTicks is not null;
+            bool arrived = holdingFinal && distToWaypoint <= effectiveArrivalThresholdM * 1.5 ||
+                (holding ? check.WithinTolerance : check.Satisfied);
 
-            if (distToWaypoint <= arrivalCheckThresholdM)
+            if (arrived)
             {
                 HandleWaypointArrival(
                     nowTicks,
@@ -681,7 +689,9 @@ namespace Hydronom.Core.Modules
 
             _waypointArriveTicks = null;
             Phase = TaskPhase.Active;
-            LastStatusReason = $"Navigating to waypoint {_currentIndex + 1}/{_routePoints.Count}";
+            LastStatusReason = check.WithinTolerance
+                ? $"Within tolerance of waypoint {_currentIndex + 1}/{_routePoints.Count}, slowing down to {check.SpeedLimitMps:F2} m/s"
+                : $"Navigating to waypoint {_currentIndex + 1}/{_routePoints.Count}";
 
             RefreshReport(
                 reason: LastStatusReason,
@@ -940,9 +950,6 @@ namespace Hydronom.Core.Modules
 
             return ElapsedSeconds(start, nowTicks) > timeoutSeconds;
         }
-
-        private double GetTaskArrivalThreshold(TaskDefinition task, double speedMps) =>
-            ComputeTaskArrivalThreshold(task, speedMps);
 
         private static TaskDefinition NormalizeTask(TaskDefinition task)
         {

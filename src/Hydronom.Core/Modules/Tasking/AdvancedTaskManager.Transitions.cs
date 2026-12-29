@@ -80,7 +80,7 @@ namespace Hydronom.Core.Modules
                 distanceToWaypoint: 0.0,
                 distanceToFinal: 0.0,
                 speedMps: 0.0,
-                effectiveArrivalThresholdM: ComputeTaskArrivalThreshold(task, 0.0)
+                effectiveArrivalThresholdM: ArrivalToleranceM(task)
             );
         }
 
@@ -113,7 +113,7 @@ namespace Hydronom.Core.Modules
                 distanceToWaypoint: EstimateCurrentDistance(state),
                 distanceToFinal: EstimateFinalDistance(state),
                 speedMps: speed,
-                effectiveArrivalThresholdM: ComputeTaskArrivalThreshold(CurrentTask, speed)
+                effectiveArrivalThresholdM: ArrivalToleranceM(CurrentTask)
             );
 
             return true;
@@ -141,7 +141,9 @@ namespace Hydronom.Core.Modules
 
             bool isLastPoint = _currentIndex == _routePoints.Count - 1;
 
-            if (_waypointArriveTicks is null)
+            // A point that the route goes on from counts at once: the vehicle may be past it at the next evaluation.
+            bool passThrough = ResolveArrivalKind(task, _currentIndex) == ArrivalKind.FlyThrough;
+            if (_waypointArriveTicks is null && !passThrough)
             {
                 _waypointArriveTicks = nowTicks;
                 Phase = TaskPhase.Arrived;
@@ -170,9 +172,9 @@ namespace Hydronom.Core.Modules
             }
 
             double requiredWaitSec = GetRequiredWaypointWaitSeconds(task, isLastPoint);
-            if (requiredWaitSec > 0.0)
+            if (requiredWaitSec > 0.0 && _waypointArriveTicks is { } arrivedAt)
             {
-                double elapsed = ElapsedSeconds(_waypointArriveTicks.Value, nowTicks);
+                double elapsed = ElapsedSeconds(arrivedAt, nowTicks);
                 if (elapsed < requiredWaitSec)
                 {
                     Phase = TaskPhase.Arrived;
@@ -347,6 +349,11 @@ namespace Hydronom.Core.Modules
             }
         }
 
+        private void ResetProgressTrackingClock(long nowTicks)
+        {
+            if (_lastProgressTicks is not null) _lastProgressTicks = nowTicks;
+        }
+
         private void TrackProgress(
             long nowTicks,
             double dist3D,
@@ -413,7 +420,7 @@ namespace Hydronom.Core.Modules
             }
 
             double speed = ComputeSpeedMps(state);
-            double effectiveArrivalThreshold = ComputeTaskArrivalThreshold(CurrentTask, speed);
+            double effectiveArrivalThreshold = ArrivalToleranceM(CurrentTask);
 
             if (_obstacleSinceTicks is null)
             {
@@ -478,7 +485,7 @@ namespace Hydronom.Core.Modules
                 distanceToWaypoint: EstimateCurrentDistance(state),
                 distanceToFinal: EstimateFinalDistance(state),
                 speedMps: speed,
-                effectiveArrivalThresholdM: ComputeTaskArrivalThreshold(CurrentTask, speed)
+                effectiveArrivalThresholdM: ArrivalToleranceM(CurrentTask)
             );
 
             CurrentTask = null;

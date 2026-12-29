@@ -247,13 +247,13 @@ partial class Program
     /// </summary>
     private sealed class SilLegSequence(RuntimeAutonomyHost host, SilLegV2[] legs)
     {
-        private int _first, _next, _completedBefore, _heldTicks;
+        private int _first, _next, _completedBefore;
+        private const double DefaultToleranceM = 0.75;
         private bool _done;
 
         public void Start()
         {
             _first = _next;
-            _heldTicks = 0;
             _completedBefore = host.Tasks.LastReport.CompletedTaskCount;
             var leg = legs[_next++];
             TaskDefinition task;
@@ -261,16 +261,17 @@ partial class Program
             {
                 var here = host.TelemetryPipeline?.StateStore is { AcceptedUpdateCount: > 0 } store
                     ? new Vec3(store.Current.Pose.X, store.Current.Pose.Y, leg.Z) : new Vec3(0, 0, leg.Z);
-                task = TaskDefinition.Route("StudioDepth", [here]);
+                task = new TaskDefinition("StudioDepth", here) { Kind = TaskKind.DiveToDepth, Completion = TaskCompletionCriteria.ForKind(TaskKind.DiveToDepth) with { AcceptanceRadiusM = DefaultToleranceM } };
             }
             else
             {
                 bool spatial = leg.Z != 0;
                 while (leg.HoldSeconds == 0 && _next < legs.Length && legs[_next] is { IsVertical: false, HoldSeconds: 0 } n && n.Z != 0 == spatial && n.ToleranceM == leg.ToleranceM) _next++;
-                task = TaskDefinition.Route(spatial ? "StudioRoute3D" : "StudioRoute", legs[_first.._next].Select(p => new Vec3(p.X, p.Y, p.Z)));
+                task = TaskDefinition.Route("StudioRoute", legs[_first.._next].Select(p => new Vec3(p.X, p.Y, p.Z)));
             }
-            // The task manager measures waits with the wall clock. This sequence owns the end of a held leg and counts simulated ticks.
-            if (leg.HoldSeconds > 0) task.Completion = task.Completion with { RequiresExternalAck = true };
+            // Holds run on the simulation clock of the task manager. The vehicle goes on without a stop only from one waypoint to the next.
+            if (leg.HoldSeconds > 0) task.Completion = task.Completion with { Mode = TaskCompletionMode.HoldDurationSatisfied, RequiredHoldSeconds = leg.HoldSeconds };
+            else if (!leg.IsVertical && _next < legs.Length && !legs[_next].IsVertical) task.Completion = task.Completion with { PassThroughFinalPoint = true };
             if (leg.ToleranceM is { } tolerance) task.Completion = task.Completion with { AcceptanceRadiusM = tolerance };
             host.Tasks.SetTask(task);
         }
@@ -279,9 +280,7 @@ partial class Program
         public SilTaskProgressV1 Advance()
         {
             var report = host.Tasks.LastReport;
-            double hold = legs[_first].HoldSeconds;
-            _heldTicks = report.Phase == TaskPhase.Arrived ? _heldTicks + 1 : 0;
-            bool ended = !_done && (hold > 0 ? _heldTicks * 0.05 >= hold : report.CompletedTaskCount > _completedBefore);
+            bool ended = !_done && report.CompletedTaskCount > _completedBefore;
             int index = _done || ended ? _next - 1 : _first + Math.Max(0, report.CurrentWaypointIndex);
             if (ended)
             {

@@ -138,6 +138,14 @@ public sealed class RuntimeModuleScheduler
         }
     }
 
+    /// <summary>Makes the given modules due at the next tick. Their period starts again from there.</summary>
+    public void RequestImmediate(params RuntimeModuleKind[] kinds)
+    {
+        lock (_lock)
+            foreach (var slot in _slots)
+                if (kinds.Contains(slot.Kind)) slot.RequestImmediate();
+    }
+
     public RuntimeSchedulerSnapshot Snapshot()
     {
         RuntimeModuleSlot[] snapshot;

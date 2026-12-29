@@ -16,6 +16,7 @@ public sealed class RuntimeTaskAuthority : ITaskManager
     private readonly object _gate = new();
     private readonly AdvancedTaskManager _manager;
     private long _revision;
+    private AdvancedTaskReport? _reportBeforeStandby;
 
     public RuntimeTaskAuthority(AdvancedTaskManager manager) =>
         _manager = manager ?? throw new ArgumentNullException(nameof(manager));
@@ -23,7 +24,15 @@ public sealed class RuntimeTaskAuthority : ITaskManager
     public long Revision { get { lock (_gate) return _revision; } }
     public TaskDefinition? CurrentTask => Snapshot().Task;
     public TaskPhase Phase { get { lock (_gate) return _manager.Phase; } }
-    public AdvancedTaskReport LastReport { get { lock (_gate) return _manager.LastReport; } }
+    /// <summary>Report of the mission. A standby hold is no mission, so the last mission report stays.</summary>
+    public AdvancedTaskReport LastReport { get { lock (_gate) return _reportBeforeStandby ?? _manager.LastReport; } }
+    /// <summary>True while the Runtime itself holds the height of a flying vehicle that has no mission.</summary>
+    public bool IsStandby { get { lock (_gate) return _reportBeforeStandby is not null; } }
+
+    public ArrivalCheck? LastArrivalCheck { get { lock (_gate) return _manager.LastArrivalCheck; } }
+
+    /// <summary>Tells the arrival rule whether the vehicle can stop and whether it controls its height.</summary>
+    public void SetArrivalVehicle(ArrivalVehicle vehicle) { lock (_gate) _manager.SetArrivalVehicle(vehicle); }
 
     public RuntimeTaskSnapshot Snapshot()
     {
@@ -41,7 +50,7 @@ public sealed class RuntimeTaskAuthority : ITaskManager
     public void SetTask(TaskDefinition task)
     {
         ArgumentNullException.ThrowIfNull(task);
-        var copy = Copy(task);
+        var copy = WithLegacyKind(Copy(task));
         if (string.IsNullOrWhiteSpace(copy.Name) || !Enum.IsDefined(copy.Kind) ||
             !Enum.IsDefined(copy.CompletionAuthority) || !Enum.IsDefined(copy.Priority) ||
             (copy.Target is { } target && !Finite(target)) ||
@@ -54,6 +63,7 @@ public sealed class RuntimeTaskAuthority : ITaskManager
         lock (_gate)
         {
             Advance();
+            _reportBeforeStandby = null;
             _manager.ClearMission();
             try { _manager.SetTask(copy); }
             catch { _manager.ClearMission(); throw; }
@@ -65,8 +75,44 @@ public sealed class RuntimeTaskAuthority : ITaskManager
         lock (_gate)
         {
             Advance();
+            _reportBeforeStandby = null;
             _manager.ClearMission();
         }
+    }
+
+    /// <summary>Holds the height of a vehicle without a mission. It never ends by itself, and any new task replaces it.</summary>
+    public bool TryEnterStandby(long expectedRevision, Vec3 position, out RuntimeTaskSnapshot snapshot)
+    {
+        lock (_gate)
+        {
+            bool allowed = expectedRevision == _revision && Finite(position) &&
+                !(_manager.CurrentTask is not null && _manager.Phase is TaskPhase.Active or TaskPhase.Arrived);
+            if (allowed)
+            {
+                var report = _manager.LastReport;
+                Advance();
+                _manager.ClearMission();
+                _manager.SetTask(new TaskDefinition(StandbyTaskName, position)
+                {
+                    Kind = TaskKind.MaintainDepth,
+                    HoldOnArrive = true
+                });
+                _reportBeforeStandby = report;
+            }
+            snapshot = SnapshotUnsafe();
+            return allowed;
+        }
+    }
+
+    public const string StandbyTaskName = "RuntimeStandbyHeightHold";
+
+    // Old clients name these two commands and send no kind. Everything else must state its kind.
+    private static TaskDefinition WithLegacyKind(TaskDefinition task)
+    {
+        if (task.Kind != TaskKind.GoToWaypoint || task.Waypoints.Count > 0 || task.Name is null) return task;
+        var name = task.Name.Replace("_", "", StringComparison.Ordinal);
+        return name.StartsWith("HeadingHold", StringComparison.OrdinalIgnoreCase) ? task with { Kind = TaskKind.HoldHeading }
+            : name.StartsWith("DepthHold", StringComparison.OrdinalIgnoreCase) ? task with { Kind = TaskKind.MaintainDepth } : task;
     }
 
     public void Update(Insights insights, VehicleState? state = null)
@@ -98,7 +144,9 @@ public sealed class RuntimeTaskAuthority : ITaskManager
         try { _manager.Update(insights, state); }
         catch { Advance(); _manager.ClearMission(); throw; }
         var next = _manager.LastOrchestration;
-        if (!ReferenceEquals(before, _manager.CurrentTask) || phase != _manager.Phase ||
+        // Arrived is a state of the same task at the same target. It gives no new authority, so the running command stays valid.
+        bool Running(TaskPhase p) => p is TaskPhase.Active or TaskPhase.Arrived;
+        if (!ReferenceEquals(before, _manager.CurrentTask) || (phase != _manager.Phase && !(Running(phase) && Running(_manager.Phase))) ||
             progress.CurrentWaypointIndex != next.CurrentWaypointIndex ||
             progress.StartedTaskCount != next.StartedTaskCount ||
             progress.CompletedWaypointCount != next.CompletedWaypointCount)

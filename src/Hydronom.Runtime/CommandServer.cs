@@ -444,7 +444,7 @@ public class CommandServer
                             if (!TryMissionCommand(() =>
                             {
                                 _scenarioController?.StopScenario($"HeadingHold overrides scenario by client#{clientId}");
-                                _taskManager.SetTask(new TaskDefinition("HeadingHold", target3d));
+                                _taskManager.SetTask(new TaskDefinition("HeadingHold", target3d) { Kind = TaskKind.HoldHeading });
                             }))
                             {
                                 await SendAckAsync(writer, ok: false, msg: "EmergencyStop active").ConfigureAwait(false);

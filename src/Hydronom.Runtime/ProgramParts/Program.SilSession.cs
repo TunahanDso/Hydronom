@@ -3,6 +3,8 @@ using System.Globalization;
 using System.Text.Json;
 using Hydronom.Core.Control;
 using Hydronom.Core.Domain;
+using Hydronom.Core.Interfaces;
+using Hydronom.Core.Modules;
 using Hydronom.Core.Time;
 using Hydronom.Core.World.Models;
 using Hydronom.Runtime.Hosting;
@@ -116,17 +118,31 @@ partial class Program
                 throw new InvalidOperationException("SIL session arming rejected.");
 
             int wpIdx = 0;
+            int completedTasksBefore = 0;
+            // The task authority of the Runtime decides on arrival (ArrivalRule). This runner only hands over targets and tolerances.
             void AssignTaskForCurrentWaypoint(Vec3 targetPos, string activeTaskName)
             {
-                if (!string.IsNullOrWhiteSpace(activeTaskName))
+                if (string.IsNullOrWhiteSpace(activeTaskName)) return;
+                var task = new TaskDefinition(activeTaskName, targetPos)
                 {
-                    // In LongMission mode, keep HoldOnArrive=true so 3D vehicles (VTOL/UUV) maintain
-                    // active hover/depth control at target.Z if XY reaches stop radius before Z converges!
-                    host.Tasks.SetTask(new TaskDefinition(activeTaskName, targetPos)
+                    Kind = activeTaskName.Contains("heading", StringComparison.OrdinalIgnoreCase) ? TaskKind.HoldHeading
+                        : activeTaskName.Contains("depth", StringComparison.OrdinalIgnoreCase) ? TaskKind.DiveToDepth
+                        : TaskKind.GoToWaypoint
+                };
+                if (longMission)
+                {
+                    bool vertical = task.Kind != TaskKind.GoToWaypoint, last = wpIdx == waypoints.Count - 1;
+                    task.Spatial = task.Spatial with { DepthToleranceM = verticalArrivalRadiusM };
+                    task.Completion = TaskCompletionCriteria.ForKind(task.Kind) with
                     {
-                        HoldOnArrive = longMission
-                    });
+                        AcceptanceRadiusM = vertical ? verticalArrivalRadiusM : arrivalRadiusM,
+                        PassThroughFinalPoint = !vertical && !last
+                    };
+                    if (last && stationHoldSeconds > 0.0)
+                        task.Completion = task.Completion with { Mode = TaskCompletionMode.HoldDurationSatisfied, RequiredHoldSeconds = stationHoldSeconds };
                 }
+                host.Tasks.SetTask(task);
+                completedTasksBefore = host.Tasks.LastReport.CompletedTaskCount;
             }
 
             var firstWp = waypoints[0];
@@ -152,7 +168,7 @@ partial class Program
             string terminalStatus = longMission ? "MissionTimeout" : "FixedTicksComplete";
             string terminalReason = longMission ? "MISSION_TIMEOUT" : "FIXED_TICKS_COMPLETE";
             int waypointsCompleted = 0;
-            double dwellElapsedSec = 0.0;
+            double? refereeArrivalErrorM = null;
             double totalPathLengthM = 0.0;
             double prevPosX = 0.0, prevPosY = 0.0, prevPosZ = 0.0;
             bool hasPrevPos = false;
@@ -350,7 +366,7 @@ partial class Program
                 if (intent?.Kind == ControlIntentKind.HoldPosition)
                 {
                     holdPositionTicks++;
-                    if (remainingBatteryWh > minReserveBatteryWh + 1.0 && dwellElapsedSec <= 0.0)
+                    if (remainingBatteryWh > minReserveBatteryWh + 1.0 && host.Tasks.Phase != TaskPhase.Arrived)
                         unnecessaryHoldTicks++;
                 }
 
@@ -512,48 +528,29 @@ partial class Program
                         break;
                     }
 
-                    // Waypoint arrival check (for GPS-less UUVs doing depth/heading missions, evaluate depth + commanded heading
-                    // relative to origin (0,0) matching AdvancedDecision's GPS-less estimated pose, never leaking unobservable truth XY drift!)
-                    bool wpReached;
-                    if (!hasHorizontalGps && taskName.Equals("HeadingHold", StringComparison.OrdinalIgnoreCase))
+                    var taskReport = host.Tasks.LastReport;
+                    if (taskReport.Phase == TaskPhase.Aborted)
                     {
-                        double targetHead = Math.Atan2(activeWp.Y, activeWp.X) * (180.0 / Math.PI);
-                        double headErr = Math.Abs(Math.IEEERemainder(step.State.Orientation.YawDeg - targetHead, 360.0));
-                        wpReached = distZ <= verticalArrivalRadiusM && headErr <= 10.0;
+                        terminalStatus = "MissionAborted";
+                        terminalReason = "TASK_ABORTED:" + taskReport.Reason;
+                        break;
                     }
-                    else
+                    if (taskReport.CompletedTaskCount > completedTasksBefore)
                     {
-                        wpReached = distXY <= arrivalRadiusM && (!hasVerticalAuthority || distZ <= verticalArrivalRadiusM);
-                    }
-
-                    if (wpReached)
-                    {
-                        bool isFinalWp = wpIdx == waypoints.Count - 1;
-                        if (isFinalWp && stationHoldSeconds > 0.0)
+                        // The truth is only the referee here: it reports how far the vehicle really was, and decides nothing.
+                        refereeArrivalErrorM = hasHorizontalGps && !ArrivesByHeightOnly(taskName)
+                            ? Math.Sqrt(distXY * distXY + (hasVerticalAuthority ? distZ * distZ : 0.0)) : distZ;
+                        waypointsCompleted++;
+                        wpIdx++;
+                        if (wpIdx >= waypoints.Count)
                         {
-                            dwellElapsedSec += step.DtSeconds;
-                            if (dwellElapsedSec >= stationHoldSeconds)
-                            {
-                                waypointsCompleted = waypoints.Count;
-                                terminalStatus = collisionCount > 0 ? "MissionFailed" : "MissionCompleted";
-                                terminalReason = collisionCount > 0 ? "COLLISION_DETECTED" : "MISSION_COMPLETED";
-                                break;
-                            }
+                            terminalStatus = collisionCount > 0 ? "MissionFailed" : "MissionCompleted";
+                            terminalReason = collisionCount > 0 ? "COLLISION_DETECTED" : "MISSION_COMPLETED";
+                            break;
                         }
-                        else
-                        {
-                            waypointsCompleted++;
-                            wpIdx++;
-                            if (wpIdx >= waypoints.Count)
-                            {
-                                terminalStatus = collisionCount > 0 ? "MissionFailed" : "MissionCompleted";
-                                terminalReason = collisionCount > 0 ? "COLLISION_DETECTED" : "MISSION_COMPLETED";
-                                break;
-                            }
-                            segStartX = px; segStartY = py; segStartZ = pz;
-                            var nextWp = waypoints[wpIdx];
-                            AssignTaskForCurrentWaypoint(new Vec3(nextWp.X, nextWp.Y, nextWp.Z), taskName);
-                        }
+                        segStartX = px; segStartY = py; segStartZ = pz;
+                        var nextWp = waypoints[wpIdx];
+                        AssignTaskForCurrentWaypoint(new Vec3(nextWp.X, nextWp.Y, nextWp.Z), taskName);
                     }
                 }
             }
@@ -572,6 +569,8 @@ partial class Program
                     totalTicks = executedTicks,
                     totalPathLengthM = FiniteOrNull(totalPathLengthM),
                     finalDistanceToTargetM = FiniteOrNull(lastFinalDistM),
+                    completionAuthority = "RuntimeTaskAuthority",
+                    refereeArrivalErrorM,
                     energyConsumedWh = FiniteOrNull(totalEnergyWh),
                     propulsionEnergyWh = FiniteOrNull(totalPropWh),
                     servoEnergyWh = FiniteOrNull(totalServoWh),
@@ -648,6 +647,9 @@ partial class Program
         }
         return list;
     }
+
+    private static bool ArrivesByHeightOnly(string taskName) =>
+        taskName.Contains("depth", StringComparison.OrdinalIgnoreCase) || taskName.Contains("heading", StringComparison.OrdinalIgnoreCase);
 
     private static double? FiniteOrNull(double value) =>
         double.IsFinite(value) ? value : null;

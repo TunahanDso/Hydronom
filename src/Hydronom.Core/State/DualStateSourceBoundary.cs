@@ -132,6 +132,9 @@ public sealed class DualStateSourceRegistry : ISimulationTruthReferee, IEstimate
 
     public SimulationTruthRecord? CurrentTruth => ReadTruthSnapshot();
 
+    /// <summary>Last accepted estimate, whatever its age. Null before the first one.</summary>
+    public AcceptedEstimateRecord? CurrentEstimate { get { lock (_gate) return _estimate; } }
+
     public SimulationTruthRecord PublishTruth(VehicleState truthState, DateTime timestampUtc, string profileDigest)
     {
         if (!truthState.IsFinite)

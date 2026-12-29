@@ -29,6 +29,7 @@ partial class Program
         => BuildRuntimeFrameAt(
             frameSource,
             committed,
+            committed.State,
             taskSnapshot,
             worldSnapshot,
             devMode,
@@ -41,6 +42,7 @@ partial class Program
     private static RuntimePerceptionSnapshot BuildRuntimeFrameAt(
         IFrameSource frameSource,
         SimulationControlSnapshot committed,
+        VehicleState? autonomyState,
         RuntimeTaskSnapshot taskSnapshot,
         RuntimeWorldSnapshot worldSnapshot,
         bool devMode,
@@ -59,7 +61,9 @@ partial class Program
                 externalMaxAgeMs, nowUtc, nowTick, out var evidence, taskSnapshot.Revision, worldSnapshot.Revision))
             return RuntimePerceptionSnapshot.Unavailable("PERCEPTION_SOURCE_UNAVAILABLE");
 
-        var state = committed.State;
+        // The autonomy sees obstacles from where it believes to be. The commit only proves that the simulation step is fresh.
+        if (autonomyState is not { } state)
+            return RuntimePerceptionSnapshot.Unavailable("ESTIMATED_STATE_UNAVAILABLE");
         Vec2? target2D = null;
         if (taskForFrame?.Target is Vec3 tg3Target)
         {
@@ -235,12 +239,12 @@ partial class Program
     /// </summary>
     private static TargetTelemetrySnapshot BuildTargetTelemetrySnapshot(
         ITaskManager tasks,
-        VehicleState state)
+        VehicleState? autonomyState)
     {
         double distToTarget = double.NaN;
         double deltaHeadDeg = double.NaN;
 
-        if (tasks.CurrentTask?.Target is Vec3 tg3Telemetry)
+        if (tasks.CurrentTask?.Target is Vec3 tg3Telemetry && autonomyState is { } state)
         {
             var dxT = tg3Telemetry.X - state.Position.X;
             var dyT = tg3Telemetry.Y - state.Position.Y;

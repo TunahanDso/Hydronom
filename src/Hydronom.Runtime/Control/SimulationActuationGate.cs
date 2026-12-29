@@ -119,7 +119,9 @@ public sealed class SimulationActuationGate
 
         if (applyDue)
         {
-            if (transitioned)
+            // Only a change of authority starts from zero. A new waypoint or a changed world gets its own authorized command,
+            // and the limiter leads over from the last one: dropping the thrust in between would let a flying vehicle fall.
+            if (_appliedEpoch != authority.Epoch)
             {
                 _limiter.Reset();
                 _limiter.LimitAdvanced(DecisionCommand.Zero, dt);

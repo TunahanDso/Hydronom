@@ -349,7 +349,9 @@ public sealed class EditorToolsTests : IDisposable
         Assert.False((mission.Legs[0] with { ToleranceM = double.NaN }).IsValid());
         Assert.Contains("integrated.problem.tolerance", IntegratedSilRequest.Problems(mission));
         Assert.DoesNotContain("integrated.problem.tolerance", IntegratedSilRequest.Problems(mission with { Legs = [.. mission.Legs.Select(l => l with { ToleranceM = 2.5 })] }));
-        Assert.Contains(ScenarioCheck.Run(project with { Waypoints = [.. project.Waypoints.Select(w => w with { ToleranceM = 0.3 })] }, null), f => f.Key == "scenario.toleranceSmall");
+        // The Runtime uses a small tolerance exactly, so it is no finding.
+        Assert.Equal(ScenarioCheck.Run(project, null).Select(f => f.Key),
+            ScenarioCheck.Run(project with { Waypoints = [.. project.Waypoints.Select(w => w with { ToleranceM = 0.3 })] }, null).Select(f => f.Key));
         string file = Path.Combine(_home, "t.hydronom.json");
         project.Save(file);
         Assert.Equal(new double?[] { null, 2.5, null, null }, StudioProject.Load(file).Waypoints.Select(w => w.ToleranceM));

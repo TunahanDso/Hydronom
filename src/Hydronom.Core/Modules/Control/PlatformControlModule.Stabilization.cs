@@ -16,6 +16,19 @@ namespace Hydronom.Core.Modules.Control
         private const double DepthIntegralKiNPerMSec = 12.0;
         private const double MaxDepthIntegralN = 45.0;
 
+        /// <summary>
+        /// Height control of a vehicle that hangs on its rotors. Air damps it hardly at all, so the damping comes from its own mass (critical).
+        /// The climb and sink speeds stay below what it can brake with half of its spare force: gravity when climbing, spare thrust when sinking.
+        /// </summary>
+        private static double AerialHeightForceN(double heightErrorM, double climbMps, double hoverN, double maxLiftN, double massScale)
+        {
+            double massKg = hoverN / AerialFlightPhysics.StandardGravityMps2;
+            double stiffness = DepthKp * MaxFzN * massScale, damping = 2.0 * Math.Sqrt(stiffness * massKg), rate = stiffness / damping;
+            double maxClimb = 0.5 * AerialFlightPhysics.StandardGravityMps2 / rate;
+            double maxSink = 0.5 * Math.Max(0.0, maxLiftN - hoverN) / massKg / rate;
+            return damping * (Math.Clamp(rate * heightErrorM, -maxSink, maxClimb) - climbMps);
+        }
+
         private SecondaryControlAxes StabilizeSecondaryAxes(
             ControlIntent intent,
             VehicleState state,
@@ -54,14 +67,20 @@ namespace Hydronom.Core.Modules.Control
                 double heaveDragFf = dyn.Enabled
                     ? dyn.LinearDragZ * Math.Clamp(depthError * 0.6, -1.5, 1.5) * 0.35
                     : 0.0;
+                double lift = 0.0;
                 double hoverTrim = hasHoverTrim ? dyn.HoverGravityTrimN : 0.0;
 
                 // Standard aerospace bounded anti-windup altitude integral trim for aerial lift vehicles:
                 // allows nominal Disabled/Shadow/Fixed flight controllers to trim unknown payload weight
                 // perturbations without relying on ADT, while Active learned mass starts near-trimmed at tick 0.
                 double integralTrim = 0.0;
+                bool liftSaturated = false;
                 if (hasHoverTrim)
                 {
+                    lift = AerialHeightForceN(depthError, Safe(state.LinearVelocity.Z), hoverTrim, maxPosFz, massScale);
+                    // At a thrust limit, as on the ground at take-off, more integral only adds overshoot later.
+                    double wanted = hoverTrim + _depthIntegralN + lift;
+                    liftSaturated = depthError > 0.0 ? wanted >= maxPosFz : wanted <= 0.0;
                     if (intent.DesiredDepthMeters <= 0.05 && state.Position.Z <= 0.10)
                     {
                         _depthIntegralN *= 0.85;
@@ -74,7 +93,7 @@ namespace Hydronom.Core.Modules.Control
                             -MaxDepthIntegralN,
                             MaxDepthIntegralN);
                     }
-                    else if (Math.Abs(verticalVelocity) < 0.25 && Math.Abs(depthError) > 0.10)
+                    else if (Math.Abs(verticalVelocity) < 0.25 && Math.Abs(depthError) > 0.10 && !liftSaturated)
                     {
                         // Conditional anti-windup: integrate only genuine steady-state gravity sag (|vz| < 0.25 m/s),
                         // never winding up during active climb/descent motion.
@@ -90,9 +109,8 @@ namespace Hydronom.Core.Modules.Control
                     _depthIntegralN = 0.0;
                 }
 
-                fz = hoverTrim + integralTrim +
-                    (depthError * DepthKp - verticalVelocity * DepthKd) *
-                    MaxFzN * massScale + heaveDragFf;
+                fz = hoverTrim + integralTrim + heaveDragFf + (hasHoverTrim ? lift :
+                    (depthError * DepthKp - verticalVelocity * DepthKd) * MaxFzN * massScale);
             }
             else
             {

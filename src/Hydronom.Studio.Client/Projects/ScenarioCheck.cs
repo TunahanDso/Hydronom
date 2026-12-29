@@ -18,9 +18,6 @@ public sealed record ScenarioFinding(bool Blocks, string Key, string Target, par
 /// </summary>
 public static class ScenarioCheck
 {
-    /// <summary>The Runtime's own arrival threshold (Task:ArriveThresholdM). A smaller tolerance has no effect.</summary>
-    public const double RuntimeArrivalThresholdM = 0.75;
-
     public static IReadOnlyList<ScenarioFinding> Run(StudioProject project, VehicleProfileSummary? vehicle)
     {
         var found = project.Problems().Select(p => new ScenarioFinding(true, p, "")).ToList();
@@ -60,7 +57,6 @@ public static class ScenarioCheck
                 if (i > 0 && leg < 0.01) Note("scenario.samePoint", target, i + 1, i);
                 else if (w.ToleranceM is { } t && i > 0 && leg <= t) Note("scenario.toleranceSkips", target, i + 1, N(t), N(leg));
             }
-            if (w.ToleranceM < RuntimeArrivalThresholdM) Note("scenario.toleranceSmall", target, i + 1, N(w.ToleranceM!.Value), N(RuntimeArrivalThresholdM));
             (x, y, z) = (nx, ny, w.Z);
         }
         foreach (var g in gates.Where(g => !passed.Contains(g.Id))) Note("scenario.gateMissed", "ob:" + g.Id, g.Id);
