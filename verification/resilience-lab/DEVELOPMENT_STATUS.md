@@ -1,9 +1,9 @@
 # Hydronom System Resilience Lab — Development Status
 
 **Last Updated:** 2026-12-29  
-**Package 01 Branch (PR #28, open):** `development/system-resilience` (commit `a78919f0`, based on `main` @ `503438b6`)  
-**Package 02 Branch (PR #29, base: `development/system-resilience`):** `development/resilience-verification`  
-**Read-Only Cross-Check Pinned Commits:** `development/autonomy-integration` @ `659868a6` (archived) & **`2a4a3af4`** (detached pinned revalidation, CI producer `bc49c9b6`)  
+**Integrated Reference (`main`):** `44c663533402305c7f611c56434aad2d34491bf5` (Resilience Lab runs in central GitHub Actions `.github/workflows/offline-labs.yml`)  
+**Active Branch (branched from `main @ 44c66353`):** `development/resilience-recovery-semantics`  
+**Historical Pinned Fixtures Preserved:** `659868a6` (archived), `2a4a3af4` (pre-BUG-01-fix CI fixture)  
 **Owner:** İbrahim Ak (`akibrahim1`)  
 **Scope:** `verification/resilience-lab/` (zero modifications to production projects, `Hydronom.sln`, or central CI)
 
@@ -45,30 +45,24 @@
 
 ---
 
-## Automated Verification Results (Package 02 + Independent Acceptance Corrections)
+## Automated Verification Results (Post-Integration on `main @ 44c66353` — 6-Dimension Recovery Semantics)
 
-- **Solution Build (`Hydronom.ResilienceLab.sln`, Release, `TreatWarningsAsErrors=true`):** `0 Warnings, 0 Errors`
-- **xUnit Suite (`Hydronom.ResilienceLab.Tests`):** **92 / 92 PASS** (`0 Failed, 0 Skipped`)
-  - Package 01 suites: `60 / 60 PASS`
-  - Package 02 suites (`EvidenceAndSensorIntegrityTests`, `VersionComparisonTests`, `P1DiagnosticsAndDeterminismTests`, `P2MinimizationCoverageAndCliTests`): `22 / 22 PASS`
-  - `AcceptanceCorrectionRegressionTests` (independent 4-state coverage negative tests, isolated per-commit `RuntimeWorker`, stale/conflicting provenance, missing candidate binary, pinned candidate guard, BUG-01/GAP-05 pinned `2a4a3af4` probe): **`10 / 10 PASS`**
-- **Pinned Candidate Revalidation (`main @ 503438b6` [commit `ca654a54`] vs detached pinned `2a4a3af4`):**
-  - Distinct verified binary hashes on every run (`runtimeIsolationVerified = true`):
-    - Baseline: `Hydronom.Runtime.dll = 5d1cfec30e09...`, `hydrust-host.exe = dff2b20d31c9...`
-    - Pinned Candidate `2a4a3af4`: `Hydronom.Runtime.dll = 7acea05fdda6...`, `hydrust-host.exe = 2b386c443705...`
-  - **Stage A (`docs/regression-results/pinned_2a4a3af4/stage_a_mavera_42_summary.json`):**
-    - `42/42` Mavera executions (`42` baseline + `36` fault sub-runs, **156 real OS processes** incl. isolated per-commit `RuntimeWorker` processes, `0` orphans) → **`21 UNCHANGED`, `0 REGRESSED`, `0 INVALID_COMPARISON`**
-  - **Stage B 3-Seed (`docs/regression-results/pinned_2a4a3af4/stage_b_five_family_3seed_summary.json`, seeds `1337, 2026, 4096`):**
-    - `30/30` executions (`30` baseline + `30` fault sub-runs, **120 real OS processes**, `0` orphans) → **`9 IMPROVED`, `6 UNCHANGED`, `0 REGRESSED`, `0 INVALID_COMPARISON`**
-    - Per-family breakdown: **ARAZİ** `3/3 IMPROVED`, **Demirağ** `3/3 IMPROVED`, **Yelkin** `3/3 IMPROVED`, **Mavera** `3/3 UNCHANGED`, **Derun** `3/3 UNCHANGED`
-  - Previous `659868a6` results preserved untouched under `docs/regression-results/stage_a_mavera_42_*` and `docs/regression-results/stage_b_five_family_*`.
-- **HYD-RL-21 Single-Commit Provenance Fault Coverage Matrices (4-State Independent Evidence: `VERIFIED` / `NOT_VERIFIED` / `NOT_APPLICABLE` / `INCONCLUSIVE`):**
-  - **Baseline commit `ca654a54` (`docs/coverage/fault_coverage_matrix.csv`):** `29` defined (`23` supported, `6` `UNSUPPORTED`), `23/23` supported executed (`2` baseline `NOT_APPLICABLE`, `20` injection verified, `18` response verified, `18` recovery verified, `1` `INCONCLUSIVE` [GAP-05], `1` `BLOCKED_BY_RUNTIME` [BUG-01], `1` `FAIL` [BUG-02 Yelkin on `main`], `0` conflicts) → **`20/29 = 68.97%`** of all defined | **`20/23 = 86.96%`** of supported.
-  - **Pinned candidate `2a4a3af4` (`docs/coverage/candidate_2a4a3af4/fault_coverage_matrix.csv`):** Strictly single-commit observations only (`11/11` executed `PASS`, `10` fault `VERIFIED/VERIFIED/VERIFIED`, `1` baseline `NOT_APPLICABLE`, `0` foreign-commit contamination) → **`11/29 = 37.93%`** of all defined | **`11/23 = 47.83%`** of supported.
-- **HYD-RL-17 Determinism Pilot:** Mavera, Derun, ARAZİ all **bit-exact deterministic** (`maxDeltas = 0.0`)
-- **HYD-RL-18 Short Resource Pilot (`mavera_pilot_01_normal`, seed 1337):**
-  - CPU mean `9.14%` / peak `12.00%`, Working Set peak `66.31 MB`, Private Memory peak `27.22 MB`, Threads peak `16`, Handles peak `261`
-  - Wall runtime `1.131 s` vs Simulation `15.60 s` (**13.80× RTF**), Tick latency `p50 = 0.0040 ms` / `p95 = 0.00495 ms` / `p99 = 0.00646 ms`, Orphans `0` (3h/8h soak scripts provided but NOT auto-started).
+- **Solution Build & Exact CI Command (`dotnet test verification/resilience-lab/Hydronom.ResilienceLab.sln -c Release`):** `0 Warnings, 0 Errors`
+- **xUnit Suite (`Hydronom.ResilienceLab.Tests`):** **95 / 95 PASS** (`0 Failed, 0 Skipped`)
+  - Preserved all Şap Şup integration fixes (`2807fe76`: historical `2a4a3af4` minimizer fixture + strict `DEFECT_FIXED` BUG-01 assertion + README guide)
+  - Hardened BUG-02 probe to strict `Assert.Equal(DefectProbeStatus.DEFECT_FIXED, probe.Status)` on `main`
+  - Added strict `SafeFailClosed` / `SafeReserveHold` / `SafeDegraded` vs temporal `Recovery` separation tests (`Negative08`, `Negative09`, `Negative10`) and CI-aligned `2a4a3af4 -> main` live isolated worker & BUG-01 `IMPROVED` tests
+- **Full 23-Scenario 6-Dimension Single-Commit Coverage on `main @ 44c66353` (`docs/coverage/fault_coverage_matrix.csv`):**
+  - `29` defined (`23` supported, `6` `UNSUPPORTED` retained), **`23/23` supported executed** (`0 NOT_EXECUTED`)
+  - `InjectionVerified = 20` | `DetectionVerified = 20` | `ResponseVerified = 20` | `SafeHandlingVerified = 20`
+  - **`RecoveryVerified = 8`** (strict temporal post-fault functional restoration only — NEVER inflated by `SafeFailClosed`/`SafeReserveHold`/`DetectionEvents > 0`!)
+  - **`MissionCompletionVerified = 10`** (`2` baseline + `8` fault-recovered missions)
+  - `NotApplicable(baseline) = 2` | `Inconclusive = 1` (`GAP-05` still open) | `ProvenanceConflict = 0`
+  - `RegressionProtected = 20/29 (68.97%)` defined | `20/23 (86.96%)` supported
+- **Cross-Version Verification (`2a4a3af4` historical → `main @ 44c66353`, `docs/regression-results/main_44c66353/`):**
+  - **BUG-01 (`bug01_2a4a3af4_to_main.json`):** `BLOCKED_BY_RUNTIME` → **`PASS` (`IMPROVED`, `DEFECT_FIXED`)**, explicit JSON `null` estimates + `estimateAvailable=false`, `SafeHandling=VERIFIED`, `Recovery=NOT_APPLICABLE`, `MissionCompletion=NOT_VERIFIED`.
+  - **Stage B 3-Seed (`stage_b_five_family_3seed_summary.json`, seeds `1337, 2026, 4096`):** `30/30` executions (`120` OS processes, `0` orphans, `0` regressions) — all 5 families (`ARAZİ`, `Demirağ`, `Derun`, `Mavera`, `Yelkin`) achieve `3/3 MissionCompleted` and `3/3 Recovered` (`15 UNCHANGED`, `0 REGRESSED`).
+  - Historical `659868a6` and `2a4a3af4` archives preserved untouched under `docs/regression-results/`.
 
 ---
 
