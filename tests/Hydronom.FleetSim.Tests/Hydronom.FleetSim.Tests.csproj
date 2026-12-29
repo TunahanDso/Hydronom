@@ -24,7 +24,7 @@
     <ProjectReference Include="..\..\src\Hydronom.Simulation\Hydronom.Simulation.csproj" />
     <ProjectReference Include="..\..\src\Hydronom.GroundStation\Hydronom.GroundStation.csproj" />
     <ProjectReference Include="..\..\src\Hydronom.Runtime\Hydronom.Runtime.csproj" />
-    <ProjectReference Include="..\..\src\Hydronom.FleetSim\Hydronom.FleetSim.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\Hydronom.FleetSim\Hydronom.FleetSim.csproj" />
   </ItemGroup>
 
 </Project>

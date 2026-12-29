@@ -10,6 +10,7 @@ using Hydronom.Core.Fleet.Operation;
 using Hydronom.Core.Simulation.Environment;
 using Hydronom.Core.Time;
 using Hydronom.Core.Vehicles;
+using Hydronom.FleetSim.Evaluation;
 using Hydronom.GroundStation.Operations;
 using Hydronom.Simulation.Fleet;
 
@@ -121,6 +122,8 @@ internal sealed class FleetRun : IAsyncDisposable
     public bool Finished { get; private set; }
     public string ResultClass { get; private set; } = "Running";
     public string? Failure { get; private set; }
+    /// <summary>The judgement of the finished run. The word of the operation is OperationOutcome and stays apart from it.</summary>
+    public MissionEvaluation? Evaluation { get; private set; }
     public string Folder => _o.OutFolder;
     public IEnumerable<int> ProcessIds => _members.SelectMany(m => m.Process.HydRustPid is { } h ? new[] { m.Process.Pid, h } : [m.Process.Pid]);
 
@@ -131,6 +134,12 @@ internal sealed class FleetRun : IAsyncDisposable
             m.Report = await m.Process.ReadAsync(TimeSpan.FromSeconds(60));
             m.LegFrom = m.LegTo = new(m.Spec.X, m.Spec.Y, m.Spec.Z);
         }
+        // Written before the first step: what this run has to achieve cannot be chosen after it.
+        File.WriteAllText(Path.Combine(_o.OutFolder, "manifest.json"), JsonSerializer.Serialize(new
+        {
+            _o.ExperimentId, _o.RunId, ScenarioId = _scenario.Id, _scenario.Version, ScenarioSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(_o.ScenarioPath))), GitCommit = _commit, _o.Seed,
+            DigitalTwinMode = _o.TwinMode, _o.LearningMode, StepSeconds = StepS, _scenario.MaxSeconds, StartedUtc = DateTime.UtcNow, MissionEvaluator = MissionEvaluator.Version, _scenario.Acceptance, _scenario.Events
+        }, Indented));
         File.WriteAllText(Path.Combine(_o.OutFolder, "scene.json"), JsonSerializer.Serialize(Scene()));
     }
 
@@ -420,45 +429,45 @@ internal sealed class FleetRun : IAsyncDisposable
     {
         if (Finished) return;
         Finished = true;
-        ResultClass = forced ?? Classify();
-        Log(new(Math.Round(Time, 2), "result", ResultClass, _o.RunId, Failure ?? _operation.Outcome));
         // A run that never got its vehicles has no state to describe.
         bool began = _members.All(m => m.Report is not null);
-        if (began) _frames.WriteLine(JsonSerializer.Serialize(Frame(full: true)));
-        if (began) File.WriteAllText(Path.Combine(_o.OutFolder, "summary.json"), JsonSerializer.Serialize(Summary(), new JsonSerializerOptions { WriteIndented = true }));
+        if (forced is not null && Failure is null && forced == "RuntimeFailure") Failure = "ALL_VEHICLES_LOST";
+        ResultClass = forced ?? "Unevaluated";
+        if (began)
+        {
+            // The evaluator gets the record and nothing else, so an old record can be judged again in the same way.
+            _frames.Flush();
+            string closing = JsonSerializer.Serialize(Frame(full: true, takeEvents: false));
+            using (var written = new StreamReader(new FileStream(Path.Combine(_o.OutFolder, "frames.jsonl"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite)))
+                Evaluation = MissionEvaluator.Evaluate(RunEvidence.Read(JsonSerializer.Serialize(Summary()), Lines(written).Append(closing), _scenario));
+            ResultClass = Evaluation.Result;
+            File.WriteAllText(Path.Combine(_o.OutFolder, "evaluation.json"), JsonSerializer.Serialize(Evaluation, Indented));
+        }
+        Log(new(Math.Round(Time, 2), "result", ResultClass, _o.RunId, Failure ?? (Evaluation is { } e ? $"declared {e.Declared}{(e.FailedCriteria.Count > 0 ? "; not met: " + string.Join(", ", e.FailedCriteria) : "")}" : "no evaluation")));
+        if (began)
+        {
+            _frames.WriteLine(JsonSerializer.Serialize(Frame(full: true)));
+            File.WriteAllText(Path.Combine(_o.OutFolder, "summary.json"), JsonSerializer.Serialize(Summary(), Indented));
+        }
         _frames.Flush();
         _events.Flush();
         _messages.Flush();
     }
 
-    /// <summary>The station's own verdict is not enough: a contact of the true bodies outweighs it, and a stopped test is no mission.</summary>
-    private string Classify()
+    private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
+
+    private static IEnumerable<string> Lines(StreamReader reader)
     {
-        if (_members.Any(m => m is { Gone: not null, GoneOnPurpose: false })) return "RuntimeFailure";
-        if (_world.Contacts.Any(c => c.Kind is "Collision" or "Grounding")) return "Collision";
-        if (_operation.Finished) return _operation.Outcome;
-        if (Time >= _scenario.MaxSeconds) return "TimedOut";
-        return "Stopped";
+        while (reader.ReadLine() is { } line) yield return line;
     }
 
     private object Summary()
     {
         double Pct(List<double> l, double p) => l.Count == 0 ? 0 : Math.Round(l.Order().ElementAt((int)Math.Min(l.Count - 1, l.Count * p)), 3);
-        var sites = _scenario.Sites.Select(q =>
-        {
-            var c = _operation.Candidates.Where(k => Math.Sqrt(Math.Pow(k.Position.X - q.X, 2) + Math.Pow(k.Position.Y - q.Y, 2)) < 12).OrderBy(k => Math.Sqrt(Math.Pow(k.Position.X - q.X, 2) + Math.Pow(k.Position.Y - q.Y, 2))).FirstOrDefault();
-            string truth = q.SurfaceSignature < 0 ? "FalsePositive" : q.ObjectKind == "none" ? "NothingBelow" : "Inspected";
-            return new
-            {
-                q.Id, Present = _world.Present(q), Truth = truth, TrueKind = q.ObjectKind, Candidate = c?.Id, Verdict = c?.Status ?? "NotFound", c?.ObjectKind, Correct = c?.Status == truth,
-                PositionErrorM = c is null ? (double?)null : Math.Round(Math.Sqrt(Math.Pow(c.Position.X - q.X, 2) + Math.Pow(c.Position.Y - q.Y, 2)), 2)
-            };
-        }).ToArray();
-        var phantom = _operation.Candidates.Where(k => _scenario.Sites.All(q => Math.Sqrt(Math.Pow(k.Position.X - q.X, 2) + Math.Pow(k.Position.Y - q.Y, 2)) >= 12)).Select(k => new { k.Id, k.Status }).ToArray();
         var stats = _channel.Stats;
         return new
         {
-            _o.ExperimentId, _o.RunId, ScenarioId = _scenario.Id, GitCommit = _commit, _o.Seed, DigitalTwinMode = _o.TwinMode, _o.LearningMode, TerminalStatus = ResultClass, OperationOutcome = _operation.Outcome, Failure,
+            _o.ExperimentId, _o.RunId, ScenarioId = _scenario.Id, GitCommit = _commit, _o.Seed, DigitalTwinMode = _o.TwinMode, _o.LearningMode, TerminalStatus = ResultClass, OperationOutcome = _operation.Outcome, Evaluation, Failure,
             SimSeconds = Math.Round(Time, 2), WallSeconds = Math.Round(_wall.Elapsed.TotalSeconds, 1), StepSeconds = StepS, Phase = _operation.Phase,
             Phases = _operation.Events.Where(e => e.Kind == "phase").Select(e => new { e.Subject, e.AtS }).ToArray(),
             Vehicles = _members.Select(m => new
@@ -471,9 +480,6 @@ internal sealed class FleetRun : IAsyncDisposable
                 FinalPosition = m.Report.TruePosition, TasksCompleted = _operation.Tasks.Count(q => q.Owner == m.Spec.Id && q.State == OperationTaskState.Completed && !q.Yields)
             }).ToArray(),
             Tasks = _operation.Tasks.Select(q => new { q.Id, State = q.State.ToString(), q.Owner, q.Revision, q.Reason, q.CreatedS, q.StartedS, q.EndedS, q.Handovers, q.Result }).ToArray(),
-            Sites = sites, PhantomCandidates = phantom,
-            // The station cannot know what it missed. So this stands beside the result of the mission and does not change it.
-            Findings = new { Present = sites.Count(q => q.Present), Correct = sites.Count(q => q.Present && q.Correct), Missed = sites.Count(q => q.Present && q.Candidate is null), Wrong = sites.Count(q => q.Present && !q.Correct && q.Candidate is not null), Phantom = phantom.Length },
             Fleet = new
             {
                 _operation.Reassignments, _operation.Refusals, _operation.DuplicateOwnershipCount, StationDuplicates = _operation.Knowledge.DuplicateCount, StationExpired = _operation.Knowledge.ExpiredCount,

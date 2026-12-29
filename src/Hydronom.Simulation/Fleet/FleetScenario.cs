@@ -36,10 +36,25 @@ public sealed record FleetVehicleSpec(string Id, string Name, string ProfileId, 
 public sealed record FleetSeaState(double WindEastMps, double WindNorthMps, double CurrentEastMps, double CurrentNorthMps, double SignificantWaveM, double WavePeriodS,
     double WaveDirectionDeg, double VisibilityM, double WaterVisibilityM);
 
+/// <summary>What the true state of a vehicle must be when a kind of task ends.</summary>
+/// <param name="Kind">PassThrough, Stop, Hold, Surface, Landing or Return.</param>
+/// <param name="MaxSpeedMps">Null where the vehicle passes on without stopping.</param>
+/// <param name="MaxHeightErrorM">Surface: greatest depth. Landing: greatest height over the ground. Hold: off the ordered depth or height.</param>
+public sealed record FleetArrival(string Kind, double RadiusM, double? MaxSpeedMps = null, double MaxHeightErrorM = 0.5);
+
+public sealed record FleetFinalState(string VehicleId, double X, double Y, FleetArrival Arrival);
+
+/// <summary>
+/// The conditions of a completed mission. They stand in the manifest, so they are fixed before a run and the same for all runs.
+/// Only the evaluation of a finished run reads them; no vehicle and no station gets them.
+/// </summary>
+public sealed record FleetAcceptance(string Basis, double MatchRadiusM, double MaxLocalizationErrorM, double MinCorrectShare, int MaxMissed, int MaxWrongClassifications, int MaxUnresolved, int MaxFalsePositives,
+    int MaxDuplicates, int MinThreeVehicleObjectives, double MinSeconds, Dictionary<string, FleetArrival> TaskArrivals, FleetFinalState[] FinalStates);
+
 public sealed record FleetScenario(string Id, string Name, int Version, double NominalSeconds, double MaxSeconds, double AreaHalfM, double ShoreY, double DeepestM,
     double BaseX, double BaseY, double BaseMastZ, double[] Pad, double[] Dock, double[] SurfaceStage, double[] UnderwaterStage, double[] RecoveryPoint,
     FleetSeaState Sea, FleetZone[] Zones, FleetBump[] Bumps, FleetSolid[] Solids, FleetBoat[] Boats, FleetSite[] Sites, FleetEvent[] Events, FleetVehicleSpec[] Vehicles,
-    Dictionary<string, FleetLinkSpec> Links, string[]? Notes = null)
+    Dictionary<string, FleetLinkSpec> Links, string[]? Notes = null, FleetAcceptance? Acceptance = null)
 {
     private static readonly System.Text.Json.JsonSerializerOptions Json = new()
     {
@@ -60,6 +75,13 @@ public sealed record FleetScenario(string Id, string Name, int Version, double N
         if (Vehicles.Length == 0 || Vehicles.Select(v => v.Id).Distinct(StringComparer.Ordinal).Count() != Vehicles.Length) throw new InvalidDataException("Vehicle ids must be unique");
         var solids = Solids.Select(o => o.Id).Concat(Boats.Select(b => b.Id)).Concat(Sites.Select(p => p.Id)).ToArray();
         if (solids.Distinct(StringComparer.Ordinal).Count() != solids.Length) throw new InvalidDataException("Object ids must be unique");
+        if (Acceptance is { } a)
+        {
+            string[] kinds = ["PassThrough", "Stop", "Hold", "Surface", "Landing", "Return"];
+            foreach (var arrival in a.TaskArrivals.Values.Concat(a.FinalStates.Select(f => f.Arrival)))
+                if (!kinds.Contains(arrival.Kind) || !(arrival.RadiusM > 0)) throw new InvalidDataException($"Bad arrival {arrival.Kind}");
+            if (!a.FinalStates.Select(f => f.VehicleId).Order().SequenceEqual(Vehicles.Select(v => v.Id).Order())) throw new InvalidDataException("The acceptance needs one final state for each vehicle");
+        }
         foreach (var o in Solids)
             if (!(o.RadiusM > 0) || !(o.TopZ > o.BottomZ)) throw new InvalidDataException($"Bad solid {o.Id}");
         foreach (var v in Vehicles)

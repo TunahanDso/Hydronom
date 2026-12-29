@@ -213,5 +213,10 @@
     "project": "tests/HydronomOps.Gateway.RuntimeSummaryIngressSmokeTest/HydronomOps.Gateway.RuntimeSummaryIngressSmokeTest.csproj",
     "mode": "standalone",
     "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
+  },
+  {
+    "project": "tests/Hydronom.FleetSim.Tests/Hydronom.FleetSim.Tests.csproj",
+    "mode": "xunit",
+    "reason": "Executed via dotnet test (cooperative fleet operation, shared world, live processes, independent mission evaluation) / dotnet test ile çalıştırılır (filo operasyonu, ortak dünya, canlı süreçler, bağımsız görev değerlendirmesi)"
   }
 ]

@@ -1,3 +1,4 @@
+using Hydronom.Core.Domain;
 using Hydronom.Core.Sensors.Common.Abstractions;
 using Hydronom.Core.Sensors.Common.Capabilities;
 using Hydronom.Core.Sensors.Common.Diagnostics;
@@ -369,12 +370,14 @@ public sealed class SimGpsSensor : ISensorBackend
     /// <summary>The error of a satellite position does not jump from one sample to the next, it wanders over tens of seconds.</summary>
     private (double X, double Y) Wander(DateTime now)
     {
-        if (_options.Surroundings is not { GnssExtraNoiseM: > 0 and var std }) return (0, 0);
+        if (_options.Surroundings is not { GnssExtraNoiseM: > 0 and var std }) return (OffsetM.X, OffsetM.Y);
         double Gauss() => Math.Sqrt(-2 * Math.Log(1 - _random.NextDouble())) * Math.Cos(2 * Math.PI * _random.NextDouble());
         double keep = _wanderAt == default ? 0 : Math.Exp(-Math.Max(0, (now - _wanderAt).TotalSeconds) / WanderTimeS), fresh = Math.Sqrt(1 - keep * keep) * std;
         (_wanderX, _wanderY, _wanderAt) = (_wanderX * keep + fresh * Gauss(), _wanderY * keep + fresh * Gauss(), now);
-        return (_wanderX, _wanderY);
+        return (_wanderX + OffsetM.X, _wanderY + OffsetM.Y);
     }
+
+    private Vec3 OffsetM => _options.Surroundings?.GnssOffsetM ?? Vec3.Zero;
 
     private const double WanderTimeS = 40;
 

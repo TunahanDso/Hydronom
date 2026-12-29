@@ -4,14 +4,16 @@ using System.Text;
 using System.Text.Json;
 using Hydronom.Contracts;
 using Hydronom.FleetSim;
+using Hydronom.FleetSim.Evaluation;
 using Hydronom.Simulation.Fleet;
 
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-if (args.Length == 0 || args[0] is not ("run" or "serve"))
+if (args.Length == 0 || args[0] is not ("run" or "serve" or "evaluate"))
 {
     Console.Error.WriteLine("""
         Hydronom.FleetSim run   [options]   runs one operation as fast as the computer allows
         Hydronom.FleetSim serve [options]   runs it for a viewer: commands on the input, scene and frames as JSON lines on the output
+        Hydronom.FleetSim evaluate <folder> [--scenario <file>] [--out <file>]   judges the records in a folder again; writes evaluation.csv beside them
           --scenario <file>    default Scenarios/operation_blue_horizon_v1.json
           --seed <n>           default 1
           --twin <mode>        Disabled, Shadow or PredictiveAdvisory
@@ -41,6 +43,11 @@ string Find(string? given, string name, params string[] places)
 try
 {
     var json = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+    if (args[0] == "evaluate")
+    {
+        if (args.Length < 2 || !Directory.Exists(args[1])) throw new DirectoryNotFoundException("evaluate needs a folder with records");
+        return RecordedRuns.Evaluate(Path.GetFullPath(args[1]), Opt("--scenario") ?? Path.Combine(home, "Scenarios", "operation_blue_horizon_v1.json"), Opt("--out"));
+    }
     int seed = (int)Num("--seed", 1);
     string twin = Opt("--twin") ?? "Shadow", learning = Opt("--learning") ?? "Fixed";
     if (learning is not ("Fixed" or "Passive" or "Active")) throw new ArgumentException($"Unknown learning mode {learning}");

@@ -224,6 +224,23 @@
   "acoustic": { "Medium": "water", "RangeM": 600, "BitsPerSecond": 4800, "PropagationMps": 1500, "BaseLatencyS": 0.12, "JitterS": 0.08, "BaseLoss": 0.07, "DuplicateShare": 0.02, "JoulesPerByte": 0.09, "Source": "Assumption: medium range acoustic modem"
   }
  },
+ "Acceptance": {
+  "Basis": "Fixed on 2026-12-29, before the acceptance campaign. Every present site counts, the marks without meaning included. MatchRadiusM: marks lie at least 44 m apart, so a radius of 12 m cannot mix two of them. MaxLocalizationErrorM: the underwater camera sees 6 m, so a position off by more than 5 m does not lead anybody back to the object. Landing pad 10 m x 10 m. Dock and recovery area: leg tolerance 3 m plus three times the expected position error.",
+  "MatchRadiusM": 12, "MaxLocalizationErrorM": 5, "MinCorrectShare": 1.0, "MaxMissed": 0, "MaxWrongClassifications": 0, "MaxUnresolved": 0, "MaxFalsePositives": 0, "MaxDuplicates": 0,
+  "MinThreeVehicleObjectives": 3, "MinSeconds": 1800,
+  "TaskArrivals": {
+   "survey": { "Kind": "PassThrough", "RadiusM": 250 },
+   "verify": { "Kind": "PassThrough", "RadiusM": 25 },
+   "inspect": { "Kind": "PassThrough", "RadiusM": 20 },
+   "station": { "Kind": "Hold", "RadiusM": 8, "MaxSpeedMps": 0.5, "MaxHeightErrorM": 2 },
+   "recover": { "Kind": "Surface", "RadiusM": 10, "MaxSpeedMps": 0.5, "MaxHeightErrorM": 0.5 }
+  },
+  "FinalStates": [
+   { "VehicleId": "bh-mavera", "X": -15, "Y": -438, "Arrival": { "Kind": "Return", "RadiusM": 5, "MaxSpeedMps": 0.5 } },
+   { "VehicleId": "bh-derun", "X": -12, "Y": -212, "Arrival": { "Kind": "Surface", "RadiusM": 10, "MaxSpeedMps": 0.5, "MaxHeightErrorM": 0.5 } },
+   { "VehicleId": "bh-demirag", "X": 25, "Y": -468, "Arrival": { "Kind": "Landing", "RadiusM": 5, "MaxSpeedMps": 0.2, "MaxHeightErrorM": 0.5 } }
+  ]
+ },
  "Notes": [
   "All positions in metres, x east, y north, z up from the mean sea level.",
   "Geometry follows from the measured speeds: Mavera 1.6 m/s, Derun 0.7 m/s, Demirag 6 m/s.",
