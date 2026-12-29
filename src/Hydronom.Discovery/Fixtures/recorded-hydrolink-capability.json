@@ -1,0 +1,50 @@
+{
+  "schema": "hydrolink-capability-description-v2",
+  "components": [
+    {
+      "componentId": 101,
+      "kind": "Imu",
+      "bus": "i2c1",
+      "provenance": "HardwareReported",
+      "health": "Healthy",
+      "unit": "m/s^2|rad/s",
+      "rateHz": 100.0,
+      "hardwareSignature": 12601,
+      "hardwareUid": "HL-IMU-101",
+      "vendor": "HydronomSim",
+      "product": "HL-IMU",
+      "hardwareRevision": "A",
+      "firmwareRevision": "2.3.0"
+    },
+    {
+      "componentId": 201,
+      "kind": "Depth",
+      "bus": "can0",
+      "provenance": "HardwareReported",
+      "health": "Healthy",
+      "unit": "m",
+      "rateHz": 20.0,
+      "hardwareSignature": 22001,
+      "hardwareUid": "HL-DEPTH-201",
+      "vendor": "HydronomSim",
+      "product": "HL-DEPTH",
+      "hardwareRevision": "B",
+      "firmwareRevision": "2.3.0"
+    },
+    {
+      "componentId": 301,
+      "kind": "DeclaredPwm",
+      "bus": "pwm",
+      "provenance": "Declared",
+      "health": "Unknown",
+      "unit": null,
+      "rateHz": null,
+      "hardwareSignature": 0,
+      "hardwareUid": null,
+      "vendor": null,
+      "product": null,
+      "hardwareRevision": null,
+      "firmwareRevision": null
+    }
+  ]
+}
