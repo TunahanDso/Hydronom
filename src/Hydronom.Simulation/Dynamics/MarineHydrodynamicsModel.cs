@@ -36,7 +36,8 @@ public sealed record MarineDynamicsBreakdown(
     double DepthBelowSurfaceM,
     double HydrostaticPressureKPa,
     double EffectiveDisplacedVolumeM3,
-    double DragPowerLossW);
+    double DragPowerLossW,
+    Vec3 WaveInertialForceWorldN = default);
 
 public sealed class MarineHydrodynamicsModel : IDynamicsModel
 {
@@ -51,6 +52,8 @@ public sealed class MarineHydrodynamicsModel : IDynamicsModel
     private readonly double _windageDragAreaM2;
     private readonly double _windCenterOfEffortOffsetZM;
     private readonly double _hullCompressibilityPerPa;
+    private readonly bool _includeWaveInertialForce;
+    private readonly double _waveAddedMassInertiaCoeff;
 
     public MarineHydrodynamicsModel(
         VehicleBuoyancyProfile buoyancy,
@@ -61,7 +64,9 @@ public sealed class MarineHydrodynamicsModel : IDynamicsModel
         bool useEnvironmentDensity = false,
         double windageDragAreaM2 = 0.0,
         double windCenterOfEffortOffsetZM = 0.0,
-        double hullCompressibilityPerPa = 0.0)
+        double hullCompressibilityPerPa = 0.0,
+        bool includeWaveInertialForce = false,
+        double waveAddedMassInertiaCoeff = 0.5)
     {
         ArgumentNullException.ThrowIfNull(buoyancy);
         ArgumentNullException.ThrowIfNull(hydrodynamics);
@@ -77,6 +82,8 @@ public sealed class MarineHydrodynamicsModel : IDynamicsModel
 
         if (!double.IsFinite(hullCompressibilityPerPa) || hullCompressibilityPerPa < 0.0)
             throw new ArgumentOutOfRangeException(nameof(hullCompressibilityPerPa), hullCompressibilityPerPa, "Hull compressibility must be finite and non-negative [1/Pa].");
+        if (!double.IsFinite(waveAddedMassInertiaCoeff) || waveAddedMassInertiaCoeff < 0.0)
+            throw new ArgumentOutOfRangeException(nameof(waveAddedMassInertiaCoeff), waveAddedMassInertiaCoeff, "Wave added-mass inertia coefficient must be finite and non-negative.");
 
         _buoyancy = buoyancy.Sanitized();
         _hydrodynamics = hydrodynamics.Sanitized();
@@ -87,6 +94,8 @@ public sealed class MarineHydrodynamicsModel : IDynamicsModel
         _windageDragAreaM2 = windageDragAreaM2;
         _windCenterOfEffortOffsetZM = windCenterOfEffortOffsetZM;
         _hullCompressibilityPerPa = hullCompressibilityPerPa;
+        _includeWaveInertialForce = includeWaveInertialForce;
+        _waveAddedMassInertiaCoeff = waveAddedMassInertiaCoeff;
     }
 
     public static MarineHydrodynamicsModel FromDigitalTwin(
@@ -197,6 +206,18 @@ public sealed class MarineHydrodynamicsModel : IDynamicsModel
             dragPowerLossW += Math.Max(0.0, -Vec3.Dot(dragForceBody, vRelBody) - Vec3.Dot(dragTorqueBody, wb));
         }
 
+        // 3b. Froude-Krylov / Morison wave inertial force: F_FK = rho * (1 + C_a) * V_sub * (du_w / dt)
+        var waveInertialForceWorld = Vec3.Zero;
+        if (_includeWaveInertialForce && submersion > 0.0 && effectiveVolumeM3 > 0.0)
+        {
+            var fluidAccelWorld = _environment.GetWaterAccelerationWorldMps2(state.PositionWorldM, context.SimulationTimeSec);
+            if (fluidAccelWorld.Length > 0.0)
+            {
+                double inertialMassKg = rho * (1.0 + _waveAddedMassInertiaCoeff) * effectiveVolumeM3 * submersion;
+                waveInertialForceWorld = fluidAccelWorld * inertialMassKg;
+            }
+        }
+
         // 4. Aerodynamic surface wind disturbance on exposed hull freeboard
         double exposedFraction = 1.0 - submersion;
         if (_windageDragAreaM2 > 0.0 && exposedFraction > 1e-6)
@@ -218,7 +239,7 @@ public sealed class MarineHydrodynamicsModel : IDynamicsModel
             }
         }
 
-        var totalForceWorld = gravityWorld + buoyancyWorld + dragForceWorld + windageForceWorld;
+        var totalForceWorld = gravityWorld + buoyancyWorld + dragForceWorld + waveInertialForceWorld + windageForceWorld;
         var totalTorqueBody = restoringTorqueBody + dragTorqueBody + windageTorqueBody;
 
         return new MarineDynamicsBreakdown(
@@ -234,6 +255,7 @@ public sealed class MarineHydrodynamicsModel : IDynamicsModel
             DepthBelowSurfaceM: depthBelowSurfaceM,
             HydrostaticPressureKPa: hydrostaticPressureKPa,
             EffectiveDisplacedVolumeM3: effectiveVolumeM3,
-            DragPowerLossW: dragPowerLossW);
+            DragPowerLossW: dragPowerLossW,
+            WaveInertialForceWorldN: waveInertialForceWorld);
     }
 }
