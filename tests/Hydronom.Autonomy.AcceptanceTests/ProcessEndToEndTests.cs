@@ -380,13 +380,14 @@ public sealed class ProcessEndToEndTests
     /// A vertical leg ends only at a speed that keeps the vehicle there. Then it stays there, and no change of leg takes its lift away.
     /// </summary>
     [Theory]
-    [InlineData(5.0)]
-    [InlineData(5.0, 2.0)]
-    [InlineData(2.0, 5.0)]
-    public async Task Vtol_VerticalLegs_EndAtRestAndTheVehicleStaysThere(params double[] heights)
+    [InlineData("hydronom_vtol_demirag_2026", new[] { 5.0 })]
+    [InlineData("hydronom_vtol_demirag_2026", new[] { 5.0, 2.0 })]
+    [InlineData("hydronom_vtol_demirag_2026", new[] { 2.0, 5.0 })]
+    [InlineData("hydronom_uav_quad_ref", new[] { 5.0, 2.0 })] // Refused until package 04 because the profile has no yaw moment.
+    public async Task VerticalLegs_EndAtRestAndTheVehicleStaysThere(string profile, double[] heights)
     {
         var runtime = Path.Combine(FindRepoRoot(), "src", "Hydronom.Runtime", "bin", "Release", "net8.0", "Hydronom.Runtime.dll");
-        await using var session = new Hydronom.Studio.Client.SilRouteSession(runtime, new SilMissionV2(2, "hydronom_vtol_demirag_2026", 30, 0, 10,
+        await using var session = new Hydronom.Studio.Client.SilRouteSession(runtime, new SilMissionV2(2, profile, 30, 0, 10,
             [.. heights.Select(z => new SilLegV2(SilLegKindV2.Vertical, 0, 0, z))]));
         using var deadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(60));
         const double tolerance = 0.75, speedLimit = 0.5, estimateNoise = 0.2;

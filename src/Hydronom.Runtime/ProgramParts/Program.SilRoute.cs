@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using Hydronom.Contracts;
+using Hydronom.Core.Control;
 using Hydronom.Core.Domain;
 using Hydronom.Core.Modules;
 using Hydronom.Core.Time;
@@ -127,7 +128,7 @@ partial class Program
             twin, intent?.Kind.ToString() ?? "None", intent?.Reason ?? "NONE", result.AllocationReport.SaturationRatio, computeMs,
             result.LastObservabilityDecision is { } g
                 ? new(g.ObjectiveKind.ToString(), g.IsAuthorized, g.AggregateConfidence, g.AxisChecks.Select(a => new SilAxisEvidenceV1(a.AxisName,
-                    a.Required, a.ProfileCapable, a.ObservationValid, a.Mode.ToString(), a.ObservationAgeMs is { } age && double.IsFinite(age) ? age : null, a.Reason)).ToArray(), g.Summary)
+                    a.Required, a.ProfileCapable, a.ObservationValid, a.Mode.ToString(), a.ObservationAgeMs is { } age && double.IsFinite(age) ? age : null, a.Reason) { Controllable = a.Controllable }).ToArray(), g.Summary)
                 : null,
             energy.HasSail ? new(host.LastSailRudderDeflectionDeg, host.LastWindNorthMps) : null, energy.Total)
         {
@@ -218,18 +219,12 @@ partial class Program
         if (profile is null) return Broken(failure ?? $"Profile '{query.ProfileId}' was not found in {root}");
         var verdict = VehicleProfileValidator.Validate(profile);
 
-        // These are the static conditions of MissionObservabilityGate. Freshness is judged while the mission runs.
-        var capability = VehicleCapabilityProfileFactory.FromVehicleProfile(profile);
-        var missing = new List<string>();
-        var sensors = profile.Sensors;
-        if (!sensors.Enabled || !sensors.HasImu) missing.Add("NO_IMU");
-        if (!capability.CanGenerateYawMoment) missing.Add("NO_YAW_AUTHORITY");
-        var horizontal = new List<string>(missing);
-        if (!sensors.Enabled || !sensors.HasGps) horizontal.Add("NO_HORIZONTAL_POSITION_SENSOR");
-        if (capability.PositiveSurgeAuthority <= 1e-6) horizontal.Add("NO_FORWARD_THRUST");
-        var vertical = new List<string>(missing);
-        if (!sensors.Enabled || !sensors.HasDepthSensor) vertical.Add("NO_DEPTH_OR_PRESSURE_SENSOR");
-        if (!profile.Actuation.Enabled || !profile.Actuation.ActiveThrusters.Any(t => Math.Abs(t.Direction.Z) > 1e-3 && t.MaxForwardThrustN > 0)) vertical.Add("NO_VERTICAL_THRUST");
+        // The static half of the mission gate itself, so this report and the running mission cannot disagree. Freshness is judged while it runs.
+        var platform = PlatformCapabilityEvaluator.EvaluateStatic(profile);
+        List<string> Lacks(MissionObjectiveKind objective) =>
+            [.. MissionObservabilityGate.CapabilityGaps(MissionObservabilityRequirement.ForObjective(objective), platform).Select(LegGapCode)];
+        var horizontal = Lacks(platform.ControlledVerticalMotion.ProfileSupported ? MissionObjectiveKind.ThreeDimensionalWaypoint : MissionObjectiveKind.GlobalWaypoint);
+        var vertical = Lacks(MissionObjectiveKind.DepthHold);
         bool aerial = profile.Simulation.Medium == Hydronom.Core.Simulation.Environment.SimMediumKind.Air;
         SilLegSupportV2 Leg(SilLegKindV2 kind, List<string> lacks, string note) => new(kind, lacks.Count == 0, lacks.Count == 0 ? note : string.Join(", ", lacks));
         string note = aerial ? "VERTICAL_LEG_NO_DEDICATED_SEQUENCE" : "ONLY_FOR_AIRCRAFT";
@@ -240,6 +235,18 @@ partial class Program
             Leg(SilLegKindV2.Takeoff, air, note), Leg(SilLegKindV2.Land, air, note)
         ]);
     }
+
+    // Short codes of the V2 report. Studio has a text for each of them.
+    private static string LegGapCode(MissionCapabilityGap gap) => (gap.Axis, gap.Observation) switch
+    {
+        ("HorizontalPosition", true) => "NO_HORIZONTAL_POSITION_SENSOR",
+        ("HorizontalPosition", false) => "NO_FORWARD_THRUST",
+        ("VerticalPosition", true) => "NO_DEPTH_OR_PRESSURE_SENSOR",
+        ("VerticalPosition", false) => "NO_VERTICAL_THRUST",
+        ("Heading", true) => "NO_IMU",
+        ("Heading", false) => "NO_YAW_AUTHORITY",
+        _ => gap.Code
+    };
 
     /// <summary>
     /// Gives the mission legs to the task authority in order. Consecutive waypoints of one kind and tolerance without a hold stay one route,

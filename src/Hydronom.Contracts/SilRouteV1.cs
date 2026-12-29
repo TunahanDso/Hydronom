@@ -127,7 +127,11 @@ public sealed record SilIntegratedV1(long? RuntimePid, long? HydRustPid, long? H
 /// <summary>Verdict of the mission observability gate for the active objective, with the evidence for each axis.</summary>
 public sealed record SilGateV1(string Objective, bool Authorized, double Confidence, SilAxisEvidenceV1[] Axes, string Summary);
 
-public sealed record SilAxisEvidenceV1(string Axis, bool Required, bool Capable, bool Valid, string Mode, double? AgeMs, string Reason);
+public sealed record SilAxisEvidenceV1(string Axis, bool Required, bool Capable, bool Valid, string Mode, double? AgeMs, string Reason)
+{
+    /// <summary>Whether the vehicle can move in this axis, apart from measuring it. Null when unknown or from an older Runtime.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? Controllable { get; init; }
+}
 
 /// <summary>Present only for vehicles with a sail. The Runtime does not report a sail angle.</summary>
 public sealed record SilSailV1(double RudderDeg, double WindNorthMps);

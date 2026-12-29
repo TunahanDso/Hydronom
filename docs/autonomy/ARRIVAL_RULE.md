@@ -52,4 +52,4 @@ its height (`RuntimeStandbyHeightHold`) until a new task or a disarm. The missio
 - `TaskTransitionContinuityTests` (Runtime): no loss of command between tasks, standby height hold.
 - `AerialHeightControlTests` (Core): a climb ends without overshoot, and a vehicle at its target keeps a plan.
 - `ProcessEndToEndTests.StudioWaypointTolerance_ReachesTheTaskAuthority`: exact tolerance through the real Runtime process.
-- `ProcessEndToEndTests.Vtol_VerticalLegs_EndAtRestAndTheVehicleStaysThere`: the negative test for early completion in a climb.
+- `ProcessEndToEndTests.VerticalLegs_EndAtRestAndTheVehicleStaysThere`: the negative test for early completion in a climb.

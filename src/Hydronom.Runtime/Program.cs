@@ -666,7 +666,7 @@ partial class Program
                         {
                             var objectiveKind = ResolveObjectiveKind(taskSnapshot.Task);
                             var obsDecision = MissionObservabilityGate.Evaluate(
-                                MissionObservabilityRequirement.ForObjective(objectiveKind),
+                                RequirementFor(taskSnapshot.Task, objectiveKind),
                                 activeProfile,
                                 _runtimeTelemetryRuntime.Pipeline.StateStore.Current,
                                 nowUtc);
@@ -1423,6 +1423,14 @@ partial class Program
             TaskKind.HoldStation => MissionObjectiveKind.HoldStation,
             _ => MissionObjectiveKind.GlobalWaypoint
         };
+
+        /// <summary>A task that waits at a point in the plane or in space needs a vehicle that can stay there. A pure sailing boat cannot.</summary>
+        private static MissionObservabilityRequirement RequirementFor(TaskDefinition? task, MissionObjectiveKind objective)
+        {
+            var requirement = MissionObservabilityRequirement.ForObjective(objective);
+            bool waits = task is not null && (task.WaitSecondsPerPoint > 0.0 || task.Completion.RequiredHoldSeconds > 0.0);
+            return waits && requirement.RequiredAxes.HasFlag(RequiredMotionAxes.HorizontalPosition) ? requirement with { RequiresStationKeeping = true } : requirement;
+        }
 
         private static bool AsksForHeight(TaskDefinition? task) => task is not null &&
             (Math.Abs(task.Spatial.DesiredDepthM ?? 0.0) > 1e-3 || Math.Abs(task.Target?.Z ?? 0.0) > 1e-3 || task.Waypoints.Any(p => Math.Abs(p.Z) > 1e-3));

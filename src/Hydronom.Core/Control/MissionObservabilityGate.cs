@@ -41,6 +41,11 @@ namespace Hydronom.Core.Control
         bool AllowHeldVertical = false,
         bool RequireActuationCapability = true)
     {
+        /// <summary>Axes that the vehicle must be able to move in. The other required axes are only observed.</summary>
+        public RequiredMotionAxes ControlledAxes { get; init; } = RequiredAxes;
+        /// <summary>The vehicle must be able to stay at a point, for a hold in the plane or in space.</summary>
+        public bool RequiresStationKeeping { get; init; } = ObjectiveKind == MissionObjectiveKind.HoldStation;
+
         public static MissionObservabilityRequirement ForObjective(
             MissionObjectiveKind kind,
             double maxObservationAgeMs = 2_000.0,
@@ -65,8 +70,20 @@ namespace Hydronom.Core.Control
                 MinAggregateConfidence: minAggregateConfidence,
                 AllowHeldHorizontal: false,
                 AllowHeldVertical: false,
-                RequireActuationCapability: true);
+                RequireActuationCapability: true)
+            {
+                // A height hold keeps the attitude but turns nowhere, so it only needs to see the heading.
+                ControlledAxes = kind == MissionObjectiveKind.DepthHold ? RequiredMotionAxes.VerticalPosition : axes
+            };
         }
+    }
+
+    /// <summary>One capability that the mission needs and the profile does not have.</summary>
+    /// <param name="Observation">True when a sensor is missing, false when the vehicle cannot move that way.</param>
+    /// <param name="Reason">The evaluator's own reason (<see cref="PlatformCapabilityEvaluator"/>).</param>
+    public sealed record MissionCapabilityGap(string Axis, bool Observation, string Reason)
+    {
+        public string Code => $"PROFILE_CAPABILITY_MISSING:{Axis}:{(Observation ? "NOT_OBSERVABLE" : "NOT_CONTROLLABLE")}:{Reason}";
     }
 
     public sealed record AxisObservabilityCheck(
@@ -76,7 +93,11 @@ namespace Hydronom.Core.Control
         bool ObservationValid,
         FusionComponentMode Mode,
         double? ObservationAgeMs,
-        string Reason);
+        string Reason)
+    {
+        /// <summary>Whether the vehicle can move in this axis, apart from seeing it. Null for axes that are only measured.</summary>
+        public bool? Controllable { get; init; }
+    }
 
     public sealed record MissionObservabilityDecision(
         bool IsAuthorized,
@@ -98,6 +119,30 @@ namespace Hydronom.Core.Control
     /// </summary>
     public static class MissionObservabilityGate
     {
+        /// <summary>
+        /// The static half of the gate: what the profile lacks for this mission. The running gate, the SIL profile report and Studio all use it,
+        /// so they cannot disagree. It looks at sensors and forces only, never at a name or a vehicle type.
+        /// </summary>
+        public static IReadOnlyList<MissionCapabilityGap> CapabilityGaps(MissionObservabilityRequirement requirement, PlatformCapabilityReport platform)
+        {
+            ArgumentNullException.ThrowIfNull(requirement);
+            ArgumentNullException.ThrowIfNull(platform);
+            var gaps = new List<MissionCapabilityGap>();
+            void Axis(RequiredMotionAxes axis, PlatformCapabilityStatus observed, PlatformCapabilityStatus controlled)
+            {
+                if (!requirement.RequiredAxes.HasFlag(axis)) return;
+                if (!observed.ProfileSupported) gaps.Add(new(axis.ToString(), true, observed.Reason));
+                if (requirement.RequireActuationCapability && requirement.ControlledAxes.HasFlag(axis) && !controlled.ProfileSupported)
+                    gaps.Add(new(axis.ToString(), false, controlled.Reason));
+            }
+            Axis(RequiredMotionAxes.HorizontalPosition, platform.HorizontalPositionObservable, platform.ControlledForwardMotion);
+            Axis(RequiredMotionAxes.VerticalPosition, platform.VerticalPositionObservable, platform.ControlledVerticalMotion);
+            Axis(RequiredMotionAxes.Heading, platform.HeadingObservable, platform.ControlledHeadingChange);
+            if (requirement.RequiresStationKeeping && gaps.Count == 0 && !platform.StationKeeping.ProfileSupported)
+                gaps.Add(new("StationKeeping", false, platform.StationKeeping.Reason));
+            return gaps;
+        }
+
         public static MissionObservabilityDecision Evaluate(
             MissionObservabilityRequirement requirement,
             VehicleProfile profile,
@@ -178,15 +223,15 @@ namespace Hydronom.Core.Control
             }
 
             var platformCap = PlatformCapabilityEvaluator.EvaluateStatic(profile);
-            var hasForwardActuation = platformCap.ControlledForwardMotion.ProfileSupported;
-            var hasYawActuation = platformCap.ControlledHeadingChange.ProfileSupported;
-            var hasVerticalActuation = platformCap.ControlledVerticalMotion.ProfileSupported;
+            var gaps = CapabilityGaps(requirement, platformCap);
+            string? Gap(string axis) => gaps.Where(g => g.Axis == axis).Select(g => g.Code).DefaultIfEmpty(null).Aggregate((a, b) => a + ", " + b);
 
             CheckAxis(
                 axisName: "HorizontalPosition",
                 required: requirement.RequiredAxes.HasFlag(RequiredMotionAxes.HorizontalPosition),
-                profileCapable: platformCap.HorizontalPositionObservable.ProfileSupported &&
-                                (!requirement.RequireActuationCapability || hasForwardActuation),
+                capabilityGap: Gap("HorizontalPosition"),
+                observable: platformCap.HorizontalPositionObservable.ProfileSupported,
+                controllable: platformCap.ControlledForwardMotion.ProfileSupported,
                 component: evidence.HorizontalPosition,
                 allowHeld: requirement.AllowHeldHorizontal,
                 maxAgeMs: requirement.MaxObservationAgeMs,
@@ -197,8 +242,9 @@ namespace Hydronom.Core.Control
             CheckAxis(
                 axisName: "VerticalPosition",
                 required: requirement.RequiredAxes.HasFlag(RequiredMotionAxes.VerticalPosition),
-                profileCapable: platformCap.VerticalPositionObservable.ProfileSupported &&
-                                (!requirement.RequireActuationCapability || hasVerticalActuation),
+                capabilityGap: Gap("VerticalPosition"),
+                observable: platformCap.VerticalPositionObservable.ProfileSupported,
+                controllable: platformCap.ControlledVerticalMotion.ProfileSupported,
                 component: evidence.VerticalPosition,
                 allowHeld: requirement.AllowHeldVertical,
                 maxAgeMs: requirement.MaxObservationAgeMs,
@@ -209,8 +255,9 @@ namespace Hydronom.Core.Control
             CheckAxis(
                 axisName: "Heading",
                 required: requirement.RequiredAxes.HasFlag(RequiredMotionAxes.Heading),
-                profileCapable: platformCap.HeadingObservable.ProfileSupported &&
-                                (!requirement.RequireActuationCapability || hasYawActuation),
+                capabilityGap: Gap("Heading"),
+                observable: platformCap.HeadingObservable.ProfileSupported,
+                controllable: platformCap.ControlledHeadingChange.ProfileSupported,
                 component: evidence.Yaw,
                 allowHeld: false,
                 maxAgeMs: requirement.MaxObservationAgeMs,
@@ -218,28 +265,31 @@ namespace Hydronom.Core.Control
                 checks: checks,
                 failures: failures);
 
+            if (Gap("StationKeeping") is { } station) failures.Add(station);
+
+            string? Lacks(bool capable, string axis) => capable ? null : $"PROFILE_CAPABILITY_MISSING:{axis}:NOT_OBSERVABLE:NO_SENSOR";
             if (requirement.RequiredAxes.HasFlag(RequiredMotionAxes.Attitude))
             {
                 var imuCapable = profile.Sensors.Enabled && profile.Sensors.HasImu;
-                CheckAxis("Roll", true, imuCapable, evidence.Roll, false, requirement.MaxObservationAgeMs, evaluationUtc, checks, failures);
-                CheckAxis("Pitch", true, imuCapable, evidence.Pitch, false, requirement.MaxObservationAgeMs, evaluationUtc, checks, failures);
+                CheckAxis("Roll", true, Lacks(imuCapable, "Roll"), true, null, evidence.Roll, false, requirement.MaxObservationAgeMs, evaluationUtc, checks, failures);
+                CheckAxis("Pitch", true, Lacks(imuCapable, "Pitch"), true, null, evidence.Pitch, false, requirement.MaxObservationAgeMs, evaluationUtc, checks, failures);
             }
 
             if (requirement.RequiredAxes.HasFlag(RequiredMotionAxes.HorizontalVelocity))
             {
-                CheckAxis("HorizontalVelocity", true, profile.Sensors.Enabled && profile.Sensors.HasGps,
+                CheckAxis("HorizontalVelocity", true, Lacks(profile.Sensors.Enabled && profile.Sensors.HasGps, "HorizontalVelocity"), true, null,
                     evidence.HorizontalVelocity, false, requirement.MaxObservationAgeMs, evaluationUtc, checks, failures);
             }
 
             if (requirement.RequiredAxes.HasFlag(RequiredMotionAxes.VerticalVelocity))
             {
-                CheckAxis("VerticalVelocity", true, profile.Sensors.Enabled && profile.Sensors.HasDepthSensor,
+                CheckAxis("VerticalVelocity", true, Lacks(profile.Sensors.Enabled && profile.Sensors.HasDepthSensor, "VerticalVelocity"), true, null,
                     evidence.VerticalVelocity, false, requirement.MaxObservationAgeMs, evaluationUtc, checks, failures);
             }
 
             if (requirement.RequiredAxes.HasFlag(RequiredMotionAxes.AngularVelocity))
             {
-                CheckAxis("AngularVelocity", true, profile.Sensors.Enabled && profile.Sensors.HasImu,
+                CheckAxis("AngularVelocity", true, Lacks(profile.Sensors.Enabled && profile.Sensors.HasImu, "AngularVelocity"), true, null,
                     evidence.AngularVelocity, false, requirement.MaxObservationAgeMs, evaluationUtc, checks, failures);
             }
 
@@ -261,7 +311,9 @@ namespace Hydronom.Core.Control
         private static void CheckAxis(
             string axisName,
             bool required,
-            bool profileCapable,
+            string? capabilityGap,
+            bool observable,
+            bool? controllable,
             FusionComponentEvidence component,
             bool allowHeld,
             double maxAgeMs,
@@ -275,15 +327,14 @@ namespace Hydronom.Core.Control
 
             if (!required)
             {
-                checks.Add(new AxisObservabilityCheck(axisName, false, profileCapable, true, component.Mode, ageMs, "NOT_REQUIRED"));
+                Add(false, observable && controllable != false, true, "NOT_REQUIRED");
                 return;
             }
 
-            if (!profileCapable)
+            if (capabilityGap is not null)
             {
-                var reason = $"PROFILE_CAPABILITY_MISSING:{axisName}";
-                failures.Add(reason);
-                checks.Add(new AxisObservabilityCheck(axisName, true, false, false, component.Mode, ageMs, reason));
+                failures.Add(capabilityGap);
+                Add(true, false, false, capabilityGap);
                 return;
             }
 
@@ -291,7 +342,7 @@ namespace Hydronom.Core.Control
             {
                 var reason = $"AXIS_UNAVAILABLE:{axisName}";
                 failures.Add(reason);
-                checks.Add(new AxisObservabilityCheck(axisName, true, true, false, component.Mode, ageMs, reason));
+                Add(true, true, false, reason);
                 return;
             }
 
@@ -299,7 +350,7 @@ namespace Hydronom.Core.Control
             {
                 var reason = $"AXIS_HELD_NOT_OBSERVED:{axisName}";
                 failures.Add(reason);
-                checks.Add(new AxisObservabilityCheck(axisName, true, true, false, component.Mode, ageMs, reason));
+                Add(true, true, false, reason);
                 return;
             }
 
@@ -307,7 +358,7 @@ namespace Hydronom.Core.Control
             {
                 var reason = $"AXIS_TIMESTAMP_INVALID:{axisName}";
                 failures.Add(reason);
-                checks.Add(new AxisObservabilityCheck(axisName, true, true, false, component.Mode, ageMs, reason));
+                Add(true, true, false, reason);
                 return;
             }
 
@@ -315,11 +366,14 @@ namespace Hydronom.Core.Control
             {
                 var reason = $"AXIS_OBSERVATION_STALE:{axisName}:{ageMs.Value:F0}ms>{maxAgeMs:F0}ms";
                 failures.Add(reason);
-                checks.Add(new AxisObservabilityCheck(axisName, true, true, false, component.Mode, ageMs, reason));
+                Add(true, true, false, reason);
                 return;
             }
 
-            checks.Add(new AxisObservabilityCheck(axisName, true, true, true, component.Mode, ageMs, "OK"));
+            Add(true, true, true, "OK");
+
+            void Add(bool needed, bool capable, bool valid, string reason) =>
+                checks.Add(new AxisObservabilityCheck(axisName, needed, capable, valid, component.Mode, ageMs, reason) { Controllable = controllable });
         }
     }
 }
