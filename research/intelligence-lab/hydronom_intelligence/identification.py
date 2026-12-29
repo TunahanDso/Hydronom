@@ -115,10 +115,25 @@ class Estimator:
 
 
 def train(data,method='ols',axis='surge'):
+    if data.get('split')!='train':
+        raise ValueError('fit requires train split')
     _,v,u,sd=prepare(data,axis)
     if axis=='actuator':
         raise ValueError('use actuator fit')
     x,y=interval(v,u,data['dt'])
+    if method=='integral':
+        # Integrate each completed 5-step window. This cancels interior
+        # finite-difference noise without averaging the nonlinear regressor first.
+        if len(y)<8:
+            raise ValueError('short integration record')
+        design=np.lib.stride_tricks.sliding_window_view(x,5,axis=0).mean(axis=2)
+        target=(v[5:]-v[:-5])/(5*data['dt'])
+        model=Estimator('ols').fit(design,target)
+        model.method='integral'
+        model.diagnostics.pop('coefficient_covariance',None)
+        model.diagnostics.pop('correlation',None)
+        model.diagnostics['window_steps']=5
+        return model
     return Estimator(method).fit(x,y,sd[:-1])
 
 
