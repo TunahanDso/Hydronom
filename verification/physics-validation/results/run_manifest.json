@@ -1,0 +1,13 @@
+{
+  "commitUnderTest": "44c663533402305c7f611c56434aad2d34491bf5",
+  "hydronomRoot": "/agent/repos/Hydronom",
+  "seed": 20261230,
+  "experimentCount": 48,
+  "pass": 32,
+  "fail": 15,
+  "absent": 1,
+  "selfCheckPass": 11,
+  "selfCheckFail": 0,
+  "plantPass": 32,
+  "plantFail": 16
+}

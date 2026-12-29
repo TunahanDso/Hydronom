@@ -1,0 +1,13 @@
+{
+  "commitUnderTest": "bb94d40caeb6d7ea8325bbf64940d77176e6023b",
+  "hydronomRoot": "read-only worktree of bb94d40caeb6d7ea8325bbf64940d77176e6023b",
+  "seed": 20261230,
+  "experimentCount": 48,
+  "pass": 33,
+  "fail": 14,
+  "absent": 1,
+  "selfCheckPass": 11,
+  "selfCheckFail": 0,
+  "plantPass": 33,
+  "plantFail": 15
+}

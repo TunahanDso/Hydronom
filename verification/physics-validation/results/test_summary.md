@@ -1,0 +1,63 @@
+# Test özeti
+
+Self-check laboratuvar referans matematiğidir. Plant/known-defect satırları üretim fiziğini sınar ve kusurları gizlemez.
+
+- [SelfCheck] PASS `constant-force-kinematics` — pass
+- [SelfCheck] PASS `linear-drag-limit` — pass
+- [SelfCheck] PASS `quadratic-terminal` — pass
+- [SelfCheck] PASS `mixed-terminal-quadratic-limit` — pass
+- [SelfCheck] PASS `free-fall` — pass
+- [SelfCheck] PASS `buoyancy-neutral-volume` — pass
+- [SelfCheck] PASS `apparent-wind` — pass
+- [SelfCheck] PASS `hover-thrust` — pass
+- [SelfCheck] PASS `observed-order-first` — pass
+- [SelfCheck] PASS `slope-hold` — pass
+- [SelfCheck] PASS `relative-error-unmeasured` — pass
+- [PlantValidation] PASS `E01-LIVE-V` — Pass: vx=1.33333333 m/s
+- [PlantValidation] FAIL `E01-LIVE-X` — Fail: x=0.68 m; analitik=0.666666667 m; beklenen Euler ilerlemesi=0.0133333333 m
+- [PlantValidation] PASS `E01-LIB-X` — Pass: x=0.666666667 m; vx=1.33333333 m/s
+- [PlantValidation] PASS `E02-LIVE-W` — Pass: wz=0.222222222 rad/s (12.7323954 deg/s)
+- [PlantValidation] PASS `E02-LIB-W` — Pass: wz=2.73972603 rad/s
+- [PlantValidation] PASS `E03-LIVE-Z` — Pass: z=6.59071696 m; vz=-5.61523666 m/s; z_drag_ref=6.63275855; z_vacuum=5.096675
+- [KnownDefect] FAIL `E03-LIVE-UUV` — Fail: z=-2 m; vz=0 m/s (başlangıç z=-2)
+- [PlantValidation] PASS `E03-LIB-Z` — Pass: z=5.096675 m
+- [PlantValidation] PASS `E04-LIVE` — Pass: vx=0.802171606 m/s; v_term=0.802171606 m/s; profile cap=1.2
+- [KnownDefect] FAIL `E04-LIVE-CAP` — Fail: vx_capped=1.2; v_term=1.28496222; cap=1.2
+- [PlantValidation] PASS `E05-LIVE` — Pass: vx=0.305698123 m/s
+- [PlantValidation] PASS `E05-LIB` — Pass: vx=0.305689565
+- [PlantValidation] PASS `E06-LIVE` — Pass: vx=0.999999999; v_ref=0.999999999; v_t=1
+- [KnownDefect] FAIL `E07-LIVE` — Fail: F_net_ref=1.55827669 N; z=-1.5; vz=0; V=0.0137 m^3 (JSON, ölçüm değil)
+- [PlantValidation] PASS `E07-LIB` — Pass: Fz=1.55827669 N
+- [KnownDefect] FAIL `E08-LIVE` — Fail: roll=12 deg; pitch=-8 deg; tau_ref=-1.3924683 N·m; GM_profile=0.05 m
+- [PlantValidation] PASS `E08-LIB` — Pass: tau_x=-1.3924683 N·m; small-angle ref=-1.3924683
+- [KnownDefect] FAIL `E09-LIVE` — Fail: applied current force Fx=2.48 N; ax=-0.113340576 m/s^2; vx=0.397733188
+- [KnownDefect] FAIL `E09-LIVE-QUAD` — Fail: F_live=2.48 N; F_relative=4.368 N
+- [PlantValidation] PASS `E09-LIB` — Pass: Fx=0 N; Fz=1.55827669 N; Fz_hydro=1.55827669
+- [KnownDefect] FAIL `E10-LIVE` — Fail: KE0=0.625988798 J; KE1=0.630912176 J; rel=0.00786496254
+- [PlantValidation] PASS `E10-LIB` — Pass: KE0=0.0656298231; KE1=0.0656298231; rel=2.11455511E-15
+- [PlantValidation] PASS `E11-LIVE` — Pass: |dv|=0
+- [PlantValidation] PASS `E11-LIB` — Pass: |dv|=0
+- [PlantValidation] PASS `E12-LIVE` — Pass: max | |q|-1 | = 2.22044605E-16
+- [PlantValidation] PASS `E12-LIB` — Pass: max | |q|-1 | = 2.22044605E-16
+- [PlantValidation] PASS `E13-CORE` — Pass: |err|=2.48253415E-16; RightWorld=Vec3 { X = -0.5817981397223784, Y = 0.7867182918838213, Z = 0.20636194860240745, Length = 1 }
+- [PlantValidation] PASS `E13-YAW` — Pass: ForwardWorld=Vec3 { X = 2.220446049250313E-16, Y = 1, Z = 0, Length = 1 }
+- [PlantValidation] PASS `E14-LIVE` — Pass: observed order (last halving)=1
+- [PlantValidation] PASS `E14-LIB` — Pass: finest-step abs error=1.11022302E-16; last observed order=1.5849625
+- [KnownDefect] FAIL `E15-LIVE-ARAZI` — Fail: vx_dt0.10=0.313157895; vx_sliced=0.326315789; liveDragX=0
+- [PlantValidation] PASS `E15-LIVE-DERUN` — Pass: vx_dt0.10=0.341274308; vx_sliced=0.341274382
+- [KnownDefect] FAIL `E15-MASS-FLOOR` — Fail: vx=0.02; expected=0.04
+- [PlantValidation] PASS `E16-LIVE-HOVER-F` — Pass: Fz=0 N; T=31.38128 N
+- [KnownDefect] FAIL `E16-LIVE-GROUNDSPD` — Fail: Fx=-6 N at ground speed 4 m/s; wind input absent
+- [KnownDefect] FAIL `E16-LIB-VTOL` — Fail: |F|_east=10.0151858; |F|_north=14.9690934; dF=4.95390758
+- [PlantValidation] PASS `E17-ZERO` — Pass: |F|=0
+- [PlantValidation] PASS `E17-APP` — Pass: app=6.18465844; ref=6.18465844
+- [KnownDefect] FAIL `E17-UNITS` — Fail: Tz_as_if_deg=-216.11792; Tz_rad=-19.6085785
+- [KnownDefect] FAIL `E17-HEEL` — Fail: roll_before=8; roll_after=0; model heel=-13.346133
+- [KnownDefect] FAIL `E18-LIVE` — Fail: x=0; z=0; live slope model absent
+- [PlantValidation] PASS `E18-LIB` — Pass: speed=9.29947247E-14 m/s; x=0.00183030845; m g sin=64.7104623 N; hold=True
+- [PlantValidation] PASS `E19-LIVE` — Pass: Fy=-44; expected=-44
+- [PlantValidation] PASS `E19-SAT` — Pass: Fy=-120
+- [KnownDefect] FAIL `E19-SLIPRATIO` — Absent: slip ratio unmeasured; feature absent on live plant
+- [PlantValidation] PASS `E20-LIVE` — Pass: z=2; vz=0; T=31.38128 N
+- [PlantValidation] PASS `E20-LIB` — Pass: Fz=31.38128; Tz=0
+- [PlantValidation] PASS `E20-LIVE-VTOL` — Pass: z=3; vz=0
