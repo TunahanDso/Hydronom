@@ -41,7 +41,10 @@ public sealed class FleetCoordinator
         MissionRequest request,
         IReadOnlyList<VehicleNodeStatus> fleetSnapshot,
         string sourceNodeId = "GROUND-001",
-        bool isOperatorIssued = true)
+        bool isOperatorIssued = true,
+        DateTimeOffset? nowUtc = null,
+        string? commandId = null,
+        TimeSpan? timeToLive = null)
     {
         if (request is null || !request.IsValid)
         {
@@ -65,7 +68,10 @@ public sealed class FleetCoordinator
             request,
             allocation,
             sourceNodeId,
-            isOperatorIssued);
+            isOperatorIssued) with { TimeToLive = timeToLive };
+        // A simulated operation runs on its own clock and must give the same ids again.
+        if (nowUtc is { } now) command = command with { TimestampUtc = now };
+        if (commandId is not null) command = command with { CommandId = commandId };
 
         if (!command.IsValid)
         {
@@ -103,24 +109,24 @@ public sealed class FleetCoordinator
             ["missionId"] = request.MissionId,
             ["missionType"] = request.MissionType,
             ["missionName"] = request.Name,
-            ["priority"] = request.Priority.ToString(),
-            ["allocationScore"] = allocation.Score.ToString("F2")
+            ["priority"] = request.Priority.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["allocationScore"] = allocation.Score.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)
         };
 
         if (!string.IsNullOrWhiteSpace(request.RelatedWorldObjectId))
             args["relatedWorldObjectId"] = request.RelatedWorldObjectId;
 
         if (request.TargetLatitude is not null)
-            args["targetLat"] = request.TargetLatitude.Value.ToString("R");
+            args["targetLat"] = request.TargetLatitude.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
 
         if (request.TargetLongitude is not null)
-            args["targetLon"] = request.TargetLongitude.Value.ToString("R");
+            args["targetLon"] = request.TargetLongitude.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
 
         if (request.TargetX is not null)
-            args["targetX"] = request.TargetX.Value.ToString("R");
+            args["targetX"] = request.TargetX.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
 
         if (request.TargetY is not null)
-            args["targetY"] = request.TargetY.Value.ToString("R");
+            args["targetY"] = request.TargetY.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
 
         foreach (var pair in request.Metadata)
         {
