@@ -41,9 +41,44 @@ public sealed class GatewaySecurityIntegrationTests
             opts.AllowAnonymousLoopbackReadOnly = allowAnonymousLoopbackReadOnly;
             opts.SigningKeyOverride = signingKey;
             opts.AuditLogFilePath = auditPath;
+            opts.PersistAuditLogToDisk = true;
         });
 
+        // Register a live loopback SignedCommandBridgeServer so Gateway->Runtime delivery tests execute end-to-end
+        var bridgeKey = Encoding.UTF8.GetBytes("hydronom-test-bridge-key-32bytes-2026!");
+        var bridgeTasks = new Hydronom.Runtime.Tasks.RuntimeTaskAuthority(new Hydronom.Core.Modules.AdvancedTaskManager());
+        var bridgeCmdSrv = new CommandServer(
+            "127.0.0.1",
+            5060,
+            bridgeTasks,
+            options: CommandServerOptions.CreateIsolatedLegacySilDevOptions("hydronom_uuv_main_2026"));
+        var bridgeDispatcher = new Hydronom.Runtime.Networking.RuntimeSignedCommandDispatcher(
+            "hydronom_uuv_main_2026",
+            bridgeCmdSrv,
+            bridgeTasks);
+        var bridgeServer = new Hydronom.Runtime.Networking.SignedCommandBridgeServer(
+            IPAddress.Loopback,
+            port: 0,
+            expectedSessionId: "test-gw-rt-session",
+            hmacKey: bridgeKey,
+            commandHandler: bridgeDispatcher.Dispatch,
+            expectedVehicleId: "hydronom_uuv_main_2026",
+            runtimeId: "test-runtime-01");
+        bridgeServer.Start();
+
+        builder.Services.PostConfigure<HydronomOps.Gateway.Infrastructure.CommandBridge.GatewayCommandBridgeOptions>(b =>
+        {
+            b.Enabled = true;
+            b.DefaultHost = "127.0.0.1";
+            b.DefaultPort = bridgeServer.BoundPort;
+            b.DefaultRuntimeId = "test-runtime-01";
+            b.SessionId = "test-gw-rt-session";
+            b.HmacKeyOverride = "hydronom-test-bridge-key-32bytes-2026!";
+        });
+
+        builder.Services.AddSingleton(bridgeServer);
         var app = builder.Build();
+        app.Lifetime.ApplicationStopping.Register(() => { try { bridgeServer.DisposeAsync().AsTask().GetAwaiter().GetResult(); } catch { } });
         GatewayHostSetup.ConfigurePipeline(app);
         await app.StartAsync();
 
@@ -138,18 +173,19 @@ public sealed class GatewaySecurityIntegrationTests
                 Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
             }
 
-            // 6. Operator sending Arm via Studio GatewayStatusClient -> 202 Accepted, ActuationAuthorityGranted = false
+            // 6. Operator sending Arm via Studio GatewayStatusClient -> 202 Accepted from REAL Runtime bridge, ActuationAuthorityGranted = false
             var armCmd = CreateCommand(OperatorCommandKindV1.Arm, "op-alice", "Operator");
             var ack = await statusClient.SendCommandAsync(baseUrl, armCmd, operatorToken, CancellationToken.None);
             Assert.True(ack.Accepted);
-            Assert.Equal(CommandAckStatusV1.Accepted, ack.Status);
+            Assert.Equal(CommandAckStatusV1.Applied, ack.Status);
+            Assert.Equal("test-runtime-01", ack.RuntimeId);
             Assert.False(ack.ActuationAuthorityGranted);
 
             // 7. Replaying same CommandId -> 409 Conflict
             await Assert.ThrowsAsync<HttpRequestException>(() =>
                 statusClient.SendCommandAsync(baseUrl, armCmd, operatorToken, CancellationToken.None));
 
-            // 8. SafetyOfficer clearing E-Stop -> 202 Accepted + can read /api/v1/audit
+            // 8. SafetyOfficer clearing E-Stop -> 202 Accepted from REAL Runtime bridge + can read /api/v1/audit
             string safetyToken = GatewayTokenCodec.IssueToken("so-bob", GatewayOperatorRole.SafetyOfficer, now.AddMinutes(-1), now.AddMinutes(10), keyBytes);
             var clearAck = await statusClient.SendCommandAsync(
                 baseUrl,
@@ -157,6 +193,7 @@ public sealed class GatewaySecurityIntegrationTests
                 safetyToken,
                 CancellationToken.None);
             Assert.True(clearAck.Accepted);
+            Assert.Equal(CommandAckStatusV1.Applied, clearAck.Status);
             Assert.False(clearAck.ActuationAuthorityGranted);
 
             // Verify every single allowed & denied attempt was recorded in-memory AND persisted to NDJSON file
@@ -167,8 +204,8 @@ public sealed class GatewaySecurityIntegrationTests
             Assert.Contains(audit.GetRecent(), e => e.Decision == "DENIED" && e.HttpStatusCode == 401);
             Assert.Contains(audit.GetRecent(), e => e.Decision == "DENIED" && e.HttpStatusCode == 403 && e.OperatorId == "obs-user");
             Assert.Contains(audit.GetRecent(), e => e.Decision == "DENIED" && e.HttpStatusCode == 403 && e.OperatorId == "op-alice");
-            Assert.Contains(audit.GetRecent(), e => e.Decision == "ALLOWED" && e.OperatorId == "op-alice" && e.LocalAutonomyVetoStillApplies);
-            Assert.Contains(audit.GetRecent(), e => e.Decision == "ALLOWED" && e.OperatorId == "so-bob" && e.CommandKind == "ClearEmergencyStop");
+            Assert.Contains(audit.GetRecent(), e => e.Decision == "FORWARDED_ACCEPTED" && e.OperatorId == "op-alice" && e.RuntimeId == "test-runtime-01" && e.LocalAutonomyVetoStillApplies);
+            Assert.Contains(audit.GetRecent(), e => e.Decision == "FORWARDED_ACCEPTED" && e.OperatorId == "so-bob" && e.CommandKind == "ClearEmergencyStop");
         }
         finally
         {
