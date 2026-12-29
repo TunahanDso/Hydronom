@@ -1,6 +1,7 @@
 using Hydronom.Core.Fusion.Models;
 using Hydronom.Core.Sensors.Common.Models;
 using Hydronom.Core.Sensors.Depth.Models;
+using Hydronom.Core.Sensors.Dvl.Models;
 using Hydronom.Core.Sensors.Gps.Models;
 using Hydronom.Core.Sensors.Imu.Models;
 
@@ -74,6 +75,7 @@ internal static class FusionSampleCohort
                 double.IsFinite(imu.GzRadSec * (180.0 / Math.PI)),
             (SensorDataKind.Depth, DepthSampleData depth) => includeDepth && depth.Valid && depth.IsFinite &&
                 depth.DepthMeters >= 0,
+            (SensorDataKind.Dvl, DvlSampleData dvl) => includeDepth && dvl.IsFinite && dvl.BottomLock,
             _ => false
         };
     }

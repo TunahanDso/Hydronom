@@ -3,6 +3,7 @@ using Hydronom.Core.Fusion.Models;
 using Hydronom.Core.Fusion.Quality;
 using Hydronom.Core.Sensors.Common.Models;
 using Hydronom.Core.Sensors.Depth.Models;
+using Hydronom.Core.Sensors.Dvl.Models;
 using Hydronom.Core.Sensors.Gps.Models;
 using Hydronom.Core.Sensors.Imu.Models;
 using Hydronom.Core.State.Models;
@@ -22,6 +23,14 @@ namespace Hydronom.Core.Fusion.Estimation;
 public sealed class CapabilityDrivenStateEstimator : StateEstimator
 {
     private FusedState? _lastEstimate;
+    private DateTime _fusedUtc;
+
+    /// <summary>Navigation by bottom track. Null until the vehicle delivers a DVL measurement.</summary>
+    public HorizontalDeadReckoning? DeadReckoning { get; private set; }
+
+    /// <summary>Corrects the bottom-track navigation with a position that somebody else measured. A vehicle without a DVL has nothing to correct.</summary>
+    public PositionFixResult ApplyExternalFix(ExternalPositionFix fix) =>
+        DeadReckoning?.Correct(fix) ?? new(false, 0, 0, 0, "NO_BOTTOM_TRACK_NAVIGATION");
 
     public CapabilityDrivenStateEstimator()
         : base("capability_driven_state_estimator")
@@ -58,13 +67,18 @@ public sealed class CapabilityDrivenStateEstimator : StateEstimator
         var gps = hasGps ? (GpsSampleData)gpsSample.Data! : GpsSampleData.Empty;
 
         var end = used.Max(x => x.TimestampUtc);
+        if (used.FirstOrDefault(x => x.DataKind == SensorDataKind.Dvl) is { Data: DvlSampleData velocity } dvlSample)
+            (DeadReckoning ??= new()).SetVelocity(dvlSample, velocity);
+        // The same cohort read twice must not move the vehicle twice.
+        var reckoning = end > _fusedUtc ? DeadReckoning : null;
+        _fusedUtc = end;
         var hasHeldXY = _lastEstimate?.TemporalEvidence is { } previousEvidence &&
             previousEvidence.Domain == FusionSampleCohort.Domain(used[0]) &&
             previousEvidence.HorizontalPosition.Hold(safeContext, end).Mode == FusionComponentMode.Held;
         var confidence = ComputeConfidence(gps, imuSample, depthSample, hasGps, hasImu, hasDepth, hasHeldXY);
         var rejected = FusionSampleCohort.Rejected(input, used);
         var summary = BuildModeSummary(hasGps, hasImu, hasDepth, hasHeldXY);
-        var fused = FusionEstimateBuilder.Build(used, safeContext, _lastEstimate, confidence, rejected.Length, summary);
+        var fused = FusionEstimateBuilder.Build(used, safeContext, _lastEstimate, confidence, rejected.Length, summary, reckoning);
 
         if (!fused.IsValid)
         {
