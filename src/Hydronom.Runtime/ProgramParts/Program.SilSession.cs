@@ -24,7 +24,7 @@ partial class Program
     ///    runs deterministically at accelerated simulation speed (no wall-clock sleep) until a real terminal state
     ///    (<c>MissionCompleted</c>, <c>MissionFailed</c>, <c>MissionAborted</c>, <c>MissionTimeout</c>, or
     ///    <c>EnergyReserveReached</c>), tracking multi-waypoint progress, real obstacle collisions &amp; replanning,
-    ///    cumulative battery consumption, cross-track error, control variability, and optional windward tacking.
+    ///    cumulative battery consumption, cross-track error, control variability, and the sail plan of the Runtime (<c>SilSession:EnableSailTacking</c> has no effect any more).
     /// </summary>
     private static async Task<int> RunSilSessionAsync(string configJsonPath)
     {
@@ -64,9 +64,6 @@ partial class Program
             double arrivalRadiusM = Math.Clamp(ReadDoubleOrDefault(config, "SilSession:ArrivalRadiusM", 1.5), 0.25, 10.0);
             double verticalArrivalRadiusM = Math.Clamp(ReadDoubleOrDefault(config, "SilSession:VerticalArrivalRadiusM", 0.75), 0.15, 5.0);
             double stationHoldSeconds = Math.Clamp(ReadDoubleOrDefault(config, "SilSession:StationHoldSeconds", 0.0), 0.0, 120.0);
-            bool enableSailTacking = ReadBool(config, "SilSession:EnableSailTacking", false);
-            double sailNoGoHalfAngleDeg = Math.Clamp(ReadDoubleOrDefault(config, "SilSession:SailNoGoHalfAngleDeg", 40.0), 20.0, 65.0);
-            double tackLegDurationSec = Math.Clamp(ReadDoubleOrDefault(config, "SilSession:TackLegDurationSec", 10.0), 3.0, 60.0);
 
             double? initialBatteryWh = ReadOptionalPositiveDouble(config, "SilSession:InitialBatteryWh");
             double minReserveBatteryWh = Math.Max(0.0, ReadDoubleOrDefault(config, "SilSession:MinReserveBatteryWh", 10.0));
@@ -174,9 +171,8 @@ partial class Program
             int decisionChangeTicks = 0;
             int ecoCruiseTicks = 0;
             int replanCount = 0;
+            int sailSide = 0;
             bool wasReplanning = false;
-            int tackSide = 1;
-            double lastTackSwitchSec = 0.0;
             int executedTicks = 0;
             int consecutiveObsBlockedTicks = 0;
             int estimateAvailableTicks = 0;
@@ -223,48 +219,13 @@ partial class Program
                 if (initialBatteryWh.HasValue)
                     host.CurrentBatteryWhOverride = remainingBatteryWh;
 
-                // Windward sailboat tacking guidance: when direct bearing to waypoint enters the physical no-go zone
-                // relative to true wind, steer a real physical close-hauled tack leg (+/- (noGo + 15 deg)) and tack!
-                if (longMission && enableSailTacking && wpIdx < waypoints.Count)
-                {
-                    var curWp = waypoints[wpIdx];
-                    var lastState = host.LastStepResult?.State;
-                    if (lastState is { } stNow)
-                    {
-                        double dxWp = curWp.X - stNow.Position.X;
-                        double dyWp = curWp.Y - stNow.Position.Y;
-                        double distWp = Math.Sqrt(dxWp * dxWp + dyWp * dyWp);
-                        double windN = host.DynamicWindNorthOverride ?? baseWindNorth;
-                        if (distWp > arrivalRadiusM && Math.Abs(windN) > 0.5)
-                        {
-                            // Wind blows toward (0, windN), so wind comes FROM (0, -windN)
-                            double windFromAngleDeg = Math.Atan2(-windN, 0.0) * (180.0 / Math.PI);
-                            double bearingDeg = Math.Atan2(dyWp, dxWp) * (180.0 / Math.PI);
-                            double angleToWindDeg = Math.Abs(Math.IEEERemainder(bearingDeg - windFromAngleDeg, 360.0));
-                            if (angleToWindDeg < sailNoGoHalfAngleDeg + 5.0)
-                            {
-                                if (simTimeBefore - lastTackSwitchSec >= tackLegDurationSec)
-                                {
-                                    tackSide = -tackSide;
-                                    lastTackSwitchSec = simTimeBefore;
-                                    replanCount++;
-                                }
-                                double tackHeadingRad = (windFromAngleDeg + tackSide * (sailNoGoHalfAngleDeg + 18.0)) * (Math.PI / 180.0);
-                                var tackTarget = new Vec3(
-                                    stNow.Position.X + Math.Cos(tackHeadingRad) * 25.0,
-                                    stNow.Position.Y + Math.Sin(tackHeadingRad) * 25.0,
-                                    curWp.Z);
-                                AssignTaskForCurrentWaypoint(tackTarget, taskName);
-                            }
-                            else
-                            {
-                                AssignTaskForCurrentWaypoint(new Vec3(curWp.X, curWp.Y, curWp.Z), taskName);
-                            }
-                        }
-                    }
-                }
-
                 var step = await host.StepOnceAsync();
+                if (host.LastSailGuidance is { } sail)
+                {
+                    // A change of tack is a new plan of the production sail guidance.
+                    if (sailSide != 0 && sail.Side != sailSide) replanCount++;
+                    sailSide = sail.Side;
+                }
                 executedTicks++;
                 var hr = step.ExternalHydRustResult;
                 if (host.ExternalHydRustHostPid is { } hrPidVal) lastHydRustPid = hrPidVal;

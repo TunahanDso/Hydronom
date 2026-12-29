@@ -109,6 +109,7 @@ public sealed class RuntimeAutonomyHost : IAsyncDisposable
     public LiveDigitalTwinSession? DigitalTwinSession => _engine.DigitalTwinSession;
     public ControlIntent? LastConsumedIntent => _engine.LastConsumedIntent;
     public PredictiveMotionTargetProposal? LastSilProposal => _engine.LastSilProposal;
+    public SailGuidanceDecision? LastSailGuidance => _engine.LastSailGuidance;
     public TwinSnapshotV1? LastTwinSnapshot => _engine.LastTwinSnapshot;
     public TwinDynamicsOverride? ActiveTwinDynamicsModel => _engine.ActiveTwinDynamicsModel;
     public double LastPredictedTrackEnergyWh => _engine.LastPredictedTrackEnergyWh;

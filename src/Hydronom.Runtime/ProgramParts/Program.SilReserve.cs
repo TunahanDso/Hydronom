@@ -157,22 +157,22 @@ partial class Program
             return ActiveTwinDynamicsModel;
         }
 
+        private double? ReadSimulatedWindNorthMps()
+        {
+            if (DynamicWindNorthOverride is { } dynWind && double.IsFinite(dynWind) && Math.Abs(dynWind) <= 30.0)
+                return dynWind;
+            return double.TryParse(_config["Simulation:WindNorthMps"], NumberStyles.Float, CultureInfo.InvariantCulture, out var north) &&
+                double.IsFinite(north) && Math.Abs(north) <= 30 ? north : null;
+        }
+
         private PhysicsOptions ApplySailEnvironment(SimulationActuationResult gated, ref Vec3 force, ref Vec3 torque)
         {
             if (!_runtime.SimMode ||
                 _activeVehicleContext.Profile is not { } p || p.Actuation.HasAnyActiveThruster ||
                 !p.Actuation.HasSailAuthority || !p.Actuation.HasRudderAuthority)
                 return _physics;
-            double north;
-            if (DynamicWindNorthOverride is { } dynWind && double.IsFinite(dynWind) && Math.Abs(dynWind) <= 30.0)
-            {
-                north = dynWind;
-            }
-            else if (!double.TryParse(_config["Simulation:WindNorthMps"], NumberStyles.Float, CultureInfo.InvariantCulture, out north) ||
-                     !double.IsFinite(north) || Math.Abs(north) > 30)
-            {
+            if (ReadSimulatedWindNorthMps() is not { } north)
                 return _physics;
-            }
             LastWindNorthMps = north;
             var baseSpec = SailboatPhysicalSpec.FromProfile(p);
             double sailEffScale = ReadBoundedScale(_config, "Simulation:HiddenPlant:SailEfficiencyScale", 0.25, 3.0);
@@ -186,7 +186,7 @@ partial class Program
                 HullSurgeDragLinear = baseSpec.HullSurgeDragLinear * linDragScale
             };
             var model = new SailboatDynamicsModel(hiddenSpec);
-            var state = new RigidBody6DofState(_state.Position, _state.Orientation, _state.LinearVelocity, _state.AngularVelocity);
+            var state = RigidBody6DofState.FromVehicleState(_state);
             // Only the final gated request can deflect the virtual rudder. Wind and passive drift persist at neutral.
             // When external hydrust-host is active, rudder authority requires non-faulted, non-neutralized HR/2 ACK.
             bool rudderAuthorized = gated.Mode == "AUTO" && (
@@ -368,7 +368,7 @@ partial class Program
             var options = enableEcoCruise
                 ? new[] { reference, ecoCruise, coast }
                 : new[] { reference, coast };
-            var state = new RigidBody6DofState(estimate.Position, estimate.Orientation, estimate.LinearVelocity, estimate.AngularVelocity);
+            var state = RigidBody6DofState.FromVehicleState(estimate);
             var observed = store.Current.TimestampUtc;
             double minReserveWh = double.TryParse(_config["ActiveDigitalTwin:MinRemainingEnergyWh"], NumberStyles.Float,
                 CultureInfo.InvariantCulture, out var parsedMinRes) && double.IsFinite(parsedMinRes) && parsedMinRes >= 0.0

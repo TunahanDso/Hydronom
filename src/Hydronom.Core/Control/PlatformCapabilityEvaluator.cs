@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Hydronom.Core.Fusion.Models;
 using Hydronom.Core.Simulation.Environment;
@@ -48,6 +49,13 @@ namespace Hydronom.Core.Control
         double MaxYawAuthorityNm,
         IReadOnlyList<string> Notes)
     {
+        /// <summary>Whether the profile carries an enabled wind sensor. A sail plan needs it.</summary>
+        public PlatformCapabilityStatus? WindObservable { get; init; }
+        /// <summary>Id of that sensor.</summary>
+        public string? WindSensorId { get; init; }
+        /// <summary>Half angle of the zone around the wind that the sail cannot drive in. Null when the profile does not state it.</summary>
+        public double? SailNoGoHalfAngleDeg { get; init; }
+
         public IReadOnlyList<PlatformCapabilityStatus> AllCapabilities => new[]
         {
             HorizontalPositionObservable,
@@ -245,6 +253,11 @@ namespace Hydronom.Core.Control
                     ? (live3D == false ? "LIVE_3D_OBSERVABILITY_INCOMPLETE" : "FULL_XYZ_OBSERVABLE_AND_ACTUATED")
                     : BuildNav3DMissingReason(profileHorizObs, profileVertObs, profileImuObs, hasMotorSurge || hasWindSailPropulsion, verticalControlled, hasYawMoment));
 
+            var windSensor = sens.Enabled
+                ? sens.Sensors.FirstOrDefault(s => s.IsEnabled && s.Tags.TryGetValue("role", out var role) &&
+                    role.Contains("anemometer", StringComparison.OrdinalIgnoreCase))
+                : null;
+
             var notes = new List<string>();
             if (medium == SimMediumKind.Air && hasAerialLift)
                 notes.Add("MULTIROTOR_HOVER_AND_VERTICAL_FLIGHT_ONLY:FIXED_WING_TRANSITION_STALL_UNMODELED");
@@ -273,7 +286,15 @@ namespace Hydronom.Core.Control
                 MaxPositiveSurgeN: cap.PositiveSurgeAuthority,
                 MaxPositiveHeaveN: maxPosHeaveN,
                 MaxYawAuthorityNm: maxYawNm,
-                Notes: notes);
+                Notes: notes)
+            {
+                WindObservable = new PlatformCapabilityStatus("WindObservable", windSensor is not null, null,
+                    windSensor is not null ? "WIND_SENSOR_ENABLED" : "NO_WIND_SENSOR"),
+                WindSensorId = windSensor?.Id,
+                SailNoGoHalfAngleDeg = hasWindSailPropulsion && profile.Physical.Tags.TryGetValue("noGoHalfAngleDeg", out var noGo) &&
+                    double.TryParse(noGo, NumberStyles.Float, CultureInfo.InvariantCulture, out var noGoDeg) && noGoDeg is > 0.0 and < 90.0
+                    ? noGoDeg : null
+            };
         }
 
         private static string BuildNav3DMissingReason(

@@ -374,6 +374,25 @@ public sealed class ProcessEndToEndTests
         Assert.InRange(distances[2], 2.3, 2.5);
     }
 
+    /// <summary>
+    /// The sailboat mission of Studio in both wind directions. Until package 04 the yaw rate reached the sail physics in deg/s instead of rad/s
+    /// and no path but the session runner had a sail plan, so the vehicle missed the first point and stopped in the no-go zone.
+    /// </summary>
+    [Theory]
+    [InlineData(5.0)]
+    [InlineData(-5.0)]
+    public async Task Sailboat_CompletesTheStudioRoute_DownwindAndUpwind(double windNorthMps)
+    {
+        var runtime = Path.Combine(FindRepoRoot(), "src", "Hydronom.Runtime", "bin", "Release", "net8.0", "Hydronom.Runtime.dll");
+        SilLegV2[] legs = [new(SilLegKindV2.Waypoint, 10, 0, 0), new(SilLegKindV2.Waypoint, 16, 6, 0), new(SilLegKindV2.Waypoint, 8, 12, 0)];
+        await using var session = new Hydronom.Studio.Client.SilRouteSession(runtime,
+            new SilMissionV2(2, "hydronom_sailboat_yelkin_2026", 40, 0, 0, legs, new SilEnvironmentV1(0, 0, windNorthMps)));
+        using var deadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(90));
+        SilObservationV1 last = (await session.StepAsync(deadline.Token))!;
+        while (!last.Detail!.Task.Completed && last.Seconds < 120) last = (await session.StepAsync(deadline.Token))!;
+        Assert.True(last.Detail.Task.Completed, $"wind {windNorthMps}: waypoint {last.Detail.Task.WaypointIndex} at {last.Seconds:F0} s");
+    }
+
     /// <summary>Every sample project that ships with Studio is completed by the real Runtime inside its own limits.</summary>
     [Fact]
     public async Task ShippedSampleProjects_CompleteInTheRealRuntime()

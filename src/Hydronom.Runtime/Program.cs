@@ -833,6 +833,8 @@ partial class Program
                             };
                         }
 
+                        intent = ApplySailGuidance(intent, decisionState, nowUtc);
+
                         if (!hardBlocked && !geometryHardBlocked && taskForDecision != null)
                             intent = EvaluateSilReserve(intent, decisionState, stateProvenance);
                         var report = advancedDecision.LastDecisionReport;
