@@ -16,6 +16,7 @@ public sealed class SensorRuntimeOptions
     public bool EnableImu { get; set; } = true;
     public bool EnableGps { get; set; } = true;
     public bool EnableDepth { get; set; } = false;
+    public bool EnableDvl { get; set; } = false;
     public bool EnableLidar { get; set; } = false;
     public bool EnableCamera { get; set; } = false;
 
@@ -45,6 +46,7 @@ public sealed class SensorRuntimeOptions
             EnableImu = EnableImu,
             EnableGps = EnableGps,
             EnableDepth = EnableDepth,
+            EnableDvl = EnableDvl,
             EnableLidar = EnableLidar,
             EnableCamera = EnableCamera
         };

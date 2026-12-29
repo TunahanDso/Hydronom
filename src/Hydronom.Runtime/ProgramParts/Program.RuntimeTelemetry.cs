@@ -52,6 +52,8 @@ partial class Program
 
         public RuntimeTelemetryPipeline Pipeline { get; }
 
+        public CapabilityDrivenStateEstimator? Estimator { get; init; }
+
         public string VehicleId { get; }
 
         public int EveryTicks { get; }
@@ -107,7 +109,8 @@ partial class Program
         RuntimeWorldModel? runtimeWorldModel = null,
         ActiveVehicleContext? activeVehicleContext = null,
         ITimeSource? timeSource = null,
-        IRuntimeTelemetryPublisher? publisherOverride = null)
+        IRuntimeTelemetryPublisher? publisherOverride = null,
+        Hydronom.Runtime.Sensors.Backends.Sim.SimSurroundings? surroundings = null)
     {
         ArgumentNullException.ThrowIfNull(config);
 
@@ -166,7 +169,8 @@ partial class Program
                 worldModel: runtimeWorldModel,
                 timeSource: resolvedTimeSource,
                 faultSchedule: faultSchedule,
-                faultAudit: faultAudit);
+                faultAudit: faultAudit,
+                surroundings: surroundings);
         }
         else
         {
@@ -344,7 +348,7 @@ partial class Program
             everyTicks: everyTicks,
             logEveryTicks: logEveryTicks,
             faultAudit: faultAudit
-        );
+        ) { Estimator = estimator };
 
         if (faultSchedule.HasRules)
         {

@@ -139,6 +139,7 @@ public sealed record ScheduledRuntimeSensorFaultRule(
             SensorDataKind.Gps => normalized is "gps" or "gnss" or "sim_gps" or "gps0",
             SensorDataKind.Imu => normalized is "imu" or "sim_imu" or "imu0",
             SensorDataKind.Depth => normalized is "depth" or "baro" or "pressure" or "sim_depth" or "depth0",
+            SensorDataKind.Dvl => normalized is "dvl" or "sim_dvl" or "dvl0",
             SensorDataKind.Lidar => normalized is "lidar" or "laser" or "sim_lidar" or "lidar0",
             _ => false
         };

@@ -252,7 +252,7 @@ partial class Program
             _analysisImpl = CreateAnalysisModule(_config);
             _analysis = _analysisImpl;
             _decision = CreateDecisionModule(_config);
-            _controlModule = new PlatformControlModule();
+            _controlModule = new PlatformControlModule { CompensatesDrift = ReadBool(_config, "Control:CompensateDrift", false) };
             _tasks = new RuntimeTaskAuthority(CreateTaskManager(_config, NowMonotonicTicks));
             if (_activeVehicleContext.Profile is { } arrivalProfile)
             {
@@ -324,7 +324,8 @@ partial class Program
                         _runtimeWorldModel,
                         _activeVehicleContext,
                         _timeSource,
-                        _telemetryPublisherOverride);
+                        _telemetryPublisherOverride,
+                        _surroundings);
                     _lifetime.RegisterCleanup("runtime telemetry", _runtimeTelemetryRuntime.DisposeAsync);
                 }
             }
@@ -352,7 +353,8 @@ partial class Program
                         _runtimeWorldModel,
                         _activeVehicleContext,
                         _timeSource,
-                        _telemetryPublisherOverride);
+                        _telemetryPublisherOverride,
+                        _surroundings);
                     _lifetime.RegisterCleanup("runtime telemetry", _runtimeTelemetryRuntime.DisposeAsync);
                 }
                 else
@@ -511,6 +513,13 @@ partial class Program
                 var initialState = _activeVehicleContext.IsUnderwater
                     ? _state with { Position = new Vec3(_state.Position.X, _state.Position.Y, -1.0) }
                     : _state;
+                // A scenario may put the vehicle somewhere else, for example a submerged one at the surface.
+                if (ReadBool(_config, "Simulation:Start:Enabled", false))
+                    initialState = _state with
+                    {
+                        Position = new Vec3(ReadDouble(_config, "Simulation:Start:X", 0), ReadDouble(_config, "Simulation:Start:Y", 0), ReadDouble(_config, "Simulation:Start:Z", 0)),
+                        Orientation = new Orientation(0, 0, ReadDouble(_config, "Simulation:Start:YawDeg", 0))
+                    };
                 _controlState.CommitSynthetic(initialState, NowUtc());
                 _state = _controlState.Current.State;
             }
@@ -829,6 +838,9 @@ partial class Program
                         intent = ApplySailGuidance(intent, decisionState, nowUtc);
                         if (taskSnapshot.Task is { } route)
                             intent = intent with { DistanceToStopM = ArrivalRule.DistanceToStopM(route, taskSnapshot.WaypointIndex, decisionState.Position) };
+                        // The task may ask for less speed than the vehicle has, for example so that a camera covers the ground.
+                        if (taskSnapshot.Task?.Spatial.MaxSpeedMps is { } allowed && intent.DesiredForwardSpeedMps > allowed)
+                            intent = intent with { DesiredForwardSpeedMps = allowed };
                         intent = KeepClearOfObstacles(intent, decisionState, routeKeepsClear, nowUtc);
 
                         if (!hardBlocked && !geometryHardBlocked && taskForDecision != null)
@@ -1231,6 +1243,7 @@ partial class Program
                 var torque = rawActuatorTorqueBody;
                 var physics = ApplySailEnvironment(gated, ref force, ref torque, out var sailEval);
                 ApplyEnvironmentalDisturbance(ref force, out var envDisturbance);
+                torque += HydrostaticRightingBodyNm();
                 var candidate = IntegrateSyntheticStateIfNeeded(
                     _state, force, torque,
                     _currentDtSeconds, physics, _world, _runtime, externalApplied,

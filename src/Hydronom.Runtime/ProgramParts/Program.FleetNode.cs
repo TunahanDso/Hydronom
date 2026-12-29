@@ -1,0 +1,299 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json;
+using Hydronom.Contracts;
+using Hydronom.Core.Control;
+using Hydronom.Core.Domain;
+using Hydronom.Core.Fusion.Estimation;
+using Hydronom.Core.Planning.Dynamic;
+using Hydronom.Core.State;
+using Hydronom.Core.Time;
+using Hydronom.Core.Vehicles;
+using Hydronom.Core.World.Models;
+using Hydronom.Runtime.Fleet;
+using Hydronom.Runtime.Hosting;
+using Microsoft.Extensions.Configuration;
+
+partial class Program
+{
+    /// <summary>
+    /// Runs this Runtime as one member of a fleet in a shared simulated world (<c>--fleet-node &lt;config.json&gt;</c>). Each line on the standard input is one step of
+    /// 50 ms with what the world does to the vehicle; each line on the output is the answer. The autonomy is the same <see cref="RuntimeAutonomyHost"/> as everywhere.
+    /// </summary>
+    private static async Task<int> RunFleetNodeAsync(string configPath)
+    {
+        var pipe = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false), 1 << 16) { AutoFlush = false };
+        using var input = new StreamReader(Console.OpenStandardInput(), new System.Text.UTF8Encoding(false), false, 1 << 16);
+        Console.SetOut(Console.Error);
+        try
+        {
+            var c = JsonSerializer.Deserialize<FleetNodeConfigV1>(await File.ReadAllTextAsync(configPath)) ?? throw new InvalidDataException("Empty fleet node config");
+            var profile = new VehicleProfileJsonLoader().LoadProfilesFromRoot(c.ProfilesRoot, failOnInvalid: false).Single(p => p.Identity.ProfileId == c.ProfileId);
+            if (profile.Identity.VehicleId != c.VehicleId) throw new InvalidDataException($"Profile belongs to {profile.Identity.VehicleId}, not to {c.VehicleId}");
+            var clock = new DeterministicSimulationClock(DeterministicSimulationClock.DefaultEpochUtc, TimeSpan.FromMilliseconds(50));
+            var config = new ConfigurationBuilder().AddInMemoryCollection(FleetSettings(c, profile)).Build();
+            await using var host = new RuntimeAutonomyHost(config, clock, AppContext.BaseDirectory, startNetworkServers: false);
+            await host.InitializeAsync();
+            if (host.ActiveVehicleContext.ProfileId != c.ProfileId || !host.CommandServer.TryArmDirect()) throw new InvalidOperationException("Fleet node initialization rejected");
+            var body = new FleetBody(host, clock, c, profile);
+            var agent = new FleetVehicleAgent(body, FleetBody.AbilityOf(profile, c), c) { TwinActs = c.TwinMode == "PredictiveAdvisory" };
+            body.Agent = agent;
+            await pipe.WriteLineAsync(JsonSerializer.Serialize(new FleetNodeReportV1(0, c.Start, new(0, 0, 0), 0, 0, c.StartYawDeg)));
+            await pipe.FlushAsync();
+            while (await input.ReadLineAsync() is { } line)
+            {
+                var step = JsonSerializer.Deserialize<FleetNodeStepV1>(line) ?? throw new InvalidDataException("Empty step");
+                if (step.Stop) break;
+                await pipe.WriteLineAsync(JsonSerializer.Serialize(await body.StepAsync(step)));
+                await pipe.FlushAsync();
+            }
+            return 0;
+        }
+        catch (Exception e)
+        {
+            await Console.Error.WriteLineAsync(e.ToString());
+            await pipe.WriteLineAsync(JsonSerializer.Serialize(new FleetNodeReportV1(-1, new(0, 0, 0), new(0, 0, 0), 0, 0, 0) { Error = e.Message }));
+            await pipe.FlushAsync();
+            return 1;
+        }
+    }
+
+    private static Dictionary<string, string?> FleetSettings(FleetNodeConfigV1 c, VehicleProfile profile)
+    {
+        static string N(double v) => v.ToString("R", CultureInfo.InvariantCulture);
+        var s = new Dictionary<string, string?>
+        {
+            ["VehicleProfile:Enabled"] = "true", ["VehicleProfile:ProfilesRoot"] = c.ProfilesRoot, ["VehicleProfile:ProfileId"] = c.ProfileId,
+            ["VehicleProfile:VehicleId"] = c.VehicleId, ["VehicleProfile:SensorSource"] = "Profile",
+            ["Simulation:Mode"] = "Sim", ["Simulation:AllowExternalPoseOverride"] = "false", ["SensorSource:Type"] = "None", ["ScenarioRuntime:Enabled"] = "false",
+            ["MotorController:Type"] = "Mock", ["AI:Provider"] = "disabled", ["World:FloorZ"] = "-60",
+            ["Runtime:TickMs"] = "50", ["Runtime:DecisionStateMode"] = "EstimatedOnly", ["Runtime:EnforceMissionObservability"] = "true", ["Runtime:Cognition:Enabled"] = "false",
+            ["Runtime:TelemetrySummary:Enabled"] = "true", ["Runtime:TelemetrySummary:Every"] = "1", ["Runtime:TelemetrySummary:VehicleId"] = c.VehicleId, ["Runtime:TelemetrySummary:RuntimeId"] = $"runtime-{c.VehicleId}",
+            ["Runtime:TelemetrySummary:RandomSeed"] = c.Seed.ToString(CultureInfo.InvariantCulture), ["Runtime:TelemetrySummary:EnableDefaultSimSensors"] = "true",
+            ["Simulation:Start:Enabled"] = "true", ["Simulation:Start:X"] = N(c.Start.X), ["Simulation:Start:Y"] = N(c.Start.Y), ["Simulation:Start:Z"] = N(c.Start.Z), ["Simulation:Start:YawDeg"] = N(c.StartYawDeg),
+            ["Planning:DesiredCruiseSpeedMps"] = N(c.CruiseMps), ["Planning:MaxPlanSpeedMps"] = N(c.CruiseMps * 1.05), ["Planning:SafetyMarginMeters"] = "3.5", ["Simulation:HydrostaticRighting"] = "true", ["Control:CompensateDrift"] = "true", ["Control:SurgeForceShare"] = N(c.SurgeForceShare),
+            ["ActiveDigitalTwin:Mode"] = c.TwinMode, ["ActiveDigitalTwin:SilEnergyWh"] = N(c.BatteryWh),
+            // The forecast must not depend on the load of the computer that runs the simulation.
+            ["ActiveDigitalTwin:RolloutDeadlineMs"] = "2000", ["ActiveDigitalTwin:AllowRolloutWithObstacles"] = "true", ["ActiveDigitalTwin:EnableEcoCruise"] = "true",
+            ["ActiveDigitalTwin:MinRemainingEnergyWh"] = N(c.BatteryWh * profile.Safety.OperationalLimits.MinBatteryPercent / 100),
+            ["Execution:HydRustHost:Enabled"] = "true", ["Execution:HydRustHost:ExecutablePath"] = c.HydRustHostPath, ["Execution:HydRustHost:ExecutorId"] = ("hx-" + c.VehicleId)[..Math.Min(16, c.VehicleId.Length + 3)],
+            ["Execution:HydRustHost:LocalVirtualArm"] = "true", ["Execution:HydRustHost:StepBudgetUs"] = "4000", ["Execution:HydRustHost:ReadTimeoutMs"] = "15000",
+            ["Execution:HydRustHost:SessionId"] = c.SessionId.ToString(CultureInfo.InvariantCulture), ["Execution:HydRustHost:SessionEpoch"] = "1"
+        };
+        foreach (var (key, value) in c.Settings ?? []) s[key] = value;
+        return s;
+    }
+
+    /// <summary>Connects the fleet agent with the autonomy host, and keeps the energy account of the vehicle.</summary>
+    private sealed class FleetBody : IFleetVehicleBody
+    {
+        // Assumptions of the energy account, not measurements: an embedded computer, a twin and a learner as extra load on it.
+        private const double ComputeW = 6, TwinW = 1.5, LearningW = 0.8, RfJoulesPerByte = 0.0004, AcousticJoulesPerByte = 0.09;
+        /// <summary>Wander of a receiver with satellite corrections but no base station.</summary>
+        private const double GnssNoiseM = 0.4;
+        private readonly RuntimeAutonomyHost _host;
+        private readonly DeterministicSimulationClock _clock;
+        private readonly FleetNodeConfigV1 _config;
+        private readonly SilEnergyMeter _meter;
+        private readonly int _sensors;
+        private readonly Dictionary<string, bool> _charted = [];
+        private readonly List<string> _log = [];
+        private readonly bool[] _dead;
+        private double _compute, _comms, _twin, _learning, _lost, _forecastDue, _powerForecast;
+        private long _forecasts;
+        private Vec3 _forecast;
+        private double? _forecastError;
+        private bool _hasForecast;
+        private double _computeMs;
+        private RuntimeAutonomyStepResult? _last;
+
+        public FleetBody(RuntimeAutonomyHost host, DeterministicSimulationClock clock, FleetNodeConfigV1 config, VehicleProfile profile)
+        {
+            (_host, _clock, _config, _meter) = (host, clock, config, new(profile));
+            _sensors = profile.Sensors.Sensors.Count(s => s.IsEnabled);
+            _dead = new bool[host.ActuatorManager.Thrusters.Count];
+        }
+
+        public FleetVehicleAgent Agent { get; set; } = null!;
+
+        public static FleetVehicleAbility AbilityOf(VehicleProfile p, FleetNodeConfigV1 c)
+        {
+            var platform = PlatformCapabilityEvaluator.EvaluateStatic(p);
+            var limits = p.Safety.OperationalLimits;
+            var medium = p.Simulation.Medium;
+            bool air = medium == Hydronom.Core.Simulation.Environment.SimMediumKind.Air, under = medium == Hydronom.Core.Simulation.Environment.SimMediumKind.Underwater;
+            bool Has(string id) => p.Sensors.Sensors.Any(s => s.IsEnabled && string.Equals(s.Kind.ToString(), id, StringComparison.OrdinalIgnoreCase));
+            var can = new List<string>();
+            if (air && Has("Camera")) can.Add("aerial-survey");
+            if (!air && !under && Has("Camera")) can.Add("surface-verification");
+            if (under && Has("ImagingSonar")) can.Add("underwater-inspection");
+            if (c.Links.Contains("acoustic") && c.Links.Contains("rf") && !under) can.Add("acoustic-relay");
+            can.Add("navigation");
+            return new(c.VehicleId, c.DisplayName, c.ProfileId, p.Identity.PlatformKind.ToString(), [air ? "air" : under ? "underwater" : "surface_water"], [.. can],
+                p.Physical.CollisionRadiusM, c.HalfHeightM, c.CruiseMps, Math.Max(0.1, limits.MaxVerticalSpeedMps * (air ? 0.6 : 0.8)), limits.MaxDepthM, limits.MaxOperatingTimeSeconds,
+                limits.MinBatteryPercent / 100, air, platform.ControlledVerticalMotion.ProfileSupported, c.Links);
+        }
+
+        // ---- What the agent sees: the estimate only ----
+
+        private Hydronom.Runtime.StateRuntime.VehicleStateStore? Store => _host.TelemetryPipeline?.StateStore is { AcceptedUpdateCount: > 0 } s ? s : null;
+        public double NowS => _clock.Elapsed.TotalSeconds;
+        public DateTime NowUtc => _clock.UtcNow;
+        public bool HasEstimate => Store is not null;
+        public Vec3 Position => Store?.Current.Pose is { } p ? new(p.X, p.Y, p.Z) : Vec3.Zero;
+        public Vec3 Velocity => Store?.Current.Twist is { } t ? new(t.Vx, t.Vy, t.Vz) : Vec3.Zero;
+        public double YawDeg => Store?.Current.Attitude.YawDeg ?? 0;
+        public double PositionStdM => _host.DeadReckoningStdM ?? 0.2 + _host.SimulatedSurroundings.GnssExtraNoiseM; // The receiver reports its own quality.
+        public double? HeightOverGroundM { get; private set; }
+        public double InitialWh => _config.BatteryWh;
+        public double RemainingWh => Math.Max(0, _config.BatteryWh - _meter.Total.PropulsionWh - _meter.Total.ServoWh - _meter.Total.AvionicsWh - _compute - _comms - _twin - _learning - _lost);
+        public int CompletedLegs => _host.Tasks.LastReport.CompletedTaskCount;
+        public bool HasLeg => !_host.Tasks.IsStandby && _host.Tasks.Snapshot().HasActiveTask;
+        public IReadOnlyList<Vec3> RemainingRoute
+        {
+            get
+            {
+                var s = _host.Tasks.Snapshot();
+                if (!s.HasActiveTask || s.Task is not { } t || t.IsStationKeeping) return [];
+                return t.Waypoints.Count > 0 ? [.. t.Waypoints.Skip(Math.Max(0, s.WaypointIndex))] : t.Target is { } p ? [p] : [];
+            }
+        }
+
+        public void Go(string name, IReadOnlyList<Vec3> route, double toleranceM, double? maxSpeedMps, bool loop)
+        {
+            var task = TaskDefinition.Route(name, route, loop);
+            task.Completion = task.Completion with { AcceptanceRadiusM = toleranceM };
+            if (maxSpeedMps is { } v) task.Spatial = task.Spatial with { MaxSpeedMps = v };
+            _host.Tasks.SetTask(task);
+        }
+
+        public void Vertical(string name, double z)
+        {
+            var p = Position;
+            _host.Tasks.SetTask(new TaskDefinition(name, new Vec3(p.X, p.Y, z)) { Kind = TaskKind.DiveToDepth, Completion = TaskCompletionCriteria.ForKind(TaskKind.DiveToDepth) with { AcceptanceRadiusM = z == 0 ? 0.15 : 0.5 } });
+        }
+
+        public void Hold(string name, Vec3 at) => _host.Tasks.SetTask(TaskDefinition.HoldStation(name, at, 7200, 2.0));
+        public void Clear() => _host.Tasks.ClearTask();
+
+        public void SetObstacle(string id, string kind, double x, double y, double radiusM, bool active)
+        {
+            if (_charted.TryGetValue(id, out bool was) ? was == active : !active) return;
+            _charted[id] = active;
+            _host.WorldModel.Upsert(new HydronomWorldObject
+            {
+                Id = id, Kind = "obstacle", Name = kind, Layer = "mission", X = x, Y = y, Z = 0, Radius = radiusM, Width = radiusM * 2, Height = radiusM * 2, IsActive = active, IsBlocking = active
+            });
+        }
+
+        public void SeeObstacle(string id, Vec3 position, double radiusM, double uncertaintyM, Vec3 velocity, double lifeS, bool own) =>
+            _host.WorldModel.UpsertDynamicSensorObstacle(new DynamicObstacleEntry(id, position with { Z = Position.Z }, radiusM, uncertaintyM,
+                ObstacleObservationSource.ExternalTrack, NowUtc, NowUtc.AddSeconds(lifeS), own ? 0.9 : 0.8, velocity));
+
+        public PositionFixResult Fix(ExternalPositionFix fix) => _host.ApplyExternalPositionFix(fix);
+
+        // ---- One step ----
+
+        public async Task<FleetNodeReportV1> StepAsync(FleetNodeStepV1 step)
+        {
+            long began = Stopwatch.GetTimestamp();
+            _host.DynamicCurrentEastOverride = step.FlowEast;
+            _host.DynamicCurrentNorthOverride = step.FlowNorth;
+            _host.ExternalForceWorldN = new(step.Force.X, step.Force.Y, step.Force.Z);
+            _host.SimulatedSeabedZ = step.GroundZ;
+            _host.SimulatedSurroundings.GnssBlocked = step.GnssBlocked;
+            _host.SimulatedSurroundings.GnssExtraNoiseM = Math.Max(GnssNoiseM, step.GnssNoiseM);
+            var thrusters = _host.ActuatorManager.Thrusters;
+            for (int i = 0; i < _dead.Length; i++)
+            {
+                bool dead = step.DeadThrusters?.Contains(thrusters[i].Channel) == true;
+                if (dead == _dead[i]) continue;
+                _dead[i] = dead;
+                _host.ActuatorManager.SetThrusterHealth(thrusters[i].Channel, !dead);
+                _log.Add($"thruster {thrusters[i].Id} {(dead ? "failed" : "works again")}");
+            }
+            _lost += step.EnergyLossWh;
+            _host.CurrentBatteryWhOverride = RemainingWh;
+            Agent.Update(step);
+            var r = _last = await _host.StepOnceAsync();
+            if (r.ExternalApplied) throw new InvalidOperationException("External input in isolated SIL");
+            if (r.ExternalHydRustResult is { Succeeded: false } bad) throw new InvalidOperationException($"HydRust failed: {bad.DiagnosticReason}");
+            _meter.Add(r, 0);
+            double hours = r.DtSeconds / 3600;
+            _compute += ComputeW * hours;
+            if (_config.TwinMode is "Shadow" or "PredictiveAdvisory") _twin += TwinW * hours;
+            if (_config.LearningMode is "Passive" or "Active") _learning += LearningW * hours;
+            HeightOverGroundM = _host.TelemetryPipeline?.LastSamples.Select(s => s.Data).OfType<Hydronom.Core.Sensors.Dvl.Models.DvlSampleData>().LastOrDefault() is { BottomLock: true } d ? d.AltitudeM : HeightOverGroundM;
+            Forecast();
+            var (outbox, log) = Agent.Drain();
+            foreach (var m in outbox) _comms += m.Bytes * (m.Link == "acoustic" ? AcousticJoulesPerByte : RfJoulesPerByte) / 3600;
+            _computeMs += Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+            var (p, v, o) = (r.State.Position, r.State.LinearVelocity, r.State.Orientation);
+            if (_log.Count > 0) { log = [.. _log, .. log]; _log.Clear(); }
+            bool detail = step.Tick % _config.DetailEvery == 0;
+            var report = new FleetNodeReportV1(step.Tick, V(p), V(v), o.RollDeg, o.PitchDeg, o.YawDeg)
+            {
+                Outbox = outbox.Length > 0 ? outbox : null, Log = log.Length > 0 ? log : null, Detail = detail ? Describe(r) : null
+            };
+            if (detail) _computeMs = 0;
+            return report;
+        }
+
+        /// <summary>
+        /// Compares where the vehicle expected itself five seconds ahead with where its estimate is then. The error is measured in every twin mode that computes.
+        /// </summary>
+        private void Forecast()
+        {
+            if (_config.TwinMode is not ("Shadow" or "PredictiveAdvisory") || !HasEstimate) return;
+            if (_hasForecast && NowS >= _forecastDue)
+            {
+                _forecastError = (Position - _forecast).Length;
+                _hasForecast = false;
+                _forecasts++;
+            }
+            if (_hasForecast) return;
+            var state = _host.LastSilProposal is { ObservationUtc: { } made } proposal && (NowUtc - made).TotalSeconds < 0.5
+                ? proposal.Considered.FirstOrDefault(x => proposal.CanEmitLiveCommand ? x.CandidateId == proposal.SelectedCandidateId : x.IsReferencePlan) : null;
+            if (state is { HorizonSeconds: { } horizon } && state.FinalState.IsFinite && horizon > 0.2)
+                (_forecast, _forecastDue, _hasForecast, _horizon) = (state.FinalState.PositionWorldM, NowS + horizon, true, horizon);
+            _powerForecast = Agent.Energy.MeasuredMovingW;
+        }
+
+        private double _horizon;
+
+        private static Vector3SiV1 V(Vec3 v) => new(Math.Round(v.X, 3), Math.Round(v.Y, 3), Math.Round(v.Z, 3));
+
+        private FleetNodeDetailV1 Describe(RuntimeAutonomyStepResult r)
+        {
+            static double R(double v, int d = 2) => double.IsFinite(v) ? Math.Round(v, d) : 0;
+            var e = _meter.Total;
+            var back = Agent.ReturnForecast(Agent.TwinActs);
+            double use = Math.Max(5, Agent.PowerW), usable = Math.Max(0, RemainingWh - Agent.ReserveWh - back.EnergyWh);
+            var intent = _host.LastConsumedIntent;
+            var thrust = r.ExternalHydRustResult is { Succeeded: true } rust ? rust.ThrustsNewtons : [];
+            var health = _host.TelemetryPipeline?.SensorRuntime.GetHealth().Sensors;
+            string source = _host.DeadReckoningStdM is not null ? Position.Z < FleetVehicleAgent.SurfaceAntennaZ - 0.05 ? "DVL+IMU" : "GNSS+DVL" : _host.SimulatedSurroundings.GnssBlocked ? "NONE" : "GNSS";
+            using var me = _describes++ % 100 == 0 ? Process.GetCurrentProcess() : null;
+            if (me is not null) _workingSet = me.WorkingSet64 / 1048576.0;
+            return new(R(NowS, 3), r.ControlMode, Agent.Activity, Agent.TaskId, Agent.TaskRevision, R(Agent.Progress), Short(intent?.Reason), HasEstimate ? V(Position) : null, HasEstimate ? R(YawDeg, 1) : null,
+                R(PositionStdM), source, R(intent?.DesiredForwardSpeedMps ?? 0), intent is null ? null : V(intent.TargetPosition),
+                new(_config.BatteryWh, R(RemainingWh, 3), R(e.PropulsionWh, 3), R(e.AvionicsWh, 3), R(_compute, 3), R(_comms, 4), R(_twin, 3), R(_learning, 3), R(_lost, 3), R(back.EnergyWh), R(Agent.ReserveWh), R(usable * 3600 / use, 0)),
+                [.. thrust.Select(t => R(t))], [.. _host.ActuatorManager.Thrusters.Select(t => t.IsHealthy)], R(r.AllocationReport.SaturationRatio, 3),
+                new(_config.TwinMode, _hasForecast ? V(_forecast) : null, R(_horizon), null, R(_powerForecast, 1), R(Agent.Energy.MeasuredSpeedMps), R(Agent.Energy.NominalMovingW, 1), R(Agent.Energy.NominalSpeedMps),
+                    _forecastError is { } err ? R(err, 3) : null, _forecasts, Agent.TwinActs), R(_computeMs, 3))
+            {
+                Route = [.. RemainingRoute.Take(12).Select(V)], Way = Agent.OwnTrack is { } t0 ? [.. t0.Way.Select(q => new Vector3SiV1(q.X, q.Y, q.Z))] : null,
+                SensorHealth = health is null ? null : [.. health.Select(s => $"{s.DataKind}:{s.State}")],
+                Peers = [.. Agent.Peers.Select(q => q.Id)], PeersHeardS = [.. Agent.Peers.Select(q => R(q.HeardS, 1))], GroundHeardS = R(Agent.GroundHeardS, 1),
+                LocalObservations = Agent.Knowledge.LocalCount, SharedObservations = Agent.Knowledge.SharedCount, RejectedObservations = Agent.Knowledge.DuplicateCount + Agent.Knowledge.ExpiredCount + Agent.Knowledge.RejectedCount,
+                DecisionTruthReads = _host.LastDecisionStateProvenance?.DecisionTruthReadCount ?? 0, PhysicalOutputs = _host.PhysicalOutputCount, CSharpAllocations = _host.CSharpAllocatorCallCount,
+                HydRustCommands = _host.ExternalHydRustCommandCount, HydRustPid = _host.ExternalHydRustHostPid, RuntimePid = Environment.ProcessId, PowerW = R(Agent.PowerW, 1),
+                GcCollections = GC.CollectionCount(0), WorkingSetMb = R(_workingSet, 1)
+            };
+        }
+
+        private int _describes;
+        private double _workingSet;
+        private static string Short(string? reason) => reason is null ? "NONE" : reason.IndexOf('|') is > 0 and var cut ? reason[..cut] : reason.Length > 90 ? reason[..90] : reason;
+    }
+}

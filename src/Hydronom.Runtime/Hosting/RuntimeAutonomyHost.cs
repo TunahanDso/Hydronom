@@ -132,6 +132,11 @@ public sealed class RuntimeAutonomyHost : IAsyncDisposable
     public double? DynamicCurrentEastOverride { get => _engine.DynamicCurrentEastOverride; set => _engine.DynamicCurrentEastOverride = value; }
     public double? DynamicCurrentNorthOverride { get => _engine.DynamicCurrentNorthOverride; set => _engine.DynamicCurrentNorthOverride = value; }
     public double? DynamicWindNorthOverride { get => _engine.DynamicWindNorthOverride; set => _engine.DynamicWindNorthOverride = value; }
+    public double SimulatedSeabedZ { get => _engine.SimulatedSeabedZ; set => _engine.SimulatedSeabedZ = value; }
+    public Hydronom.Runtime.Sensors.Backends.Sim.SimSurroundings SimulatedSurroundings => _engine.SimulatedSurroundings;
+    public Vec3 ExternalForceWorldN { get => _engine.ExternalForceWorldN; set => _engine.ExternalForceWorldN = value; }
+    public double? DeadReckoningStdM => _engine.DeadReckoningStdM;
+    public Hydronom.Core.Fusion.Estimation.PositionFixResult ApplyExternalPositionFix(Hydronom.Core.Fusion.Estimation.ExternalPositionFix fix) => _engine.ApplyExternalPositionFix(fix);
     public double DynamicGroundSlipFactor { get => _engine.DynamicGroundSlipFactor; set => _engine.DynamicGroundSlipFactor = value; }
 
     public ValueTask InitializeAsync(CancellationToken ct = default) =>

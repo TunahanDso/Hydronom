@@ -1,0 +1,79 @@
+namespace Hydronom.Contracts;
+
+/// <summary>
+/// First line that a Runtime started with <c>--fleet-node</c> reads from its config file: who it is, how it is set up, and the chart it gets before the mission.
+/// </summary>
+public sealed record FleetNodeConfigV1(string VehicleId, string DisplayName, string ProfilesRoot, string ProfileId, string RunId, string ScenarioId, int Seed,
+    Vector3SiV1 Start, double StartYawDeg, double BatteryWh, double CruiseMps, double SurgeForceShare, double HalfHeightM, string[] Links, Vector3SiV1 Home,
+    FleetChartObjectV1[] Chart, double AreaHalfM, string TwinMode, string LearningMode, string HydRustHostPath, ulong SessionId, string GroundId, int DetailEvery = 5)
+{
+    /// <summary>Extra configuration keys of the Runtime, for example a learned dynamics model.</summary>
+    public Dictionary<string, string>? Settings { get; init; }
+}
+
+/// <summary>A charted obstacle, valid between two heights.</summary>
+public sealed record FleetChartObjectV1(string Id, string Kind, double X, double Y, double RadiusM, double BottomZ, double TopZ);
+
+/// <summary>One echo or sight of a geometric sensor model, relative to the vehicle. It holds no position of the world.</summary>
+public sealed record FleetReturnV1(string Sensor, string Kind, double RangeM, double BearingDeg, double ElevationDeg, double WidthM, double Score, string? Label);
+
+/// <summary>What the shared world gives one vehicle for the next 50 ms step.</summary>
+/// <param name="Force">Force on the hull in the world frame. It acts in the physics only.</param>
+/// <param name="SensedAt">Simulation second in which the returns were taken. Late data keeps its own time.</param>
+public sealed record FleetNodeStepV1(long Tick, double FlowEast, double FlowNorth, Vector3SiV1 Force, double GroundZ)
+{
+    public FleetReturnV1[]? Returns { get; init; }
+    public string[]? Swept { get; init; }
+    public double SensedAt { get; init; }
+    public FleetInboxV1[]? Inbox { get; init; }
+    public bool GnssBlocked { get; init; }
+    public double GnssNoiseM { get; init; }
+    /// <summary>Thruster channels that fail in the hardware of the simulation.</summary>
+    public int[]? DeadThrusters { get; init; }
+    /// <summary>Energy that the battery loses in this step beyond the use of the vehicle.</summary>
+    public double EnergyLossWh { get; init; }
+    public bool Stop { get; init; }
+}
+
+public sealed record FleetInboxV1(string Link, string Text, bool Duplicate);
+public sealed record FleetOutboxV1(string Id, string To, string Link, int Priority, int Bytes, string Type, string Text);
+
+/// <summary>Answer of the Runtime after a step. The truth is for the shared world alone; nothing that decides may read it.</summary>
+public sealed record FleetNodeReportV1(long Tick, Vector3SiV1 TruePosition, Vector3SiV1 TrueVelocity, double RollDeg, double PitchDeg, double YawDeg)
+{
+    public FleetOutboxV1[]? Outbox { get; init; }
+    public string[]? Log { get; init; }
+    public FleetNodeDetailV1? Detail { get; init; }
+    public string? Error { get; init; }
+}
+
+public sealed record FleetEnergyV1(double InitialWh, double RemainingWh, double PropulsionWh, double SensorsWh, double ComputeWh, double CommsWh, double TwinWh, double LearningWh,
+    double LostWh, double ReturnForecastWh, double ReserveWh, double AvailableSeconds);
+
+public sealed record FleetTwinStateV1(string Mode, Vector3SiV1? Forecast, double HorizonS, double? PositionStdM, double PredictedPowerW, double PredictedSpeedMps,
+    double NominalPowerW, double NominalSpeedMps, double? LastErrorM, long Forecasts, bool Acts);
+
+public sealed record FleetNodeDetailV1(double TimeS, string ControlMode, string Activity, string? TaskId, long TaskRevision, double TaskProgress, string DecisionReason,
+    Vector3SiV1? Estimate, double? EstimateYawDeg, double PositionStdM, string NavigationSource, double DesiredSpeedMps, Vector3SiV1? Target,
+    FleetEnergyV1 Energy, double[] ThrustersN, bool[] ThrustersHealthy, double Saturation, FleetTwinStateV1 Twin, double ComputeMs)
+{
+    public Vector3SiV1[]? Route { get; init; }
+    public Vector3SiV1[]? Way { get; init; }
+    public string[]? SensorHealth { get; init; }
+    public double[]? PeersHeardS { get; init; }
+    public string[]? Peers { get; init; }
+    public double GroundHeardS { get; init; }
+    public double? CrossTrackM { get; init; }
+    public int LocalObservations { get; init; }
+    public int SharedObservations { get; init; }
+    public int RejectedObservations { get; init; }
+    public long DecisionTruthReads { get; init; }
+    public long PhysicalOutputs { get; init; }
+    public long CSharpAllocations { get; init; }
+    public long HydRustCommands { get; init; }
+    public int? HydRustPid { get; init; }
+    public int RuntimePid { get; init; }
+    public double PowerW { get; init; }
+    public int GcCollections { get; init; }
+    public double WorkingSetMb { get; init; }
+}

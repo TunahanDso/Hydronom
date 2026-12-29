@@ -51,6 +51,9 @@ partial class Program
 
             double airDrag = aerialGravity ? AerialFlightPhysics.SurgeDragNPerMps(profile.Physical.Hydrodynamics?.LinearDrag) : 0.0;
 
+            // Share of the forward force of the vehicle that the control may use. Unset keeps the general bound of the controller.
+            double surgeLimitN = Math.Clamp(ReadDouble(_config, "Control:SurgeForceShare", 0.0), 0.0, 1.0) * PlatformCapabilityEvaluator.EvaluateStatic(profile).MaxPositiveSurgeN;
+
             // Only a vehicle in the water has this drag. The profile of a ground vehicle holds values that its physics does not use.
             var waterDrag = !aerialGravity && profile.Simulation.EnableHydrodynamicDrag && profile.Physical.Hydrodynamics is { Enabled: true } water ? water : null;
 
@@ -63,6 +66,8 @@ partial class Program
                     HoverGravityTrimN = aerialGravity ? AerialFlightPhysics.ComputeHoverThrustN(profile.Physical.Mass.MassKg) : 0.0,
                     MaxPositiveHeaveN = aerialGravity ? profileMaxPosHeaveN : 0.0,
                     AirSurgeDragNPerMps = airDrag,
+                    SurgeForceLimitN = surgeLimitN,
+                    CruiseCeilingMps = aerialGravity ? profile.Safety.OperationalLimits.MaxForwardSpeedMps : 0.0,
                     AirYawInertiaKgM2 = aerialGravity ? profile.Physical.Mass.InertiaKgM2.Z : 0.0,
                     SurgeMassKg = profile.Physical.Mass.MassKg,
                     YawInertiaKgM2 = profile.Physical.Mass.InertiaKgM2.Z,
@@ -92,6 +97,8 @@ partial class Program
                 MaxPositiveHeaveN: aerialGravity ? profileMaxPosHeaveN : 0.0)
             {
                 AirSurgeDragNPerMps = airDrag,
+                    SurgeForceLimitN = surgeLimitN,
+                    CruiseCeilingMps = aerialGravity ? profile.Safety.OperationalLimits.MaxForwardSpeedMps : 0.0,
                 AirYawInertiaKgM2 = aerialGravity ? model.InertiaKgM2.Z : 0.0,
                 SurgeMassKg = model.MassKg,
                 SurgeDragLinear = aerialGravity ? 0.0 : model.LinearDragBody.X,
@@ -320,6 +327,9 @@ partial class Program
                     forceBody.Z);
             }
 
+            if (_externalForceWorldN.Length > 0.0)
+                forceBody += _state.Orientation.WorldToBody(_externalForceWorldN);
+
             disturbanceBreakdown = new EnvironmentalDisturbanceStepBreakdown(
                 GroundTire: groundBreakdown,
                 AerialFlight: aerialBreakdown,
@@ -345,7 +355,8 @@ partial class Program
         private Func<RigidBody6DofState, RolloutAction>? PredictedControl(ControlIntent intent, VehicleProfile profile, TwinDynamicsOverride model)
         {
             if (!profile.Actuation.HasAnyActiveThruster) return null;
-            var control = new Hydronom.Core.Modules.Control.PlatformControlModule { Explains = false };
+            var control = new Hydronom.Core.Modules.Control.PlatformControlModule { Explains = false, CompensatesDrift = _controlModule.CompensatesDrift };
+            control.AssumeDrift(_controlModule.DriftWorldMps);
             var dynamics = BuildControlDynamicsAdaptation();
             control.SetDynamicsModel(dynamics);
             control.SetCapabilityProfile(_controlCapability);
@@ -355,7 +366,7 @@ partial class Program
                 var c = control.Update(intent, state.ToVehicleState(), 0.05).Command;
                 if (weightN <= 0.0) return new RolloutAction(new Vec3(c.Fx, c.Fy, c.Fz), new Vec3(c.Tx, c.Ty, c.Tz));
                 // The model of the twin has water drag only, so weight and air drag are added here.
-                double forward = state.Orientation.WorldToBody(state.LinearVelocityWorldMps).X;
+                double forward = state.Orientation.WorldToBody(state.LinearVelocityWorldMps - control.DriftWorldMps).X;
                 return new RolloutAction(new Vec3(c.Fx, c.Fy, c.Fz), new Vec3(c.Tx, c.Ty, c.Tz),
                     state.Orientation.WorldToBody(new Vec3(0, 0, -weightN)) + new Vec3(-dynamics.AirSurgeDragNPerMps * forward, 0, 0));
             };
@@ -433,7 +444,8 @@ partial class Program
 
             double currentEast = DynamicCurrentEastOverride ?? ReadDoubleOrZero(_config, "Simulation:CurrentEastMps");
             double currentNorth = DynamicCurrentNorthOverride ?? ReadDoubleOrZero(_config, "Simulation:CurrentNorthMps");
-            var envFlowWorld = new Vec3(currentEast, currentNorth, 0.0);
+            // A vehicle that observes its drift forecasts with that. The flow of the simulated world is truth and stays out of the decision.
+            var envFlowWorld = _controlModule.CompensatesDrift ? _controlModule.DriftWorldMps : new Vec3(currentEast, currentNorth, 0.0);
             double disturbanceSpeed = envFlowWorld.Length;
 
             // Load the active Digital Twin dynamics model (nominal for Fixed, learned for Passive/Active).

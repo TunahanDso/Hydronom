@@ -130,6 +130,9 @@ public sealed class SimGpsSensor : ISensorBackend
         {
             var readNowUtc = _clock.CurrentTimestampUtc;
             PhysicsTruthState? truth = _truthProvider is null ? null : SimTruthObservation.Require(_truthProvider, readNowUtc);
+            if (_options.Surroundings is { GnssBlocked: true }) return ValueTask.FromResult<SensorSample?>(null);
+            if (_options.MaxAntennaDepthMeters is { } reach && truth is { } wet && wet.Position.Z < -reach)
+                return ValueTask.FromResult<SensorSample?>(null); // Under water there is no signal, so there is no sample either.
             var captureUtc = truth?.TimestampUtc ?? readNowUtc;
             var measurement = truth is { } current
                 ? ReadTruthMeasurement(current)
@@ -148,7 +151,7 @@ public sealed class SimGpsSensor : ISensorBackend
                 Z: measurement.Z,
                 SpeedMps: measurement.SpeedMps,
                 CourseDeg: measurement.CourseDeg,
-                Hdop: _options.SimHdop,
+                Hdop: SimHdopNow,
                 FixType: 3,
                 Satellites: 14
             ).Sanitized();
@@ -272,8 +275,9 @@ public sealed class SimGpsSensor : ISensorBackend
          * PhysicsTruthState.Position map/world frame içindeki sim gerçek konumudur.
          * Buraya GPS noise ekliyoruz çünkü gerçek GPS kusursuz truth vermez.
          */
-        var x = truth.Position.X + NoiseMeters();
-        var y = truth.Position.Y + NoiseMeters();
+        var (wanderX, wanderY) = Wander(truth.TimestampUtc);
+        var x = truth.Position.X + NoiseMeters() + wanderX;
+        var y = truth.Position.Y + NoiseMeters() + wanderY;
         var z = truth.Position.Z;
 
         var vx = truth.Velocity.X;
@@ -358,6 +362,24 @@ public sealed class SimGpsSensor : ISensorBackend
     {
         return (_random.NextDouble() * 2.0 - 1.0) * _options.PositionNoiseMeters;
     }
+
+    private double _wanderX, _wanderY;
+    private DateTime _wanderAt;
+
+    /// <summary>The error of a satellite position does not jump from one sample to the next, it wanders over tens of seconds.</summary>
+    private (double X, double Y) Wander(DateTime now)
+    {
+        if (_options.Surroundings is not { GnssExtraNoiseM: > 0 and var std }) return (0, 0);
+        double Gauss() => Math.Sqrt(-2 * Math.Log(1 - _random.NextDouble())) * Math.Cos(2 * Math.PI * _random.NextDouble());
+        double keep = _wanderAt == default ? 0 : Math.Exp(-Math.Max(0, (now - _wanderAt).TotalSeconds) / WanderTimeS), fresh = Math.Sqrt(1 - keep * keep) * std;
+        (_wanderX, _wanderY, _wanderAt) = (_wanderX * keep + fresh * Gauss(), _wanderY * keep + fresh * Gauss(), now);
+        return (_wanderX, _wanderY);
+    }
+
+    private const double WanderTimeS = 40;
+
+    // A receiver sees that its signal is disturbed and says so.
+    private double SimHdopNow => _options.SimHdop + (_options.Surroundings?.GnssExtraNoiseM ?? 0);
 
     private static double ComputeConfidenceFromHdop(double hdop)
     {
