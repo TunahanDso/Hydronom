@@ -43,6 +43,9 @@ A record without a needed field is `NOT_EVALUABLE`. Nothing is guessed.
 | Landing | `Settle("Landing")`: on the ground, 3.5 m, 0.2 m/s; beside the pad it takes off again | 5 m, 0.5 m, 0.2 m/s |
 | Return | `Settle("Return")`: 4 m, 0.4 m/s | 5 m, 0.5 m/s |
 
+On board, Hold, Surface, Landing and Return also need rest: less than 0.8 m of way in four seconds (`Rests`). The second campaign had shown a boat that reported
+its arrival while it crept to the dock.
+
 ## Truth and estimate apart
 
 `TruthAndEstimateApartTests` lets the satellite receiver be wrong by 6 m without its knowledge. The task ends where the estimate is while the hull never comes
