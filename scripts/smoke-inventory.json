@@ -95,6 +95,11 @@
     "reason": "Executed via dotnet test (xUnit immutable run archive, time-index seek, tamper detection, and export suite) / dotnet test ile çalıştırılır (xUnit veri arşivi ve bütünlük test paketi)"
   },
   {
+    "project": "tests/Hydronom.Discovery.Tests/Hydronom.Discovery.Tests.csproj",
+    "mode": "xunit",
+    "reason": "Executed via dotnet test (xUnit ARGUS self-discovery and calibration suite) / dotnet test ile çalıştırılır (xUnit ARGUS keşif ve kalibrasyon paketi)"
+  },
+  {
     "project": "tests/Hydronom.GroundStation.SmokeTest/Hydronom.GroundStation.SmokeTest.csproj",
     "mode": "standalone",
     "reason": "Self-contained software smoke / Bağımsız yazılım smoke testi"
