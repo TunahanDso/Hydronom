@@ -1,0 +1,13 @@
+[
+  {
+    "Id": "orion-rf-outage-mavera",
+    "Kind": "RfOutage",
+    "Trigger": "time",
+    "DelayS": 25,
+    "DurationS": 50,
+    "Target": "bh-mavera",
+    "A": 1.0,
+    "B": 0,
+    "C": 0
+  }
+]
