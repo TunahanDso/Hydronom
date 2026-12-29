@@ -37,6 +37,36 @@ public sealed partial class MainWindow : Window
         AddHandler(KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
     }
 
+    /// <summary>Does what the command line asks for. Returns the exit code when Studio is to close afterwards.</summary>
+    internal async Task<int?> BeginAsync(Hydronom.Studio.Client.Fleet.StudioStart start)
+    {
+        if (start.Language is { } language) Localizer.Instance.Use(language);
+        if (!start.BlueHorizon) return null;
+        _studio.Document = StudioDocument.Fleet;
+        ApplyLayout();
+        if (start.Capture is { } plan)
+        {
+            string report = Path.ChangeExtension(Path.GetFullPath(plan), ".log");
+            void Say(string line) => File.AppendAllText(report, $"{DateTime.Now:HH:mm:ss} {line}\n");
+            try
+            {
+                await Fleet.CaptureAsync(Hydronom.Studio.Client.Fleet.CapturePlan.Load(plan), Say);
+                Say("done");
+                await CloseStudioAsync();
+                return 0;
+            }
+            catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or ArgumentException or UnauthorizedAccessException)
+            {
+                Say("failed: " + e);
+                await CloseStudioAsync();
+                return 1;
+            }
+        }
+        if (start.Replay is { } folder) await _studio.Fleet.OpenAsync(Path.GetFullPath(folder));
+        else await _studio.Fleet.PrepareAsync(startAtOnce: false);
+        return null;
+    }
+
     private static StudioAppViewModel CreateStudio() =>
         new(StudioPaths.Resolve(), StudioPaths.LocateRuntime(AppContext.BaseDirectory), action => Dispatcher.UIThread.Post(action));
 
@@ -259,6 +289,12 @@ public sealed partial class MainWindow : Window
         if (_readyToClose || e.Cancel) return;
         e.Cancel = true;
         if (_closing) return;
+        await CloseStudioAsync();
+        Close();
+    }
+
+    private async Task CloseStudioAsync()
+    {
         _closing = true;
         RememberSizes();
         await _studio.StopSimulationAsync().ConfigureAwait(true);
@@ -273,6 +309,5 @@ public sealed partial class MainWindow : Window
         Vehicle.Scene.Dispose();
         await _studio.DisposeAsync();
         _readyToClose = true;
-        Close();
     }
 }

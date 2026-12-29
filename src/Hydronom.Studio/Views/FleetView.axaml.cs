@@ -150,7 +150,7 @@ public sealed partial class FleetView : UserControl, IDisposable
     {
         PanelsButton.IsChecked = on;
         LeftSide.IsVisible = RightSide.IsVisible = Foot.IsVisible = on;
-        Body.ColumnDefinitions = new(on ? "318,4,*,4,330" : "0,0,*,0,0");
+        Body.ColumnDefinitions = new(on ? "336,4,*,4,330" : "0,0,*,0,0");
     }
 
     // ---- Choices ---------------------------------------------------------------------------------------------------
@@ -217,14 +217,12 @@ public sealed partial class FleetView : UserControl, IDisposable
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
-        using var image = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)(Bounds.Width * scale), (int)(Bounds.Height * scale)), new Vector(96 * scale, 96 * scale));
-        image.Render(this);
+        using var image = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)(Bounds.Width * scale), (int)(Bounds.Height * scale)), new Vector(96, 96));
+        Paint(image, this, scale);
         image.Save(file);
     }
 
     private void ExportTelemetry(object? sender, RoutedEventArgs e) => Guard(() => _fleet!.Log(LogLevel.Info, _fleet.ExportTelemetry(Path.Combine(_fleet.OutputsFolder, "Telemetry"))));
-
-    private void ToggleFilm(object? sender, RoutedEventArgs e) => FilmButton.IsChecked = false;
 
     private void RefreshRecords(object? sender, EventArgs e) => _fleet?.RefreshRecordings();
     private async void OpenRecord(object? sender, RoutedEventArgs e) { if (RecordList.SelectedItem is FleetRecordRow row && _fleet is { } f) await f.OpenAsync(row.Folder); }
@@ -250,7 +248,9 @@ public sealed partial class FleetView : UserControl, IDisposable
         _clock.Restart();
         if (_fleet is not { } f) return;
         f.Tick(seconds);
-        if (Scene is { } s) FrameText.Text = string.Join(" · ", _panes.Select(p => Localizer.Instance.Format("status.fps", p.View.FramesPerSecond, p.View.RenderMilliseconds))) + $" · {s.RenderSize.Width}×{s.RenderSize.Height}";
+        FilmTick();
+        if (Scene is { Stepped: true }) FrameText.Text = "";
+        else if (Scene is { } s) FrameText.Text = string.Join(" · ", _panes.Select(p => Localizer.Instance.Format("status.fps", p.View.FramesPerSecond, p.View.RenderMilliseconds))) + $" · {s.RenderSize.Width}×{s.RenderSize.Height}";
         if (ReferenceEquals(f.Frame, _shownFrame) && f.HeadSeconds == _shownHead) return;
         (_shownFrame, _shownHead) = (f.Frame, f.HeadSeconds);
         if (Environment.TickCount64 - _plotsAt < 100 && (f.IsPlaying || f.State == FleetState.Running)) return;
@@ -262,6 +262,7 @@ public sealed partial class FleetView : UserControl, IDisposable
 
     public void Dispose()
     {
+        if (_film is { } film) { _film = null; film.Dispose(); }
         foreach (var p in _panes) p.View.Dispose();
         _panes.Clear();
     }

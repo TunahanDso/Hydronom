@@ -86,16 +86,37 @@ public sealed class SceneViewport : Control, IDisposable
         if (!_attached || _disposed) return;
         RequestFrame();
         MeasureRate();
+        if (Stepped) return;
         if (_busy) { Times.Miss(); return; }
-        if ( Bounds.Width < 8 || Bounds.Height < 8 || Environment.TickCount64 < _retryAt || Scene is not { } scene) return;
+        Draw(_sinceFrame.Elapsed.TotalSeconds);
+    }
+
+    /// <summary>Pixels in a unit of the layout, or null for those of the screen.</summary>
+    public double? PixelScale { get; set; }
+    /// <summary>Draws only when <see cref="DrawAsync"/> asks for it, so that every picture of a film shows its own time.</summary>
+    public bool Stepped { get; set; }
+    private TaskCompletionSource? _drawing;
+
+    /// <summary>Draws the present scene once and waits until the picture stands in the control.</summary>
+    /// <param name="seconds">Time that the camera moves on.</param>
+    public async Task DrawAsync(double seconds)
+    {
+        while (_busy) await Task.Delay(1);
+        var done = _drawing = new();
+        if (Draw(seconds)) await done.Task;
+        _drawing = null;
+    }
+
+    private bool Draw(double elapsed)
+    {
+        if (_disposed || Bounds.Width < 8 || Bounds.Height < 8 || Environment.TickCount64 < _retryAt || Scene is not { } scene) return false;
         if (scene.NextFrame() is not { } frame)
         {
             if (_front >= 0 || _message is null) { _front = -1; _message = scene.EmptyText; (_handles, _gizmo, _marks, _labels) = ([], [], [], []); InvalidateVisual(); }
-            return;
+            return false;
         }
         _busy = true;
         var size = TargetSize();
-        double elapsed = _sinceFrame.Elapsed.TotalSeconds;
         _sinceFrame.Restart();
         scene.Camera.Advance(elapsed, frame.Subject);
         var view = scene.Camera.ToNative(scene.Layers, scene.Atmosphere, frame.DisplaySeconds);
@@ -105,11 +126,12 @@ public sealed class SceneViewport : Control, IDisposable
         var overlay = new Overlay(scene.Handles, scene.Gizmo, scene.Marks, scene.Labels, scene.VehicleModels, scene.Ground, scene.Paths);
         int target = (_front + 1) % _bitmaps.Length;
         _ = Task.Run(() => RenderInto(target, size, frame, view, model, trail, overlay));
+        return true;
     }
 
     private PixelSize TargetSize()
     {
-        double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+        double scale = PixelScale ?? TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
         double w = Bounds.Width * scale, h = Bounds.Height * scale;
         double shrink = Math.Min(1, Math.Sqrt(MaxPixels / (w * h)));
         return new PixelSize(Math.Clamp((int)(w * shrink), 16, 8192), Math.Clamp((int)(h * shrink), 16, 8192));
@@ -183,6 +205,7 @@ public sealed class SceneViewport : Control, IDisposable
     private void Present(int slot, PixelSize size, StudioSceneFrame frame, Placed placed, double milliseconds, string? error)
     {
         _busy = false;
+        _drawing?.TrySetResult();
         if (_disposed) return;
         if (error != null)
         {

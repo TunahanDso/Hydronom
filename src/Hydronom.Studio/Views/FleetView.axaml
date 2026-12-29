@@ -48,14 +48,14 @@
       </Grid>
     </Border>
 
-    <Grid Grid.Row="1" Name="Body" ColumnDefinitions="318,4,*,4,330">
+    <Grid Grid.Row="1" Name="Body" ColumnDefinitions="336,4,*,4,330">
       <Border Name="LeftSide" Classes="panel">
         <ScrollViewer>
           <ItemsControl ItemsSource="{Binding Cards}" Margin="8,8,8,0">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:FleetVehicleCard">
-                <Border Classes="card" Margin="0,0,0,8" Padding="10,8">
-                  <StackPanel Spacing="4">
+                <Border Classes="card" Margin="0,0,0,6" Padding="10,6">
+                  <StackPanel Spacing="2">
                     <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8">
                       <Ellipse Width="10" Height="10" Fill="{Binding Color}" VerticalAlignment="Center"/>
                       <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold" FontSize="14"/>
@@ -67,13 +67,13 @@
                     <ProgressBar Value="{Binding EnergyPercent}" Maximum="100" Height="6" MinHeight="6" MinWidth="0" Foreground="{Binding Color}"/>
                     <TextBlock Classes="small" Text="{Binding Energy}"/>
                     <TextBlock Classes="tag" Text="{Binding Reserve}" TextWrapping="Wrap"/>
-                    <Grid ColumnDefinitions="92,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="3">
+                    <Grid ColumnDefinitions="74,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="1">
                       <TextBlock Classes="tag" Text="{c:Tr fleet.decision}"/><TextBlock Grid.Column="1" Classes="small" Text="{Binding Decision}"/>
                       <TextBlock Grid.Row="1" Classes="tag" Text="{c:Tr fleet.position}"/><TextBlock Grid.Row="1" Grid.Column="1" Classes="small" Text="{Binding Navigation}"/>
                       <TextBlock Grid.Row="2" Classes="tag" Text="{c:Tr fleet.twinLabel}"/><TextBlock Grid.Row="2" Grid.Column="1" Classes="small" Text="{Binding Twin}"/>
                       <TextBlock Grid.Row="3" Classes="tag" Text="{c:Tr fleet.sensors}"/><TextBlock Grid.Row="3" Grid.Column="1" Classes="small" Text="{Binding Sensors}"/>
                       <TextBlock Grid.Row="4" Classes="tag" Text="{c:Tr fleet.lastHeard}"/><TextBlock Grid.Row="4" Grid.Column="1" Classes="small" Text="{Binding Radio}"/>
-                      <TextBlock Grid.Row="5" Classes="tag" Text="{c:Tr fleet.thrust}" VerticalAlignment="Center"/><c:ThrustBars Grid.Row="5" Grid.Column="1" Card="{Binding}" Height="26"/>
+                      <TextBlock Grid.Row="5" Classes="tag" Text="{c:Tr fleet.thrust}" VerticalAlignment="Center"/><c:ThrustBars Grid.Row="5" Grid.Column="1" Card="{Binding}" Height="22"/>
                     </Grid>
                   </StackPanel>
                 </Border>
@@ -97,13 +97,45 @@
         <Border Classes="hud" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="10" IsHitTestVisible="False">
           <StackPanel><TextBlock Classes="tag" Text="{Binding RunText}" HorizontalAlignment="Right"/><TextBlock Classes="tag" Text="{Binding PaceText}" HorizontalAlignment="Right"/><TextBlock Classes="tag" Name="FrameText" HorizontalAlignment="Right"/></StackPanel>
         </Border>
+        <Border Name="CaptionBox" Classes="hud" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10" Padding="14,9" IsVisible="False" IsHitTestVisible="False" MaxWidth="900">
+          <StackPanel Spacing="2">
+            <TextBlock Name="CaptionTitle" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            <TextBlock Name="CaptionDetail" FontSize="13.5" Foreground="{StaticResource HsText}" TextWrapping="Wrap"/>
+            <TextBlock Name="CaptionRate" FontSize="12" Foreground="{StaticResource HsWarning}"/>
+          </StackPanel>
+        </Border>
+        <Border Classes="hud" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="22,16" MaxWidth="560" IsVisible="{Binding ShowsBrief}">
+          <StackPanel Spacing="10">
+            <TextBlock Text="OPERATION BLUE HORIZON" FontSize="20" FontWeight="SemiBold"/>
+            <TextBlock Text="{Binding Brief}" TextWrapping="Wrap" FontSize="13.5" LineHeight="20"/>
+            <TextBlock Text="{Binding StateText}" Foreground="{StaticResource HsTextMuted}" TextWrapping="Wrap"/>
+            <Button Classes="primary" HorizontalAlignment="Left" Padding="18,9" Command="{Binding StartCommand}" Content="{c:Tr fleet.briefStart}"/>
+          </StackPanel>
+        </Border>
+        <Border Classes="hud" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="20,14" MaxWidth="640" Background="{StaticResource HsSurface}" IsVisible="{Binding ShowsResult}" IsHitTestVisible="False">
+          <StackPanel Spacing="6">
+            <TextBlock Text="{Binding ResultText}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            <TextBlock Text="{Binding DeclaredText}" FontSize="13.5" TextWrapping="Wrap"/>
+            <TextBlock Classes="small" Text="{Binding ResultDetail}"/>
+            <Grid ColumnDefinitions="24,250,150,150" Margin="0,6,0,0"><TextBlock Grid.Column="1" Classes="tag" Text="{c:Tr fleet.criteria}"/><TextBlock Grid.Column="2" Classes="tag" Text="{c:Tr fleet.required}"/><TextBlock Grid.Column="3" Classes="tag" Text="{c:Tr fleet.measured}"/></Grid>
+            <ItemsControl ItemsSource="{Binding Criteria}">
+              <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:FleetCriterionRow">
+                <Grid ColumnDefinitions="24,250,150,150" Margin="0,1">
+                  <TextBlock Text="{Binding Sign}" Foreground="{Binding Color}" FontWeight="Bold"/>
+                  <TextBlock Grid.Column="1" Classes="small" Text="{Binding Name}"/><TextBlock Grid.Column="2" Classes="tag" Text="{Binding Required}"/><TextBlock Grid.Column="3" Classes="small" Text="{Binding Measured}"/>
+                </Grid></DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
       </Grid>
       <GridSplitter Grid.Column="3" ResizeDirection="Columns"/>
       <Border Grid.Column="4" Name="RightSide" Classes="panel">
-        <Grid RowDefinitions="320,Auto,*,Auto,*" Margin="8">
+        <Grid RowDefinitions="320,Auto,*,Auto,*,Auto" Margin="8">
+          <StackPanel Grid.Row="5" IsVisible="{Binding HasResult}" Spacing="2" Margin="0,6,0,0"><TextBlock Classes="small" FontWeight="SemiBold" Text="{Binding ResultText}"/><TextBlock Classes="tag" Text="{Binding DeclaredText}" TextWrapping="Wrap"/></StackPanel>
           <c:FleetMap Name="Map"/>
           <TextBlock Grid.Row="1" Classes="section" Text="{c:Tr fleet.tasks}"/>
           <ListBox Grid.Row="2" ItemsSource="{Binding Tasks}" Background="Transparent">
+            <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
             <ListBox.ItemTemplate><DataTemplate x:DataType="vm:FleetTaskRow">
               <Grid ColumnDefinitions="10,*,Auto,40" ColumnSpacing="6">
                 <Ellipse Width="7" Height="7" Fill="{Binding Color}" VerticalAlignment="Center"/>
@@ -113,6 +145,7 @@
           </ListBox>
           <TextBlock Grid.Row="3" Classes="section" Text="{c:Tr fleet.events}"/>
           <ListBox Grid.Row="4" ItemsSource="{Binding Events}" Background="Transparent">
+            <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
             <ListBox.ItemTemplate><DataTemplate x:DataType="vm:FleetEventRow">
               <Grid ColumnDefinitions="36,10,*" ColumnSpacing="4">
                 <TextBlock Classes="tag" Text="{Binding Time}"/><Ellipse Grid.Column="1" Width="7" Height="7" Fill="{Binding Color}" VerticalAlignment="Top" Margin="0,4,0,0"/>

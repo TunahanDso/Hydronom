@@ -13,6 +13,12 @@ public enum FleetState { Idle, Starting, Ready, Running, Paused, Finished, Faile
 public sealed record FleetChoice(string Value, string Label) { public override string ToString() => Label; }
 public sealed record FleetTaskRow(string Name, string Owner, string State, string Progress, string Reason, string Color, bool Active);
 public sealed record FleetEventRow(double T, string Time, string Subject, string Text, bool Alarm, string Color);
+/// <summary>One criterion that the manifest of the run fixed before its start, with what the independent evaluation measured.</summary>
+public sealed record FleetCriterionRow(string Name, string Required, string Measured, bool Passed)
+{
+    public string Sign => Passed ? "✓" : "✗";
+    public string Color => Passed ? "#3FB37F" : "#E5605B";
+}
 public sealed record FleetRecordRow(string Folder, string Name, string Detail) { public override string ToString() => Name; }
 
 /// <summary>What the operation screen shows of one vehicle. Unknown values are a dash.</summary>
@@ -113,7 +119,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         StepCommand = new(Step, () => _state is FleetState.Ready or FleetState.Paused or FleetState.Running or FleetState.Replay);
         StopCommand = new(() => _ = StopAsync(), () => IsLive);
         _commands = [StartCommand, PauseCommand, StepCommand, StopCommand];
-        text.PropertyChanged += (_, e) => { if (e.PropertyName == "Item[]") { Choices(); ShowFrame(); Raise(nameof(StateText)); } };
+        text.PropertyChanged += (_, e) => { if (e.PropertyName == "Item[]") { Choices(); ReadResult(); if (IsReplay) Message = ReplayMessage(); ShowFrame(); Raise(nameof(StateText)); Raise(nameof(Brief)); } };
         Choices();
         RefreshRecordings();
     }
@@ -176,6 +182,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
             Raise(nameof(IsLive));
             Raise(nameof(IsReplay));
             Raise(nameof(CanConfigure));
+            Raise(nameof(ShowsBrief));
             _panelsAt = 0;
             foreach (var c in _commands) c.Refresh();
         }
@@ -185,6 +192,9 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
     public bool IsReplay => _state == FleetState.Replay;
     public bool CanConfigure => !IsLive && _state != FleetState.Loading;
     public bool IsAvailable => _program is not null;
+    /// <summary>The mission in a few sentences, until the operation begins.</summary>
+    public bool ShowsBrief => _state is FleetState.Ready or FleetState.Starting or FleetState.Idle;
+    public string Brief => _text["fleet.brief"];
     public string StateText => _text["fleet.state." + _state] + (_message.Length > 0 ? " · " + _message : "");
     public string Message { get => _message; private set { if (Set(ref _message, value)) Raise(nameof(StateText)); } }
 
@@ -248,6 +258,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         string? events = Condition is { Value: not "nominal" } c ? Path.Combine(Path.GetDirectoryName(_program)!, "Scenarios", "campaign", c.Value + ".json") : null;
         var request = new FleetRunRequest((int)(Seed ?? 1), Twin?.Value ?? "Shadow", Learning?.Value ?? "Fixed", _speed, folder, RecordHz, Events: events, RunId: id);
         bool begin = startAtOnce;
+        _lastState = null;
         try
         {
             var link = await Task.Run(() => FleetSimLink.Start(_program, request, line => Received(run, line, ref begin), code => _post(() => Ended(run, code)))).ConfigureAwait(true);
@@ -260,19 +271,26 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
     {
         if (line.Type == "frame" && line.Frame is { } frame)
         {
+            bool post;
             lock (_arriving)
             {
                 _waiting.Add(frame);
-                if (_posted) return;
-                _posted = true;
+                (post, _posted) = (!_posted, true);
             }
-            _post(() => TakeFrames(run));
-            return;
+            if (post) _post(() => TakeFrames(run));
+            // A frame also names the state; only a change is news.
+            if (line.State is null || line.State == _lastState) return;
         }
-        if (line.Type == "scene" && line.Scene is { } scene) _post(() => { if (run == _run) Show(scene, new FleetHistory(scene)); });
-        else if (line.Type == "error") _post(() => { if (run == _run) Fail(line.Error ?? "?"); });
-        else if (line.Type == "state")
+        if (line.Type == "scene" && line.Scene is { } scene) _post(() =>
         {
+            if (run != _run) return;
+            _runFolder = line.Folder ?? "";
+            Show(scene, new FleetHistory(scene));
+        });
+        else if (line.Type == "error") _post(() => { if (run == _run) Fail(line.Error ?? "?"); });
+        if (line.State is not null && line.Type is "state" or "frame")
+        {
+            _lastState = line.State;
             bool go = begin && line.State == "ready";
             if (go) begin = false;
             _post(() =>
@@ -284,11 +302,13 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
                     case "ready": State = FleetState.Ready; if (go) _link?.Send("start"); break;
                     case "running": State = FleetState.Running; break;
                     case "paused": State = FleetState.Paused; break;
-                    case "finished": State = FleetState.Finished; Message = _frame is null ? "" : _text.Find("fleet.outcome." + _frame.Outcome) ?? _frame.Outcome; break;
+                    case "finished": State = FleetState.Finished; Message = _frame is null ? "" : _text.Find("fleet.outcome." + _frame.Outcome) ?? _frame.Outcome; _ = StopAsync(); break; // The record is complete when its processes are gone; it is opened then.
                 }
             });
         }
     }
+
+    private string? _lastState; // Belongs to the reader thread of the present link.
 
     private void TakeFrames(int run)
     {
@@ -372,12 +392,68 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
             _recording = recording;
             _runFolder = folder;
             Show(recording.Scene, recording.History);
+            // The next run starts from the settings of this one.
+            Seed = recording.Scene.Seed;
+            Twin = TwinModes.FirstOrDefault(c => c.Value == recording.Scene.TwinMode) ?? Twin;
+            Learning = LearningModes.FirstOrDefault(c => c.Value == recording.Scene.LearningMode) ?? Learning;
             State = FleetState.Replay;
-            string result = recording.Summary?.RootElement.TryGetProperty("TerminalStatus", out var s) == true ? s.GetString() ?? "" : "";
-            Message = result.Length > 0 ? _text.Find("fleet.outcome." + result) ?? result : _text["fleet.unfinished"];
+            ReadResult();
+            Message = ReplayMessage();
             SeekIndex(atEnd ? recording.Count - 1 : 0);
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { if (run == _run) Fail(e.Message); }
+    }
+
+    // ---- Independent evaluation -----------------------------------------------------------------------------------
+
+    private IReadOnlyList<FleetCriterionRow> _criteria = [];
+    /// <summary>Empty for a run without an evaluation, for example one that broke off.</summary>
+    public IReadOnlyList<FleetCriterionRow> Criteria { get => _criteria; private set { if (Set(ref _criteria, value)) Raise(nameof(HasResult)); } }
+    private string _declaredText = "", _resultText = "", _resultDetail = "";
+    /// <summary>What the operation says about itself.</summary>
+    public string DeclaredText { get => _declaredText; private set => Set(ref _declaredText, value); }
+    /// <summary>What the evaluation found with the truth of the scenario. Studio only shows it; it judges nothing itself.</summary>
+    public string ResultText { get => _resultText; private set => Set(ref _resultText, value); }
+    public string ResultDetail { get => _resultDetail; private set => Set(ref _resultDetail, value); }
+    public bool HasResult => _criteria.Count > 0;
+    /// <summary>The whole result belongs beside the end of the run.</summary>
+    public bool ShowsResult => HasResult && _recording is { } r && (_resultForced || _index >= r.Count - 1);
+    private bool _resultForced;
+    public void ForceResult(bool on) { _resultForced = on; Raise(nameof(ShowsResult)); }
+
+    /// <summary>A bound of the evaluation in the usual signs. The record keeps the original words.</summary>
+    private string Readable(string bound)
+    {
+        string[] w = bound.Split(' ');
+        if (w is [">=", _, "of", _] && double.TryParse(w[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double share)) return _text.Format("fleet.share", share * 100, w[3]);
+        if (w is [_, "within", ..]) return $"{_text.Find("fleet.arrival." + w[0]) ?? w[0]} ≤ {string.Join(' ', w[2..])}";
+        return bound == "none" ? "—" : bound.Replace(">=", "≥").Replace("<=", "≤").Replace(" to ", "–");
+    }
+
+    private string ReplayMessage()
+    {
+        string result = _recording?.Summary?.RootElement.TryGetProperty("TerminalStatus", out var s) == true ? s.GetString() ?? "" : "";
+        return result.Length > 0 ? _text.Find("fleet.outcome." + result) ?? result : _text["fleet.unfinished"];
+    }
+
+    private void ReadResult()
+    {
+        if (_recording?.Summary?.RootElement is not { } summary || !summary.TryGetProperty("Evaluation", out var e) || e.ValueKind != System.Text.Json.JsonValueKind.Object) { Criteria = []; return; }
+        string Word(string name) => e.GetProperty(name).GetString() ?? "?";
+        string Outcome(string code) => _text.Find("fleet.outcome." + code) ?? code;
+        var m = e.GetProperty("Metrics");
+        int Number(string name) => m.GetProperty(name).GetInt32();
+        DeclaredText = _text.Format("fleet.declared", Outcome(Word("Declared")));
+        ResultText = _text.Format("fleet.evaluated", Outcome(Word("Result")));
+        ResultDetail = _text.Format("fleet.evaluation", Number("CorrectObjectives"), Number("RequiredObjectives"), Number("MissedDetections"), Number("WrongClassifications"), Number("Unresolved"), Number("FalsePositives"), Number("Collisions"),
+            Number("VehiclesRecovered"));
+        Criteria = [.. e.GetProperty("Criteria").EnumerateArray().Select(c =>
+        {
+            string[] id = c.GetProperty("Id").GetString()!.Split(':');
+            string name = _text.Find("fleet.criterion." + id[0]) ?? id[0];
+            if (id.Length > 1) name += " · " + (Scene?.Vehicles.FirstOrDefault(v => v.Id == id[1])?.Name ?? id[1]);
+            return new FleetCriterionRow(name, Readable(c.GetProperty("Required").GetString()!), Readable(c.GetProperty("Measured").GetString()!), c.GetProperty("Passed").GetBoolean());
+        })];
     }
 
     public bool IsPlaying => _playing;
@@ -405,7 +481,8 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         if (_state == FleetState.Replay && _recording is { } r) SeekIndex(Math.Max(0, r.History.IndexAt(t)));
     }
 
-    public void SeekIndex(int index, bool keepHead = false)
+    /// <param name="panels">False leaves the texts as they are, for the pictures of a film between two readable changes.</param>
+    public void SeekIndex(int index, bool keepHead = false, bool panels = true)
     {
         if (_recording is not { } r) return;
         index = Math.Clamp(index, 0, r.Count - 1);
@@ -413,7 +490,9 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         catch (Exception e) when (e is IOException or InvalidDataException) { Fail(e.Message); return; }
         _index = index;
         if (!keepHead) _head = r.History.T[index];
-        ShowFrame();
+        if (panels) ShowFrame();
+        else { Raise(nameof(HeadSeconds)); Raise(nameof(Frame)); }
+        Raise(nameof(ShowsResult));
     }
 
     private void CloseRecording()
@@ -421,6 +500,9 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         _playing = false;
         _recording?.Dispose();
         _recording = null;
+        _resultForced = false;
+        Criteria = [];
+        Raise(nameof(ShowsResult));
     }
 
     // ---- What the panels show -------------------------------------------------------------------------------------
@@ -428,15 +510,17 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
     private void Show(FleetSceneV1 scene, FleetHistory history)
     {
         (Scene, History, _frame, _index, _head) = (scene, history, null, -1, 0);
-        Builder = new FleetSceneBuilder(scene, ProfilesRoot);
+        Builder = new FleetSceneBuilder(scene, ProfilesRoot) { NameOf = kind => _text.Find("fleet.object." + kind) ?? kind };
         Cards = [.. scene.Vehicles.Select((v, i) => new FleetVehicleCard(v.Id, v.Name, FleetSceneBuilder.ColorOf(i),
             Builder.ProfileOf(i)?.Actuators.Select(a => a.Id).ToArray() ?? [], Builder.ProfileOf(i)?.Actuators.Select(a => a.MaxForwardThrustN).ToArray() ?? []))];
-        RunText = _text.Format("fleet.run", scene.RunId, scene.Seed, _text["fleet.twinMode." + scene.TwinMode], _text["fleet.learningMode." + scene.LearningMode], scene.Commit.Length > 8 ? scene.Commit[..8] : scene.Commit);
+        RunText = RunLine(scene);
         Tasks = [];
         Events = [];
         Raise(nameof(Scene));
         SceneChanged?.Invoke();
     }
+
+    private string RunLine(FleetSceneV1 scene) => _text.Format("fleet.run", scene.RunId, scene.Seed, _text["fleet.twinMode." + scene.TwinMode], _text["fleet.learningMode." + scene.LearningMode], scene.Commit.Length > 8 ? scene.Commit[..8] : scene.Commit);
 
     public FleetSceneBuilder? Builder { get; private set; }
 
@@ -462,6 +546,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
     {
         _panelsAt = Environment.TickCount64;
         foreach (var card in Cards) card.Show(_frame is null ? null : Array.Find(_frame.Vehicles, v => v.Id == card.Id), _frame, scene, _text);
+        if (other) RunText = RunLine(scene);
         if (_frame is not { } f) return;
         ClockText = Clock(f.T);
         PhaseText = _text.Find("fleet.phase." + f.Phase) ?? f.Phase;
@@ -480,7 +565,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         if (other || until != _eventsShown || Events.Count == 0 && until > 0)
         {
             _eventsShown = until;
-            Events = [.. History!.Events.Take(until).Where(e => e.Kind is not "offered" and not "accepted").TakeLast(60).Reverse().Select(EventRow)];
+            Events = [.. History!.Events.Take(until).Where(e => !FleetEventText.IsRoutine(e)).TakeLast(60).Reverse().Select(EventRow)];
         }
     }
 
@@ -503,7 +588,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
     {
         int vehicle = Array.FindIndex(Scene!.Vehicles, v => v.Id == e.Source);
         string subject = vehicle >= 0 ? Scene.Vehicles[vehicle].Name : _text.Find("fleet.source." + e.Source) ?? e.Source;
-        string text = _text.Find("fleet.event." + e.Kind) is { } named && e.Kind != "vehicle" ? $"{named}: {e.Text}" : e.Text;
+        string said = FleetEventText.Of(e.Text, Scene, _text), text = _text.Find("fleet.event." + e.Kind) is { } named && e.Kind != "vehicle" ? $"{named}: {said}" : said;
         return new(e.T, Clock(e.T), subject, text, e.Kind is "Collision" or "NearMiss" or "lost" or "no-answer", vehicle >= 0 ? FleetSceneBuilder.ColorOf(vehicle) : "#93A1B1");
     }
 
@@ -517,13 +602,13 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
     /// <summary>A short name of the codes of the decision engine. The whole code stays in the records.</summary>
     public static string Reason(string code, Localizer text)
     {
-        foreach (string part in new[] { "GEOMETRY_HARD_COLLISION_GUARD", "GEOMETRY_COLLISION_CANDIDATE", "PLAN_TARGET_OCCUPIED", "SOFT_RISK_GUARD", "STOPPING_DISTANCE_BRAKE", "ACTIVE_BRAKE", "TURN_ALIGN", "CAPTURE_TURN_PASS", "HOLD_POSITION", "APPROACH", "NAVIGATE", "NONE" })
+        foreach (string part in new[] { "GEOMETRY_MOVING_OBSTACLE_ESCAPE", "GEOMETRY_HARD_COLLISION_GUARD", "GEOMETRY_COLLISION_CANDIDATE", "PLAN_TARGET_OCCUPIED", "SOFT_RISK_GUARD", "STOPPING_DISTANCE_BRAKE", "ACTIVE_BRAKE", "TURN_ALIGN", "CAPTURE_TURN_PASS", "HOLD_POSITION", "APPROACH", "NAVIGATE", "NONE" })
             if (code.Contains(part, StringComparison.Ordinal)) return text["fleet.reason." + part];
         return code.Length > 60 ? code[..60] + "…" : code;
     }
 
     public static string Clock(double t) => $"{(int)t / 60:00}:{(int)t % 60:00}";
-    private static string Metres(double? m) => m is { } v ? v.ToString("0.0", CultureInfo.InvariantCulture) + " m" : "—";
+    private static string Metres(double? m) => m is { } v and >= 0 ? v.ToString("0.0", CultureInfo.InvariantCulture) + " m" : "—";
 
     /// <summary>Writes the columns of the shown run, one row for each frame and vehicle.</summary>
     public string ExportTelemetry(string folder)

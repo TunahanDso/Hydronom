@@ -87,7 +87,20 @@ public sealed class FleetChart : Control
             var label = PlotInk.Text((t / 60).ToString(seconds >= 60 ? "0" : "0.0", CultureInfo.InvariantCulture) + (t == 0 ? " min" : ""), 10, PlotInk.Muted);
             context.DrawText(label, new Point(Math.Clamp(Tx(t) - (t == 0 ? 0 : label.Width / 2), plot.X, plot.Right - label.Width), plot.Bottom + 3));
         }
-        using (context.PushClip(plot.Inflate(1)))
+        // Drawn before the clip: a picture with another scale than 1 places what follows a clip wrongly.
+        double read = _pointer is { } r && plot.Inflate(new Thickness(0, 24)).Contains(r) ? Math.Clamp((r.X - plot.X) / plot.Width, 0, 1) * end : Fleet.HeadSeconds;
+        // Values at the cursor beside the colour of the vehicle.
+        int at = h.IndexAt(read);
+        double x = Bounds.Width - 10;
+        for (int n = h.Tracks.Count - 1; n >= 0; n--)
+        {
+            double v = at < 0 ? double.NaN : FleetHistory.Column(h.Tracks[n], Metric)[at];
+            var t = PlotInk.Text((Bounds.Width > 330 ? scene.Vehicles[n].Name + " " : "") + (double.IsNaN(v) ? "—" : v.ToString(Math.Abs(v) >= 100 ? "0" : Math.Abs(v) >= 10 ? "0.0" : "0.00", CultureInfo.InvariantCulture)), 11, PlotInk.Ink);
+            x -= t.Width;
+            context.DrawText(t, new Point(x, 6));
+            context.DrawEllipse(PlotInk.Of(FleetSceneBuilder.ColorOf(n)), null, new Point(x - 7, 13), 3.5, 3.5);
+            x -= 22;
+            using (context.PushClip(plot.Inflate(1)))
             for (int k = 0; k < _low.Length; k++)
             {
                 var pen = new Pen(PlotInk.Of(FleetSceneBuilder.ColorOf(k)), 1.6, lineJoin: PenLineJoin.Round);
@@ -106,25 +119,13 @@ public sealed class FleetChart : Control
                 }
                 context.DrawGeometry(null, pen, shape);
             }
-        double head = Tx(Fleet.HeadSeconds), read = Fleet.HeadSeconds;
+        double head = Tx(Fleet.HeadSeconds);
         if (head <= plot.Right + 0.5) context.DrawLine(PlotInk.Head, new Point(head, plot.Y), new Point(head, plot.Bottom));
         if (_pointer is { } q && plot.Inflate(new Thickness(0, 24)).Contains(q))
         {
-            read = Math.Clamp((q.X - plot.X) / plot.Width, 0, 1) * end;
             context.DrawLine(PlotInk.Faint, new Point(q.X, plot.Y), new Point(q.X, plot.Bottom));
         }
-        // Values at the cursor beside the colour of the vehicle.
-        int at = h.IndexAt(read);
-        double x = Bounds.Width - 10;
-        for (int k = h.Tracks.Count - 1; k >= 0; k--)
-        {
-            double v = at < 0 ? double.NaN : FleetHistory.Column(h.Tracks[k], Metric)[at];
-            var t = PlotInk.Text((Bounds.Width > 330 ? scene.Vehicles[k].Name + " " : "") + (double.IsNaN(v) ? "—" : v.ToString(Math.Abs(v) >= 100 ? "0" : Math.Abs(v) >= 10 ? "0.0" : "0.00", CultureInfo.InvariantCulture)), 11, PlotInk.Ink);
-            x -= t.Width;
-            context.DrawText(t, new Point(x, 6));
-            context.DrawEllipse(PlotInk.Of(FleetSceneBuilder.ColorOf(k)), null, new Point(x - 7, 13), 3.5, 3.5);
-            x -= 22;
-        }
+    }
     }
 
     /// <summary>Lowest and highest value for each column of pixels, so that a short peak stays visible.</summary>
@@ -208,12 +209,16 @@ public sealed class FleetMap : Control
         context.FillRectangle(PlotInk.Surface, new Rect(Bounds.Size));
         if (Fleet is not { Scene: { } s, History: { } h } f) return;
         if (!ReferenceEquals(s, _of)) { _ground?.Dispose(); _ground = Shade(s); _of = s; }
-        double size = Math.Min(Bounds.Width, Bounds.Height), half = s.AreaHalfM + 60, k = size / (2 * half);
+        // The part of the area in which the operation works, with a margin.
+        double west = s.Zones.Min(z => z.X - z.WidthM / 2), east = s.Zones.Max(z => z.X + z.WidthM / 2), north = s.Zones.Max(z => z.Y + z.HeightM / 2), south = Math.Min(s.Zones.Min(z => z.Y - z.HeightM / 2), Math.Min(s.Pad.Y, s.Dock.Y));
+        double all = s.AreaHalfM + 60, half = Math.Min(all, Math.Max(east - west, north - south) / 2 + 45), cx = (east + west) / 2, cy = (north + south) / 2;
+        double size = Math.Min(Bounds.Width, Bounds.Height), k = size / (2 * half);
         var o = new Point((Bounds.Width - size) / 2, (Bounds.Height - size) / 2);
-        Point At(double x, double y) => new(o.X + (x + half) * k, o.Y + (half - y) * k);
+        Point At(double x, double y) => new(o.X + (x - cx + half) * k, o.Y + (half - y + cy) * k);
         var area = new Rect(o, new Size(size, size));
         using var clip = context.PushClip(area);
-        context.DrawImage(_ground!, area);
+        double pixels = s.GridColumns / (2 * all);
+        context.DrawImage(_ground!, new Rect((cx - half + all) * pixels, (all - cy - half) * pixels, 2 * half * pixels, 2 * half * pixels), area);
         foreach (var z in s.Zones)
         {
             context.DrawRectangle(null, new Pen(PlotInk.Muted, 1), new Rect(At(z.X - z.WidthM / 2, z.Y + z.HeightM / 2), At(z.X + z.WidthM / 2, z.Y - z.HeightM / 2)));
@@ -240,11 +245,16 @@ public sealed class FleetMap : Control
             context.DrawGeometry(null, new Pen(PlotInk.Of(FleetSceneBuilder.ColorOf(v)), 1.4), line);
         }
         if (f.Frame is not { } frame) return;
+        var names = new List<Rect>();
         foreach (var c in frame.Candidates ?? [])
         {
             var p = At(c.X, c.Y);
             context.DrawEllipse(null, new Pen(PlotInk.Of(FleetSceneBuilder.CandidateColor(c.Status)), 2), p, 4.5, 4.5);
-            context.DrawText(PlotInk.Text(c.Id, 10, PlotInk.Ink), p + new Point(6, -7));
+            var name = PlotInk.Text(c.Id, 10, PlotInk.Ink);
+            var box = new Rect(p + new Point(6, -7), new Size(name.Width, name.Height));
+            if (names.Exists(n => n.Intersects(box))) box = box.Translate(new Vector(-box.Width - 12, 0));
+            names.Add(box);
+            context.DrawText(name, box.Position);
         }
         foreach (var b in frame.Boats) Arrow(context, At(b.X, b.Y), b.YawDeg, 5, PlotInk.Ink);
         for (int v = 0; v < frame.Vehicles.Length; v++)
@@ -254,10 +264,10 @@ public sealed class FleetMap : Control
             if (q.Detail?.Way is { Length: > 0 } way) context.DrawLine(new Pen(PlotInk.Of(color), 1, DashStyle.Dash), At(q.Position.X, q.Position.Y), At(way[^1].X, way[^1].Y));
             Arrow(context, At(q.Position.X, q.Position.Y), q.YawDeg, 9, PlotInk.Of(color));
         }
-        double hundred = 200 * k;
+        double hundred = 100 * k;
         var foot = new Point(o.X + 10, o.Y + size - 10);
         context.DrawLine(new Pen(PlotInk.Ink, 2), foot, foot + new Point(hundred, 0));
-        context.DrawText(PlotInk.Text("200 m", 10, PlotInk.Ink), foot + new Point(4, -15));
+        context.DrawText(PlotInk.Text("100 m", 10, PlotInk.Ink), foot + new Point(4, -15));
     }
 
     private static void Arrow(DrawingContext context, Point at, double yaw, double size, IBrush fill)

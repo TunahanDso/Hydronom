@@ -57,6 +57,8 @@ public sealed class FleetSceneBuilder
     }
 
     public FleetSceneV1 Scene => _scene;
+    /// <summary>Word for a kind of object in the language of the operator.</summary>
+    public Func<string, string> NameOf { get; set; } = kind => kind;
     public SceneGround Ground { get; }
     public IReadOnlyList<byte[]> Models { get; }
     public double LengthOf(int vehicle) => _profiles[vehicle]?.LengthM ?? 1.2;
@@ -105,8 +107,8 @@ public sealed class FleetSceneBuilder
             WaterVisibilityM = waterVisibilityM
         };
         return new(scene.ToCanonicalUtf8(),
-            [layers.HasFlag(FleetLayers.Zones) ? _zones : NoPaths, layers.HasFlag(FleetLayers.Trails) ? Trails(history, index) : NoPaths, Moving(frame, history, index, layers)],
-            layers.HasFlag(FleetLayers.Labels) ? LabelsOf(frame, layers) : []);
+            [layers.HasFlag(FleetLayers.Zones) ? _zones : NoPaths, layers.HasFlag(FleetLayers.Trails) ? Trails(history, index) : NoPaths, Moving(frame, history, index, layers, focus)],
+            layers.HasFlag(FleetLayers.Labels) ? LabelsOf(frame, layers, focus) : []);
     }
 
     private string ProfileId(string vehicle) => Array.Find(_scene.Vehicles, v => v.Id == vehicle)?.ProfileId is { Length: > 0 } p ? p : "generic";
@@ -170,7 +172,7 @@ public sealed class FleetSceneBuilder
         }
     }
 
-    private byte[] Moving(FleetFrameV1 frame, FleetHistory history, int index, FleetLayers layers) => Encode(w =>
+    private byte[] Moving(FleetFrameV1 frame, FleetHistory history, int index, FleetLayers layers, int focus) => Encode(w =>
     {
         if (layers.HasFlag(FleetLayers.Marks))
             foreach (var s in _scene.Sites)
@@ -204,7 +206,7 @@ public sealed class FleetSceneBuilder
                 past.AddRange([p.X, p.Y, 0]);
                 if (past.Count > 9) Draw(w, past, "#FFFFFF", 1, 1, wakeBeam: _profiles[i]?.WidthM ?? 0.7, wakeStrength: Math.Min(1, speed / 1.2));
             }
-            if (layers.HasFlag(FleetLayers.Beams)) Draw(w, [p.X, p.Y, p.Z + 1.2, p.X, p.Y, p.Z + 26], color, 0.8f, 2.4f, through: true);
+            if (layers.HasFlag(FleetLayers.Beams) && i != focus) Draw(w, [p.X, p.Y, p.Z + 1.2, p.X, p.Y, p.Z + 26], color, 0.8f, 2.4f, through: true);
             if (d is null) continue;
             if (layers.HasFlag(FleetLayers.Plans))
             {
@@ -256,14 +258,14 @@ public sealed class FleetSceneBuilder
         "Inspected" => "#3FB37F", "FalsePositive" or "NotFound" => "#93A1B1", "Confirmed" => "#E0A33A", _ => "#F2D35C"
     };
 
-    private List<SceneLabel> LabelsOf(FleetFrameV1 frame, FleetLayers layers)
+    private List<SceneLabel> LabelsOf(FleetFrameV1 frame, FleetLayers layers, int focus)
     {
         var labels = new List<SceneLabel>();
         foreach (var v in frame.Vehicles)
-            if (IndexOf(v.Id) is >= 0 and var i)
+            if (IndexOf(v.Id) is >= 0 and var i && i != focus)
                 labels.Add(new(v.Position.X, v.Position.Y, v.Position.Z + (layers.HasFlag(FleetLayers.Beams) ? 26 : 1.4), _scene.Vehicles[i].Name, ColorOf(i), Strong: true));
         if (layers.HasFlag(FleetLayers.Marks))
-            foreach (var c in frame.Candidates ?? []) labels.Add(new(c.X, c.Y, 1.5, c.ObjectKind is { } kind && c.Status == "Inspected" ? $"{c.Id} · {kind}" : c.Id, CandidateColor(c.Status)));
+            foreach (var c in frame.Candidates ?? []) labels.Add(new(c.X, c.Y, 1.5, c.ObjectKind is { } kind && c.Status == "Inspected" ? $"{c.Id} · {NameOf(kind)}" : c.Id, CandidateColor(c.Status)));
         if (layers.HasFlag(FleetLayers.Zones))
             foreach (var z in _scene.Zones) labels.Add(new(z.X - z.WidthM / 2, z.Y + z.HeightM / 2, 1, z.Id, "#E3E9F0"));
         return labels;

@@ -145,6 +145,7 @@ public sealed partial class StartView : UserControl
     private void OpenFile(object? sender, RoutedEventArgs e) => (TopLevel.GetTopLevel(this) as MainWindow)?.OpenProject(sender, e);
     private void OpenSampleFile(object? sender, RoutedEventArgs e) { if (sender is Button { DataContext: string file }) Studio?.OpenSampleFile(file); }
     private void OpenRecent(object? sender, RoutedEventArgs e) { if (sender is Button { DataContext: string file }) Studio?.OpenProjectFile(file); }
+    private async void OpenFleet(object? sender, RoutedEventArgs e) { if (TopLevel.GetTopLevel(this) is MainWindow window) await window.BeginAsync(new(BlueHorizon: true)); }
     private void OpenVehicle(object? sender, RoutedEventArgs e)
     {
         if (sender is Button { DataContext: VehicleProfileSummary v }) Studio?.OpenVehicle(v);

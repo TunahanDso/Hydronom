@@ -8,13 +8,13 @@ namespace Hydronom.Studio.Client.Fleet;
 public sealed class FleetRecording : IDisposable
 {
     private readonly FileStream _file;
-    private readonly long[] _offsets;
+    private readonly (long Start, int Bytes)[] _lines;
     private readonly int[] _lastFull;
     private readonly object _reading = new();
 
-    private FleetRecording(string folder, FleetSceneV1 scene, FleetHistory history, FileStream file, long[] offsets, int[] lastFull, JsonDocument? summary)
+    private FleetRecording(string folder, FleetSceneV1 scene, FleetHistory history, FileStream file, (long, int)[] lines, int[] lastFull, JsonDocument? summary)
     {
-        (Folder, Scene, History, _file, _offsets, _lastFull, Summary) = (folder, scene, history, file, offsets, lastFull, summary);
+        (Folder, Scene, History, _file, _lines, _lastFull, Summary) = (folder, scene, history, file, lines, lastFull, summary);
     }
 
     public string Folder { get; }
@@ -38,8 +38,8 @@ public sealed class FleetRecording : IDisposable
         {
             var offsets = FindLines(file, stop);
             var history = new FleetHistory(scene);
-            var full = new int[offsets.Length - 1];
-            int last = -1, taken = 0;
+            var (lines, full) = (new List<(long, int)>(offsets.Length), new List<int>(offsets.Length));
+            int last = -1;
             const int block = 512;
             for (int start = 0; start < offsets.Length - 1; start += block)
             {
@@ -50,21 +50,22 @@ public sealed class FleetRecording : IDisposable
                 file.ReadExactly(bytes);
                 var frames = new FleetFrameV1?[count];
                 Parallel.For(0, count, i => frames[i] = Parse(bytes.AsSpan((int)(offsets[start + i] - offsets[start]), (int)(offsets[start + i + 1] - offsets[start + i]))));
-                foreach (var f in frames)
+                for (int i = 0; i < count; i++)
                 {
                     int before = history.T.Count;
-                    if (f is null) throw new InvalidDataException($"Frame {start + taken} cannot be read");
+                    var f = frames[i] ?? throw new InvalidDataException($"Frame {start + i} cannot be read");
                     history.Add(f);
-                    if (history.T.Count == before) { offsets = [.. offsets[..taken], .. offsets[(taken + 1)..]]; continue; } // The final frame may repeat a time.
-                    if (f.Tasks is not null) last = taken;
-                    full[taken++] = last;
+                    if (history.T.Count == before) continue; // The first and the final frame may repeat a time.
+                    if (f.Tasks is not null) last = lines.Count;
+                    lines.Add((offsets[start + i], (int)(offsets[start + i + 1] - offsets[start + i])));
+                    full.Add(last);
                 }
             }
             string events = Path.Combine(folder, "events.jsonl"), summary = Path.Combine(folder, "summary.json");
             if (File.Exists(events))
                 foreach (string line in File.ReadLines(events, Encoding.UTF8))
                     if (line.Length > 0 && JsonSerializer.Deserialize<FleetEventV1>(line) is { } e) history.Events.Add(e);
-            return new(folder, scene, history, file, offsets, full, File.Exists(summary) ? JsonDocument.Parse(File.ReadAllBytes(summary)) : null);
+            return new(folder, scene, history, file, [.. lines], [.. full], File.Exists(summary) ? JsonDocument.Parse(File.ReadAllBytes(summary)) : null);
         }
         catch (Exception e)
         {
@@ -90,8 +91,8 @@ public sealed class FleetRecording : IDisposable
         lock (_reading)
         {
             foreach (var r in _recent) if (r.Index == index) return r.Frame;
-            var bytes = new byte[_offsets[index + 1] - _offsets[index]];
-            _file.Position = _offsets[index];
+            var bytes = new byte[_lines[index].Bytes];
+            _file.Position = _lines[index].Start;
             _file.ReadExactly(bytes);
             var frame = Parse(bytes) ?? throw new InvalidDataException($"Frame {index} cannot be read");
             _recent = [(index, frame), .. _recent.Take(3)];

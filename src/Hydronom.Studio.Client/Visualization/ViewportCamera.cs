@@ -206,6 +206,9 @@ public sealed class ViewportCamera
         return new(x, y, s.Z + lift, EyeYaw(s.YawDeg), PitchDeg, DistanceM, FovDeg);
     }
 
+    /// <summary>Stands at its place at once, as after a cut in a film.</summary>
+    public void Cut() => (_smooth, _latest, _rig, _from, _blend) = (null, null, null, null, 1);
+
     /// <summary>A copy that starts without a history of the tracked pose.</summary>
     public ViewportCamera Detach()
     {

@@ -45,8 +45,23 @@ public sealed class FleetViewport(FleetViewModel fleet, Localizer text) : IScene
             FleetCamera.Underwater => ViewportCameraKind.Underwater, FleetCamera.Onboard => ViewportCameraKind.Onboard, FleetCamera.Cinematic => ViewportCameraKind.Cinematic, _ => ViewportCameraKind.Orbit
         }, length, 0, 0, half * 0.55);
         if (kind == FleetCamera.Free && Camera.DistanceM < 20) Camera.KeepDistance(20);
-        (_zoom, _distance, _fresh) = (1, 0, true);
+        (_zoom, _distance, _fresh, _fixed) = (1, 0, true, false);
     }
+
+    /// <summary>Takes the view of a shot without a transition.</summary>
+    public void Take(CaptureShot shot)
+    {
+        int vehicle = shot.Vehicle is null ? 0 : Array.FindIndex(fleet.Scene?.Vehicles ?? [], v => string.Equals(v.Id, shot.Vehicle, StringComparison.OrdinalIgnoreCase) || string.Equals(v.Name, shot.Vehicle, StringComparison.OrdinalIgnoreCase));
+        if (vehicle < 0) throw new InvalidDataException($"No vehicle {shot.Vehicle} in the record");
+        if (!ReferenceEquals(fleet.Builder, _builder)) (_builder, _drawn) = (fleet.Builder, null);
+        Select(shot.Camera, vehicle);
+        if (shot.LookAt is { } at) Camera.LookAt(at[0], at[1], at[2]);
+        if (shot.Yaw is not null || shot.Pitch is not null) Camera.Aim(shot.Yaw ?? Camera.YawDeg, shot.Pitch ?? Camera.PitchDeg);
+        if (shot.Distance is { } d) { Camera.KeepDistance(d); _fixed = Kind == FleetCamera.Fleet; }
+        Camera.Cut();
+    }
+
+    private bool _fixed;
 
     public StudioSceneFrame? NextFrame()
     {
@@ -74,6 +89,7 @@ public sealed class FleetViewport(FleetViewModel fleet, Localizer text) : IScene
     {
         double x = (frame.Vehicles.Min(v => v.Position.X) + frame.Vehicles.Max(v => v.Position.X)) / 2, y = (frame.Vehicles.Min(v => v.Position.Y) + frame.Vehicles.Max(v => v.Position.Y)) / 2;
         double spread = frame.Vehicles.Max(v => Math.Sqrt(Math.Pow(v.Position.X - x, 2) + Math.Pow(v.Position.Y - y, 2)));
+        if (_fixed) return new(x, y, 0, 0, frame.T);
         if (_distance > 0) _zoom = Math.Clamp(_zoom * Camera.DistanceM / _distance, 0.05, 20);
         double wanted = (25 + spread * 2.1) * _zoom;
         Camera.KeepDistance(_fresh || _distance <= 0 ? wanted : _distance + (wanted - _distance) * 0.04);
