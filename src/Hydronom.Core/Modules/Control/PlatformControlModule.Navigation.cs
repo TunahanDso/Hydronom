@@ -254,6 +254,7 @@ namespace Hydronom.Core.Modules.Control
                 capability,
                 avoidanceMode,
                 intent.AllowReverse);
+            command = MoveInAir(command, state, headingErrorDeg, gatedDesiredSpeed, intent.DistanceToStopM, intent.AllowReverse, capability);
 
             var mode = geometryEscapeRecoveryMode
                 ? "GEOMETRY_ESCAPE_RECOVERY_CONTROL"
@@ -334,6 +335,7 @@ namespace Hydronom.Core.Modules.Control
                 capability,
                 avoidanceMode: false,
                 allowReverse: intent.AllowReverse);
+            command = MoveInAir(command, state, headingErrorDeg, Math.Max(0.0, targetBody.X), Math.Max(0.0, targetBody.X), intent.AllowReverse, capability);
 
             return new ControlOutput(
                 command,

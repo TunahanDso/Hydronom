@@ -38,6 +38,47 @@ public sealed class AerialHeightControlTests
         Assert.InRange(beyond, 0, 0.35);
     }
 
+    /// <summary>A flying vehicle that cannot push backwards used to pass its target at 0.7 m/s and drift 5 m on.</summary>
+    [Theory]
+    [InlineData(8.5, 1.5, 0.88, 1.14, 8.0, 0.0)]
+    [InlineData(8.5, 1.5, 0.88, 1.14, 0.0, 8.0)]
+    [InlineData(3.0, 1.5, 0.10, 0.30, -6.0, 5.0)]
+    [InlineData(20.0, 4.0, 2.50, 3.00, 15.0, -5.0)]
+    public void FlightToAPoint_WithoutReverseThrust_StopsThere(double massKg, double dragN, double inertia, double yawNm, double x, double y)
+    {
+        var control = new PlatformControlModule();
+        double hover = AerialFlightPhysics.ComputeHoverThrustN(massKg);
+        control.SetDynamicsModel(ControlDynamicsAdaptation.Disabled with
+            { HoverGravityTrimN = hover, MaxPositiveHeaveN = 2 * hover, AirSurgeDragNPerMps = dragN, AirYawInertiaKgM2 = inertia });
+        control.SetCapabilityProfile(VehicleCapabilityProfile.Unknown with
+            { PositiveSurgeAuthority = 40, PositiveYawAuthority = yawNm, NegativeYawAuthority = yawNm, CanGenerateYawMoment = true, YawConfidence = 0.05 });
+        double px = 0, py = 0, vx = 0, vy = 0, yaw = 0, rate = 0, nearest = double.MaxValue, after = 0;
+        const double dt = 0.02;
+        for (int i = 0; i < 6000; i++)
+        {
+            double distance = Math.Sqrt((x - px) * (x - px) + (y - py) * (y - py)), c = Math.Cos(yaw), s = Math.Sin(yaw);
+            nearest = Math.Min(nearest, distance);
+            if (nearest < 0.5) after = Math.Max(after, distance);
+            double heading = distance < 0.3 ? yaw * 180 / Math.PI : Math.Atan2(y - py, x - px) * 180 / Math.PI;
+            var state = VehicleState.Zero with { Position = new Vec3(px, py, 5), LinearVelocity = new Vec3(vx, vy, 0),
+                Orientation = new Orientation(0, 0, yaw * 180 / Math.PI), AngularVelocity = new Vec3(0, 0, rate * 180 / Math.PI) };
+            var command = control.Update(new ControlIntent(ControlIntentKind.Navigate, new Vec3(x, y, 5), heading, 1.5, 5, 0, true, true, false, 0, "test")
+                { DistanceToStopM = distance }, state, dt).Command;
+            Assert.InRange(command.Fx, 0, 40); // It has no reverse thrust, so none may be asked for.
+            Assert.InRange(Math.Abs(command.Tz), 0, yawNm + 1e-9);
+            double forward = vx * c + vy * s, sideways = -vx * s + vy * c;
+            double ax = (command.Fx - dragN * forward) / massKg, ay = -2 * dragN * sideways / massKg;
+            (vx, vy) = (vx + (ax * c - ay * s) * dt, vy + (ax * s + ay * c) * dt);
+            (px, py) = (px + vx * dt, py + vy * dt);
+            rate += command.Tz / inertia * dt;
+            yaw = Math.IEEERemainder(yaw + rate * dt, 2 * Math.PI);
+        }
+        Assert.InRange(nearest, 0, 0.5);
+        Assert.InRange(after, 0, 0.8);
+        Assert.InRange(Math.Sqrt(vx * vx + vy * vy), 0, 0.1);
+        Assert.InRange(Math.Abs(rate), 0, 0.05);
+    }
+
     [Theory]
     [InlineData(0.0)]
     [InlineData(0.005)]

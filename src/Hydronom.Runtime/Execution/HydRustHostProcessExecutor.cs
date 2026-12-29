@@ -165,7 +165,9 @@ public sealed class HydRustHostProcessExecutor : IDisposable
                 "{0:R},{1:R},{2:R},{3:R},{4:R},{5:R},{6:R},{7:R},{8}",
                 t.PositionM.X, t.PositionM.Y, t.PositionM.Z,
                 t.Direction.X, t.Direction.Y, t.Direction.Z,
-                t.MaxForwardThrustN, t.MaxReverseThrustN, t.CanReverse ? "1" : "0")));
+                t.MaxForwardThrustN, t.MaxReverseThrustN, t.CanReverse ? "1" : "0") +
+            // Optional field, so that a vehicle without reaction torque starts older hosts as before.
+            (t.ReactionTorquePerNewtonM == 0.0 ? "" : "," + t.ReactionTorquePerNewtonM.ToString("R", CultureInfo.InvariantCulture))));
 
         var psi = new ProcessStartInfo
         {

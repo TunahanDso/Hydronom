@@ -43,6 +43,8 @@ partial class Program
                 ReadBool(_config, "Simulation:EnableAerialFlightPhysics", true);
             double profileMaxPosHeaveN = PlatformCapabilityEvaluator.EvaluateStatic(profile).MaxPositiveHeaveN;
 
+            double airDrag = aerialGravity ? AerialFlightPhysics.SurgeDragNPerMps(profile.Physical.Hydrodynamics?.LinearDrag) : 0.0;
+
             bool enabled = ReadBool(_config, "ActiveDigitalTwin:AdaptiveControlFromActiveTwin", false);
             if (!enabled || _digitalTwinSession?.Mode != TwinModeV1.PredictiveAdvisory)
             {
@@ -51,7 +53,9 @@ partial class Program
                     ? ControlDynamicsAdaptation.Disabled with
                     {
                         HoverGravityTrimN = AerialFlightPhysics.ComputeHoverThrustN(profile.Physical.Mass.MassKg),
-                        MaxPositiveHeaveN = profileMaxPosHeaveN
+                        MaxPositiveHeaveN = profileMaxPosHeaveN,
+                        AirSurgeDragNPerMps = airDrag,
+                        AirYawInertiaKgM2 = profile.Physical.Mass.InertiaKgM2.Z
                     }
                     : ControlDynamicsAdaptation.Disabled;
             }
@@ -72,7 +76,11 @@ partial class Program
                 AngularQuadraticDragZ: model.AngularQuadraticDragBody.Z,
                 RudderYawEffectivenessScale: model.RudderYawEffectivenessScale,
                 HoverGravityTrimN: aerialGravity ? AerialFlightPhysics.ComputeHoverThrustN(model.MassKg) : 0.0,
-                MaxPositiveHeaveN: aerialGravity ? profileMaxPosHeaveN : 0.0);
+                MaxPositiveHeaveN: aerialGravity ? profileMaxPosHeaveN : 0.0)
+            {
+                AirSurgeDragNPerMps = airDrag,
+                AirYawInertiaKgM2 = aerialGravity ? model.InertiaKgM2.Z : 0.0
+            };
         }
 
         private TwinDynamicsOverride ResolveActiveTwinDynamicsModel(VehicleProfile profile)

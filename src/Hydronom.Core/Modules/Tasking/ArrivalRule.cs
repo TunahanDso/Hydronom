@@ -50,6 +50,35 @@ namespace Hydronom.Core.Modules
         public static double SpeedLimitMps(double toleranceM) =>
             Math.Clamp(toleranceM / SettleHorizonSeconds, MinSpeedLimitMps, MaxSpeedLimitMps);
 
+        // A turn that takes more than this share of the speed sideways needs a slow vehicle.
+        private const double SharpTurnCosine = 0.87;
+
+        /// <summary>Way along the route to the next point where the vehicle must be slow: a sharp turn or an end that is not passed. Null when there is none.</summary>
+        public static double? DistanceToStopM(TaskDefinition task, int waypointIndex, Vec3 position)
+        {
+            ArgumentNullException.ThrowIfNull(task);
+            if (task.Waypoints.Count == 0)
+                return task.Target is { } only && !task.Completion.PassThroughFinalPoint ? Flat(position, only) : null;
+            double way = 0.0;
+            var from = position;
+            for (int i = Math.Max(0, waypointIndex); i < task.Waypoints.Count; i++)
+            {
+                var point = task.Waypoints[i];
+                double leg = Flat(from, point);
+                way += leg;
+                if (i + 1 == task.Waypoints.Count) return task.Completion.PassThroughFinalPoint || task.Loop ? null : way;
+                var next = task.Waypoints[i + 1];
+                double nextLeg = Flat(point, next);
+                double cosine = leg < 1e-3 || nextLeg < 1e-3 ? 1.0
+                    : ((point.X - from.X) * (next.X - point.X) + (point.Y - from.Y) * (next.Y - point.Y)) / (leg * nextLeg);
+                if (task.WaitSecondsPerPoint > 0.0 || cosine < SharpTurnCosine) return way;
+                from = point;
+            }
+            return null;
+        }
+
+        private static double Flat(Vec3 a, Vec3 b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+
         public static bool IsVerticalOnly(TaskDefinition task) =>
             task.Kind is TaskKind.DiveToDepth or TaskKind.MaintainDepth or TaskKind.Surface or TaskKind.HoldHeading ||
             task.Completion.Mode is TaskCompletionMode.DepthReached or TaskCompletionMode.Surfaced;

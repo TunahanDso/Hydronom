@@ -816,6 +816,8 @@ partial class Program
                         }
 
                         intent = ApplySailGuidance(intent, decisionState, nowUtc);
+                        if (taskSnapshot.Task is { } route)
+                            intent = intent with { DistanceToStopM = ArrivalRule.DistanceToStopM(route, taskSnapshot.WaypointIndex, decisionState.Position) };
 
                         if (!hardBlocked && !geometryHardBlocked && taskForDecision != null)
                             intent = EvaluateSilReserve(intent, decisionState, stateProvenance);

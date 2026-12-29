@@ -24,6 +24,11 @@ public sealed record ControlDynamicsAdaptation(
     double HoverGravityTrimN = 0.0,
     double MaxPositiveHeaveN = 0.0)
 {
+    /// <summary>Forward drag in the air, N per m/s. Without reverse thrust it is all that slows a flying vehicle. 0 = unknown.</summary>
+    public double AirSurgeDragNPerMps { get; init; }
+    /// <summary>Yaw inertia of a flying vehicle: the air hardly damps its turn. 0 = unknown.</summary>
+    public double AirYawInertiaKgM2 { get; init; }
+
     public static ControlDynamicsAdaptation Disabled { get; } = new(
         Enabled: false,
         MassKg: 1.0,
@@ -49,7 +54,9 @@ public sealed record ControlDynamicsAdaptation(
             return Disabled with
             {
                 HoverGravityTrimN = NonNeg(HoverGravityTrimN),
-                MaxPositiveHeaveN = NonNeg(MaxPositiveHeaveN)
+                MaxPositiveHeaveN = NonNeg(MaxPositiveHeaveN),
+                AirSurgeDragNPerMps = NonNeg(AirSurgeDragNPerMps),
+                AirYawInertiaKgM2 = NonNeg(AirYawInertiaKgM2)
             };
 
         return new ControlDynamicsAdaptation(
@@ -66,7 +73,11 @@ public sealed record ControlDynamicsAdaptation(
             AngularQuadraticDragZ: NonNeg(AngularQuadraticDragZ),
             RudderYawEffectivenessScale: Math.Clamp(Pos(RudderYawEffectivenessScale, 1.0), 0.25, 3.0),
             HoverGravityTrimN: NonNeg(HoverGravityTrimN),
-            MaxPositiveHeaveN: NonNeg(MaxPositiveHeaveN));
+            MaxPositiveHeaveN: NonNeg(MaxPositiveHeaveN))
+        {
+            AirSurgeDragNPerMps = NonNeg(AirSurgeDragNPerMps),
+            AirYawInertiaKgM2 = NonNeg(AirYawInertiaKgM2)
+        };
     }
 
     public double MassRatio =>

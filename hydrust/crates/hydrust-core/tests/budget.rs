@@ -59,10 +59,10 @@ fn hyd_h09_static_footprint_stress_distribution_backpressure_overrun_and_wcet_ho
 
     // 3. Profiled 2,000-step allocation stress run
     let specs = [
-        ThrusterSpec { position_m: [0.4, 0.3, 0.0], direction: [1.0, -1.0, 0.0], max_forward_n: 30.0, max_reverse_n: 18.0, supports_reverse: true, healthy: true },
-        ThrusterSpec { position_m: [0.4, -0.3, 0.0], direction: [1.0, 1.0, 0.0], max_forward_n: 30.0, max_reverse_n: 18.0, supports_reverse: true, healthy: true },
-        ThrusterSpec { position_m: [-0.4, 0.3, 0.0], direction: [1.0, 1.0, 0.0], max_forward_n: 30.0, max_reverse_n: 18.0, supports_reverse: true, healthy: true },
-        ThrusterSpec { position_m: [-0.4, -0.3, 0.0], direction: [1.0, -1.0, 0.0], max_forward_n: 30.0, max_reverse_n: 18.0, supports_reverse: true, healthy: true },
+        ThrusterSpec { position_m: [0.4, 0.3, 0.0], direction: [1.0, -1.0, 0.0], max_forward_n: 30.0, max_reverse_n: 18.0, supports_reverse: true, healthy: true, reaction_torque_nm_per_n: 0.0 },
+        ThrusterSpec { position_m: [0.4, -0.3, 0.0], direction: [1.0, 1.0, 0.0], max_forward_n: 30.0, max_reverse_n: 18.0, supports_reverse: true, healthy: true, reaction_torque_nm_per_n: 0.0 },
+        ThrusterSpec { position_m: [-0.4, 0.3, 0.0], direction: [1.0, 1.0, 0.0], max_forward_n: 30.0, max_reverse_n: 18.0, supports_reverse: true, healthy: true, reaction_torque_nm_per_n: 0.0 },
+        ThrusterSpec { position_m: [-0.4, -0.3, 0.0], direction: [1.0, -1.0, 0.0], max_forward_n: 30.0, max_reverse_n: 18.0, supports_reverse: true, healthy: true, reaction_torque_nm_per_n: 0.0 },
     ];
     let alloc = ConstrainedAllocator::new(&specs).unwrap();
     let mut veto = armed_veto();

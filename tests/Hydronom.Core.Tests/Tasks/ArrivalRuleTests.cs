@@ -164,4 +164,18 @@ public sealed class ArrivalRuleTests
         for (double x = 0; x < 6; x += 0.3) if (manager.CurrentTask is not null) Update(manager, At(x, 0, 0, vx: 3));
         Assert.Equal(1, manager.LastReport.CompletedTaskCount);
     }
+
+    /// <summary>The way to the next slow point runs through gentle bends and ends at a sharp turn, a wait or an end that is not passed.</summary>
+    [Fact]
+    public void DistanceToStop_EndsAtASharpTurnOrTheEnd()
+    {
+        Vec3 a = new(10, 0, 0), b = new(20, 2, 0), c = new(20, 12, 0);
+        TaskDefinition Route(params Vec3[] points) => new("r", null) { Waypoints = [.. points] };
+        Assert.Equal(10 + Math.Sqrt(104), ArrivalRule.DistanceToStopM(Route(a, b, c), 0, Vec3.Zero)!.Value, 6);
+        Assert.Equal(10, ArrivalRule.DistanceToStopM(Route(a, b, c), 2, b)!.Value, 6);
+        Assert.Equal(10, ArrivalRule.DistanceToStopM(Route(a, b) with { WaitSecondsPerPoint = 2 }, 0, Vec3.Zero)!.Value, 6);
+        var passing = Route(a, b);
+        Assert.Null(ArrivalRule.DistanceToStopM(passing with { Completion = passing.Completion with { PassThroughFinalPoint = true } }, 0, Vec3.Zero));
+        Assert.Equal(5, ArrivalRule.DistanceToStopM(new TaskDefinition("t", new Vec3(3, 4, 9)), 0, Vec3.Zero)!.Value, 6);
+    }
 }

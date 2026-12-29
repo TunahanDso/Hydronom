@@ -29,9 +29,7 @@ namespace Hydronom.Core.Domain
             var gravBody = orientation.WorldToBody(new Vec3(0.0, 0.0, -safeMass * StandardGravityMps2));
             var vBody = orientation.WorldToBody(linearVelocityWorld);
 
-            double dLinX = profileHydroLinearDrag is { } h1
-                ? Math.Max(MinFuselageLinearDragX, h1.X * 6.0)
-                : 2.0;
+            double dLinX = SurgeDragNPerMps(profileHydroLinearDrag);
             double dLinY = profileHydroLinearDrag is { } h2
                 ? Math.Max(MinFuselageLinearDragY, h2.Y * 6.0)
                 : 3.5;
@@ -44,6 +42,10 @@ namespace Hydronom.Core.Domain
                 actuatorForceBody.Y + gravBody.Y - dLinY * vBody.Y,
                 actuatorForceBody.Z + gravBody.Z - dLinZ * vBody.Z);
         }
+
+        /// <summary>Forward drag of the fuselage in N per m/s, for the simulation and for the controller that has to coast to a stop.</summary>
+        public static double SurgeDragNPerMps(Vec3? profileHydroLinearDrag) =>
+            profileHydroLinearDrag is { } h ? Math.Max(MinFuselageLinearDragX, h.X * 6.0) : 2.0;
 
         /// <summary>
         /// Computes exact hover gravity-trim thrust in Newtons for a given mass.

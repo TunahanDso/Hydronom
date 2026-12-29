@@ -24,6 +24,99 @@ pub fn sqrt_no_std(x: f64) -> f64 {
     g
 }
 
+type Matrix = [[f64; MAX_ACTUATOR_CHANNELS]; MAX_ACTUATOR_CHANNELS];
+type Channels = [f64; MAX_ACTUATOR_CHANNELS];
+
+/// Minimizes `0.5 u'Hu - g'u` with `lo <= u <= hi` for a positive definite `H` by the primal active set method.
+/// It ends at the exact optimum after few steps, also when an axis such as the reaction torque of a rotor is hundreds of times
+/// weaker than the others. Sweeping channel by channel is too slow there and can leave a yaw moment of the wrong sign.
+/// Channels that are not free at the start stay at zero.
+fn solve_bounded(count: usize, h: &Matrix, g: &Channels, lo: &Channels, hi: &Channels, usable: [bool; MAX_ACTUATOR_CHANNELS]) -> Channels {
+    let mut free = usable;
+    let mut u = [0.0f64; MAX_ACTUATOR_CHANNELS]; // Zero is always inside the bounds.
+    for _step in 0..8 * MAX_ACTUATOR_CHANNELS {
+        let target = solve_free(count, h, g, &u, &free);
+        // Go towards the optimum of the free channels up to the first bound.
+        let (mut share, mut blocking) = (1.0f64, None);
+        for i in 0..count {
+            if !free[i] {
+                continue;
+            }
+            let change = target[i] - u[i];
+            let bound = if target[i] > hi[i] { hi[i] } else if target[i] < lo[i] { lo[i] } else { continue };
+            let reach = (bound - u[i]) / change;
+            if reach < share || blocking.is_none() {
+                share = reach.clamp(0.0, share);
+                blocking = Some((i, bound));
+            }
+        }
+        for i in 0..count {
+            if free[i] {
+                u[i] += share * (target[i] - u[i]);
+            }
+        }
+        if let Some((i, bound)) = blocking {
+            u[i] = bound;
+            free[i] = false;
+            continue;
+        }
+        // Release the bound channel that would improve the result most. None: this is the optimum.
+        let (mut worst, mut release) = (1e-9f64, None);
+        for i in 0..count {
+            if free[i] || !usable[i] || lo[i] >= hi[i] {
+                continue;
+            }
+            let mut slope = -g[i];
+            for j in 0..count {
+                slope += h[i][j] * u[j];
+            }
+            let gain = if u[i] <= lo[i] { -slope } else { slope };
+            if gain > worst {
+                worst = gain;
+                release = Some(i);
+            }
+        }
+        match release {
+            Some(i) => free[i] = true,
+            None => break,
+        }
+    }
+    u
+}
+
+/// Cholesky solution of the free channels with the others held at `u`.
+fn solve_free(count: usize, h: &Matrix, g: &Channels, u: &Channels, free: &[bool; MAX_ACTUATOR_CHANNELS]) -> Channels {
+    let mut l = [[0.0f64; MAX_ACTUATOR_CHANNELS]; MAX_ACTUATOR_CHANNELS];
+    let mut x = *u;
+    for i in (0..count).filter(|&i| free[i]) {
+        let mut rhs = g[i];
+        for j in (0..count).filter(|&j| !free[j]) {
+            rhs -= h[i][j] * u[j];
+        }
+        for j in (0..i).filter(|&j| free[j]) {
+            let mut sum = h[i][j];
+            for k in (0..j).filter(|&k| free[k]) {
+                sum -= l[i][k] * l[j][k];
+            }
+            l[i][j] = sum / l[j][j];
+            rhs -= l[i][j] * x[j];
+        }
+        let mut pivot = h[i][i];
+        for k in (0..i).filter(|&k| free[k]) {
+            pivot -= l[i][k] * l[i][k];
+        }
+        l[i][i] = sqrt_no_std(pivot.max(1e-12));
+        x[i] = rhs / l[i][i];
+    }
+    for i in (0..count).rev().filter(|&i| free[i]) {
+        for j in (i + 1..count).filter(|&j| free[j]) {
+            x[i] -= l[j][i] * x[j];
+        }
+        x[i] /= l[i][i];
+    }
+    x
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ThrusterSpec {
     pub position_m: [f64; 3],
@@ -32,6 +125,8 @@ pub struct ThrusterSpec {
     pub max_reverse_n: f64,
     pub supports_reverse: bool,
     pub healthy: bool,
+    /// Moment about the thrust axis per Newton (Nm/N) from the spin of the rotor. Its sign is the spin direction, 0 means not modelled.
+    pub reaction_torque_nm_per_n: f64,
 }
 
 impl ThrusterSpec {
@@ -43,6 +138,7 @@ impl ThrusterSpec {
         }
         if !self.max_forward_n.is_finite()
             || !self.max_reverse_n.is_finite()
+            || !self.reaction_torque_nm_per_n.is_finite()
             || self.max_forward_n < 0.0
             || self.max_reverse_n < 0.0
         {
@@ -87,10 +183,11 @@ impl ThrusterSpec {
         }
         let r = self.position_m;
         let d = self.direction;
-        // Torque = r x d
-        let tx = r[1] * d[2] - r[2] * d[1];
-        let ty = r[2] * d[0] - r[0] * d[2];
-        let tz = r[0] * d[1] - r[1] * d[0];
+        let q = self.reaction_torque_nm_per_n;
+        // Torque = r x d + q d
+        let tx = r[1] * d[2] - r[2] * d[1] + q * d[0];
+        let ty = r[2] * d[0] - r[0] * d[2] + q * d[1];
+        let tz = r[0] * d[1] - r[1] * d[0] + q * d[2];
         [d[0], d[1], d[2], tx, ty, tz]
     }
 }
@@ -131,6 +228,7 @@ const DUMMY_THRUSTER: ThrusterSpec = ThrusterSpec {
     max_reverse_n: 0.0,
     supports_reverse: false,
     healthy: false,
+    reaction_torque_nm_per_n: 0.0,
 };
 
 impl ConstrainedAllocator {
@@ -263,35 +361,12 @@ impl ConstrainedAllocator {
             g[i] = rhs;
         }
 
-        // Projected Gauss-Seidel (coordinate descent) on strictly convex box-constrained QP
-        let mut u = [0.0f64; MAX_ACTUATOR_CHANNELS];
-        let mut reverse_clamped_mask = 0u8;
-
-        for _iter in 0..200 {
-            let mut max_delta = 0.0f64;
-            for i in 0..self.count {
-                if !self.thrusters[i].healthy {
-                    u[i] = 0.0;
-                    continue;
-                }
-                let mut off_diag = 0.0;
-                for j in 0..self.count {
-                    if j != i {
-                        off_diag += h[i][j] * u[j];
-                    }
-                }
-                let raw = (g[i] - off_diag) / h[i][i];
-                let clamped = raw.clamp(lo[i], hi[i]);
-                let delta = (clamped - u[i]).abs();
-                if delta > max_delta {
-                    max_delta = delta;
-                }
-                u[i] = clamped;
-            }
-            if max_delta < 1e-12 {
-                break;
-            }
+        let mut free = [false; MAX_ACTUATOR_CHANNELS];
+        for i in 0..self.count {
+            free[i] = self.thrusters[i].healthy;
         }
+        let mut u = solve_bounded(self.count, &h, &g, &lo, &hi, free);
+        let mut reverse_clamped_mask = 0u8;
 
         // Final diagnostic pass for exact reverse clamp & saturation masks
         let mut saturated_mask = 0u8;

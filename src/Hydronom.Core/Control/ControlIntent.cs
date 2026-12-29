@@ -34,6 +34,9 @@ namespace Hydronom.Core.Control
         string Reason
     )
     {
+        /// <summary>Way left in the plane to the next point where the vehicle must be slow: a sharp turn or the end. Null when there is none.</summary>
+        public double? DistanceToStopM { get; init; }
+
         public static ControlIntent Idle { get; } =
             new(
                 Kind: ControlIntentKind.Idle,

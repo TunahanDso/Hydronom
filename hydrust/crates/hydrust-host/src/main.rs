@@ -66,8 +66,9 @@ fn parse_thrusters(spec_str: &str) -> Result<Vec<ThrusterSpec>, String> {
     let mut out = Vec::new();
     for entry in spec_str.split(';').filter(|s| !s.trim().is_empty()) {
         let parts: Vec<&str> = entry.split(',').collect();
-        if parts.len() != 9 {
-            return Err(format!("thruster entry must have 9 comma-separated fields, got {}", parts.len()));
+        // The optional tenth field is the reaction torque in Nm/N. Callers that do not model it send nine.
+        if parts.len() != 9 && parts.len() != 10 {
+            return Err(format!("thruster entry must have 9 or 10 comma-separated fields, got {}", parts.len()));
         }
         let p = |idx: usize| -> Result<f64, String> {
             parts[idx].trim().parse::<f64>().map_err(|e| format!("bad float field {}: {}", idx, e))
@@ -84,6 +85,7 @@ fn parse_thrusters(spec_str: &str) -> Result<Vec<ThrusterSpec>, String> {
             max_reverse_n: p(7)?,
             supports_reverse: rev,
             healthy: true,
+            reaction_torque_nm_per_n: if parts.len() == 10 { p(9)? } else { 0.0 },
         });
     }
     if out.is_empty() || out.len() > MAX_ACTUATOR_CHANNELS {
@@ -104,6 +106,7 @@ fn parse_args() -> Result<HostConfig, String> {
             max_reverse_n: 0.0,
             supports_reverse: false,
             healthy: true,
+            reaction_torque_nm_per_n: 0.0,
         },
         ThrusterSpec {
             position_m: [-0.5, -0.35, 0.0],
@@ -112,6 +115,7 @@ fn parse_args() -> Result<HostConfig, String> {
             max_reverse_n: 0.0,
             supports_reverse: false,
             healthy: true,
+            reaction_torque_nm_per_n: 0.0,
         },
     ];
     let mut local_virtual_arm = false;
