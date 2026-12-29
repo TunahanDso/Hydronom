@@ -13,6 +13,8 @@ public enum HydroLinkV2Kind : byte
     SessionAck = 0x11,
     Measurement = 0x20,
     SensorHealth = 0x21,
+    /// <summary>Feedback of the actuator electronics: channel count and a mask of the channels that work.</summary>
+    ActuatorHealth = 0x22,
     MotionTarget = 0x30,
     MotionTargetAck = 0x31,
     AuthenticatedEnvelope = 0x40

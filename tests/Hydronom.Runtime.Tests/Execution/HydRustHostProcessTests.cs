@@ -25,6 +25,28 @@ namespace Hydronom.Runtime.Tests.Execution;
 /// </summary>
 public sealed class HydRustHostProcessTests
 {
+    [Fact]
+    public void Failed_channel_gives_no_thrust_and_works_again_after_the_report()
+    {
+        byte[] digest = [.. Enumerable.Range(0, 32).Select(i => (byte)i)];
+        DigitalTwinThrusterSpec Drive(string id, double y) => new(id, id, new Vec3(-0.5, y, 0), new Vec3(1, 0, 0), 20, 10, true);
+        using var host = HydRustHostProcessExecutor.Start(EnsureHydRustHostBinary(), "health-test", digest, [Drive("port", 0.3), Drive("starboard", -0.3)], localVirtualArm: true);
+        Assert.True(host.PerformHandshake("health-test", "hydrust-health", digest, 9, 1).Accepted);
+        ulong id = 0;
+        double[] Push() { var r = host.ExecuteBodyWrenchOrFailClosed(++id, new Vec3(12, 0, 0), Vec3.Zero); Assert.True(r.Succeeded, r.DiagnosticReason); return r.ThrustsNewtons; }
+
+        Assert.All(Push(), t => Assert.Equal(6, t, 1));
+        host.ReportActuatorHealth([false, true]);
+        var lame = Push();
+        Assert.Equal(0, lame[0]);
+        Assert.True(lame[1] > 0);
+        host.ReportActuatorHealth([true, true]);
+        Assert.All(Push(), t => Assert.Equal(6, t, 1));
+        // A report for another number of channels is not taken over, and the next command fails closed instead of going on with a wrong picture.
+        host.ReportActuatorHealth([false]);
+        Assert.True(host.ExecuteBodyWrenchOrFailClosed(++id, new Vec3(12, 0, 0), Vec3.Zero).FaultLatched);
+    }
+
     private static readonly object HydRustBuildSync = new();
 
     private static string EnsureHydRustHostBinary()

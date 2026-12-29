@@ -417,7 +417,10 @@ impl TrustedPeerSession {
         match kind {
             Hr2Kind::MotionTarget => SCOPE_SEND_MOTION_TARGETS,
             Hr2Kind::SessionHello | Hr2Kind::SessionAck => SCOPE_MANAGE_SESSION,
-            Hr2Kind::Measurement | Hr2Kind::SensorHealth | Hr2Kind::MotionTargetAck => {
+            Hr2Kind::Measurement
+            | Hr2Kind::SensorHealth
+            | Hr2Kind::ActuatorHealth
+            | Hr2Kind::MotionTargetAck => {
                 SCOPE_OBSERVE_TELEMETRY
             }
             Hr2Kind::AuthenticatedEnvelope => 0xFF,

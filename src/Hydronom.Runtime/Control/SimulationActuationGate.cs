@@ -40,6 +40,7 @@ public sealed class SimulationActuationGate
     private long _externalHydRustCommandCount;
     private long _physicalOutputCount;
     private ulong _nextExternalCommandId;
+    private bool[]? _reportedHealth;
     private HydRustHostExecutionResult? _lastExternalResult;
     private VehicleState _lastExternalWrenchState = VehicleState.Zero;
     private ActuatorAllocationReport _lastExternalAllocationReport = ActuatorAllocationReport.Empty;
@@ -56,6 +57,21 @@ public sealed class SimulationActuationGate
         _heartbeatTimeoutMs = heartbeatTimeoutMs;
         _manualTimeoutMs = manualTimeoutMs;
         _lastLimit = SafetyLimitReport.Empty;
+    }
+
+    /// <summary>The host allocates, so it must know which virtual drives do not work. It starts with all of them working.</summary>
+    private void ReportHealthChange(HydRustHostProcessExecutor host)
+    {
+        var thrusters = _manager.Thrusters;
+        if (thrusters.Count is 0 or > 8)
+            return;
+        bool changed = false;
+        for (int i = 0; i < thrusters.Count && !changed; i++)
+            changed = thrusters[i].IsHealthy != (_reportedHealth is not { } old || i >= old.Length || old[i]);
+        if (!changed)
+            return;
+        _reportedHealth = [.. thrusters.Select(t => t.IsHealthy)];
+        host.ReportActuatorHealth(_reportedHealth);
     }
 
     public long CSharpAllocatorCallCount => Interlocked.Read(ref _csharpAllocatorCallCount);
@@ -138,6 +154,7 @@ public sealed class SimulationActuationGate
             {
                 // HYD-H08 / HYD-S03: External HydRust Host owns allocation exclusively.
                 // C# ActuatorManager.Apply is NEVER called, and failure/crash NEVER falls back to C#.
+                ReportHealthChange(_externalHydRustExecutor);
                 ulong cmdId = ++_nextExternalCommandId;
                 var rustRes = _externalHydRustExecutor.ExecuteBodyWrenchOrFailClosed(
                     commandId: cmdId,

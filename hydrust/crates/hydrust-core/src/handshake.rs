@@ -40,6 +40,8 @@ pub enum Hr2Kind {
     SessionAck = 0x11,
     Measurement = 0x20,
     SensorHealth = 0x21,
+    /// Feedback of the actuator electronics: channel count and a mask of the channels that work.
+    ActuatorHealth = 0x22,
     MotionTarget = 0x30,
     MotionTargetAck = 0x31,
     AuthenticatedEnvelope = 0x40,
@@ -52,6 +54,7 @@ impl Hr2Kind {
             0x11 => Some(Self::SessionAck),
             0x20 => Some(Self::Measurement),
             0x21 => Some(Self::SensorHealth),
+            0x22 => Some(Self::ActuatorHealth),
             0x30 => Some(Self::MotionTarget),
             0x31 => Some(Self::MotionTargetAck),
             0x40 => Some(Self::AuthenticatedEnvelope),

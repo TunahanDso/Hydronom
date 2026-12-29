@@ -208,6 +208,7 @@ public sealed class HydroLinkDualPriorityQueueV2
         HydroLinkV2Kind.SessionHello or
         HydroLinkV2Kind.SessionAck or
         HydroLinkV2Kind.SensorHealth or
+        HydroLinkV2Kind.ActuatorHealth or
         HydroLinkV2Kind.MotionTarget or
         HydroLinkV2Kind.MotionTargetAck => HydroLinkChannelPriority.ControlAndSafety,
         _ => HydroLinkChannelPriority.BulkTelemetry

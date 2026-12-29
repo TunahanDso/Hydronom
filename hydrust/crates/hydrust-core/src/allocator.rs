@@ -258,6 +258,17 @@ impl ConstrainedAllocator {
         true
     }
 
+    /// Bit i is set when channel i works.
+    pub fn healthy_channels_mask(&self) -> u8 {
+        let mut mask = 0u8;
+        for i in 0..self.count {
+            if self.thrusters[i].healthy {
+                mask |= 1 << i;
+            }
+        }
+        mask
+    }
+
     pub fn thruster_count(&self) -> usize {
         self.count
     }

@@ -199,7 +199,7 @@ fn main() -> ExitCode {
         }
     };
 
-    let allocator = match ConstrainedAllocator::new(&cfg.thrusters) {
+    let mut allocator = match ConstrainedAllocator::new(&cfg.thrusters) {
         Ok(a) => a,
         Err(e) => {
             eprintln!("[hydrust-host] allocator init error: {:?}", e);
@@ -349,6 +349,7 @@ fn main() -> ExitCode {
                                             ack[12] = rep.saturated_channels_mask;
                                             ack[13] = rep.reverse_clamped_channels_mask;
                                             ack[14] = rep.unreachable_axes_mask;
+                                            ack[15] = allocator.healthy_channels_mask();
                                             for k in 0..6 {
                                                 let off = 16 + k * 8;
                                                 ack[off..off + 8].copy_from_slice(&applied_wrench[k].to_le_bytes());
@@ -388,6 +389,15 @@ fn main() -> ExitCode {
                             tx_seq = tx_seq.wrapping_add(1);
                             if let Err(e) = write_hr2(&mut out_lock, Hr2Kind::MotionTargetAck, tx_seq, &ack) {
                                 io_err = Some(e);
+                            }
+                        }
+                        Hr2Kind::ActuatorHealth => {
+                            // Feedback of the virtual drives. The next acknowledgement carries the mask in use, so no reply is needed.
+                            // A report that does not fit the bound channels is dropped: the sender sees the old mask and fails closed.
+                            if bound_session.is_some() && payload.len() == 2 && payload[0] == ch_count {
+                                for i in 0..allocator.thruster_count() {
+                                    allocator.set_thruster_health(i, payload[1] & (1 << i) != 0);
+                                }
                             }
                         }
                         _ => {}

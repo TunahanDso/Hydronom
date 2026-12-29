@@ -59,6 +59,7 @@ public sealed class HydRustHostProcessExecutor : IDisposable
     private readonly int _readTimeoutMs;
 
     private uint _txSeq;
+    private byte? _healthyMask;
     private ulong _sessionId;
     private ulong _sessionEpoch;
     private bool _faultLatched;
@@ -356,6 +357,13 @@ public sealed class HydRustHostProcessExecutor : IDisposable
         byte revMask = p[13];
         byte unreachMask = p[14];
 
+        // A host that goes on using a channel reported as failed would show thrust that the vehicle does not have.
+        if (_healthyMask is { } expected && !neutralized && p[15] != expected)
+        {
+            LatchFault("HYDRUST_HOST_IGNORES_ACTUATOR_HEALTH");
+            return FailClosedResult(_lastFaultReason);
+        }
+
         double fx = BinaryPrimitives.ReadDoubleLittleEndian(p.Slice(16, 8));
         double fy = BinaryPrimitives.ReadDoubleLittleEndian(p.Slice(24, 8));
         double fz = BinaryPrimitives.ReadDoubleLittleEndian(p.Slice(32, 8));
@@ -386,6 +394,34 @@ public sealed class HydRustHostProcessExecutor : IDisposable
             StepElapsedNanoseconds: elapsedNs,
             DiagnosticReason: neutralized ? "RUST_HOST_NEUTRALIZED" : "RUST_HOST_APPLIED",
             HostExitCode: null);
+    }
+
+    /// <summary>
+    /// Passes the feedback of the virtual drives to the host, which owns the allocation. Called when a channel fails or works again.
+    /// The host answers with the mask it uses in the next acknowledgement.
+    /// </summary>
+    public void ReportActuatorHealth(IReadOnlyList<bool> healthy)
+    {
+        ArgumentNullException.ThrowIfNull(healthy);
+        if (healthy.Count is 0 or > 8)
+            throw new ArgumentOutOfRangeException(nameof(healthy), "Channel count must be 1..8.");
+        if (_faultLatched || _process.HasExited)
+            return; // The next motion target fails closed.
+        byte mask = 0;
+        for (int i = 0; i < healthy.Count; i++)
+            if (healthy[i]) mask |= (byte)(1 << i);
+        try
+        {
+            _txSeq++;
+            int length = HydroLinkHandshakeV2.EncodeFrame(HydroLinkV2Kind.ActuatorHealth, _txSeq, [(byte)healthy.Count, mask], _txBuf);
+            _stdin.Write(_txBuf, 0, length);
+            _stdin.Flush();
+            _healthyMask = mask;
+        }
+        catch (IOException)
+        {
+            LatchFault("HYDRUST_HOST_WRITE_FAILED");
+        }
     }
 
     /// <summary>
