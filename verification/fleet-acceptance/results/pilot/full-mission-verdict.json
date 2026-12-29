@@ -1,0 +1,124 @@
+{
+  "Result": "MissionCompleted",
+  "StationDeclared": "MissionCompleted",
+  "FleetSimTerminalStatus": "MissionCompleted",
+  "FalseCompletion": false,
+  "IncompleteOperation": false,
+  "FailedCriteria": [],
+  "Sites": [
+    {
+      "SiteId": "A1",
+      "Expected": "Inspected",
+      "Reported": "Inspected",
+      "ReportedKind": "pipe-joint",
+      "Judgement": "Correct",
+      "ErrorM": 0.2,
+      "Contributors": [
+        "bh-demirag"
+      ]
+    },
+    {
+      "SiteId": "A2",
+      "Expected": "Inspected",
+      "Reported": "Inspected",
+      "ReportedKind": "lost-anchor",
+      "Judgement": "Correct",
+      "ErrorM": 0.71,
+      "Contributors": [
+        "bh-demirag"
+      ]
+    },
+    {
+      "SiteId": "A3",
+      "Expected": "FalsePositive",
+      "Reported": "FalsePositive",
+      "ReportedKind": null,
+      "Judgement": "Correct",
+      "ErrorM": 0.42,
+      "Contributors": [
+        "bh-demirag"
+      ]
+    },
+    {
+      "SiteId": "B1",
+      "Expected": "Inspected",
+      "Reported": "Inspected",
+      "ReportedKind": "pipe-joint",
+      "Judgement": "Correct",
+      "ErrorM": 0.3,
+      "Contributors": [
+        "bh-demirag",
+        "bh-mavera"
+      ]
+    },
+    {
+      "SiteId": "B2",
+      "Expected": "Inspected",
+      "Reported": "Inspected",
+      "ReportedKind": "drum",
+      "Judgement": "Correct",
+      "ErrorM": 0.54,
+      "Contributors": [
+        "bh-demirag"
+      ]
+    },
+    {
+      "SiteId": "B3",
+      "Expected": "FalsePositive",
+      "Reported": "FalsePositive",
+      "ReportedKind": null,
+      "Judgement": "Correct",
+      "ErrorM": 0.22,
+      "Contributors": [
+        "bh-demirag"
+      ]
+    },
+    {
+      "SiteId": "C1",
+      "Expected": "Inspected",
+      "Reported": "Inspected",
+      "ReportedKind": "sunken-net",
+      "Judgement": "Correct",
+      "ErrorM": 1.22,
+      "Contributors": [
+        "bh-demirag"
+      ]
+    },
+    {
+      "SiteId": "C2",
+      "Expected": "Inspected",
+      "Reported": "Inspected",
+      "ReportedKind": "cable-end",
+      "Judgement": "Correct",
+      "ErrorM": 0.32,
+      "Contributors": [
+        "bh-demirag"
+      ]
+    },
+    {
+      "SiteId": "C3",
+      "Expected": "NothingBelow",
+      "Reported": "NothingBelow",
+      "ReportedKind": null,
+      "Judgement": "Correct",
+      "ErrorM": 0.36,
+      "Contributors": [
+        "bh-demirag"
+      ]
+    },
+    {
+      "SiteId": "N1",
+      "Expected": "Inspected",
+      "Reported": "Inspected",
+      "ReportedKind": "drum",
+      "Judgement": "Correct",
+      "ErrorM": 0.4,
+      "Contributors": [
+        "bh-demirag"
+      ]
+    }
+  ],
+  "CorrectSites": 10,
+  "PresentSites": 10,
+  "Notes": "Verdict uses scenario truth, recorded frames and contacts. Station Outcome and FleetSim TerminalStatus are reported and ignored as the gate."
+}

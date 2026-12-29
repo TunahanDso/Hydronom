@@ -1,0 +1,9 @@
+{
+  "Commit": "76eb5d692d5d794e3d92e7c14729b7087f151bf8",
+  "Seed": 1,
+  "Twin": "Shadow",
+  "Learning": "Fixed",
+  "AcceptRun": "live 20 cases, seed 1",
+  "Pilot": "45 s wall endurance, mission stop-at 25 s, seed 1",
+  "LongRunsStarted": false
+}
