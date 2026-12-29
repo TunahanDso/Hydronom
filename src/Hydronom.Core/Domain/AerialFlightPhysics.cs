@@ -16,9 +16,19 @@ namespace Hydronom.Core.Domain
         public const double MinFuselageLinearDragZ = 4.0;
 
         /// <summary>
-        /// Adds body-frame gravity and fuselage aerodynamic drag to the applied thruster wrench force.
+        /// Decomposed aerial flight force breakdown for single-source-of-truth telemetry reporting.
         /// </summary>
-        public static Vec3 ApplyGravityAndAerodynamicDrag(
+        public readonly record struct AerialFlightForceBreakdown(
+            Vec3 ActuatorForceBodyN,
+            Vec3 GravityForceBodyN,
+            Vec3 AeroDragForceBodyN,
+            Vec3 NetForceBodyN,
+            double AeroDragPowerLossW);
+
+        /// <summary>
+        /// Computes body-frame gravity and fuselage aerodynamic drag alongside the exact decomposed breakdown.
+        /// </summary>
+        public static AerialFlightForceBreakdown ComputeDetailed(
             Vec3 actuatorForceBody,
             Orientation orientation,
             Vec3 linearVelocityWorld,
@@ -39,11 +49,22 @@ namespace Hydronom.Core.Domain
                 ? Math.Max(MinFuselageLinearDragZ, h3.Z * 6.0)
                 : MinFuselageLinearDragZ;
 
-            return new Vec3(
-                actuatorForceBody.X + gravBody.X - dLinX * vBody.X,
-                actuatorForceBody.Y + gravBody.Y - dLinY * vBody.Y,
-                actuatorForceBody.Z + gravBody.Z - dLinZ * vBody.Z);
+            var dragBody = new Vec3(-dLinX * vBody.X, -dLinY * vBody.Y, -dLinZ * vBody.Z);
+            var netBody = actuatorForceBody + gravBody + dragBody;
+            double dragLossW = Math.Max(0.0, -Vec3.Dot(dragBody, vBody));
+            return new AerialFlightForceBreakdown(actuatorForceBody, gravBody, dragBody, netBody, dragLossW);
         }
+
+        /// <summary>
+        /// Adds body-frame gravity and fuselage aerodynamic drag to the applied thruster wrench force.
+        /// </summary>
+        public static Vec3 ApplyGravityAndAerodynamicDrag(
+            Vec3 actuatorForceBody,
+            Orientation orientation,
+            Vec3 linearVelocityWorld,
+            double massKg,
+            Vec3? profileHydroLinearDrag = null) =>
+            ComputeDetailed(actuatorForceBody, orientation, linearVelocityWorld, massKg, profileHydroLinearDrag).NetForceBodyN;
 
         /// <summary>
         /// Computes exact hover gravity-trim thrust in Newtons for a given mass.

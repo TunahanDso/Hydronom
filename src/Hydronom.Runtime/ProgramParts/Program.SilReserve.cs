@@ -157,8 +157,13 @@ partial class Program
             return ActiveTwinDynamicsModel;
         }
 
-        private PhysicsOptions ApplySailEnvironment(SimulationActuationResult gated, ref Vec3 force, ref Vec3 torque)
+        private PhysicsOptions ApplySailEnvironment(
+            SimulationActuationResult gated,
+            ref Vec3 force,
+            ref Vec3 torque,
+            out SailboatDynamicsEvaluation? sailEvaluation)
         {
+            sailEvaluation = null;
             if (!_runtime.SimMode ||
                 _activeVehicleContext.Profile is not { } p || p.Actuation.HasAnyActiveThruster ||
                 !p.Actuation.HasSailAuthority || !p.Actuation.HasRudderAuthority)
@@ -197,7 +202,11 @@ partial class Program
             var yawRequest = rudderAuthorized ? gated.LimitReport.Output.Tz : 0;
             double rudderDeflDeg = Math.Clamp(yawRequest * 5, -35, 35);
             LastSailRudderDeflectionDeg = rudderDeflDeg;
-            var wrench = model.ComputeWrench(state, new Vec3(0, north, 0), 40, rudderDeflDeg).WrenchWorld;
+            double curE = DynamicCurrentEastOverride ?? ReadDoubleOrZero(_config, "Simulation:CurrentEastMps");
+            double curN = DynamicCurrentNorthOverride ?? ReadDoubleOrZero(_config, "Simulation:CurrentNorthMps");
+            var eval = model.ComputeWrench(state, new Vec3(0, north, 0), 40, rudderDeflDeg, new Vec3(curE, curN, 0.0));
+            sailEvaluation = eval;
+            var wrench = eval.WrenchWorld;
             force = _state.Orientation.WorldToBody(wrench.ForceWorldN);
             torque = wrench.TorqueBodyNm;
             // The sail model has already applied hull, keel and yaw damping.
@@ -205,10 +214,17 @@ partial class Program
                 AngularLinearDragBody = Vec3.Zero, AngularQuadraticDragBody = Vec3.Zero };
         }
 
-        private void ApplyEnvironmentalDisturbance(ref Vec3 forceBody)
+        private void ApplyEnvironmentalDisturbance(
+            ref Vec3 forceBody,
+            out EnvironmentalDisturbanceStepBreakdown disturbanceBreakdown)
         {
+            disturbanceBreakdown = default;
             if (!_runtime.SimMode)
                 return;
+
+            GroundTirePhysics.GroundTireForceBreakdown? groundBreakdown = null;
+            AerialFlightPhysics.AerialFlightForceBreakdown? aerialBreakdown = null;
+            Vec3 flowDisturbanceBody = Vec3.Zero;
 
             // Ground vehicle tire physics: lateral cornering grip resists unphysical sideways ice-skating,
             // while terrain wheel-slip factor (e.g. gravel/mud patches) degrades both tractive and lateral tire grip.
@@ -218,7 +234,10 @@ partial class Program
             if (isGroundMedium)
             {
                 var velBody = _state.Orientation.WorldToBody(_state.LinearVelocity);
-                forceBody = GroundTirePhysics.ApplyLateralGripAndSlip(forceBody, velBody, slip);
+                double rollCrr = ReadDoubleOrZero(_config, "Simulation:GroundRollingResistanceCoeff");
+                var gb = GroundTirePhysics.ComputeDetailed(forceBody, velBody, slip, _physics.MassKg, rollCrr, _world.GravityMps2);
+                groundBreakdown = gb;
+                forceBody = gb.NetForceBodyN;
             }
             else if (slip > 1e-6)
             {
@@ -230,12 +249,14 @@ partial class Program
                 ReadBool(_config, "Simulation:EnableAerialFlightPhysics", true);
             if (isAerialFlight)
             {
-                forceBody = AerialFlightPhysics.ApplyGravityAndAerodynamicDrag(
+                var ab = AerialFlightPhysics.ComputeDetailed(
                     forceBody,
                     _state.Orientation,
                     _state.LinearVelocity,
                     _physics.MassKg,
                     _activeVehicleContext.Profile?.Physical.Hydrodynamics?.LinearDrag);
+                aerialBreakdown = ab;
+                forceBody = ab.NetForceBodyN;
             }
 
             double currentEast = DynamicCurrentEastOverride ?? ReadDoubleOrZero(_config, "Simulation:CurrentEastMps");
@@ -249,11 +270,19 @@ partial class Program
                 // Aerial profiles with hydro drag disabled still feel aerodynamic wind drag scaled by cross-sectional factor.
                 double effDragX = drag.X > 1e-3 ? drag.X : 1.5;
                 double effDragY = drag.Y > 1e-3 ? drag.Y : 2.0;
+                flowDisturbanceBody = new Vec3(flowBody.X * effDragX, flowBody.Y * effDragY, 0.0);
                 forceBody = new Vec3(
-                    forceBody.X + flowBody.X * effDragX,
-                    forceBody.Y + flowBody.Y * effDragY,
+                    forceBody.X + flowDisturbanceBody.X,
+                    forceBody.Y + flowDisturbanceBody.Y,
                     forceBody.Z);
             }
+
+            disturbanceBreakdown = new EnvironmentalDisturbanceStepBreakdown(
+                GroundTire: groundBreakdown,
+                AerialFlight: aerialBreakdown,
+                FlowDisturbanceBodyN: flowDisturbanceBody,
+                WaterCurrentWorldMps: new Vec3(currentEast, currentNorth, 0.0),
+                GroundSlipFactor: slip);
         }
 
         private static double ReadDoubleOrZero(Microsoft.Extensions.Configuration.IConfiguration config, string key) =>

@@ -293,7 +293,26 @@ namespace Hydronom.Core.Domain
         }
 
         /// <summary>
-        /// Deniz / sualtÄ± akÄ±ÅŸkan ortamlarÄ± iÃ§in geriye dÃ¶nÃ¼k uyumluluk metodu.
+        /// Immutable single-source-of-truth diagnostics emitted by <see cref="IntegrateMarine"/> describing
+        /// the exact sub-stepped forces, torques, and mechanical work/dissipation applied during integration.
+        /// </summary>
+        public readonly record struct MarineIntegrationDiagnostics(
+            string IntegratorMethod,
+            double DeltaTimeSec,
+            int SubStepCount,
+            Vec3 InitialInstantaneousForceWorldN,
+            Vec3 InitialInstantaneousTorqueBodyNm,
+            Vec3 StepWeightedExternalForceWorldN,
+            Vec3 StepWeightedDragForceWorldN,
+            Vec3 StepWeightedNetForceWorldN,
+            Vec3 StepWeightedExternalTorqueBodyNm,
+            Vec3 StepWeightedAngularDampingTorqueBodyNm,
+            Vec3 StepWeightedNetTorqueBodyNm,
+            double DragDissipationEnergyJ,
+            double ExternalMechanicalWorkJ);
+
+        /// <summary>
+        /// Deniz / sualtı akışkan ortamları için geriye dönük uyumluluk metodu.
         /// </summary>
         public VehicleState IntegrateMarine(
             double dt,
@@ -305,10 +324,35 @@ namespace Hydronom.Core.Domain
             Vec3 angularQuadraticDragBody,
             double maxLinearSpeed = 50.0,
             double maxAngularSpeedDeg = 720.0
+        ) => IntegrateMarine(
+            dt, mass, inertia, linearDragBody, quadraticDragBody,
+            angularLinearDragBody, angularQuadraticDragBody,
+            out _, maxLinearSpeed, maxAngularSpeedDeg);
+
+        /// <summary>
+        /// Adaptive RK2 midpoint integrator returning exact single-source-of-truth step diagnostics
+        /// (initial instantaneous derivative vs sub-step time-averaged force, torque, drag loss, and work).
+        /// </summary>
+        public VehicleState IntegrateMarine(
+            double dt,
+            double mass,
+            Vec3 inertia,
+            Vec3 linearDragBody,
+            Vec3 quadraticDragBody,
+            Vec3 angularLinearDragBody,
+            Vec3 angularQuadraticDragBody,
+            out MarineIntegrationDiagnostics diagnostics,
+            double maxLinearSpeed = 50.0,
+            double maxAngularSpeedDeg = 720.0
         )
         {
             if (dt <= 0.0 || !double.IsFinite(dt))
+            {
+                diagnostics = new MarineIntegrationDiagnostics(
+                    "AdaptiveRK2Midpoint", 0.0, 0, Vec3.Zero, Vec3.Zero,
+                    Vec3.Zero, Vec3.Zero, Vec3.Zero, Vec3.Zero, Vec3.Zero, Vec3.Zero, 0.0, 0.0);
                 return this;
+            }
 
             var current = Sanitized();
             double safeMass = SafePositive(mass, DefaultMassKg);
@@ -358,6 +402,17 @@ namespace Hydronom.Core.Domain
             };
 
             var stateStep = current;
+            Vec3 initialInstForceWorld = Vec3.Zero;
+            Vec3 initialInstTorqueBody = Vec3.Zero;
+            Vec3 sumExtForceWorld = Vec3.Zero;
+            Vec3 sumDragForceWorld = Vec3.Zero;
+            Vec3 sumNetForceWorld = Vec3.Zero;
+            Vec3 sumExtTorqueBody = Vec3.Zero;
+            Vec3 sumDampTorqueBody = Vec3.Zero;
+            Vec3 sumNetTorqueBody = Vec3.Zero;
+            double dragEnergyJ = 0.0;
+            double extWorkJ = 0.0;
+
             for (int s = 0; s < subSteps; s++)
             {
                 var externalForceBody = stateStep.Orientation.WorldToBody(stateStep.LinearForce);
@@ -368,6 +423,7 @@ namespace Hydronom.Core.Domain
                 // Midpoint (RK2) velocity prediction for drag evaluation -> 2nd-order accuracy O(dt^2)
                 var midVelocity = bodyVelocity + accBody0 * (0.5 * subDt);
                 var dragForceBodyMid = ComputeLinearQuadraticResistance(midVelocity, linearDragBody, quadraticDragBody);
+                var dragForceWorldMid = stateStep.Orientation.BodyToWorld(dragForceBodyMid);
                 var netForceWorld = stateStep.Orientation.BodyToWorld(externalForceBody + dragForceBodyMid);
 
                 var omegaRad = stateStep.AngularVelocity * DegToRad;
@@ -378,6 +434,25 @@ namespace Hydronom.Core.Domain
                 var dragTorqueBodyMid = ComputeLinearQuadraticResistance(midOmegaRad, angularLinearDragBody, angularQuadraticDragBody);
                 var netTorqueBody = stateStep.AngularTorque + dragTorqueBodyMid;
 
+                if (s == 0)
+                {
+                    initialInstForceWorld = stateStep.Orientation.BodyToWorld(externalForceBody + dragForceBody0);
+                    initialInstTorqueBody = stateStep.AngularTorque + dragTorqueBody0;
+                }
+
+                sumExtForceWorld += stateStep.LinearForce;
+                sumDragForceWorld += dragForceWorldMid;
+                sumNetForceWorld += netForceWorld;
+                sumExtTorqueBody += stateStep.AngularTorque;
+                sumDampTorqueBody += dragTorqueBodyMid;
+                sumNetTorqueBody += netTorqueBody;
+
+                double subDragPowerW =
+                    Math.Max(0.0, -Vec3.Dot(dragForceBodyMid, midVelocity)) +
+                    Math.Max(0.0, -Vec3.Dot(dragTorqueBodyMid, midOmegaRad));
+                dragEnergyJ += subDragPowerW * subDt;
+                extWorkJ += (Vec3.Dot(externalForceBody, midVelocity) + Vec3.Dot(stateStep.AngularTorque, midOmegaRad)) * subDt;
+
                 var loads = new PhysicsLoads(
                     ForceWorld: netForceWorld,
                     TorqueBody: netTorqueBody
@@ -385,6 +460,22 @@ namespace Hydronom.Core.Domain
 
                 stateStep = stateStep.IntegrateAdvanced(subDt, body, loads, options, out _);
             }
+
+            double invSub = 1.0 / subSteps;
+            diagnostics = new MarineIntegrationDiagnostics(
+                IntegratorMethod: "AdaptiveRK2Midpoint",
+                DeltaTimeSec: dt,
+                SubStepCount: subSteps,
+                InitialInstantaneousForceWorldN: initialInstForceWorld,
+                InitialInstantaneousTorqueBodyNm: initialInstTorqueBody,
+                StepWeightedExternalForceWorldN: sumExtForceWorld * invSub,
+                StepWeightedDragForceWorldN: sumDragForceWorld * invSub,
+                StepWeightedNetForceWorldN: sumNetForceWorld * invSub,
+                StepWeightedExternalTorqueBodyNm: sumExtTorqueBody * invSub,
+                StepWeightedAngularDampingTorqueBodyNm: sumDampTorqueBody * invSub,
+                StepWeightedNetTorqueBodyNm: sumNetTorqueBody * invSub,
+                DragDissipationEnergyJ: dragEnergyJ,
+                ExternalMechanicalWorkJ: extWorkJ);
 
             return stateStep;
         }

@@ -28,8 +28,27 @@ partial class Program
         ref LoopRuntimeState loopState,
         out bool syntheticIntegrated,
         bool isSurfaceWaterMedium = false,
+        bool isAerialMedium = false) =>
+        IntegrateSyntheticStateIfNeeded(
+            state, forceBody, torqueBody, dtMeasured, physics, world, runtime, externalApplied,
+            ref loopState, out syntheticIntegrated, out _, isSurfaceWaterMedium, isAerialMedium);
+
+    private static VehicleState IntegrateSyntheticStateIfNeeded(
+        VehicleState state,
+        Vec3 forceBody,
+        Vec3 torqueBody,
+        double dtMeasured,
+        PhysicsOptions physics,
+        WorldOptions world,
+        RuntimeOptions runtime,
+        bool externalApplied,
+        ref LoopRuntimeState loopState,
+        out bool syntheticIntegrated,
+        out VehicleState.MarineIntegrationDiagnostics integrationDiagnostics,
+        bool isSurfaceWaterMedium = false,
         bool isAerialMedium = false)
     {
+        integrationDiagnostics = default;
         syntheticIntegrated =
             runtime.SimMode &&
             runtime.UseSyntheticStateWhenNoExternal &&
@@ -74,6 +93,7 @@ partial class Program
             quadraticDragBody: physics.QuadraticDragBody,
             angularLinearDragBody: physics.AngularLinearDragBody,
             angularQuadraticDragBody: physics.AngularQuadraticDragBody,
+            diagnostics: out integrationDiagnostics,
             maxLinearSpeed: physics.MaxSyntheticLinearSpeed,
             maxAngularSpeedDeg: physics.MaxSyntheticAngularSpeedDeg
         );

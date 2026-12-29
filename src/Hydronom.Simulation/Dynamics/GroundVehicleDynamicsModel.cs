@@ -100,7 +100,8 @@ public sealed record GroundDynamicsBreakdown(
     double FrictionCoefficient,
     bool FrictionConeSaturated,
     double RollingResistancePowerLossW,
-    double AeroDragPowerLossW);
+    double AeroDragPowerLossW,
+    Vec3 RollingResistanceForceWorldN = default);
 
 public sealed class GroundVehicleDynamicsModel : IDynamicsModel
 {
@@ -153,6 +154,7 @@ public sealed class GroundVehicleDynamicsModel : IDynamicsModel
         double rollingResistN = 0.0;
         bool frictionConeSaturated = false;
         double rollingPowerLossW = 0.0;
+        var rollingResistWorld = Vec3.Zero;
 
         if (normalForceN > 0.0)
         {
@@ -215,6 +217,7 @@ public sealed class GroundVehicleDynamicsModel : IDynamicsModel
             }
 
             tireForceWorld = tangentForward * desiredLongN + tangentLeft * desiredLatN;
+            rollingResistWorld = tangentForward * rollingResistN;
             rollingPowerLossW = Math.Max(0.0, -rollingResistN * vLongMps);
 
             // Yaw actuation: bounded by tire traction lever arm AND (in Ackermann mode) minimum turning radius
@@ -285,6 +288,7 @@ public sealed class GroundVehicleDynamicsModel : IDynamicsModel
             FrictionCoefficient: sample.FrictionCoefficient,
             FrictionConeSaturated: frictionConeSaturated,
             RollingResistancePowerLossW: rollingPowerLossW,
-            AeroDragPowerLossW: aeroPowerLossW);
+            AeroDragPowerLossW: aeroPowerLossW,
+            RollingResistanceForceWorldN: rollingResistWorld);
     }
 }

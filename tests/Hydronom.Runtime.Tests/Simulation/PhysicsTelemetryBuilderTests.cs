@@ -142,6 +142,128 @@ public sealed class PhysicsTelemetryBuilderTests
         var rt = JsonSerializer.Deserialize<PhysicsTelemetryV1>(json);
         Assert.NotNull(rt);
         Assert.Equal(snap.TickIndex, rt!.TickIndex);
+        Assert.NotNull(rt.Integrator);
+        Assert.Equal("AdaptiveRK2Midpoint", rt.Integrator!.Method);
+        Assert.Equal(rt.Integrator.StepWeightedForceWorldN, rt.ForcesAndMoments.TotalForceWorldN);
+        Assert.Equal(rt.Integrator.StepWeightedTorqueBodyNm, rt.ForcesAndMoments.TotalTorqueBodyNm);
+        Assert.Equal(TelemetryValueKindV1.NotApplicable, rt.ForcesAndMoments.ComponentKinds!["SailWindForceWorldN"]);
+        Assert.Equal(TelemetryValueKindV1.NotApplicable, rt.EnergyAndLosses.EnergyKinds!["RollingResistanceLossW"]);
+        Assert.Equal(TelemetryValueKindV1.Unavailable, rt.EnergyAndLosses.EnergyKinds!["BatteryStateOfCharge"]);
+    }
+
+    [Fact]
+    public async Task P05_RuntimeAutonomyHost_SailboatAndGround_ReportRealSailRestoringAndRollingTelemetryFromIntegrator()
+    {
+        string repoRoot = FindRepoRoot();
+        string runtimeDir = Path.Combine(repoRoot, "src", "Hydronom.Runtime");
+
+        // 1. Sailboat (Yelkin): SailWindForceWorldN, RudderForceWorldN, RestoringTorqueBodyNm MUST come from SailboatDynamicsModel!
+        var sailClock = new DeterministicSimulationClock(new DateTime(2026, 7, 1, 12, 0, 0, DateTimeKind.Utc), TimeSpan.FromMilliseconds(50));
+        var sailCfg = new ConfigurationBuilder()
+            .SetBasePath(runtimeDir)
+            .AddJsonFile("appsettings.json", optional: false)
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Simulation:Mode"] = "Sim",
+                ["Simulation:WindNorthMps"] = "8.0",
+                ["VehicleProfile:Enabled"] = "true",
+                ["VehicleProfile:ProfileId"] = "hydronom_sailboat_yelkin_2026",
+                ["VehicleProfile:ProfilesRoot"] = Path.Combine(runtimeDir, "Vehicles", "Profiles"),
+                ["VehicleProfile:VehicleId"] = "yelkin-p05-test",
+                ["ScenarioRuntime:VehicleProfileId"] = "hydronom_sailboat_yelkin_2026",
+                ["ScenarioRuntime:VehicleId"] = "yelkin-p05-test",
+                ["Runtime:VehicleId"] = "yelkin-p05-test",
+                ["Runtime:TickMs"] = "50",
+                ["Runtime:EnableTcpTelemetry"] = "false",
+                ["Runtime:EnableTcpCommands"] = "false"
+            })
+            .Build();
+
+        await using (var sailHost = new RuntimeAutonomyHost(sailCfg, timeSource: sailClock, baseDirectory: runtimeDir, startNetworkServers: false))
+        {
+            await sailHost.InitializeAsync();
+            for (int i = 0; i < 6; i++)
+                await sailHost.StepOnceAsync();
+
+            var snap = sailHost.CapturePhysicsTelemetrySnapshot();
+            Assert.NotNull(snap);
+            Assert.Equal("SailboatDynamicsModel+AdaptiveRK2Midpoint", snap!.PhysicsModelName);
+            double sailMag = Math.Sqrt(
+                snap.ForcesAndMoments.SailWindForceWorldN.X * snap.ForcesAndMoments.SailWindForceWorldN.X +
+                snap.ForcesAndMoments.SailWindForceWorldN.Y * snap.ForcesAndMoments.SailWindForceWorldN.Y);
+            Assert.True(sailMag > 1.0, $"SailWindForceWorldN must reflect real wind propulsion (got {sailMag:F4} N).");
+            Assert.Equal(TelemetryValueKindV1.Computed, snap.ForcesAndMoments.ComponentKinds!["SailWindForceWorldN"]);
+            Assert.Equal(TelemetryValueKindV1.Computed, snap.ForcesAndMoments.ComponentKinds!["RestoringTorqueBodyNm"]);
+            Assert.NotNull(snap.ForcesAndMoments.RudderForceWorldN);
+            Assert.Equal(snap.Integrator!.StepWeightedForceWorldN, snap.ForcesAndMoments.TotalForceWorldN);
+            Assert.Equal(snap.Integrator.StepWeightedTorqueBodyNm, snap.ForcesAndMoments.TotalTorqueBodyNm);
+        }
+
+        // 2. Ground (ARAZI): RollingResistanceForceWorldN, TractionForceWorldN, RollingResistanceLossW MUST be computed!
+        var ugvClock = new DeterministicSimulationClock(new DateTime(2026, 7, 1, 12, 0, 0, DateTimeKind.Utc), TimeSpan.FromMilliseconds(50));
+        var ugvCfg = new ConfigurationBuilder()
+            .SetBasePath(runtimeDir)
+            .AddJsonFile("appsettings.json", optional: false)
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Simulation:Mode"] = "Sim",
+                ["Simulation:GroundRollingResistanceCoeff"] = "0.03",
+                ["VehicleProfile:Enabled"] = "true",
+                ["VehicleProfile:ProfileId"] = "hydronom_ugv_arazi_ref",
+                ["VehicleProfile:ProfilesRoot"] = Path.Combine(runtimeDir, "Vehicles", "Profiles"),
+                ["VehicleProfile:VehicleId"] = "arazi-p05-test",
+                ["ScenarioRuntime:VehicleProfileId"] = "hydronom_ugv_arazi_ref",
+                ["ScenarioRuntime:VehicleId"] = "arazi-p05-test",
+                ["Runtime:VehicleId"] = "arazi-p05-test",
+                ["Runtime:TickMs"] = "50",
+                ["Runtime:EnableTcpTelemetry"] = "false",
+                ["Runtime:EnableTcpCommands"] = "false"
+            })
+            .Build();
+
+        await using (var ugvHost = new RuntimeAutonomyHost(ugvCfg, timeSource: ugvClock, baseDirectory: runtimeDir, startNetworkServers: false))
+        {
+            await ugvHost.InitializeAsync();
+            for (int i = 0; i < 6; i++)
+                await ugvHost.StepOnceAsync();
+
+            var snap = ugvHost.CapturePhysicsTelemetrySnapshot();
+            Assert.NotNull(snap);
+            Assert.Equal("GroundTirePhysics+AdaptiveRK2Midpoint", snap!.PhysicsModelName);
+            Assert.Equal(TelemetryValueKindV1.Computed, snap.ForcesAndMoments.ComponentKinds!["GroundContactForceWorldN"]);
+            Assert.Equal(TelemetryValueKindV1.Computed, snap.ForcesAndMoments.ComponentKinds!["RollingResistanceForceWorldN"]);
+            Assert.Equal(TelemetryValueKindV1.Computed, snap.EnergyAndLosses.EnergyKinds!["RollingResistanceLossW"]);
+            Assert.Equal(TelemetryValueKindV1.NotApplicable, snap.ForcesAndMoments.ComponentKinds!["BuoyancyForceWorldN"]);
+            Assert.NotNull(snap.ForcesAndMoments.RollingResistanceForceWorldN);
+            Assert.NotNull(snap.ForcesAndMoments.TractionForceWorldN);
+            Assert.Equal(snap.Integrator!.StepWeightedForceWorldN, snap.ForcesAndMoments.TotalForceWorldN);
+            Assert.Equal(snap.Integrator.StepWeightedTorqueBodyNm, snap.ForcesAndMoments.TotalTorqueBodyNm);
+        }
+    }
+
+    [Fact]
+    public void P05_Rk4IntegratorDiagnostics_SeparatesInstantaneousInitialDerivativeFromStepWeightedWrench()
+    {
+        var integrator = new Hydronom.Simulation.Integration.RigidBody6DofIntegrator();
+        var bodyParams = new RigidBody6DofParameters(10.0, InertiaTensor3x3.FromDiagonal(1.0, 1.0, 1.0));
+        var state = new RigidBody6DofState(Vec3.Zero, Orientation.Zero, new Vec3(4.0, 0.0, 0.0), Vec3.Zero);
+        var model = new CompositeDynamicsModel(new IDynamicsModel[]
+        {
+            new LinearDampingDynamicsModel(new Vec3(12.0, 12.0, 12.0), new Vec3(2.0, 2.0, 2.0))
+        });
+
+        var report = integrator.Step(state, bodyParams, model, Wrench6Dof.Zero, dtSec: 0.10, simulationTimeSec: 0.0, stepIndex: 0);
+        Assert.NotNull(report.Diagnostics);
+        var d = report.Diagnostics!;
+        Assert.Equal(4, d.StageWrenches.Count);
+
+        // Initial instantaneous force k1 = -12 * 4 = -48 N, whereas as velocity decays over dt=0.10s,
+        // the RK4 step-weighted force (k1 + 2*k2 + 2*k3 + k4)/6 is strictly smaller in magnitude than |-48 N|!
+        Assert.Equal(-48.0, d.InstantaneousInitialWrench.ForceWorldN.X, 9);
+        Assert.True(Math.Abs(d.StepWeightedWrench.ForceWorldN.X) < 48.0 - 1.0);
+        // Exact impulse relation: m * (v_next - v_0) / dt == StepWeightedForceWorldN!
+        double exactMeanForce = bodyParams.MassKg * (report.State.LinearVelocityWorldMps.X - state.LinearVelocityWorldMps.X) / 0.10;
+        Assert.Equal(exactMeanForce, d.StepWeightedWrench.ForceWorldN.X, 9);
     }
 
     private static string FindRepoRoot()
