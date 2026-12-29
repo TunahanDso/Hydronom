@@ -26,6 +26,7 @@ public sealed class LayerDependencyTests
             ["HydronomOps.Gateway"] = new[] { "Hydronom.Contracts" },
             ["Hydronom.Studio.Client"] = new[] { "Hydronom.Contracts" },
             ["Hydronom.Studio"] = new[] { "Hydronom.Studio.Client" },
+            ["Hydronom.FleetSim"] = new[] { "Hydronom.Contracts", "Hydronom.Core", "Hydronom.GroundStation", "Hydronom.Simulation" },
             ["Hydronom.GroundStation"] = new[] { "Hydronom.AI", "Hydronom.Core" },
             ["Hydronom.ControlApp"] = Array.Empty<string>()
         };

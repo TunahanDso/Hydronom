@@ -1,0 +1,63 @@
+{
+  "lengthM": 1.35,
+  "widthM": 0.68,
+  "heightM": 0.38,
+  "collisionRadiusM": 0.78,
+  "mass": {
+    "massKg": 16.5,
+    "centerOfMassM": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": -0.05
+    },
+    "inertiaKgM2": {
+      "x": 1.05,
+      "y": 1.85,
+      "z": 2.25
+    }
+  },
+  "buoyancy": {
+    "enabled": true,
+    "displacedVolumeM3": 0.017,
+    "centerOfBuoyancyM": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.02
+    },
+    "fluidDensityKgM3": 1025.0,
+    "neutralBuoyancyErrorKg": 0.0,
+    "isApproximatelyNeutrallyBuoyant": false
+  },
+  "hydrodynamics": {
+    "enabled": true,
+    "linearDrag": {
+      "x": 6.2,
+      "y": 19.5,
+      "z": 28.0
+    },
+    "quadraticDrag": {
+      "x": 11.8,
+      "y": 38.0,
+      "z": 45.0
+    },
+    "angularLinearDrag": {
+      "x": 1.2,
+      "y": 1.8,
+      "z": 3.4
+    },
+    "angularQuadraticDrag": {
+      "x": 0.8,
+      "y": 1.2,
+      "z": 6.2
+    },
+    "addedMassSurgeKg": 2.0,
+    "addedMassSwayKg": 5.5,
+    "addedMassHeaveKg": 6.0
+  },
+  "tags": {
+    "coordinateConvention": "FLU",
+    "massSource": "Cad",
+    "dragSource": "Assumption",
+    "waterlineOffsetM": "0.0"
+  }
+}

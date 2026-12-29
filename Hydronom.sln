@@ -115,6 +115,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Hydronom.Autonomy.Acceptanc
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Hydronom.Studio.Tests", "tests\Hydronom.Studio.Tests\Hydronom.Studio.Tests.csproj", "{6FA36D02-CD44-4BB0-AD3C-B6925C526D14}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Hydronom.FleetSim", "src\Hydronom.FleetSim\Hydronom.FleetSim.csproj", "{4989C90F-C9DF-4B59-85BF-E4008E1FA15B}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -773,6 +775,18 @@ Global
 		{6FA36D02-CD44-4BB0-AD3C-B6925C526D14}.Release|x64.Build.0 = Release|Any CPU
 		{6FA36D02-CD44-4BB0-AD3C-B6925C526D14}.Release|x86.ActiveCfg = Release|Any CPU
 		{6FA36D02-CD44-4BB0-AD3C-B6925C526D14}.Release|x86.Build.0 = Release|Any CPU
+		{4989C90F-C9DF-4B59-85BF-E4008E1FA15B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{4989C90F-C9DF-4B59-85BF-E4008E1FA15B}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{4989C90F-C9DF-4B59-85BF-E4008E1FA15B}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{4989C90F-C9DF-4B59-85BF-E4008E1FA15B}.Debug|x64.Build.0 = Debug|Any CPU
+		{4989C90F-C9DF-4B59-85BF-E4008E1FA15B}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{4989C90F-C9DF-4B59-85BF-E4008E1FA15B}.Debug|x86.Build.0 = Debug|Any CPU
+		{4989C90F-C9DF-4B59-85BF-E4008E1FA15B}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{4989C90F-C9DF-4B59-85BF-E4008E1FA15B}.Release|Any CPU.Build.0 = Release|Any CPU
+		{4989C90F-C9DF-4B59-85BF-E4008E1FA15B}.Release|x64.ActiveCfg = Release|Any CPU
+		{4989C90F-C9DF-4B59-85BF-E4008E1FA15B}.Release|x64.Build.0 = Release|Any CPU
+		{4989C90F-C9DF-4B59-85BF-E4008E1FA15B}.Release|x86.ActiveCfg = Release|Any CPU
+		{4989C90F-C9DF-4B59-85BF-E4008E1FA15B}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -832,5 +846,6 @@ Global
 		{25E5A307-D207-42D6-8CD3-FD65E9A5A0C3} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{61B33DB8-00E1-4171-BD34-6AFF456B677D} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{6FA36D02-CD44-4BB0-AD3C-B6925C526D14} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{4989C90F-C9DF-4B59-85BF-E4008E1FA15B} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal

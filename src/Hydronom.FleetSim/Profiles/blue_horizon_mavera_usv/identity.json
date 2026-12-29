@@ -1,0 +1,11 @@
+{
+  "profileId": "blue_horizon_mavera_usv",
+  "vehicleId": "bh-mavera",
+  "displayName": "Mavera",
+  "manufacturer": "Hydronom",
+  "model": "Mavera-USV",
+  "revision": "2026.1",
+  "platformKind": "SurfaceVessel",
+  "role": "surface_vessel",
+  "description": "Twin-thruster catamaran USV profile with provenance-tracked hydrodynamic parameters (separate from legacy surface_mk1 reference)."
+}

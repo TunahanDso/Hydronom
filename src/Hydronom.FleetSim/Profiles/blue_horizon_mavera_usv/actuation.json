@@ -1,0 +1,62 @@
+{
+  "enabled": true,
+  "hasRudder": false,
+  "hasDifferentialThrust": true,
+  "hasVectoring": false,
+  "thrusters": [
+    {
+      "id": "port_thruster",
+      "name": "Port Main Thruster",
+      "kind": "Thruster",
+      "positionM": {
+        "x": -0.58,
+        "y": 0.26,
+        "z": -0.08
+      },
+      "direction": {
+        "x": 1.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      "maxForwardThrustN": 32.0,
+      "maxReverseThrustN": 18.0,
+      "canReverse": true,
+      "isEnabled": true,
+      "channel": "pwm_port",
+      "tags": {
+        "axis": "surge",
+        "side": "port"
+      }
+    },
+    {
+      "id": "starboard_thruster",
+      "name": "Starboard Main Thruster",
+      "kind": "Thruster",
+      "positionM": {
+        "x": -0.58,
+        "y": -0.26,
+        "z": -0.08
+      },
+      "direction": {
+        "x": 1.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      "maxForwardThrustN": 32.0,
+      "maxReverseThrustN": 18.0,
+      "canReverse": true,
+      "isEnabled": true,
+      "channel": "pwm_stbd",
+      "tags": {
+        "axis": "surge",
+        "side": "starboard"
+      }
+    }
+  ],
+  "tags": {
+    "layout": "twin_catamaran_reversible",
+    "supportsSurge": "true",
+    "supportsYaw": "true",
+    "reverseAuthority": "true"
+  }
+}
