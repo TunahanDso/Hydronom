@@ -85,10 +85,14 @@ public sealed class FleetCoordinationEngine
         _vehicles[registration.VehicleId] = registration;
     }
 
-    public void ExpireDeadSessions(double currentTimeSeconds, double sessionTimeoutSeconds)
+    public void ExpireDeadSessions(double currentTimeSeconds, double sessionTimeoutSeconds) => ExpireDeadSessions(currentTimeSeconds, _ => sessionTimeoutSeconds);
+
+    /// <summary>Ends sessions with an own timeout for each vehicle: a slow link needs more patience than a fast one.</summary>
+    public void ExpireDeadSessions(double currentTimeSeconds, Func<FleetVehicleRegistration, double> timeoutSeconds)
     {
+        ArgumentNullException.ThrowIfNull(timeoutSeconds);
         var deadVehicleIds = _vehicles.Values
-            .Where(v => currentTimeSeconds - v.LastHeartbeatSeconds > sessionTimeoutSeconds)
+            .Where(v => currentTimeSeconds - v.LastHeartbeatSeconds > timeoutSeconds(v))
             .Select(v => v.VehicleId)
             .ToArray();
 
@@ -109,7 +113,14 @@ public sealed class FleetCoordinationEngine
     /// Assigns a mission task exclusively to the best capability-, range-, and reserve-compatible live vehicle (HYD-F12-01 / HYD-T01).
     /// Same task step is NEVER active on two vehicles simultaneously.
     /// </summary>
-    public FleetAssignmentResult AssignTaskByCapability(FleetMissionTaskSpec task, double currentTimeSeconds, double maxHeartbeatAgeSeconds = 5.0)
+    /// <summary>Ends the lease of a task: it is done, was refused, or goes to another vehicle.</summary>
+    public void Release(string taskId)
+    {
+        if (_leasesByTask.TryGetValue(taskId, out var lease)) _leasesByTask[taskId] = lease with { IsActive = false };
+    }
+
+    public FleetAssignmentResult AssignTaskByCapability(FleetMissionTaskSpec task, double currentTimeSeconds, double maxHeartbeatAgeSeconds = 5.0,
+        Func<FleetVehicleRegistration, bool>? isAvailable = null)
     {
         ArgumentNullException.ThrowIfNull(task);
 
@@ -127,6 +138,7 @@ public sealed class FleetCoordinationEngine
             .Where(v =>
                 currentTimeSeconds - v.LastHeartbeatSeconds <= maxHeartbeatAgeSeconds &&
                 !v.IsLocalEmergencyActive &&
+                (isAvailable is null || isAvailable(v)) &&
                 v.BatteryReservePercent >= task.MinRequiredBatteryPercent &&
                 MatchesDomainCapability(v, task.RequiredDomain) &&
                 (task.TargetPositionWorldM - v.PositionWorldM).Length <= v.MaxOperatingRangeM)
