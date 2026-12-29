@@ -30,6 +30,8 @@
     <ProjectReference Include="..\..\src\Hydronom.Runtime\Hydronom.Runtime.csproj" />
     <ProjectReference Include="..\..\src\HydronomOps.Gateway\HydronomOps.Gateway.csproj" />
     <ProjectReference Include="..\..\src\Hydronom.Studio.Client\Hydronom.Studio.Client.csproj" />
+    <!-- Started as a program of its own; its types are not used. -->
+    <ProjectReference Include="..\..\src\Hydronom.FleetSim\Hydronom.FleetSim.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>

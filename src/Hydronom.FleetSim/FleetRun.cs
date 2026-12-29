@@ -371,9 +371,16 @@ internal sealed class FleetRun : IAsyncDisposable
         if (_tick % every == 0) _frames.WriteLine(JsonSerializer.Serialize(Frame(full: _tick % 20 == 0, takeEvents: false)));
     }
 
+    /// <summary>What the vehicles and the coordinator report themselves, without anything that only the simulation knows.</summary>
+    public FleetStatusV1 Status()
+    {
+        var frame = Frame(full: true, takeEvents: false, keepEvents: true);
+        return new(_o.RunId, _scenario.Id, frame.T, frame.Phase, _operation.Outcome, [.. _members.Select(m => new FleetVehicleStatusV1(m.Spec.Id, m.Spec.Name, m.Medium, !m.Process.Process.HasExited, m.Detail))], frame.Tasks!, frame.Candidates!, frame.Links);
+    }
+
     private double Latency(string link) => _channel.Stats.LatencyS.GetValueOrDefault(link) is { Count: > 0 } l ? Math.Round(1000 * l.Skip(Math.Max(0, l.Count - 40)).Average(), 1) : 0;
 
-    public FleetFrameV1 Frame(bool full, bool takeEvents = true)
+    public FleetFrameV1 Frame(bool full, bool takeEvents = true, bool keepEvents = false)
     {
         double t = Time;
         var wind = _world.Air.Sample(new(0, 0, 10), t).TotalWindWorldMps;
@@ -404,7 +411,7 @@ internal sealed class FleetRun : IAsyncDisposable
                 Performance = tail.Length == 0 ? null : new(Math.Round(tail.Average(), 3), Math.Round(tail[(int)(tail.Length * 0.95)], 3), Math.Round(Time / Math.Max(0.01, _wall.Elapsed.TotalSeconds), 2), Math.Round(_cpuPercent, 1), Math.Round(_runtimeMb, 1), Math.Round(Environment.WorkingSet / 1048576.0, 1))
             };
         }
-        if (takeEvents || full) _pendingEvents.Clear();
+        if ((takeEvents || full) && !keepEvents) _pendingEvents.Clear();
         return frame;
     }
 

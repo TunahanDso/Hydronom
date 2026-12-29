@@ -26,6 +26,7 @@ if (args.Length == 0 || args[0] is not ("run" or "serve" or "evaluate"))
           --record-hz <n>      frames per simulated second, default 2
           --stop-at <s>        ends the run early; it then counts as stopped, not as a mission
           --run-id, --experiment, --runtime <Hydronom.Runtime>, --hydrust <hydrust-host>, --profiles <folder>, --no-messages, --speed <x> (serve)
+          --publish <port>     offers what the vehicles report to a Gateway on this computer; HYDRONOM_FLEET_PUBLISH gives the default
         """);
     return 2;
 }
@@ -67,7 +68,9 @@ try
         Path.GetFullPath(Opt("--profiles") ?? Path.Combine(home, "Profiles")), runId, Opt("--experiment") ?? "adhoc",
         settings,
         Opt("--events") is { } e ? JsonSerializer.Deserialize<FleetEvent[]>(File.ReadAllText(e), json)! : [], (Opt("--skip-events") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries), !args.Contains("--no-messages"));
-    return args[0] == "serve" ? await ServeAsync(options, Num("--speed", 1)) : await RunAsync(options);
+    string? port = Opt("--publish") ?? Environment.GetEnvironmentVariable("HYDRONOM_FLEET_PUBLISH");
+    using var publisher = string.IsNullOrEmpty(port) ? null : new FleetPublisher(int.Parse(port, CultureInfo.InvariantCulture));
+    return args[0] == "serve" ? await ServeAsync(options, Num("--speed", 1), publisher) : await RunAsync(options, publisher);
 }
 catch (Exception e)
 {
@@ -75,20 +78,24 @@ catch (Exception e)
     return 1;
 }
 
-static async Task<int> RunAsync(RunOptions options)
+static async Task<int> RunAsync(RunOptions options, FleetPublisher? publisher)
 {
     await using var run = new FleetRun(options);
     try
     {
         await run.StartAsync();
-        while (!run.Finished) await run.StepAsync();
+        while (!run.Finished)
+        {
+            await run.StepAsync();
+            publisher?.Offer(run, run.Finished);
+        }
     }
     catch (Exception e) when (e is InvalidOperationException or IOException or InvalidDataException or JsonException) { run.Fail(e); }
     Console.WriteLine(JsonSerializer.Serialize(new { options.RunId, run.ResultClass, run.Failure, SimSeconds = Math.Round(run.Time, 1), run.Folder }));
     return run.ResultClass == "RuntimeFailure" ? 1 : 0;
 }
 
-static async Task<int> ServeAsync(RunOptions options, double speed)
+static async Task<int> ServeAsync(RunOptions options, double speed, FleetPublisher? publisher)
 {
     var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false), 1 << 16) { AutoFlush = false };
     var commands = System.Threading.Channels.Channel.CreateUnbounded<string>();
@@ -139,6 +146,7 @@ static async Task<int> ServeAsync(RunOptions options, double speed)
                 continue;
             }
             await run.StepAsync();
+            publisher?.Offer(run, run.Finished);
             bool single = steps > 0 && --steps == 0;
             long now = Stopwatch.GetTimestamp();
             // At most 30 pictures a second leave here, however fast the simulation runs.

@@ -13,4 +13,5 @@ public static class GatewayMessageType
     public const string Heartbeat = "gateway.heartbeat";
     public const string GatewayLog = "gateway.log";
     public const string Snapshot = "gateway.snapshot";
+    public const string FleetState = "fleet.state";
 }

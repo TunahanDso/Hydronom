@@ -105,6 +105,8 @@ public static class GatewayHostSetup
 
         services.AddSingleton<IGatewayStateStore, GatewayStateStore>();
         services.AddSingleton<RuntimeToGatewayMapper>();
+        services.Configure<FleetTcpOptions>(configuration.GetSection(FleetTcpOptions.SectionName));
+        services.AddSingleton<GatewayFleetStore>();
         services.AddSingleton<IGatewayHealthService, GatewayHealthService>();
         services.AddSingleton<IGatewayRuntimeOpsProjectionService, GatewayRuntimeOpsProjectionService>();
 
@@ -119,6 +121,7 @@ public static class GatewayHostSetup
         {
             services.AddHostedService<RuntimeIngressHostedService>();
             services.AddHostedService<HeartbeatBroadcastWorker>();
+            services.AddHostedService<FleetIngressHostedService>();
         }
 
         services.AddEndpointsApiExplorer();
@@ -178,6 +181,7 @@ public static class GatewayHostSetup
 
         app.MapStatusEndpoints();
         app.MapRuntimeStatusV1();
+        app.MapFleetV1();
         app.MapSnapshotEndpoints();
         app.MapRuntimeOpsEndpoints();
         app.MapWebSocketEndpoints();
