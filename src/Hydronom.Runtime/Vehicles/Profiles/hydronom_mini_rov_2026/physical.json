@@ -59,6 +59,6 @@
     "pipeCompatible": "true",
     "dimensionsSource": "representative",
     "massSource": "representative",
-    "coordinateFrame": "body_x_forward_y_right_z_up"
+    "coordinateFrame": "body_x_forward_y_left_z_up"
   }
 }

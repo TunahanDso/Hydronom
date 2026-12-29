@@ -8,6 +8,7 @@ using Hydronom.Core.Vehicles;
 using Hydronom.Core.Vehicles.Sensors;
 using Hydronom.Runtime.Sensors.Backends.Common;
 using Hydronom.Runtime.Sensors.Backends.Sim;
+using Hydronom.Runtime.Sensors.Faults;
 using Hydronom.Runtime.Sensors.Runtime;
 using Hydronom.Runtime.Sensors.Sim;
 using Hydronom.Runtime.World.Runtime;
@@ -25,7 +26,11 @@ namespace Hydronom.Runtime.Vehicles
         SimGpsSensorOptions? GpsOptions,
         SimDepthSensorOptions? DepthOptions,
         SimLidarBackendOptions? LidarOptions,
-        IReadOnlyList<string> ActiveSensorIds);
+        IReadOnlyList<string> ActiveSensorIds,
+        string? ImuMountId = null,
+        string? GpsMountId = null,
+        string? DepthMountId = null,
+        string? LidarMountId = null);
 
     /// <summary>
     /// VehicleProfile.Sensors yapılandırmasını platformdan bağımsız biçimde gerçek Runtime sensör kurulumuna bağlar.
@@ -149,7 +154,11 @@ namespace Hydronom.Runtime.Vehicles
                 GpsOptions: gpsOptions,
                 DepthOptions: depthOptions,
                 LidarOptions: lidarOptions,
-                ActiveSensorIds: activeIds);
+                ActiveSensorIds: activeIds,
+                ImuMountId: imuMount?.Id,
+                GpsMountId: gpsMount?.Id,
+                DepthMountId: depthMount?.Id,
+                LidarMountId: lidarMount?.Id);
         }
 
         public static CSharpSensorRuntime BuildSensorRuntime(
@@ -159,18 +168,22 @@ namespace Hydronom.Runtime.Vehicles
             ITimeSource? timeSource = null,
             double staleSampleMs = 2_000.0,
             int? randomSeedBase = null,
-            bool forceEnableLidar = false)
+            bool forceEnableLidar = false,
+            SensorFaultScheduleConfig? faultSchedule = null,
+            SensorFaultAuditRecorder? faultAudit = null)
         {
             ArgumentNullException.ThrowIfNull(truthProvider);
             var binding = Resolve(profile, staleSampleMs, randomSeedBase, forceEnableLidar);
-            return BuildSensorRuntime(binding, truthProvider, worldModel, timeSource);
+            return BuildSensorRuntime(binding, truthProvider, worldModel, timeSource, faultSchedule, faultAudit);
         }
 
         public static CSharpSensorRuntime BuildSensorRuntime(
             VehicleProfileSensorBinding binding,
             IPhysicsTruthProvider truthProvider,
             RuntimeWorldModel? worldModel = null,
-            ITimeSource? timeSource = null)
+            ITimeSource? timeSource = null,
+            SensorFaultScheduleConfig? faultSchedule = null,
+            SensorFaultAuditRecorder? faultAudit = null)
         {
             ArgumentNullException.ThrowIfNull(binding);
             ArgumentNullException.ThrowIfNull(truthProvider);
@@ -182,41 +195,61 @@ namespace Hydronom.Runtime.Vehicles
             {
                 registry.Register(
                     key: "sim_imu",
-                    factory: _ => new SimImuSensor(
-                        options: imuOptions,
-                        clock: new SimSensorClock(resolvedTimeSource),
-                        truthProvider: truthProvider));
+                    factory: _ => FaultInjectingSensorBackend.WrapIfTargeted(
+                        new SimImuSensor(
+                            options: imuOptions,
+                            clock: new SimSensorClock(resolvedTimeSource),
+                            truthProvider: truthProvider),
+                        resolvedTimeSource,
+                        faultSchedule,
+                        faultAudit,
+                        binding.ImuMountId));
             }
 
             if (binding.GpsOptions is { } gpsOptions)
             {
                 registry.Register(
                     key: "sim_gps",
-                    factory: _ => new SimGpsSensor(
-                        options: gpsOptions,
-                        clock: new SimSensorClock(resolvedTimeSource),
-                        truthProvider: truthProvider));
+                    factory: _ => FaultInjectingSensorBackend.WrapIfTargeted(
+                        new SimGpsSensor(
+                            options: gpsOptions,
+                            clock: new SimSensorClock(resolvedTimeSource),
+                            truthProvider: truthProvider),
+                        resolvedTimeSource,
+                        faultSchedule,
+                        faultAudit,
+                        binding.GpsMountId));
             }
 
             if (binding.DepthOptions is { } depthOptions)
             {
                 registry.Register(
                     key: "sim_depth",
-                    factory: _ => new SimDepthSensor(
-                        options: depthOptions,
-                        clock: new SimSensorClock(resolvedTimeSource),
-                        truthProvider: truthProvider));
+                    factory: _ => FaultInjectingSensorBackend.WrapIfTargeted(
+                        new SimDepthSensor(
+                            options: depthOptions,
+                            clock: new SimSensorClock(resolvedTimeSource),
+                            truthProvider: truthProvider),
+                        resolvedTimeSource,
+                        faultSchedule,
+                        faultAudit,
+                        binding.DepthMountId));
             }
 
             if (binding.LidarOptions is { } lidarOptions)
             {
                 registry.Register(
                     key: "sim_lidar",
-                    factory: _ => new SimLidarBackend(
-                        options: lidarOptions,
-                        clock: new SimSensorClock(resolvedTimeSource),
-                        truthProvider: truthProvider,
-                        worldModel: worldModel));
+                    factory: _ => FaultInjectingSensorBackend.WrapIfTargeted(
+                        new SimLidarBackend(
+                            options: lidarOptions,
+                            clock: new SimSensorClock(resolvedTimeSource),
+                            truthProvider: truthProvider,
+                            worldModel: worldModel),
+                        resolvedTimeSource,
+                        faultSchedule,
+                        faultAudit,
+                        binding.LidarMountId));
             }
 
             return new SensorRuntimeBuilder(registry).BuildCSharpPrimary(binding.Options, resolvedTimeSource);

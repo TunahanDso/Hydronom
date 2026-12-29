@@ -10,6 +10,7 @@ using Hydronom.Runtime.DigitalTwin;
 using Hydronom.Runtime.Execution;
 using Hydronom.Runtime.Lifecycle;
 using Hydronom.Runtime.Scenarios.Runtime;
+using Hydronom.Runtime.Sensors.Faults;
 using Hydronom.Runtime.StateRuntime;
 using Hydronom.Runtime.Tasks;
 using Hydronom.Runtime.Telemetry;
@@ -92,6 +93,9 @@ public sealed class RuntimeAutonomyHost : IAsyncDisposable
     public ActuatorManager ActuatorManager => _engine.ActuatorManager;
     public SimulationControlState ControlState => _engine.ControlState;
     public RuntimeTelemetryPipeline? TelemetryPipeline => _engine.TelemetryPipeline;
+    public SensorFaultAuditRecorder? SensorFaultAudit => _engine.SensorFaultAudit;
+    public SensorFaultTelemetrySnapshotV1? CaptureSensorFaultTelemetrySnapshot() => _engine.CaptureSensorFaultTelemetrySnapshot();
+    public PhysicsTelemetryV1? CapturePhysicsTelemetrySnapshot() => _engine.CapturePhysicsTelemetrySnapshot();
     public CommandServer CommandServer => _engine.CommandServer;
     public RuntimeScenarioController ScenarioController => _engine.ScenarioController;
     public VehicleActuationWriterRegistry WriterRegistry => _engine.WriterRegistry;

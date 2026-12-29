@@ -12,6 +12,16 @@ public enum IntegrationMethod
     SemiImplicitEuler = 1
 }
 
+public sealed record RigidBodyStepDiagnostics(
+    IntegrationMethod Method,
+    double DeltaTimeSec,
+    Wrench6Dof InstantaneousInitialWrench,
+    Wrench6Dof StepWeightedWrench,
+    System.Collections.Generic.IReadOnlyList<Wrench6Dof> StageWrenches,
+    Vec3 StepWeightedAccelerationWorldMps2,
+    Vec3 StepWeightedAngularAccelerationBodyRadPerSec2,
+    string AggregationSemantics);
+
 public sealed record RigidBodyStepReport(
     RigidBody6DofState State,
     Wrench6Dof AppliedWrench,
@@ -20,7 +30,8 @@ public sealed record RigidBodyStepReport(
     double TotalKineticEnergyJ,
     Vec3 AngularMomentumWorldNms,
     IntegrationMethod Method,
-    double DeltaTimeSec);
+    double DeltaTimeSec,
+    RigidBodyStepDiagnostics? Diagnostics = null);
 
 /// <summary>
 /// Deterministic 6-DoF Newton-Euler rigid-body integrator supporting classical RK4 and Semi-Implicit Euler.
@@ -77,6 +88,22 @@ public sealed class RigidBody6DofIntegrator
         IntegrationMethod method = IntegrationMethod.RungeKutta4,
         VehicleDigitalTwinView? digitalTwin = null)
     {
+        var (nextState, reportedWrench, _) = StepCore(
+            state, parameters, dynamicsModel, externalControlWrench, dtSec, simulationTimeSec, stepIndex, method, digitalTwin);
+        return (nextState, reportedWrench);
+    }
+
+    private static (RigidBody6DofState NextState, Wrench6Dof AppliedWrench, RigidBodyStepDiagnostics Diagnostics) StepCore(
+        RigidBody6DofState state,
+        RigidBody6DofParameters parameters,
+        IDynamicsModel dynamicsModel,
+        Wrench6Dof externalControlWrench,
+        double dtSec,
+        double simulationTimeSec,
+        long stepIndex,
+        IntegrationMethod method,
+        VehicleDigitalTwinView? digitalTwin)
+    {
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(dynamicsModel);
 
@@ -93,7 +120,7 @@ public sealed class RigidBody6DofIntegrator
         if (!double.IsFinite(simulationTimeSec))
             throw new ArgumentOutOfRangeException(nameof(simulationTimeSec), simulationTimeSec, "Simulation time must be finite.");
 
-        var (nextState, reportedWrench) = method switch
+        var (nextState, reportedWrench, diag) = method switch
         {
             IntegrationMethod.RungeKutta4 => StepRungeKutta4(
                 state, parameters, dynamicsModel, externalControlWrench, dtSec, simulationTimeSec, stepIndex, digitalTwin),
@@ -104,7 +131,7 @@ public sealed class RigidBody6DofIntegrator
 
         nextState = ApplyOptionalSpeedCaps(nextState, parameters);
         nextState.Validate("nextState");
-        return (nextState, reportedWrench);
+        return (nextState, reportedWrench, diag);
     }
 
     public RigidBodyStepReport Step(
@@ -118,7 +145,7 @@ public sealed class RigidBody6DofIntegrator
         IntegrationMethod method = IntegrationMethod.RungeKutta4,
         VehicleDigitalTwinView? digitalTwin = null)
     {
-        var (nextState, reportedWrench) = StepStateOnly(
+        var (nextState, reportedWrench, diagnostics) = StepCore(
             state, parameters, dynamicsModel, externalControlWrench, dtSec, simulationTimeSec, stepIndex, method, digitalTwin);
 
         double tTrans = nextState.TranslationalKineticEnergyJ(parameters.MassKg);
@@ -137,10 +164,11 @@ public sealed class RigidBody6DofIntegrator
             TotalKineticEnergyJ: tTotal,
             AngularMomentumWorldNms: angularMomentumWorld,
             Method: method,
-            DeltaTimeSec: dtSec);
+            DeltaTimeSec: dtSec,
+            Diagnostics: diagnostics);
     }
 
-    private static (RigidBody6DofState NextState, Wrench6Dof AppliedWrench) StepRungeKutta4(
+    private static (RigidBody6DofState NextState, Wrench6Dof AppliedWrench, RigidBodyStepDiagnostics Diagnostics) StepRungeKutta4(
         RigidBody6DofState state,
         RigidBody6DofParameters parameters,
         IDynamicsModel dynamicsModel,
@@ -164,19 +192,37 @@ public sealed class RigidBody6DofIntegrator
         var k4 = EvaluateDerivative(s4, q4, parameters, dynamicsModel, externalControlWrench, t0 + dt, stepIndex, digitalTwin);
 
         double sixthDt = dt / 6.0;
+        const double invSix = 1.0 / 6.0;
+
+        var weightedAccel = (k1.AccelerationWorld + (2.0 * k2.AccelerationWorld) + (2.0 * k3.AccelerationWorld) + k4.AccelerationWorld) * invSix;
+        var weightedAlpha = (k1.AngularAccelerationBody + (2.0 * k2.AngularAccelerationBody) + (2.0 * k3.AngularAccelerationBody) + k4.AngularAccelerationBody) * invSix;
 
         var nextPos = state.PositionWorldM + (k1.VelocityWorld + (2.0 * k2.VelocityWorld) + (2.0 * k3.VelocityWorld) + k4.VelocityWorld) * sixthDt;
-        var nextVel = state.LinearVelocityWorldMps + (k1.AccelerationWorld + (2.0 * k2.AccelerationWorld) + (2.0 * k3.AccelerationWorld) + k4.AccelerationWorld) * sixthDt;
-        var nextOmega = state.AngularVelocityBodyRadPerSec + (k1.AngularAccelerationBody + (2.0 * k2.AngularAccelerationBody) + (2.0 * k3.AngularAccelerationBody) + k4.AngularAccelerationBody) * sixthDt;
+        var nextVel = state.LinearVelocityWorldMps + weightedAccel * dt;
+        var nextOmega = state.AngularVelocityBodyRadPerSec + weightedAlpha * dt;
 
         var dq = (k1.QuaternionRate + (k2.QuaternionRate * 2.0) + (k3.QuaternionRate * 2.0) + k4.QuaternionRate) * sixthDt;
         var nextOrientation = (q0 + dq).ToNormalizedOrientation();
 
+        var weightedWrench = new Wrench6Dof(
+            ForceWorldN: (k1.Wrench.ForceWorldN + (2.0 * k2.Wrench.ForceWorldN) + (2.0 * k3.Wrench.ForceWorldN) + k4.Wrench.ForceWorldN) * invSix,
+            TorqueBodyNm: (k1.Wrench.TorqueBodyNm + (2.0 * k2.Wrench.TorqueBodyNm) + (2.0 * k3.Wrench.TorqueBodyNm) + k4.Wrench.TorqueBodyNm) * invSix);
+
+        var diag = new RigidBodyStepDiagnostics(
+            Method: IntegrationMethod.RungeKutta4,
+            DeltaTimeSec: dt,
+            InstantaneousInitialWrench: k1.Wrench,
+            StepWeightedWrench: weightedWrench,
+            StageWrenches: new[] { k1.Wrench, k2.Wrench, k3.Wrench, k4.Wrench },
+            StepWeightedAccelerationWorldMps2: weightedAccel,
+            StepWeightedAngularAccelerationBodyRadPerSec2: weightedAlpha,
+            AggregationSemantics: "rk4_weighted=(k1+2*k2+2*k3+k4)/6; instantaneous_initial=k1");
+
         var nextState = new RigidBody6DofState(nextPos, nextOrientation, nextVel, nextOmega);
-        return (nextState, k1.Wrench);
+        return (nextState, k1.Wrench, diag);
     }
 
-    private static (RigidBody6DofState NextState, Wrench6Dof AppliedWrench) StepSemiImplicitEuler(
+    private static (RigidBody6DofState NextState, Wrench6Dof AppliedWrench, RigidBodyStepDiagnostics Diagnostics) StepSemiImplicitEuler(
         RigidBody6DofState state,
         RigidBody6DofParameters parameters,
         IDynamicsModel dynamicsModel,
@@ -194,8 +240,18 @@ public sealed class RigidBody6DofIntegrator
         var nextPos = state.PositionWorldM + (nextVel * dt);
 
         var nextOrientation = state.Orientation.IntegrateBodyAngularVelocityRad(nextOmega, dt);
+        var diag = new RigidBodyStepDiagnostics(
+            Method: IntegrationMethod.SemiImplicitEuler,
+            DeltaTimeSec: dt,
+            InstantaneousInitialWrench: deriv.Wrench,
+            StepWeightedWrench: deriv.Wrench,
+            StageWrenches: new[] { deriv.Wrench },
+            StepWeightedAccelerationWorldMps2: deriv.AccelerationWorld,
+            StepWeightedAngularAccelerationBodyRadPerSec2: deriv.AngularAccelerationBody,
+            AggregationSemantics: "semi_implicit_euler_single_stage");
+
         var nextState = new RigidBody6DofState(nextPos, nextOrientation, nextVel, nextOmega);
-        return (nextState, deriv.Wrench);
+        return (nextState, deriv.Wrench, diag);
     }
 
     private static RigidBody6DofState AdvanceLinear(

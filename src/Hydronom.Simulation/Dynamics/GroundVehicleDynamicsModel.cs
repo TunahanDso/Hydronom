@@ -85,6 +85,24 @@ public sealed record GroundVehicleDynamicsParameters(
 /// because this model consumes and friction-clamps <see cref="DynamicsEvaluationContext.ExternalControlWrench"/>
 /// against available ground normal load F_n.
 /// </summary>
+public sealed record GroundDynamicsBreakdown(
+    Wrench6Dof TotalWrench,
+    Vec3 GravityForceWorldN,
+    Vec3 GroundNormalForceWorldN,
+    Vec3 TireTangentialForceWorldN,
+    Vec3 AerodynamicDragForceWorldN,
+    double NormalForceN,
+    double FrictionConeLimitN,
+    double LongitudinalTireForceN,
+    double LateralTireForceN,
+    double RollingResistanceForceN,
+    double SlopeAngleDeg,
+    double FrictionCoefficient,
+    bool FrictionConeSaturated,
+    double RollingResistancePowerLossW,
+    double AeroDragPowerLossW,
+    Vec3 RollingResistanceForceWorldN = default);
+
 public sealed class GroundVehicleDynamicsModel : IDynamicsModel
 {
     private readonly ITerrainHeightField _terrain;
@@ -103,13 +121,19 @@ public sealed class GroundVehicleDynamicsModel : IDynamicsModel
     public ITerrainHeightField Terrain => _terrain;
     public GroundVehicleDynamicsParameters Parameters => _params;
 
-    public Wrench6Dof ComputeWrench(in DynamicsEvaluationContext context)
+    public Wrench6Dof ComputeWrench(in DynamicsEvaluationContext context) =>
+        ComputeWrenchDetailed(in context).TotalWrench;
+
+    public GroundDynamicsBreakdown ComputeWrenchDetailed(in DynamicsEvaluationContext context)
     {
         var state = context.State;
         var massKg = context.Parameters.MassKg;
         var sample = _terrain.Sample(state.PositionWorldM.X, state.PositionWorldM.Y);
 
-        var totalForceWorld = new Vec3(0.0, 0.0, -massKg * _params.GravityMps2);
+        var gravityWorld = new Vec3(0.0, 0.0, -massKg * _params.GravityMps2);
+        var normalForceWorld = Vec3.Zero;
+        var tireForceWorld = Vec3.Zero;
+        var aeroDragWorld = Vec3.Zero;
         var totalTorqueBody = Vec3.Zero;
 
         // Distance of vehicle lowest contact point below terrain surface (positive = in contact)
@@ -121,8 +145,16 @@ public sealed class GroundVehicleDynamicsModel : IDynamicsModel
         if (penetrationM > 0.0)
         {
             normalForceN = Math.Max(0.0, _params.ContactStiffnessNPerM * penetrationM - _params.ContactDampingNsPerM * vNormalMps);
-            totalForceWorld += sample.NormalWorld * normalForceN;
+            normalForceWorld = sample.NormalWorld * normalForceN;
         }
+
+        double maxFrictionN = sample.FrictionCoefficient * normalForceN;
+        double desiredLongN = 0.0;
+        double desiredLatN = 0.0;
+        double rollingResistN = 0.0;
+        bool frictionConeSaturated = false;
+        double rollingPowerLossW = 0.0;
+        var rollingResistWorld = Vec3.Zero;
 
         if (normalForceN > 0.0)
         {
@@ -143,18 +175,23 @@ public sealed class GroundVehicleDynamicsModel : IDynamicsModel
             var cmdForceBody = state.Orientation.WorldToBody(context.ExternalControlWrench.ForceWorldN);
             var cmdTorqueBody = context.ExternalControlWrench.TorqueBodyNm;
 
-            double maxFrictionN = sample.FrictionCoefficient * normalForceN;
+            // Longitudinal force: commanded propulsion/braking + rolling resistance + continuous slope static friction
+            rollingResistN = -sample.RollingResistanceCoefficient * normalForceN * Math.Tanh(vLongMps / _params.VelocitySmoothingMps);
 
-            // Longitudinal force: commanded propulsion/braking + rolling resistance + slope friction cone
-            double rollingResistN = -sample.RollingResistanceCoefficient * normalForceN * Math.Tanh(vLongMps / _params.VelocitySmoothingMps);
+            double gravityAlongForwardN = Vec3.Dot(gravityWorld, tangentForward);
+            desiredLongN = cmdForceBody.X + rollingResistN;
 
-            double gravityAlongForwardN = Vec3.Dot(new Vec3(0.0, 0.0, -massKg * _params.GravityMps2), tangentForward);
-            double desiredLongN = cmdForceBody.X + rollingResistN;
-            if (Math.Abs(cmdForceBody.X) < 1e-9 && Math.Abs(gravityAlongForwardN) > 1e-6)
+            bool nearRestOnSlope = Math.Abs(vLongMps) < _params.VelocitySmoothingMps && Math.Abs(gravityAlongForwardN) > 1e-6;
+            bool cmdInsufficientToMoveUphill =
+                Math.Sign(cmdForceBody.X) != Math.Sign(gravityAlongForwardN) &&
+                Math.Abs(cmdForceBody.X) < Math.Abs(gravityAlongForwardN);
+
+            if ((Math.Abs(cmdForceBody.X) < 1e-9 && Math.Abs(gravityAlongForwardN) > 1e-6) ||
+                (nearRestOnSlope && cmdInsufficientToMoveUphill))
             {
                 if (Math.Abs(gravityAlongForwardN) <= maxFrictionN)
                 {
-                    // Within static friction cone (tan(slope) <= mu): tire static grip holds against slope gravity
+                    // Within static friction cone (tan(slope) <= mu): tire static grip holds continuously against slope gravity
                     double staticDampingN = -Math.Min(maxFrictionN, 400.0 * Math.Abs(vLongMps)) * Math.Sign(vLongMps);
                     desiredLongN = Math.Clamp(-gravityAlongForwardN + staticDampingN, -maxFrictionN, maxFrictionN);
                 }
@@ -167,7 +204,7 @@ public sealed class GroundVehicleDynamicsModel : IDynamicsModel
             }
 
             // Lateral cornering grip opposes side-slip
-            double desiredLatN = -_params.LateralTireStiffnessNPerMps * vLatMps;
+            desiredLatN = -_params.LateralTireStiffnessNPerMps * vLatMps;
 
             // Enforce circular Coulomb friction cone: sqrt(Fx^2 + Fy^2) <= mu * Fn
             double totalTangentialMag = Math.Sqrt(desiredLongN * desiredLongN + desiredLatN * desiredLatN);
@@ -176,9 +213,12 @@ public sealed class GroundVehicleDynamicsModel : IDynamicsModel
                 double scale = maxFrictionN / totalTangentialMag;
                 desiredLongN *= scale;
                 desiredLatN *= scale;
+                frictionConeSaturated = true;
             }
 
-            totalForceWorld += tangentForward * desiredLongN + tangentLeft * desiredLatN;
+            tireForceWorld = tangentForward * desiredLongN + tangentLeft * desiredLatN;
+            rollingResistWorld = tangentForward * rollingResistN;
+            rollingPowerLossW = Math.Max(0.0, -rollingResistN * vLongMps);
 
             // Yaw actuation: bounded by tire traction lever arm AND (in Ackermann mode) minimum turning radius
             double maxYawTorqueFrictionNm = maxFrictionN * (_params.TrackWidthM * 0.5);
@@ -190,11 +230,9 @@ public sealed class GroundVehicleDynamicsModel : IDynamicsModel
                 double maxYawRateRadPerSec = Math.Abs(vLongMps) / _params.MinTurningRadiusM;
                 if (Math.Abs(vLongMps) < 0.02)
                 {
-                    // Ackermann vehicle cannot pivot in place at zero forward speed
                     yawTorqueNm = 0.0;
                 }
 
-                // Strongly damp any yaw rate exceeding |vLong| / R_min
                 if (Math.Abs(wz) > maxYawRateRadPerSec)
                 {
                     double excess = wz - Math.Sign(wz) * maxYawRateRadPerSec;
@@ -221,6 +259,7 @@ public sealed class GroundVehicleDynamicsModel : IDynamicsModel
         }
 
         // Aerodynamic drag: F_aero = -0.5 * rho * CdA * |v| * v
+        double aeroPowerLossW = 0.0;
         if (_params.AerodynamicDragAreaM2 > 0.0)
         {
             var v = state.LinearVelocityWorldMps;
@@ -228,10 +267,28 @@ public sealed class GroundVehicleDynamicsModel : IDynamicsModel
             if (speed > 1e-12)
             {
                 double aeroCoeff = 0.5 * _params.AirDensityKgM3 * _params.AerodynamicDragAreaM2 * speed;
-                totalForceWorld -= v * aeroCoeff;
+                aeroDragWorld = v * (-aeroCoeff);
+                aeroPowerLossW = Math.Max(0.0, -Vec3.Dot(aeroDragWorld, v));
             }
         }
 
-        return new Wrench6Dof(totalForceWorld, totalTorqueBody);
+        var totalForceWorld = gravityWorld + normalForceWorld + tireForceWorld + aeroDragWorld;
+        return new GroundDynamicsBreakdown(
+            TotalWrench: new Wrench6Dof(totalForceWorld, totalTorqueBody),
+            GravityForceWorldN: gravityWorld,
+            GroundNormalForceWorldN: normalForceWorld,
+            TireTangentialForceWorldN: tireForceWorld,
+            AerodynamicDragForceWorldN: aeroDragWorld,
+            NormalForceN: normalForceN,
+            FrictionConeLimitN: maxFrictionN,
+            LongitudinalTireForceN: desiredLongN,
+            LateralTireForceN: desiredLatN,
+            RollingResistanceForceN: rollingResistN,
+            SlopeAngleDeg: sample.SlopeRad * (180.0 / Math.PI),
+            FrictionCoefficient: sample.FrictionCoefficient,
+            FrictionConeSaturated: frictionConeSaturated,
+            RollingResistancePowerLossW: rollingPowerLossW,
+            AeroDragPowerLossW: aeroPowerLossW,
+            RollingResistanceForceWorldN: rollingResistWorld);
     }
 }

@@ -18,7 +18,7 @@
   },
   "buoyancy": {
     "enabled": true,
-    "displacedVolumeM3": 0.01355,
+    "displacedVolumeM3": 0.0137,
     "centerOfBuoyancyM": {
       "x": 0.0,
       "y": 0.0,
@@ -31,28 +31,28 @@
   "hydrodynamics": {
     "enabled": true,
     "linearDrag": {
-      "x": 4.8,
-      "y": 3.2,
-      "z": 3.2
+      "x": 8.0,
+      "y": 12.0,
+      "z": 14.0
     },
     "quadraticDrag": {
-      "x": 10.5,
-      "y": 7.0,
-      "z": 7.0
+      "x": 18.0,
+      "y": 24.0,
+      "z": 28.0
     },
     "angularLinearDrag": {
-      "x": 1.4,
-      "y": 1.1,
-      "z": 1.1
+      "x": 2.5,
+      "y": 3.0,
+      "z": 3.5
     },
     "angularQuadraticDrag": {
-      "x": 2.8,
-      "y": 2.2,
-      "z": 2.2
+      "x": 5.0,
+      "y": 6.0,
+      "z": 7.0
     },
-    "addedMassSurgeKg": 1.2,
-    "addedMassSwayKg": 1.6,
-    "addedMassHeaveKg": 1.6
+    "addedMassSurgeKg": 2.0,
+    "addedMassSwayKg": 3.0,
+    "addedMassHeaveKg": 3.5
   },
   "visual": {
     "lengthM": 0.20,
@@ -65,6 +65,6 @@
     "sizeClass": "compact_competition_uuv",
     "dimensionsSource": "user_approx_20x30x30_cm",
     "massSource": "representative_pending_scale_measurement",
-    "coordinateFrame": "body_x_forward_y_right_z_up"
+    "coordinateFrame": "body_x_forward_y_left_z_up"
   }
 }

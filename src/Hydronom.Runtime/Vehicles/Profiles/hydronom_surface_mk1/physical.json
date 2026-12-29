@@ -58,7 +58,7 @@
     "sizeClass": "surface_competition_boat",
     "dimensionsSource": "representative",
     "massSource": "representative",
-    "coordinateFrame": "body_x_forward_y_right_z_up",
+    "coordinateFrame": "body_x_forward_y_left_z_up",
     "legacyBoat": "true"
   }
 }

@@ -1224,16 +1224,24 @@ partial class Program
             bool isAerialMedium = simMedium == Hydronom.Core.Simulation.Environment.SimMediumKind.Air;
             ApplyControlGate(false, _actualLoopDt, gated =>
             {
-                var force = gated.WrenchState.LinearForce;
-                var torque = gated.WrenchState.AngularTorque;
-                var physics = ApplySailEnvironment(gated, ref force, ref torque);
-                ApplyEnvironmentalDisturbance(ref force);
+                var preState = _state;
+                var rawActuatorForceBody = gated.WrenchState.LinearForce;
+                var rawActuatorTorqueBody = gated.WrenchState.AngularTorque;
+                var force = rawActuatorForceBody;
+                var torque = rawActuatorTorqueBody;
+                var physics = ApplySailEnvironment(gated, ref force, ref torque, out var sailEval);
+                ApplyEnvironmentalDisturbance(ref force, out var envDisturbance);
                 var candidate = IntegrateSyntheticStateIfNeeded(
                     _state, force, torque,
                     _currentDtSeconds, physics, _world, _runtime, externalApplied,
-                    ref _loopState, out syntheticIntegrated, isPlanarSurfaceOrGround, isAerialMedium);
+                    ref _loopState, out syntheticIntegrated, out var marineDiag, isPlanarSurfaceOrGround, isAerialMedium);
                 if (syntheticIntegrated)
+                {
+                    RecordLastPhysicsStepDiagnostics(
+                        preState, rawActuatorForceBody, rawActuatorTorqueBody,
+                        sailEval, envDisturbance, marineDiag, isPlanarSurfaceOrGround, isAerialMedium);
                     _controlState.CommitSynthetic(candidate, NowUtc());
+                }
             });
 
             var committed = _controlState.Current;
