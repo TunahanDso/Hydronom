@@ -8,10 +8,23 @@ using Hydronom.Contracts;
 namespace Hydronom.Runtime.Sensors.Faults;
 
 /// <summary>
-/// Deterministic, thread-safe audit recorder that tracks requested vs actually applied sensor fault
-/// injection events across PreFault, DuringFault, and PostFault (recovery) phases.
+/// Read-only downstream recovery observation sink allowing estimator or mission telemetry observers
+/// to report <c>EstimatorRecoveryObserved</c> and <c>MissionRecoveryObserved</c> independently of
+/// the sensor fault adapter (which can ONLY attest <c>SensorDataRestored</c>).
 /// </summary>
-public sealed class SensorFaultAuditRecorder
+public interface ISensorFaultDownstreamRecoveryObserver
+{
+    void RecordEstimatorRecoveryObservation(string faultId, double simTimeSec, string evidence);
+    void RecordMissionRecoveryObservation(string faultId, double simTimeSec, string evidence);
+}
+
+/// <summary>
+/// Deterministic, thread-safe audit recorder that tracks requested vs actually applied sensor fault
+/// injection events across PreFault, DuringFault, PostFaultDrain, and PostFault recovery phases.
+/// Explicitly separates suppressed, delayed, discarded, normal delivered, adapter-provable sensor restoration,
+/// and downstream estimator/mission recovery observations.
+/// </summary>
+public sealed class SensorFaultAuditRecorder : ISensorFaultDownstreamRecoveryObserver
 {
     private sealed class RuleAccumulator
     {
@@ -21,10 +34,21 @@ public sealed class SensorFaultAuditRecorder
         public int RequestedReadCount { get; set; }
         public int AppliedReadCount { get; set; }
         public int PostFaultNormalReadCount { get; set; }
+        public int SuppressedReadCount { get; set; }
+        public int DelayedReadCount { get; set; }
+        public int DiscardedReadCount { get; set; }
+        public int DrainedPostFaultReadCount { get; set; }
+        public List<string> DiscardReasons { get; } = new();
         public double? FirstRequestedSimTimeSec { get; set; }
         public double? FirstAppliedSimTimeSec { get; set; }
         public double? LastAppliedSimTimeSec { get; set; }
-        public double? RecoveredSimTimeSec { get; set; }
+        public double? SensorDataRestoredSimTimeSec { get; set; }
+        public bool EstimatorRecoveryObserved { get; set; }
+        public double? EstimatorRecoverySimTimeSec { get; set; }
+        public string? EstimatorEvidence { get; set; }
+        public bool MissionRecoveryObserved { get; set; }
+        public double? MissionRecoverySimTimeSec { get; set; }
+        public string? MissionEvidence { get; set; }
 
         public RuleAccumulator(ScheduledRuntimeSensorFaultRule rule) => Rule = rule;
     }
@@ -71,6 +95,38 @@ public sealed class SensorFaultAuditRecorder
         }
     }
 
+    public void RecordEstimatorRecoveryObservation(string faultId, double simTimeSec, string evidence)
+    {
+        if (string.IsNullOrWhiteSpace(faultId) || !double.IsFinite(simTimeSec))
+            return;
+
+        lock (_gate)
+        {
+            if (_rules.TryGetValue(faultId, out var acc) && !acc.EstimatorRecoveryObserved)
+            {
+                acc.EstimatorRecoveryObserved = true;
+                acc.EstimatorRecoverySimTimeSec = simTimeSec;
+                acc.EstimatorEvidence = string.IsNullOrWhiteSpace(evidence) ? "ESTIMATOR_RESUMED_ACCEPTING_SENSOR" : evidence.Trim();
+            }
+        }
+    }
+
+    public void RecordMissionRecoveryObservation(string faultId, double simTimeSec, string evidence)
+    {
+        if (string.IsNullOrWhiteSpace(faultId) || !double.IsFinite(simTimeSec))
+            return;
+
+        lock (_gate)
+        {
+            if (_rules.TryGetValue(faultId, out var acc) && !acc.MissionRecoveryObserved)
+            {
+                acc.MissionRecoveryObserved = true;
+                acc.MissionRecoverySimTimeSec = simTimeSec;
+                acc.MissionEvidence = string.IsNullOrWhiteSpace(evidence) ? "MISSION_PROGRESSION_RESUMED" : evidence.Trim();
+            }
+        }
+    }
+
     public void RecordRead(
         double simTimeSec,
         ScheduledRuntimeSensorFaultRule rule,
@@ -84,7 +140,9 @@ public sealed class SensorFaultAuditRecorder
         DateTime? originalCaptureUtc,
         DateTime deliveryUtc,
         double? effectiveAgeMs,
-        string details)
+        string details,
+        SensorFaultOutcomeKindV1? explicitOutcome = null,
+        string? discardReason = null)
     {
         lock (_gate)
         {
@@ -95,10 +153,29 @@ public sealed class SensorFaultAuditRecorder
                 _lastTickAppliedIds.Clear();
             }
 
+            SensorFaultOutcomeKindV1 outcome = explicitOutcome ?? ClassifyOutcome(phase, requestedActive, applied, sampleDelivered, appliedFaultType, discardReason);
+
             if (_rules.TryGetValue(rule.FaultId, out var acc))
             {
                 if (string.IsNullOrWhiteSpace(acc.MatchedSensorId))
                     acc.MatchedSensorId = sensorId;
+
+                if (outcome == SensorFaultOutcomeKindV1.MeasurementDiscarded)
+                {
+                    acc.DiscardedReadCount++;
+                    if (!string.IsNullOrWhiteSpace(discardReason) && !acc.DiscardReasons.Contains(discardReason, StringComparer.Ordinal))
+                        acc.DiscardReasons.Add(discardReason);
+                }
+                else if (outcome == SensorFaultOutcomeKindV1.MeasurementSuppressed)
+                {
+                    acc.SuppressedReadCount++;
+                }
+                else if (outcome == SensorFaultOutcomeKindV1.MeasurementDelayed)
+                {
+                    acc.DelayedReadCount++;
+                    if (phase is "PostFault" or "PostFaultDrain")
+                        acc.DrainedPostFaultReadCount++;
+                }
 
                 if (phase == "PreFault" && !applied && sampleDelivered)
                 {
@@ -120,11 +197,15 @@ public sealed class SensorFaultAuditRecorder
                         _lastTickAppliedIds.Add(rule.FaultId);
                     }
                 }
-                else if (phase == "PostFault")
+                else if (phase is "PostFault" or "PostFaultDrain")
                 {
-                    if (applied)
+                    if (outcome == SensorFaultOutcomeKindV1.MeasurementDiscarded)
                     {
-                        // e.g. delayed sample draining from FIFO right after fault window ends
+                        // Pending buffered sample explicitly discarded on window exit (not a normal delivered sample)
+                    }
+                    else if (applied)
+                    {
+                        // Delayed sample draining from FIFO right after fault window ends
                         acc.AppliedReadCount++;
                         acc.LastAppliedSimTimeSec = simTimeSec;
                         _lastTickAppliedIds.Add(rule.FaultId);
@@ -132,8 +213,12 @@ public sealed class SensorFaultAuditRecorder
                     else if (sampleDelivered)
                     {
                         acc.PostFaultNormalReadCount++;
-                        if (acc.AppliedReadCount > 0 && acc.RecoveredSimTimeSec is null)
-                            acc.RecoveredSimTimeSec = simTimeSec;
+                        if (acc.AppliedReadCount > 0 && acc.SensorDataRestoredSimTimeSec is null)
+                        {
+                            acc.SensorDataRestoredSimTimeSec = simTimeSec;
+                            if (explicitOutcome is null)
+                                outcome = SensorFaultOutcomeKindV1.SensorDataRestored;
+                        }
                     }
                 }
             }
@@ -154,9 +239,34 @@ public sealed class SensorFaultAuditRecorder
                     OriginalCaptureUtc: originalCaptureUtc,
                     DeliveryUtc: deliveryUtc,
                     EffectiveAgeMs: effectiveAgeMs,
-                    Details: details));
+                    Details: details,
+                    Outcome: outcome,
+                    DiscardReason: discardReason));
             }
         }
+    }
+
+    private static SensorFaultOutcomeKindV1 ClassifyOutcome(
+        string phase,
+        bool requestedActive,
+        bool applied,
+        bool sampleDelivered,
+        string appliedFaultType,
+        string? discardReason)
+    {
+        if (!string.IsNullOrWhiteSpace(discardReason))
+            return SensorFaultOutcomeKindV1.MeasurementDiscarded;
+        if (applied && string.Equals(appliedFaultType, "Delayed", StringComparison.OrdinalIgnoreCase))
+            return SensorFaultOutcomeKindV1.MeasurementDelayed;
+        if (applied && !sampleDelivered)
+            return SensorFaultOutcomeKindV1.MeasurementSuppressed;
+        if (applied)
+            return SensorFaultOutcomeKindV1.FaultApplied;
+        if (requestedActive)
+            return SensorFaultOutcomeKindV1.FaultRequested;
+        if (sampleDelivered)
+            return SensorFaultOutcomeKindV1.NormalSampleDelivered;
+        return SensorFaultOutcomeKindV1.MeasurementSuppressed;
     }
 
     public SensorFaultTelemetrySnapshotV1 BuildSnapshot(double? simTimeSec = null)
@@ -166,6 +276,7 @@ public sealed class SensorFaultAuditRecorder
             var ruleSummaries = _ruleOrder.Select(r =>
             {
                 var acc = _rules[r.FaultId];
+                bool restored = acc.AppliedReadCount > 0 && acc.PostFaultNormalReadCount > 0;
                 return new SensorFaultRuleLifecycleV1(
                     FaultId: r.FaultId,
                     TargetSensor: r.TargetSensor,
@@ -180,8 +291,34 @@ public sealed class SensorFaultAuditRecorder
                     FirstRequestedSimTimeSec: acc.FirstRequestedSimTimeSec,
                     FirstAppliedSimTimeSec: acc.FirstAppliedSimTimeSec,
                     LastAppliedSimTimeSec: acc.LastAppliedSimTimeSec,
-                    RecoveredSimTimeSec: acc.RecoveredSimTimeSec,
-                    RecoveredToNormal: acc.AppliedReadCount > 0 && acc.PostFaultNormalReadCount > 0);
+                    RecoveredSimTimeSec: acc.SensorDataRestoredSimTimeSec,
+                    RecoveredToNormal: restored,
+                    SuppressedReadCount: acc.SuppressedReadCount,
+                    DelayedReadCount: acc.DelayedReadCount,
+                    DiscardedReadCount: acc.DiscardedReadCount,
+                    DrainedPostFaultReadCount: acc.DrainedPostFaultReadCount,
+                    DiscardReasons: acc.DiscardReasons.ToArray(),
+                    SensorDataRestored: restored,
+                    SensorDataRestoredSimTimeSec: acc.SensorDataRestoredSimTimeSec,
+                    LatencyQueueExitPolicy: r.FaultType == ScheduledRuntimeSensorFaultType.GpsLatency
+                        ? r.LatencyExitPolicy.ToString()
+                        : null);
+            }).ToArray();
+
+            var downstream = _ruleOrder.Select(r =>
+            {
+                var acc = _rules[r.FaultId];
+                bool restored = acc.AppliedReadCount > 0 && acc.PostFaultNormalReadCount > 0;
+                return new DownstreamRecoveryObservationV1(
+                    FaultId: r.FaultId,
+                    SensorDataRestored: restored,
+                    SensorDataRestoredSimTimeSec: acc.SensorDataRestoredSimTimeSec,
+                    EstimatorRecoveryObserved: acc.EstimatorRecoveryObserved,
+                    EstimatorRecoverySimTimeSec: acc.EstimatorRecoverySimTimeSec,
+                    EstimatorEvidence: acc.EstimatorEvidence,
+                    MissionRecoveryObserved: acc.MissionRecoveryObserved,
+                    MissionRecoverySimTimeSec: acc.MissionRecoverySimTimeSec,
+                    MissionEvidence: acc.MissionEvidence);
             }).ToArray();
 
             return new SensorFaultTelemetrySnapshotV1(
@@ -193,7 +330,8 @@ public sealed class SensorFaultAuditRecorder
                 RequestedFaultIds: _lastTickRequestedIds.OrderBy(x => x, StringComparer.Ordinal).ToArray(),
                 AppliedFaultIds: _lastTickAppliedIds.OrderBy(x => x, StringComparer.Ordinal).ToArray(),
                 Rules: ruleSummaries,
-                Events: _events.ToArray());
+                Events: _events.ToArray(),
+                DownstreamRecovery: downstream);
         }
     }
 

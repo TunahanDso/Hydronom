@@ -23,6 +23,22 @@ public enum ScheduledRuntimeSensorFaultType
     StaleMeasurement = 10
 }
 
+public enum LatencyQueueExitPolicy
+{
+    /// <summary>
+    /// On fault-window exit, explicitly discard all pending delayed entries in the FIFO queue,
+    /// recording exact discard counts and reasons, and immediately resume fresh live delivery.
+    /// </summary>
+    DiscardPendingOnFaultEnd = 0,
+
+    /// <summary>
+    /// On fault-window exit, continue draining pending delayed entries in strict FIFO order
+    /// (without silent drops) until the queue is empty; sensor restoration is declared only
+    /// once the FIFO queue is fully drained and a fresh non-delayed sample is delivered.
+    /// </summary>
+    DrainPendingOnFaultEnd = 1
+}
+
 public sealed record ScheduledRuntimeSensorFaultRule(
     string FaultId,
     string TargetSensor,
@@ -37,8 +53,27 @@ public sealed record ScheduledRuntimeSensorFaultRule(
     double RetainedFraction = 0.5,
     string WrongFrameId = "wrong_frame",
     double StaleAgeMs = 5_000.0,
-    int SeedOffset = 0)
+    int SeedOffset = 0,
+    LatencyQueueExitPolicy LatencyExitPolicy = LatencyQueueExitPolicy.DiscardPendingOnFaultEnd)
 {
+    /// <summary>
+    /// Deterministic composition precedence for overlapping simultaneous rules on the same sensor.
+    /// Lower numeric priority executes first (suppression/latency before value mutation before metadata/age faults).
+    /// </summary>
+    public int CompositionPrecedence => FaultType switch
+    {
+        ScheduledRuntimeSensorFaultType.GpsDropout => 10,
+        ScheduledRuntimeSensorFaultType.LidarEmptyScan => 20,
+        ScheduledRuntimeSensorFaultType.GpsLatency => 30,
+        ScheduledRuntimeSensorFaultType.ImuStuck => 40,
+        ScheduledRuntimeSensorFaultType.ImuBiasDrift => 50,
+        ScheduledRuntimeSensorFaultType.DepthOffset => 60,
+        ScheduledRuntimeSensorFaultType.Outlier => 70,
+        ScheduledRuntimeSensorFaultType.LidarPartialScan => 80,
+        ScheduledRuntimeSensorFaultType.WrongFrame => 90,
+        ScheduledRuntimeSensorFaultType.StaleMeasurement => 100,
+        _ => 999
+    };
     public void Validate()
     {
         if (string.IsNullOrWhiteSpace(FaultId))
@@ -225,6 +260,7 @@ public sealed record SensorFaultScheduleConfig(
             int seedOffset = int.TryParse(child["SeedOffset"], NumberStyles.Integer, CultureInfo.InvariantCulture, out int so)
                 ? so
                 : idx * 31;
+            var exitPolicy = ParseLatencyExitPolicy(child["LatencyQueueExitPolicy"] ?? child["LatencyExitPolicy"], faultId);
 
             target.Add(new ScheduledRuntimeSensorFaultRule(
                 FaultId: faultId,
@@ -240,8 +276,25 @@ public sealed record SensorFaultScheduleConfig(
                 RetainedFraction: retainedFraction,
                 WrongFrameId: wrongFrameId,
                 StaleAgeMs: staleAgeMs,
-                SeedOffset: seedOffset));
+                SeedOffset: seedOffset,
+                LatencyExitPolicy: exitPolicy));
         }
+    }
+
+    public static LatencyQueueExitPolicy ParseLatencyExitPolicy(string? raw, string faultId)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return LatencyQueueExitPolicy.DiscardPendingOnFaultEnd;
+
+        string key = raw.Trim().Replace("-", "_", StringComparison.Ordinal).ToLowerInvariant();
+        return key switch
+        {
+            "discard" or "discardpending" or "discard_pending" or "discardpendingonfaultend" or "discard_pending_on_fault_end" =>
+                LatencyQueueExitPolicy.DiscardPendingOnFaultEnd,
+            "drain" or "drainpending" or "drain_pending" or "drainpendingonfaultend" or "drain_pending_on_fault_end" =>
+                LatencyQueueExitPolicy.DrainPendingOnFaultEnd,
+            _ => throw new InvalidOperationException($"SENSOR_FAULT_INVALID({faultId}): Unsupported LatencyQueueExitPolicy '{raw}'.")
+        };
     }
 
     public static ScheduledRuntimeSensorFaultType ParseFaultType(string raw, string faultId)

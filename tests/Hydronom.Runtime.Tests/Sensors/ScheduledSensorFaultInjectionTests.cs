@@ -402,6 +402,150 @@ public sealed class ScheduledSensorFaultInjectionTests
         Assert.True(audit.BuildSnapshot().Rules[0].RecoveredToNormal);
     }
 
+    [Fact]
+    public async Task P05_LatencyFifoExit_DiscardVsDrainPolicies_ReportExactCountsReasonsAndRestorationBoundary()
+    {
+        // A. DiscardPendingOnFaultEnd: pending FIFO entries are explicitly discarded & counted, live normal flow resumes immediately.
+        var clockDiscard = new DeterministicSimulationClock(EpochUtc, TimeSpan.FromMilliseconds(100));
+        var truthDiscard = new PhysicsTruthProvider("test-discard");
+        var ruleDiscard = new ScheduledRuntimeSensorFaultRule(
+            "lat_discard", "gps0", ScheduledRuntimeSensorFaultType.GpsLatency, 0.20, 0.50,
+            LatencySec: 0.30, LatencyExitPolicy: LatencyQueueExitPolicy.DiscardPendingOnFaultEnd);
+        var auditDiscard = new SensorFaultAuditRecorder(new SensorFaultScheduleConfig(new[] { ruleDiscard }, 77, null), "config");
+        var optsD = SimGpsSensorOptions.Default(); optsD.RandomSeed = 77;
+        var gpsDiscard = FaultInjectingSensorBackend.WrapIfTargeted(new SimGpsSensor(optsD, new SimSensorClock(clockDiscard), truthDiscard), clockDiscard, new SensorFaultScheduleConfig(new[] { ruleDiscard }, 77, null), auditDiscard);
+        await gpsDiscard.OpenAsync();
+
+        for (int i = 0; i < 10; i++)
+        {
+            clockDiscard.Step();
+            truthDiscard.Publish(MakeTruth(clockDiscard.UtcNow, x: i + 1, y: 0, z: 0, yawDeg: 0));
+            _ = await gpsDiscard.ReadAsync();
+        }
+        var snapDiscard = auditDiscard.BuildSnapshot(clockDiscard.Elapsed.TotalSeconds);
+        var rD = Assert.Single(snapDiscard.Rules);
+        Assert.Equal("DiscardPendingOnFaultEnd", rD.LatencyQueueExitPolicy);
+        Assert.True(rD.DiscardedReadCount >= 2, $"Expected pending FIFO entries explicitly discarded, got {rD.DiscardedReadCount}.");
+        Assert.Contains(rD.DiscardReasons!, r => r.Contains("FIFO_DISCARDED", StringComparison.Ordinal));
+        Assert.Equal(0, rD.DrainedPostFaultReadCount);
+        Assert.True(rD.SensorDataRestored);
+        Assert.Equal(0.60, rD.SensorDataRestoredSimTimeSec!.Value, 6);
+
+        // B. DrainPendingOnFaultEnd: pending FIFO entries drain in chronological order BEFORE SensorDataRestored flips true!
+        var clockDrain = new DeterministicSimulationClock(EpochUtc, TimeSpan.FromMilliseconds(100));
+        var truthDrain = new PhysicsTruthProvider("test-drain");
+        var ruleDrain = new ScheduledRuntimeSensorFaultRule(
+            "lat_drain", "gps0", ScheduledRuntimeSensorFaultType.GpsLatency, 0.20, 0.50,
+            LatencySec: 0.30, LatencyExitPolicy: LatencyQueueExitPolicy.DrainPendingOnFaultEnd);
+        var auditDrain = new SensorFaultAuditRecorder(new SensorFaultScheduleConfig(new[] { ruleDrain }, 77, null), "config");
+        var optsR = SimGpsSensorOptions.Default(); optsR.RandomSeed = 77;
+        var gpsDrain = FaultInjectingSensorBackend.WrapIfTargeted(new SimGpsSensor(optsR, new SimSensorClock(clockDrain), truthDrain), clockDrain, new SensorFaultScheduleConfig(new[] { ruleDrain }, 77, null), auditDrain);
+        await gpsDrain.OpenAsync();
+
+        bool restoredDuringDrainWindow = false;
+        for (int i = 0; i < 12; i++)
+        {
+            clockDrain.Step();
+            truthDrain.Publish(MakeTruth(clockDrain.UtcNow, x: i + 1, y: 0, z: 0, yawDeg: 0));
+            _ = await gpsDrain.ReadAsync();
+            if (Math.Abs(clockDrain.Elapsed.TotalSeconds - 0.60) < 1e-6)
+            {
+                // At t=0.60, FIFO is still draining delayed samples — sensor data MUST NOT be declared restored yet!
+                restoredDuringDrainWindow = auditDrain.BuildSnapshot().Rules[0].SensorDataRestored;
+            }
+        }
+        Assert.False(restoredDuringDrainWindow, "DrainPendingOnFaultEnd must not declare SensorDataRestored while delayed FIFO entries are still draining.");
+        var snapDrain = auditDrain.BuildSnapshot(clockDrain.Elapsed.TotalSeconds);
+        var rR = Assert.Single(snapDrain.Rules);
+        Assert.Equal("DrainPendingOnFaultEnd", rR.LatencyQueueExitPolicy);
+        Assert.True(rR.DrainedPostFaultReadCount >= 2, $"Expected delayed FIFO entries drained post-fault, got {rR.DrainedPostFaultReadCount}.");
+        Assert.True(rR.SensorDataRestored);
+        Assert.True(rR.SensorDataRestoredSimTimeSec > 0.60, "Restoration must occur strictly after FIFO drain completes.");
+        Assert.Contains(rR.DiscardReasons!, r => r == "LIVE_SAMPLE_SUPERSEDED_DURING_FIFO_DRAIN");
+    }
+
+    [Fact]
+    public async Task P05_SensorAdapter_NeverClaimsEstimatorOrMissionRecoveryWithoutDownstreamObserver()
+    {
+        var clock = new DeterministicSimulationClock(EpochUtc, TimeSpan.FromMilliseconds(100));
+        var truth = new PhysicsTruthProvider("test-recovery-separation");
+        var rule = new ScheduledRuntimeSensorFaultRule("gps_drop_sep", "gps0", ScheduledRuntimeSensorFaultType.GpsDropout, 0.20, 0.30);
+        var schedule = new SensorFaultScheduleConfig(new[] { rule }, 55, null);
+        var audit = new SensorFaultAuditRecorder(schedule, "config");
+        var opts = SimGpsSensorOptions.Default(); opts.RandomSeed = 55;
+        var gps = FaultInjectingSensorBackend.WrapIfTargeted(new SimGpsSensor(opts, new SimSensorClock(clock), truth), clock, schedule, audit);
+        await gps.OpenAsync();
+
+        for (int i = 0; i < 6; i++)
+        {
+            clock.Step();
+            truth.Publish(MakeTruth(clock.UtcNow, x: i, y: 0, z: 0, yawDeg: 0));
+            _ = await gps.ReadAsync();
+        }
+
+        // Adapter proved ONLY SensorDataRestored; Estimator & Mission recovery MUST remain false!
+        var snapBefore = audit.BuildSnapshot(clock.Elapsed.TotalSeconds);
+        var obsBefore = Assert.Single(snapBefore.DownstreamRecovery!);
+        Assert.True(obsBefore.SensorDataRestored);
+        Assert.False(obsBefore.EstimatorRecoveryObserved);
+        Assert.False(obsBefore.MissionRecoveryObserved);
+        Assert.True(snapBefore.Rules[0].SuppressedReadCount >= 2);
+
+        // Explicit read-only downstream observation updates ONLY the observed channel
+        audit.RecordEstimatorRecoveryObservation("gps_drop_sep", 0.50, "EKF_INNOVATION_CONVERGED");
+        audit.RecordMissionRecoveryObservation("gps_drop_sep", 0.70, "WAYPOINT_PROGRESS_RESUMED");
+        var obsAfter = Assert.Single(audit.BuildSnapshot(0.70).DownstreamRecovery!);
+        Assert.True(obsAfter.EstimatorRecoveryObserved);
+        Assert.Equal(0.50, obsAfter.EstimatorRecoverySimTimeSec);
+        Assert.True(obsAfter.MissionRecoveryObserved);
+        Assert.Equal(0.70, obsAfter.MissionRecoverySimTimeSec);
+    }
+
+    [Fact]
+    public async Task P05_OverlappingSimultaneousFaults_ComposeDeterministicallyIndependentOfConfigOrder()
+    {
+        async Task<(double[] Yaws, Hydronom.Contracts.SensorFaultTelemetrySnapshotV1 Snap)> RunOrder(bool reverseOrder)
+        {
+            var clock = new DeterministicSimulationClock(EpochUtc, TimeSpan.FromMilliseconds(100));
+            var truth = new PhysicsTruthProvider("test-overlap");
+            var drift = new ScheduledRuntimeSensorFaultRule(
+                "f_drift", "imu0", ScheduledRuntimeSensorFaultType.ImuBiasDrift, 0.20, 0.60,
+                ConstantBias: new Vec3(0.0, 0.0, 4.0));
+            var outlier = new ScheduledRuntimeSensorFaultRule(
+                "f_outlier", "imu0", ScheduledRuntimeSensorFaultType.Outlier, 0.30, 0.40,
+                OutlierOffset: new Vec3(0.0, 0.0, 25.0));
+
+            var rules = reverseOrder ? new[] { outlier, drift } : new[] { drift, outlier };
+            var schedule = new SensorFaultScheduleConfig(rules, 123, null);
+            var audit = new SensorFaultAuditRecorder(schedule, "config");
+            var opts = SimImuSensorOptions.Default(); opts.RandomSeed = 123;
+            var imu = FaultInjectingSensorBackend.WrapIfTargeted(new SimImuSensor(opts, new SimSensorClock(clock), truth), clock, schedule, audit);
+            await imu.OpenAsync();
+
+            var yaws = new double[8];
+            for (int i = 0; i < 8; i++)
+            {
+                clock.Step();
+                truth.Publish(MakeTruth(clock.UtcNow, x: 0, y: 0, z: 0, yawDeg: 10.0));
+                var sample = (await imu.ReadAsync())!.Value;
+                yaws[i] = ((ImuSampleData)sample.Data!).YawDeg!.Value;
+            }
+            return (yaws, audit.BuildSnapshot(clock.Elapsed.TotalSeconds));
+        }
+
+        var (yawsA, snapA) = await RunOrder(false);
+        var (yawsB, snapB) = await RunOrder(true);
+
+        // Exact order-independent deterministic composition!
+        for (int i = 0; i < yawsA.Length; i++)
+            Assert.Equal(yawsA[i], yawsB[i], 9);
+
+        // At t=0.30..0.40 (indices 2, 3), BOTH drift (+4 deg) AND outlier (+25 deg) apply simultaneously (~39 deg vs ~10 deg)!
+        Assert.True(yawsA[2] > 35.0, $"Expected simultaneous drift+outlier > 35 deg, got {yawsA[2]:F2}.");
+        Assert.All(snapA.Rules, r => Assert.True(r.SensorDataRestored));
+        Assert.All(snapB.Rules, r => Assert.True(r.SensorDataRestored));
+    }
+
     private static string FindRepoRoot()
     {
         var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);

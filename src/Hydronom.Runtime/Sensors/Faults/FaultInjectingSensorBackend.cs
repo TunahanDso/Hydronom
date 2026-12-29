@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Hydronom.Contracts;
 using Hydronom.Core.Domain;
 using Hydronom.Core.Sensors.Common.Abstractions;
 using Hydronom.Core.Sensors.Common.Capabilities;
@@ -61,7 +62,12 @@ public sealed class FaultInjectingSensorBackend : ISensorBackend
     {
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
         _timeSource = timeSource ?? throw new ArgumentNullException(nameof(timeSource));
-        _rules = rules ?? throw new ArgumentNullException(nameof(rules));
+        // Deterministic precedence sorting so simultaneous overlapping faults compose reproducibly
+        // regardless of configuration list order.
+        _rules = (rules ?? throw new ArgumentNullException(nameof(rules)))
+            .OrderBy(r => r.CompositionPrecedence)
+            .ThenBy(r => r.FaultId, StringComparer.Ordinal)
+            .ToArray();
         _audit = audit ?? throw new ArgumentNullException(nameof(audit));
 
         foreach (var rule in _rules)
@@ -176,16 +182,117 @@ public sealed class FaultInjectingSensorBackend : ISensorBackend
         SensorSample current = raw.Value;
         DateTime originalCaptureUtc = current.Timing.CaptureUtc;
         bool suppressed = false;
+        bool deliveredFromPostFaultDrain = false;
+        ScheduledRuntimeSensorFaultRule? drainedPostFaultRule = null;
 
-        // First drain any pending latency buffer if no longer buffering or if its release time has arrived.
+        // Explicit deterministic handling of pending GPS latency FIFO queue once the latency fault window ends.
         bool latencyRuleActiveNow = _rules.Any(r => r.FaultType == ScheduledRuntimeSensorFaultType.GpsLatency && r.IsActiveAt(simTimeSec));
         if (!latencyRuleActiveNow && _latencyQueue.Count > 0)
         {
-            // Flush expired buffered entries cleanly once the latency fault window has ended so sensor returns to normal.
-            while (_latencyQueue.Count > 0 && _latencyQueue.Peek().ReleaseSimTimeSec <= simTimeSec + 1e-9)
-                _latencyQueue.Dequeue();
-            if (_latencyQueue.Count > 0)
-                _latencyQueue.Clear();
+            var pendingRule = _latencyQueue.Peek().Rule;
+            if (pendingRule.LatencyExitPolicy == LatencyQueueExitPolicy.DrainPendingOnFaultEnd)
+            {
+                // Drain ONLY the pending fault-window FIFO entries in strict chronological order so the queue
+                // terminates deterministically in O(backlog) ticks and transitions cleanly to SensorDataRestored.
+                // Any live sample arriving while a buffered entry occupies this tick is explicitly accounted for
+                // (never silently dropped).
+                if (_latencyQueue.Peek().ReleaseSimTimeSec <= simTimeSec + 1e-9)
+                {
+                    var released = _latencyQueue.Dequeue();
+
+                    var origTiming = released.OriginalSample.Timing;
+                    var delayedTiming = SensorTiming.FromCapture(
+                        captureUtc: origTiming.CaptureUtc,
+                        receiveUtc: deliveryUtc,
+                        publishUtc: deliveryUtc,
+                        targetRateHz: origTiming.TargetRateHz,
+                        effectiveRateHz: origTiming.EffectiveRateHz);
+                    var delayedQuality = released.OriginalSample.Quality.WithTiming(
+                        ageMs: delayedTiming.CaptureAgeMs,
+                        latencyMs: delayedTiming.CaptureAgeMs,
+                        targetRateHz: delayedTiming.TargetRateHz,
+                        effectiveRateHz: delayedTiming.EffectiveRateHz);
+
+                    // Explicitly record that this tick's live sample was superseded while draining the delayed FIFO backlog.
+                    _audit.RecordRead(
+                        simTimeSec, released.Rule, Identity.SensorId, Identity.DataKind.ToString(),
+                        phase: "PostFaultDrain", requestedActive: false, applied: false,
+                        appliedFaultType: "Discarded",
+                        sampleDelivered: false, originalCaptureUtc: originalCaptureUtc,
+                        deliveryUtc: deliveryUtc, effectiveAgeMs: 0.0,
+                        details: $"LIVE_SAMPLE_SUPERSEDED_WHILE_DRAINING_FIFO(remaining={_latencyQueue.Count})",
+                        explicitOutcome: SensorFaultOutcomeKindV1.MeasurementDiscarded,
+                        discardReason: "LIVE_SAMPLE_SUPERSEDED_DURING_FIFO_DRAIN");
+
+                    current = released.OriginalSample with
+                    {
+                        TimestampUtc = origTiming.CaptureUtc,
+                        Timing = delayedTiming,
+                        Quality = delayedQuality,
+                        TraceId = $"{released.OriginalSample.TraceId}-postfault-drained"
+                    };
+                    deliveredFromPostFaultDrain = true;
+                    drainedPostFaultRule = released.Rule;
+
+                    _audit.RecordRead(
+                        simTimeSec, released.Rule, Identity.SensorId, Identity.DataKind.ToString(),
+                        phase: "PostFaultDrain", requestedActive: false, applied: true,
+                        appliedFaultType: SensorFaultKind.Delayed.ToString(),
+                        sampleDelivered: true, originalCaptureUtc: origTiming.CaptureUtc,
+                        deliveryUtc: deliveryUtc, effectiveAgeMs: delayedTiming.CaptureAgeMs,
+                        details: $"DRAINED_PENDING_FIFO_SAMPLE(ageMs={delayedTiming.CaptureAgeMs:F1},remaining={_latencyQueue.Count})",
+                        explicitOutcome: SensorFaultOutcomeKindV1.MeasurementDelayed);
+                }
+                else
+                {
+                    // Pending delayed entry's release time has not yet arrived; wait without re-growing the queue.
+                    _audit.RecordRead(
+                        simTimeSec, pendingRule, Identity.SensorId, Identity.DataKind.ToString(),
+                        phase: "PostFaultDrain", requestedActive: false, applied: false,
+                        appliedFaultType: "Discarded",
+                        sampleDelivered: false, originalCaptureUtc: originalCaptureUtc,
+                        deliveryUtc: deliveryUtc, effectiveAgeMs: 0.0,
+                        details: $"LIVE_SAMPLE_SUPERSEDED_WAITING_FOR_FIFO_RELEASE(queue={_latencyQueue.Count})",
+                        explicitOutcome: SensorFaultOutcomeKindV1.MeasurementDiscarded,
+                        discardReason: "LIVE_SAMPLE_SUPERSEDED_DURING_FIFO_DRAIN");
+
+                    suppressed = true;
+                    deliveredFromPostFaultDrain = true;
+                    drainedPostFaultRule = pendingRule;
+
+                    _audit.RecordRead(
+                        simTimeSec, pendingRule, Identity.SensorId, Identity.DataKind.ToString(),
+                        phase: "PostFaultDrain", requestedActive: false, applied: true,
+                        appliedFaultType: SensorFaultKind.Delayed.ToString(),
+                        sampleDelivered: false, originalCaptureUtc: originalCaptureUtc,
+                        deliveryUtc: deliveryUtc, effectiveAgeMs: null,
+                        details: $"WAITING_FOR_PENDING_FIFO_DRAIN(queue={_latencyQueue.Count})",
+                        explicitOutcome: SensorFaultOutcomeKindV1.MeasurementDelayed);
+                }
+            }
+            else
+            {
+                // Explicit DiscardPendingOnFaultEnd: record EVERY discarded sample with exact count & reason!
+                int discardedCount = 0;
+                while (_latencyQueue.Count > 0)
+                {
+                    var dropped = _latencyQueue.Dequeue();
+                    discardedCount++;
+                    string reason = dropped.ReleaseSimTimeSec <= simTimeSec + 1e-9
+                        ? "LATENCY_WINDOW_ENDED_EXPIRED_FIFO_DISCARDED"
+                        : "LATENCY_WINDOW_ENDED_PENDING_FIFO_DISCARDED";
+                    _audit.RecordRead(
+                        simTimeSec, dropped.Rule, Identity.SensorId, Identity.DataKind.ToString(),
+                        phase: "PostFault", requestedActive: false, applied: false,
+                        appliedFaultType: "Discarded",
+                        sampleDelivered: false, originalCaptureUtc: dropped.OriginalSample.Timing.CaptureUtc,
+                        deliveryUtc: deliveryUtc,
+                        effectiveAgeMs: (deliveryUtc - dropped.OriginalSample.Timing.CaptureUtc).TotalMilliseconds,
+                        details: $"DISCARDED_PENDING_FIFO_SAMPLE(#{discardedCount},policy=DiscardPendingOnFaultEnd)",
+                        explicitOutcome: SensorFaultOutcomeKindV1.MeasurementDiscarded,
+                        discardReason: reason);
+                }
+            }
         }
 
         // Clear frozen latches when no Stuck rule is active
@@ -198,6 +305,9 @@ public sealed class FaultInjectingSensorBackend : ISensorBackend
 
         foreach (var rule in _rules)
         {
+            if (deliveredFromPostFaultDrain && ReferenceEquals(rule, drainedPostFaultRule))
+                continue;
+
             string phase = rule.ClassifyPhase(simTimeSec);
             bool requestedActive = rule.IsActiveAt(simTimeSec);
 
@@ -209,7 +319,7 @@ public sealed class FaultInjectingSensorBackend : ISensorBackend
                     sampleDelivered: !suppressed, originalCaptureUtc: current.Timing.CaptureUtc,
                     deliveryUtc: deliveryUtc,
                     effectiveAgeMs: current.Timing.HasOrderedUtc ? (deliveryUtc - current.Timing.CaptureUtc).TotalMilliseconds : null,
-                    details: phase == "PreFault" ? "PRE_FAULT_NOMINAL" : "POST_FAULT_RECOVERED_NOMINAL");
+                    details: phase == "PreFault" ? "PRE_FAULT_NOMINAL" : "POST_FAULT_SENSOR_DATA_RESTORED");
                 continue;
             }
 
@@ -220,7 +330,8 @@ public sealed class FaultInjectingSensorBackend : ISensorBackend
                     phase, requestedActive: true, applied: false, appliedFaultType: "SuppressedByEarlierRule",
                     sampleDelivered: false, originalCaptureUtc: originalCaptureUtc,
                     deliveryUtc: deliveryUtc, effectiveAgeMs: null,
-                    details: "SAMPLE_ALREADY_SUPPRESSED");
+                    details: "SAMPLE_ALREADY_SUPPRESSED_BY_HIGHER_PRECEDENCE_RULE",
+                    explicitOutcome: SensorFaultOutcomeKindV1.FaultRequested);
                 continue;
             }
 
