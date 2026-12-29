@@ -21,6 +21,8 @@ public interface IFleetVehicleBody
     /// <summary>Height over the bottom from the vehicle's own echo sounder. Null without a fresh measurement.</summary>
     double? HeightOverGroundM { get; }
     double RemainingWh { get; }
+    /// <summary>What the loads of the vehicle have drawn, as their meters show it. Energy that a faulty battery loses is missing in <see cref="RemainingWh"/> and does not stand here.</summary>
+    double DrawnWh { get; }
     double InitialWh { get; }
     int CompletedLegs { get; }
     bool HasLeg { get; }
@@ -144,7 +146,7 @@ public sealed class FleetVehicleAgent
 
     public void Update(FleetNodeStepV1 step)
     {
-        if (_started < 0) (_started, _lastEnergy, _lastEnergyAt) = (Now, _body.RemainingWh, Now);
+        if (_started < 0) (_started, _lastEnergy, _lastEnergyAt) = (Now, _body.DrawnWh, Now);
         if (_body.HasEstimate)
         {
             _trail.Add((Now, _body.Position, _body.YawDeg));
@@ -170,10 +172,11 @@ public sealed class FleetVehicleAgent
     {
         double seconds = Now - _lastEnergyAt;
         if (seconds < 1) return;
-        double power = (_lastEnergy - _body.RemainingWh) * 3600 / seconds, speed = Flat(_body.Velocity);
+        // A battery that loses energy makes the store smaller, but the way home no dearer.
+        double power = (_body.DrawnWh - _lastEnergy) * 3600 / seconds, speed = Flat(_body.Velocity);
         Energy.Learn(seconds, power, speed, _body.HasLeg && speed > 0.4 * _ability.CruiseMps);
         PowerW = power;
-        (_lastEnergy, _lastEnergyAt) = (_body.RemainingWh, Now);
+        (_lastEnergy, _lastEnergyAt) = (_body.DrawnWh, Now);
     }
 
     public double PowerW { get; private set; }
@@ -363,6 +366,7 @@ public sealed class FleetVehicleAgent
         double x = Arg(c, "targetX"), y = Arg(c, "targetY"), z = Arg(c, "meta.z");
         if (Math.Abs(x) > _config.AreaHalfM || Math.Abs(y) > _config.AreaHalfM) return "OUTSIDE_AREA";
         if (domain == "underwater" && z - _ability.HalfHeightM < -_ability.MaxDepthM) return "TOO_DEEP";
+        if (kind == "verify" ? Ring(new(x, y, 0), LookRingM, 12, 0).All(q => !HasWater(q)) : kind == "station" && !HasWater(new(x, y, z))) return "TOO_SHALLOW";
         if (kind is "return" or "recover") return null;
         double way = Math.Sqrt(Math.Pow(x - _body.Position.X, 2) + Math.Pow(y - _body.Position.Y, 2)), home = Math.Sqrt(Math.Pow(x - _config.Home.X, 2) + Math.Pow(y - _config.Home.Y, 2));
         var need_ = Energy.Way(way + home, Arg(c, "meta.workSeconds", 60), RatesAct);
@@ -418,7 +422,8 @@ public sealed class FleetVehicleAgent
         Activity = "Ready";
         // Where a place was the task, the vehicle belongs there also after it, whatever moves it away for a while.
         _post = outcome == "Completed" && w.Kind is "station" or "return" or "recover" && Flat(w.Target - _body.Position) < 12 ? w.Target : null;
-        if (_body.HasEstimate) Rest();
+        // A vehicle that already lies at its place keeps the order it has. A new one would set it in motion again.
+        if (_body.HasEstimate && !(_post is not null && !_ability.PoweredLift && _body.LegName == "FleetSettle")) Rest();
     }
 
     private (FleetTaskReport Report, double At, int Times)? _final;
@@ -456,6 +461,16 @@ public sealed class FleetVehicleAgent
     private Step Wait(string name, Func<bool> clear, double timeout) => new(name, () => { if (!_ability.PoweredLift) _body.Hold("Fleet" + name, _body.Position); }, clear, timeout);
 
     /// <summary>What "arrived" means for a kind of task, judged on the vehicle's own estimate. Passing by, stopping and holding a leg are the business of ArrivalRule.</summary>
+    private (double Since, Vec3 At)? _rests;
+
+    /// <summary>At the place and staying there: less than 0.8 m of way in four seconds. A hull that still creeps towards its place has not arrived.</summary>
+    private bool Rests(string kind, Vec3 at, double radiusM)
+    {
+        if (!Arrived(kind, at, radiusM)) { _rests = null; return false; }
+        if (_rests is not { } r || Flat(_body.Position - r.At) > 0.8) { _rests = (Now, _body.Position); return false; }
+        return Now - r.Since >= 4;
+    }
+
     private bool Arrived(string kind, Vec3 at, double radiusM)
     {
         var p = _body.Position;
@@ -471,14 +486,43 @@ public sealed class FleetVehicleAgent
     /// <summary>The last step of a task that ends at a place. It is only done when the vehicle is there; otherwise the task fails and says so.</summary>
     private Step Settle(string kind, Vec3 at, double radiusM) => new("Settle" + kind,
         () => { if (kind == "Landing") _body.Clear(); else _body.Hold("FleetSettle", new(at.X, at.Y, _ability.ControlsHeight ? Math.Min(-0.15, _body.Position.Z) : 0)); },
-        () => Arrived(kind, at, radiusM), kind == "Landing" ? 20 : 120, kind != "Landing");
+        () => Rests(kind, at, radiusM), kind == "Landing" ? 20 : 120, kind != "Landing");
 
     private static Vec3[] Ring(Vec3 center, double radius, int points, double startDeg) =>
         [.. Enumerable.Range(0, points).Select(i => center + new Vec3(Math.Cos((startDeg + 360.0 * i / points) * Math.PI / 180), Math.Sin((startDeg + 360.0 * i / points) * Math.PI / 180), 0) * radius)];
 
-    /// <summary>A ring that begins at the point nearest to the vehicle and closes itself.</summary>
+    private const double LookRingM = 13, UnderKeelM = 1.2;
+
+    /// <summary>
+    /// Enough water at a place for this vehicle, by the chart. The four soundings around it count, the shallowest decides. Without a chart nothing is known against it.
+    /// </summary>
+    private bool HasWater(Vec3 q)
+    {
+        if (_ability.PoweredLift || _config.Depths is not { } d) return true;
+        int c = Math.Clamp((int)Math.Floor((q.X - d.MinX) / d.StepM), 0, d.Columns - 2), r = Math.Clamp((int)Math.Floor((q.Y - d.MinY) / d.StepM), 0, d.GroundZ.Length / d.Columns - 2), i = r * d.Columns + c;
+        double ground = Math.Max(Math.Max(d.GroundZ[i], d.GroundZ[i + 1]), Math.Max(d.GroundZ[i + d.Columns], d.GroundZ[i + d.Columns + 1]));
+        return ground + UnderKeelM < (_ability.ControlsHeight ? Math.Min(0, q.Z) : 0) - _ability.HalfHeightM;
+    }
+
+    /// <summary>A ring that begins at the point nearest to the vehicle and closes itself. Where a part of it has no water, the vehicle goes along the rest and back out to sea.</summary>
     private Vec3[] RingFromHere(Vec3 center, double radius, int points)
     {
+        var fine = Ring(center, radius, 12, 0);
+        if (Array.FindIndex(fine, q => !HasWater(q)) is >= 0 and int dry)
+        {
+            // Longest piece with water, from its nearer end.
+            var best = new List<Vec3>();
+            var piece = new List<Vec3>();
+            for (int k = 1; k <= 12; k++)
+            {
+                if (HasWater(fine[(dry + k) % 12])) piece.Add(fine[(dry + k) % 12]);
+                else piece = [];
+                if (piece.Count > best.Count) best = [.. piece];
+            }
+            if (best.Count == 0) return [_body.Position];
+            if (Flat(best[^1] - _body.Position) < Flat(best[0] - _body.Position)) best.Reverse();
+            return [.. best];
+        }
         double a = Math.Atan2(_body.Position.Y - center.Y, _body.Position.X - center.X) * 180 / Math.PI;
         var ring = Ring(center, radius, points, a);
         return [.. ring, ring[0]];
@@ -489,7 +533,8 @@ public sealed class FleetVehicleAgent
     {
         double a = Math.Atan2(_body.Position.Y - center.Y, _body.Position.X - center.X) * 180 / Math.PI;
         Vec3 At(double deg) => center + new Vec3(Math.Cos(deg * Math.PI / 180), Math.Sin(deg * Math.PI / 180), 0) * radius;
-        return [At(a + 180), At(a + 90), At(a - 90)];
+        Vec3[] ends = [At(a + 180), At(a + 90), At(a - 90)];
+        return Array.Exists(ends, HasWater) ? Array.FindAll(ends, HasWater) : ends;
     }
 
     private void PlanSurvey(Vec3 c, double width, double height)
@@ -515,9 +560,9 @@ public sealed class FleetVehicleAgent
 
     private void PlanVerify(Vec3 c)
     {
-        const double ring = 13;
+        const double ring = LookRingM;
         _work!.Sensor = "surface-camera";
-        _steps.Add(Leg("Approach", () => [Toward(c, ring, 0)], 4));
+        _steps.Add(Leg("Approach", () => [Toward(c, ring, 0) is var q && HasWater(q) ? q : RingFromHere(c, ring, 3)[0]], 4));
         _steps.Add(new("Look", () => { _legSpeed = 1.2; _body.Go("FleetLook", RingFromHere(c, ring, 3), 3, 1.2, false); }, () => Decided(c) || _body.CompletedLegs > _legsBefore, 240));
         _steps.Add(new("LookAgain", () => { if (!Decided(c)) _body.Go("FleetLookAgain", RingFromHere(c, 9, 4), 2.5, 1.0, false); }, () => Decided(c) || _body.CompletedLegs > _legsBefore, 240));
         _steps.Add(new("Judge", () => Finish(c), () => true));
@@ -810,7 +855,7 @@ public sealed class FleetVehicleAgent
                 }
                 return least;
             }
-            bool Free(Vec3 q) => Math.Abs(q.X) < _config.AreaHalfM && Math.Abs(q.Y) < _config.AreaHalfM &&
+            bool Free(Vec3 q) => HasWater(q) && Math.Abs(q.X) < _config.AreaHalfM && Math.Abs(q.Y) < _config.AreaHalfM &&
                 !_config.Chart.Any(c => c.TopZ > -1 && Math.Sqrt(Math.Pow(c.X - q.X, 2) + Math.Pow(c.Y - q.Y, 2)) < c.RadiusM + _ability.RadiusM + 3.5) &&
                 !_echoes.Any(e => e.Hits > 5 && Now - e.Last < 30 && Flat(e.V) < 0.4 && Flat(e.P - q) < e.R + _ability.RadiusM + 3.5);
             bool lost = evading && (!_body.HasLeg || _body.LegName != "FleetEvade"); // Also when a new order from the station took its place.

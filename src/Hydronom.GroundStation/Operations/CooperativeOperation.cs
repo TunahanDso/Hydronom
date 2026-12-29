@@ -399,6 +399,13 @@ public sealed class CooperativeOperation
             var c = new OperationCandidate { Id = $"M{_candidates.Count + 1}", Position = track.Position with { Z = 0 }, StdM = track.PositionStdM, FirstSeenBy = string.Join('+', track.Sources), FirstSeenS = _now, Confidence = track.Confidence };
             _candidates.Add(c);
             Tell("candidate", c.Id, $"{string.Join(", ", track.Sources.Select(Name))} found a mark at ({c.Position.X:F0}, {c.Position.Y:F0})");
+            // Nothing floats or lies under water where the chart shows dry land. No vessel is sent there.
+            if (_plan.ChartGroundZ(c.Position.X, c.Position.Y) >= 0)
+            {
+                c.Status = "FalsePositive";
+                Tell("false-positive", c.Id, $"{c.Id} lies ashore on the chart: no sea object");
+                continue;
+            }
             Add(new() { Id = "verify:" + c.Id, Kind = "verify", Domain = "surface_water", Needs = ["surface-verification"], Priority = 6, Target = c.Position, WorkSeconds = 90, CandidateId = c.Id });
         }
         // A better position is worth more than the first one, until somebody is on the way.

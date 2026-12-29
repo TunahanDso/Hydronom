@@ -93,6 +93,8 @@ partial class Program
         private const double ComputeW = 6, TwinW = 1.5, LearningW = 0.8, RfJoulesPerByte = 0.0004, AcousticJoulesPerByte = 0.09;
         /// <summary>Wander of a receiver with satellite corrections but no base station.</summary>
         private const double GnssNoiseM = 0.4;
+        /// <summary>A small attitude sensor after its calibration: what is left of the error of the compass, constant for a run, and its noise.</summary>
+        private const double HeadingBiasStdDeg = 0.7, HeadingNoiseDeg = 0.15;
         private readonly RuntimeAutonomyHost _host;
         private readonly DeterministicSimulationClock _clock;
         private readonly FleetNodeConfigV1 _config;
@@ -116,6 +118,8 @@ partial class Program
             (_host, _clock, _config, _meter, _profile) = (host, clock, config, new(profile), profile);
             _sensors = profile.Sensors.Sensors.Count(s => s.IsEnabled);
             _dead = new bool[host.ActuatorManager.Thrusters.Count];
+            var random = new Random(unchecked(config.Seed * 7919 + 101));
+            (host.SimulatedSurroundings.HeadingBiasDeg, host.SimulatedSurroundings.HeadingNoiseDeg) = (HeadingBiasStdDeg * Hydronom.Runtime.Sensors.Backends.Sim.SimSurroundings.Gauss(random), HeadingNoiseDeg);
         }
 
         public FleetVehicleAgent Agent { get; set; } = null!;
@@ -150,7 +154,8 @@ partial class Program
         public double PositionStdM => _host.DeadReckoningStdM ?? 0.2 + _host.SimulatedSurroundings.GnssExtraNoiseM; // The receiver reports its own quality.
         public double? HeightOverGroundM { get; private set; }
         public double InitialWh => _config.BatteryWh;
-        public double RemainingWh => Math.Max(0, _config.BatteryWh - _meter.Total.PropulsionWh - _meter.Total.ServoWh - _meter.Total.AvionicsWh - _compute - _comms - _twin - _learning - _lost);
+        public double DrawnWh => _meter.Total.PropulsionWh + _meter.Total.ServoWh + _meter.Total.AvionicsWh + _compute + _comms + _twin + _learning;
+        public double RemainingWh => Math.Max(0, _config.BatteryWh - DrawnWh - _lost);
         public int CompletedLegs => _host.Tasks.LastReport.CompletedTaskCount;
         public string? LegName => _host.Tasks.CurrentTask?.Name;
         public double? SpeedLimitMps { set => _host.AdvisedSpeedLimitMps = value; }
@@ -283,15 +288,20 @@ partial class Program
 
         private double _horizon;
 
+        /// <summary>Thrust of this step. HydRust gets no order while nothing drives the vehicle, and its last answer is then not what the motors do.</summary>
+        private static double[] ThrustsOf(RuntimeAutonomyStepResult r) =>
+            r.ExternalHydRustResult is not { Succeeded: true } rust ? [] : r.ForceBody.Length + r.TorqueBody.Length > 1e-9 ? rust.ThrustsNewtons : new double[rust.ThrustsNewtons.Length];
+
         /// <summary>One sample for the identification: the own estimate and the thrust that HydRust reports. Nothing of the simulated truth goes in.</summary>
         private void Observe(RuntimeAutonomyStepResult r)
         {
-            if (Store?.Current is not { } s || r.ExternalHydRustResult is not { Succeeded: true } rust) return;
+            if (Store?.Current is not { } s || r.ExternalHydRustResult is not { Succeeded: true }) return;
+            double[] thrusts = ThrustsOf(r);
             var thrusters = _host.ActuatorManager.Thrusters;
             var (force, torque) = (Vec3.Zero, Vec3.Zero);
-            for (int i = 0; i < thrusters.Count && i < rust.ThrustsNewtons.Length; i++)
+            for (int i = 0; i < thrusters.Count && i < thrusts.Length; i++)
             {
-                var (f, at) = (thrusters[i].ForceDir * rust.ThrustsNewtons[i], thrusters[i].Position);
+                var (f, at) = (thrusters[i].ForceDir * thrusts[i], thrusters[i].Position);
                 force += f;
                 torque += new Vec3(at.Y * f.Z - at.Z * f.Y, at.Z * f.X - at.X * f.Z, at.X * f.Y - at.Y * f.X);
             }
@@ -364,7 +374,7 @@ partial class Program
             var back = Agent.ReturnForecast(Agent.TwinActs);
             double use = Math.Max(5, Agent.PowerW), usable = Math.Max(0, RemainingWh - Agent.ReserveWh - back.EnergyWh);
             var intent = _host.LastConsumedIntent;
-            var thrust = r.ExternalHydRustResult is { Succeeded: true } rust ? rust.ThrustsNewtons : [];
+            double[] thrust = ThrustsOf(r);
             var health = _host.TelemetryPipeline?.SensorRuntime.GetHealth().Sensors;
             string source = _host.DeadReckoningStdM is not null ? Position.Z < FleetVehicleAgent.SurfaceAntennaZ - 0.05 ? "DVL+IMU" : "GNSS+DVL" : _host.SimulatedSurroundings.GnssBlocked ? "NONE" : "GNSS";
             using var me = _describes++ % 100 == 0 ? Process.GetCurrentProcess() : null;
@@ -372,7 +382,7 @@ partial class Program
             return new(R(NowS, 3), r.ControlMode, Agent.Activity, Agent.TaskId, Agent.TaskRevision, R(Agent.Progress), Short(intent?.Reason), HasEstimate ? V(Position) : null, HasEstimate ? R(YawDeg, 1) : null,
                 R(PositionStdM), source, R(intent?.DesiredForwardSpeedMps ?? 0), intent is null ? null : V(intent.TargetPosition),
                 new(_config.BatteryWh, R(RemainingWh, 3), R(e.PropulsionWh, 3), R(e.AvionicsWh, 3), R(_compute, 3), R(_comms, 4), R(_twin, 3), R(_learning, 3), R(_lost, 3), R(back.EnergyWh), R(Agent.ReserveWh), R(usable * 3600 / use, 0)),
-                [.. thrust.Select(t => R(t))], [.. _host.ActuatorManager.Thrusters.Select(t => t.IsHealthy)], R(r.AllocationReport.SaturationRatio, 3),
+                [.. thrust.Select(t => R(t))], [.. _host.ActuatorManager.Thrusters.Select(t => t.IsHealthy)], Array.Exists(thrust, t => t != 0) ? R(r.AllocationReport.SaturationRatio, 3) : 0,
                 new(_config.TwinMode, _hasForecast ? V(_forecast) : null, R(_horizon), null, R(_powerForecast, 1), R(Agent.Energy.MeasuredSpeedMps), R(Agent.Energy.NominalMovingW, 1), R(Agent.Energy.NominalSpeedMps),
                     _forecastError is { } err ? R(err, 3) : null, _forecasts, Agent.TwinActs) { RiskWith = Agent.Foreseen?.Id, RiskInS = Agent.Foreseen?.InS, RiskDistanceM = Agent.Foreseen?.DistanceM, AdvisedPace = Agent.Foreseen?.Pace, Interventions = Agent.PaceChanges }, R(_computeMs, 3))
             {

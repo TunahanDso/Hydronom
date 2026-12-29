@@ -108,7 +108,7 @@ public class CooperationTests
         public double Now;
         private int _n;
 
-        public Paper(bool revisit = false) => Op = new(new("op", ["usv", "uuv", "vtol"], 2700, 3100, [new("A", 100, 100, 80, 80)], 40, new(20, 20, 0), new(20, 40, -5), new(5, 20, 0), (_, _) => -20, revisit)
+        public Paper(bool revisit = false, Func<double, double, double>? chart = null) => Op = new(new("op", ["usv", "uuv", "vtol"], 2700, 3100, [new("A", 100, 100, 80, 80)], 40, new(20, 20, 0), new(20, 40, -5), new(5, 20, 0), chart ?? ((_, _) => -20), revisit)
         { Homes = new Dictionary<string, Vec3> { ["usv"] = new(0, 0, 0), ["uuv"] = new(5, 20, 0), ["vtol"] = new(0, -20, 0) } }, Epoch);
 
         public void Say(string from, object payload, string? id = null) =>
@@ -186,6 +186,17 @@ public class CooperationTests
         p.Run(5);
         Assert.Equal("FalsePositive", p.Op.Candidates.Single().Status);
         Assert.DoesNotContain(p.Op.Tasks, t => t.Kind == "inspect");
+    }
+
+    [Fact]
+    public void Mark_on_dry_land_is_no_sea_object_and_sends_nobody()
+    {
+        var p = new Paper(chart: (_, _) => 0.4);
+        p.Run(10);
+        p.Mark();
+        p.Run(5);
+        Assert.Equal("FalsePositive", p.Op.Candidates.Single().Status);
+        Assert.DoesNotContain(p.Op.Tasks, t => t.Kind == "verify");
     }
 
     [Fact]
@@ -294,14 +305,17 @@ public class CooperationTests
         public double PositionStdM => 0.4;
         public double? HeightOverGroundM => 15;
         public double RemainingWh { get; set; } = 100;
+        public double DrawnWh { get; set; }
         public double InitialWh => 100;
-        public int CompletedLegs => 0;
+        public int Legs;
+        public int CompletedLegs => Legs;
         public bool HasLeg => Goals.Count > 0;
         public string? LegName => Goals.Count > 0 ? Goals[^1].Name : null;
         public double? SpeedLimitMps { get; set; }
         public IReadOnlyList<Vec3> RemainingRoute { get; set; } = [];
         public List<(string Name, Vec3 To)> Goals = [];
-        public void Go(string name, IReadOnlyList<Vec3> route, double toleranceM, double? maxSpeedMps, bool loop) => Goals.Add((name, route[0]));
+        public IReadOnlyList<Vec3> Route = [];
+        public void Go(string name, IReadOnlyList<Vec3> route, double toleranceM, double? maxSpeedMps, bool loop) { Goals.Add((name, route[0])); Route = route; }
         public void Escape(Vec3 to, double speedMps) => Goals.Add(("FleetEvade", to));
         public void Vertical(string name, double z) => Goals.Add((name, new(0, 0, z)));
         public void Hold(string name, Vec3 at) => Goals.Add((name, at));
@@ -318,8 +332,8 @@ public class CooperationTests
         public readonly Hull Hull = new();
         public readonly FleetVehicleAgent Agent;
         private int _n;
-        public Boat(double maxOperatingS = 4000, bool twinActs = false) => Agent = new(Hull, new("usv", "Boat", "p", "Boat", ["surface_water"], ["surface-verification"], 0.7, 0.3, 1.5, 0.3, 0, maxOperatingS, 0.2, false, false, ["rf", "acoustic"]),
-            new("usv", "Boat", "", "p", "run", "s", 1, new(0, 0, 0), 0, 100, 1.5, 0.5, 0.3, ["rf"], new(0, 0, 0), [], 500, "Shadow", "Fixed", "", 1, "GROUND")) { TwinComputes = true, TwinActs = twinActs };
+        public Boat(double maxOperatingS = 4000, bool twinActs = false, FleetDepthChartV1? depths = null) => Agent = new(Hull, new("usv", "Boat", "p", "Boat", ["surface_water"], ["surface-verification"], 0.7, 0.3, 1.5, 0.3, 0, maxOperatingS, 0.2, false, false, ["rf", "acoustic"]),
+            new("usv", "Boat", "", "p", "run", "s", 1, new(0, 0, 0), 0, 100, 1.5, 0.5, 0.3, ["rf"], new(0, 0, 0), [], 500, "Shadow", "Fixed", "", 1, "GROUND") { Depths = depths }) { TwinComputes = true, TwinActs = twinActs };
 
         /// <summary>One step with the returns of one sensor.</summary>
         public SharedObservation[] See(string sensor, params FleetReturnV1[] returns)
@@ -356,6 +370,63 @@ public class CooperationTests
         var tired = new Boat();
         tired.Hull.RemainingWh = 22;
         Assert.StartsWith("ENERGY_", tired.Order(x: 400)!.FailureReason);
+    }
+
+    /// <summary>Beach to the south: dry at y = -100, 1 m less with each 5 m to the north, 20 m of water at most.</summary>
+    private static double Beach(double x, double y) => Math.Max(-20, -(y + 100) / 5);
+
+    [Fact]
+    public void Vessel_looks_at_a_mark_near_the_beach_from_the_sea_side_and_refuses_one_on_the_beach()
+    {
+        var chart = new FleetDepthChartV1(-500, -500, 10, 101, [.. Enumerable.Range(0, 101 * 101).Select(i => Beach(-500 + i % 101 * 10, -500 + i / 101 * 10))]);
+        Assert.Equal("TOO_SHALLOW", new Boat(depths: chart).Order(x: 40, y: -130)!.FailureReason);
+        var b = new Boat(depths: chart);
+        Assert.True(b.Order(x: 40, y: -92)!.Success);
+        for (int i = 0; i < 25; i++) b.Tick();
+        Assert.All(b.Hull.Route, q => Assert.True(Beach(q.X, q.Y) < -1.5, $"{q.X:F0},{q.Y:F0}"));
+        b.Hull.Position = b.Hull.Route[^1];
+        b.Hull.Goals.Clear();
+        b.Hull.Legs++;
+        for (int i = 0; i < 60; i++) b.Tick();
+        Assert.Contains(b.Hull.Goals, g => g.Name == "FleetLook");
+        Assert.All(b.Hull.Route, q => Assert.True(Beach(q.X, q.Y) < -1.5, $"{q.X:F0},{q.Y:F0}"));
+    }
+
+    [Fact]
+    public void Vessel_that_still_creeps_to_its_dock_has_not_arrived()
+    {
+        var b = new Boat();
+        b.Hull.Position = new(-6, 0, 0);
+        b.Order("return", x: 0, y: 0, commandId: "r");
+        for (int i = 0; i < 25; i++) b.Tick();
+        b.Hull.Goals.Clear();
+        b.Hull.Position = new(-3, 0, 0);
+        b.Hull.Legs++;
+        string[] Ended() => [.. b.Tick().Select(o => FleetWire.Decode(o.Text)?.Payload).OfType<FleetTaskReport>().Where(r => r.State == "Ended").Select(r => r.Reason)];
+        b.Hull.Velocity = new(0.35, 0, 0);
+        for (int i = 0; i < 7 * 20; i++) { b.Hull.Position += b.Hull.Velocity * 0.05; Assert.Empty(Ended()); }
+        b.Hull.Velocity = Vec3.Zero;
+        var said = new List<string>();
+        for (int i = 0; i < 6 * 20; i++) said.AddRange(Ended());
+        Assert.Contains("AT_DOCK", said);
+        Assert.Equal("FleetSettle", b.Hull.Goals[^1].Name); // No new order that would move it again.
+    }
+
+    [Fact]
+    public void Energy_that_a_battery_loses_makes_the_way_home_no_dearer()
+    {
+        var b = new Boat(twinActs: true);
+        Assert.True(b.Order(x: 400)!.Success);
+        b.Hull.Velocity = new(1.5, 0, 0);
+        for (int i = 0; i < 20 * 120; i++)
+        {
+            // The loads draw 150 W. The battery itself loses 25 Wh in the same two minutes.
+            b.Hull.DrawnWh += 150 * 0.05 / 3600;
+            b.Hull.RemainingWh -= 150 * 0.05 / 3600 + 25.0 / (20 * 120);
+            b.Tick();
+        }
+        Assert.InRange(b.Agent.Energy.MeasuredMovingW, 145, 162);
+        Assert.Equal(70, b.Hull.RemainingWh, 1);
     }
 
     [Fact]

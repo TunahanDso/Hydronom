@@ -22,6 +22,11 @@ public sealed class SimSurroundings(double seabedZ)
     public double GnssExtraNoiseM { get; set; }
     /// <summary>Constant error of each position that the receiver does not know about, as a wrong datum or a reflected signal gives it.</summary>
     public Vec3 GnssOffsetM { get; set; }
+    /// <summary>Constant error of the heading that the vehicle does not know about, and the noise of each reading.</summary>
+    public double HeadingBiasDeg { get; set; }
+    public double HeadingNoiseDeg { get; set; }
+
+    public static double Gauss(Random r) => Math.Sqrt(-2 * Math.Log(1 - r.NextDouble())) * Math.Cos(2 * Math.PI * r.NextDouble());
 }
 
 /// <param name="RangeM">Greatest height over the bottom with bottom lock.</param>

@@ -46,6 +46,8 @@ public sealed class SimImuSensorOptions
     public double NoiseScale { get; set; } = 0.002;
 
     public int? RandomSeed { get; set; }
+    /// <summary>Errors of the heading come from here. Null gives the true heading.</summary>
+    public SimSurroundings? Surroundings { get; set; }
 
     public static SimImuSensorOptions Default()
     {
@@ -84,7 +86,8 @@ public sealed class SimImuSensorOptions
             SimPitchAmplitudeDeg = SimPitchAmplitudeDeg,
             SimTemperatureC = SimTemperatureC,
             NoiseScale = NoiseScale,
-            RandomSeed = RandomSeed
+            RandomSeed = RandomSeed,
+            Surroundings = Surroundings
         };
     }
 }

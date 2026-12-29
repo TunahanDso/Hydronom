@@ -210,6 +210,7 @@ namespace Hydronom.Runtime.Vehicles
 
             if (binding.ImuOptions is { } imuOptions)
             {
+                imuOptions.Surroundings = surroundings;
                 registry.Register(
                     key: "sim_imu",
                     factory: _ => FaultInjectingSensorBackend.WrapIfTargeted(

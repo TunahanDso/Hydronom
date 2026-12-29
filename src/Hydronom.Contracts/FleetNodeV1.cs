@@ -9,7 +9,12 @@ public sealed record FleetNodeConfigV1(string VehicleId, string DisplayName, str
 {
     /// <summary>Extra configuration keys of the Runtime, for example a learned dynamics model.</summary>
     public Dictionary<string, string>? Settings { get; init; }
+    /// <summary>Depths of the sea chart. Null when the vehicle has none; then it knows no shallow water.</summary>
+    public FleetDepthChartV1? Depths { get; init; }
 }
+
+/// <summary>Charted height of the ground on a grid, row after row from the south-west corner. A chart has its own error; it is not the ground.</summary>
+public sealed record FleetDepthChartV1(double MinX, double MinY, double StepM, int Columns, double[] GroundZ);
 
 /// <summary>A charted obstacle, valid between two heights.</summary>
 public sealed record FleetChartObjectV1(string Id, string Kind, double X, double Y, double RadiusM, double BottomZ, double TopZ);

@@ -59,10 +59,18 @@ Bunlar kod okumakla değil, tam görev uçurmakla ortaya çıktı.
 4. İnen hava aracının zemin sürtünmesi yoktu ve pistte kayıyordu.
 5. Yavaş bilgisayarda HydRust borusu gecikiyor, sistem bunu bekçi köpeği arızası sanıyordu.
 6. Operasyon kaçırılan veya yanlış adlandırılan bölgeyi başarı sayıyordu (bkz. [bağımsız değerlendirme](INDEPENDENT_EVALUATION.md)).
+7. Batarya arızasında kaybolan enerji motor tüketimi sanılıyordu. PREDICTIVE dönüşü 12 yerine yaklaşık 59 Wh hesaplayıp görevi erken bırakıyordu. Oran artık yalnız yüklerin sayacından öğreniliyor.
+8. Araç iskeleye 0,35 m/s ile sürünürken "vardım" diyordu ve ardından gelen bekleme emri onu yeniden hızlandırıyordu. Artık dört saniyede 0,8 m'den az yer değiştirmesi gerekiyor ve yerindeyken yeni emir almıyor. Kabul ölçütü değişmedi.
+9. Motorlar durduktan sonra ekranda son itki değerleri kalıyordu.
+10. Benzetilen pusula hatasızdı. Filo araçlarının pusulasında artık koşu boyunca sabit bir sapma (standart sapma 0,7°) ve gürültü (0,15°) var; araç sapmayı bilmiyor.
+11. İstasyon, haritaya göre kıyıda duran bir işarete deniz aracı gönderiyordu; araç da su derinliğini bilmiyordu ve karaya değdi. İstasyon artık karadaki işareti eliyor. Araçlar aynı kusurlu derinlik haritasını taşıyor: su yoksa görevi reddediyor, sığ kıyıya denizden bakıyor ve oraya kaçınma yapmıyor.
+
+7–10 ikinci 75 koşuluk kampanyada, 11 ondan sonraki deneme uçuşlarında bulundu. O kampanyanın kayıtları eski kodla olduğu gibi duruyor; son kampanya düzeltilmiş kodla yeniden uçuruldu.
 
 ## Açık kalanlar
 
 - Zayıf işaretleri hava kamerası tek geçişte bazen hiç görmüyor. Operasyon bunu bilemez ve "tamamlandı" der; bağımsız değerlendirme `MissedDetections` ile reddeder.
+- Kıyı yalnız derinlik haritasında durur; yol planlayıcı için ayrı bir engel değildir.
 - Profillerdeki eklenmiş kütle değerlerini SIL fiziği kullanmıyor.
 - Derun'un dalış hızı profildeki hedefin üzerinde; nedeni incelenmedi.
 - İkizin yavaşlama önerisi yalnız en yakın karşılaşmaya bakıyor.

@@ -87,6 +87,12 @@ internal sealed class FleetRun : IAsyncDisposable
         StreamWriter Open(string name) => new(Path.Combine(options.OutFolder, name), false, new UTF8Encoding(false), 1 << 16);
         (_frames, _events, _messages) = (Open("frames.jsonl"), Open("events.jsonl"), Open("messages.jsonl"));
         var profiles = new VehicleProfileJsonLoader().LoadProfilesFromRoot(options.ProfilesRoot, failOnInvalid: true);
+        // The chart that everybody plans with is not the world: it is rounded and has its own error.
+        double Chart(double x, double y) => Math.Round(_scenario.GroundZ(x, y) + 0.5 * Math.Sin(x / 17 + options.Seed) * Math.Cos(y / 19), 1);
+        const double cell = 10;
+        int columns = (int)Math.Ceiling(2 * _scenario.AreaHalfM / cell) + 1;
+        var depths = new FleetDepthChartV1(-_scenario.AreaHalfM, -_scenario.AreaHalfM, cell, columns,
+            [.. Enumerable.Range(0, columns * columns).Select(i => Chart(-_scenario.AreaHalfM + i % columns * cell, -_scenario.AreaHalfM + i / columns * cell))]);
         ulong session = 9000 + (ulong)(uint)options.Seed % 1000 * 10;
         foreach (var spec in _scenario.Vehicles)
         {
@@ -103,11 +109,9 @@ internal sealed class FleetRun : IAsyncDisposable
             var chart = _scenario.Solids.Where(o => o.Charted).Select(o => new FleetChartObjectV1(o.Id, o.Kind, o.X, o.Y, o.RadiusM, o.BottomZ, o.TopZ)).ToArray();
             var config = new FleetNodeConfigV1(spec.Id, spec.Name, options.ProfilesRoot, spec.ProfileId, options.RunId, _scenario.Id, options.Seed * 101 + _members.Count, new(spec.X, spec.Y, spec.Z), spec.YawDeg,
                 spec.BatteryWh, spec.CruiseMps, spec.SurgeForceShare, spec.HalfHeightM, spec.Links, home, chart, _scenario.AreaHalfM, options.TwinMode, options.LearningMode, options.HydRustPath, session + (ulong)_members.Count, Ground)
-            { Settings = options.VehicleSettings.GetValueOrDefault(spec.Id) };
+            { Settings = options.VehicleSettings.GetValueOrDefault(spec.Id), Depths = depths };
             _members.Add(new() { Spec = spec, Profile = profile, Medium = where, Sensors = [.. sensors], Process = new(config, options.RuntimePath, options.OutFolder) });
         }
-        // The chart that the station plans with is not the world: it is rounded and has its own error.
-        double Chart(double x, double y) => Math.Round(_scenario.GroundZ(x, y) + 0.5 * Math.Sin(x / 17 + options.Seed) * Math.Cos(y / 19), 1);
         _operation = new(new(_scenario.Id, [.. _scenario.Vehicles.Select(v => v.Id)], _scenario.NominalSeconds, _scenario.MaxSeconds - 480, [.. _scenario.Zones.Select(z => new SurveyArea(z.Id, z.X, z.Y, z.WidthM, z.HeightM))], 40,
             V(_scenario.SurfaceStage), V(_scenario.UnderwaterStage), V(_scenario.RecoveryPoint), Chart)
         { EndSeconds = _scenario.MaxSeconds, Homes = _members.ToDictionary(m => m.Spec.Id, m => new Vec3(m.Process.Config.Home.X, m.Process.Config.Home.Y, m.Process.Config.Home.Z)) }, DeterministicSimulationClock.DefaultEpochUtc, Ground);
