@@ -1,11 +1,11 @@
 [
   {
     "id": 1,
-    "question": "Active model tahmin hatas\u0131n\u0131 azalt\u0131rken g\u00f6rev ba\u015far\u0131s\u0131n\u0131 art\u0131r\u0131yor mu?",
-    "answer": "Tahmin hatas\u0131 kay\u0131tlarda d\u00fc\u015f\u00fcyor; g\u00f6rev ba\u015far\u0131s\u0131 artm\u0131yor.",
+    "question": "Active model tahmin hatas\u0131n\u0131 azalt\u0131rken g\u00F6rev ba\u015Far\u0131s\u0131n\u0131 art\u0131r\u0131yor mu?",
+    "answer": "Tahmin hatas\u0131 kay\u0131tlarda d\u00FC\u015F\u00FCyor; g\u00F6rev ba\u015Far\u0131s\u0131 artm\u0131yor.",
     "evidence": {
-      "heldout_pos_rmse_m_fixed": 0.9476273750404579,
-      "heldout_pos_rmse_m_active": 0.5104036314358485,
+      "heldout_pos_rmse_m_fixed": 0.9476273750404578,
+      "heldout_pos_rmse_m_active": 0.5104036314358484,
       "heldout_reference": "estimate, not physics truth",
       "mission_completed_fixed": "45/45",
       "mission_completed_active": "45/45",
@@ -16,12 +16,11 @@
   },
   {
     "id": 2,
-    "question": "\u0130yile\u015fme ek enerji maliyetine de\u011fer mi?",
-    "answer": "G\u00f6zlenen br\u00fct g\u00f6rev tasarrufu yok. Active g\u00f6rev enerjisi Fixed'den y\u00fcksek; \u00f6\u011frenme enerjisi ayr\u0131 maliyettir.",
+    "question": "\u0130yile\u015Fme ek enerji maliyetine de\u011Fer mi?",
+    "answer": "G\u00F6zlenen br\u00FCt g\u00F6rev tasarrufu yok. Active g\u00F6rev enerjisi Fixed\u0027den y\u00FCksek; \u00F6\u011Frenme enerjisi ayr\u0131 maliyettir.",
     "evidence": {
-      "mission_energy_wh_fixed": 32.2324971239163,
-      "mission_energy_wh_active": 32.758923321639365,
-      "active_learning_cost_wh_sum_over_runs": 5.803545148359073,
+      "mission_energy_wh_fixed": 32.232497123916296,
+      "mission_energy_wh_active": 32.75892332163936,
       "session_unique_training_cost_wh": 1.9345150494530248,
       "payback": "INCONCLUSIVE"
     },
@@ -29,32 +28,29 @@
   },
   {
     "id": 3,
-    "question": "Batarya kayb\u0131 ile enerji t\u00fcketimi ayr\u0131l\u0131yor mu?",
-    "answer": "Kampanya g\u00f6rev enerjisi energy_wh ve \u00f6\u011frenme maliyeti learning_cost_wh olarak ayr\u0131l\u0131r. Batarya kimyasal kayb\u0131 ayr\u0131 \u00f6l\u00e7\u00fclmemi\u015ftir.",
+    "question": "Batarya kayb\u0131 ile enerji t\u00FCketimi ayr\u0131l\u0131yor mu?",
+    "answer": "Kampanya g\u00F6rev enerjisi energy_wh ve \u00F6\u011Frenme maliyeti learning_cost_wh olarak ayr\u0131l\u0131r. Batarya kimyasal kayb\u0131 ayr\u0131 \u00F6l\u00E7\u00FClmemi\u015Ftir.",
     "evidence": {
-      "energy_basis": [
-        "separate"
-      ],
+      "energy_basis": "separate",
       "battery_chemistry_loss_measured": false
     },
     "status": "partially_answered"
   },
   {
     "id": 4,
-    "question": "Model hatas\u0131 artt\u0131\u011f\u0131nda karar mekanizmas\u0131n\u0131n etkilenmesi \u00f6l\u00e7\u00fclebiliyor mu?",
-    "answer": "v2 telemetride prediction.changed neredeyse hi\u00e7 i\u015faretlenmemi\u015f. Karar etkisi bu ar\u015fivden ufuk hatas\u0131yla e\u015fle\u015ftirilemez. AC20 Predictive kipinde karar de\u011fi\u015fimi kay\u0131tl\u0131d\u0131r, fakat 45 tick kimlik penceresidir.",
+    "question": "Model hatas\u0131 artt\u0131\u011F\u0131nda karar mekanizmas\u0131n\u0131n etkilenmesi \u00F6l\u00E7\u00FClebiliyor mu?",
+    "answer": "v2 telemetride prediction.changed i\u015Faretlenmemi\u015F. Karar etkisi bu ar\u015Fivden ufuk hatas\u0131yla e\u015Fle\u015Ftirilemez.",
     "evidence": {
       "telemetry_samples": 7395,
       "prediction_evaluated_true": 51,
-      "prediction_changed_true": 0,
-      "note": "v2 telemetry records almost no decision changes, so horizon error cannot be paired with a measured decision impact."
+      "prediction_changed_true": 0
     },
     "status": "cannot_answer_from_v2_horizon_pairs"
   },
   {
     "id": 5,
-    "question": "Bir model hangi ko\u015fullarda reddedilmeli?",
-    "answer": "Bu paket kabul/ret \u00f6l\u00e7\u00fctlerini yay\u0131mlar. Placeholder yatay kestirim, yetersiz kapsama, d\u00fc\u015f\u00fck tahmin ge\u00e7erlili\u011fi veya n<10 seed durumunda model Runtime'a al\u0131nmamal\u0131d\u0131r.",
+    "question": "Bir model hangi ko\u015Fullarda reddedilmeli?",
+    "answer": "Placeholder yatay kestirim, yetersiz kapsama, d\u00FC\u015F\u00FCk tahmin ge\u00E7erlili\u011Fi, 4 s fizik RMSE 5 m \u00FCst\u00FC veya n\u003C10 seed durumunda model Runtime\u0027a al\u0131nmamal\u0131d\u0131r.",
     "evidence": {
       "campaign_id": "v2_stage_b_135",
       "status": "REJECT",
@@ -69,8 +65,8 @@
   },
   {
     "id": 6,
-    "question": "Farkl\u0131 ara\u00e7, \u00e7evre ve seed'lerde sonu\u00e7lar genellenebiliyor mu?",
-    "answer": "Hay\u0131r, mevcut kay\u0131tlarla genelleme h\u00fckm\u00fc kurulamaz. Be\u015f aile ve \u00fc\u00e7 seed betimsel ayr\u0131m g\u00f6sterir; \u00e7evre ekseni v2 Stage B'de aile senaryosuna g\u00f6m\u00fcl\u00fcd\u00fcr. Blue Horizon kay\u0131tlar\u0131 bu dalda yoktur.",
+    "question": "Farkl\u0131 ara\u00E7, \u00E7evre ve seed\u0027lerde sonu\u00E7lar genellenebiliyor mu?",
+    "answer": "Hay\u0131r, mevcut kay\u0131tlarla genelleme h\u00FCkm\u00FC kurulamaz. Be\u015F aile ve \u00FC\u00E7 seed betimsel ayr\u0131m g\u00F6sterir. Blue Horizon kay\u0131tlar\u0131 bu dalda yoktur.",
     "evidence": {
       "families": [
         "Arazi_UGV",
@@ -86,11 +82,11 @@
       ],
       "blue_horizon_accessible": false,
       "family_forecast_rmse": {
-        "Arazi_UGV": 3.159727731613493,
-        "Demirag_VTOL": 91.05715433941364,
-        "Derun_UUV": 5.053037601533662,
+        "Arazi_UGV": 3.1597277316134904,
+        "Demirag_VTOL": 91.05715433941356,
+        "Derun_UUV": 5.053037601533661,
         "Mavera_USV": 2.402013412756102,
-        "Yelkin_Sailboat": 1.9396886424850848
+        "Yelkin_Sailboat": 1.939688642485083
       }
     },
     "status": "cannot_claim_generalization"

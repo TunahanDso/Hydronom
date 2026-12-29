@@ -4,9 +4,9 @@
   "mission_completed_true": 0,
   "note": "AC20 is a 45-tick identification window. It is not mixed with the 135-run campaigns. No raw tick archive is published, so horizon forecasts are not reconstructed from AC20.",
   "heldout_pos_rmse_mean_by_arm": {
-    "Fixed": 0.27362938666666664,
-    "Passive": 0.2370125333333333,
-    "Active": 0.13355340666666665
+    "Fixed": 0.2736293866666665,
+    "Passive": 0.23701253333333336,
+    "Active": 0.13355340666666674
   },
   "reference": "campaign-recorded pos_rmse_m; ATHENA Phase 1 states held-out RMSE is relative to estimates"
 }

@@ -1,281 +1,227 @@
+using System.Globalization;
 using System.Text.Json;
-using System.Text.Json.Serialization;
-using Hydronom.Core.Domain;
-using Hydronom.Core.Vehicles;
-using Hydronom.Simulation.Core;
-using Hydronom.Simulation.DigitalTwin;
 
 namespace Hydronom.TwinValidation.Rollout;
 
-/// <summary>
-/// Offline driver for the production PredictiveRolloutEngine.
-/// Reads JSONL forecast requests and writes JSONL engine outcomes.
-/// Does not command actuators and does not modify Runtime.
-/// </summary>
 internal static class Program
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = true,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
-    };
-
     private static int Main(string[] args)
     {
         if (args.Length == 0 || args[0] is "-h" or "--help")
         {
-            Console.Error.WriteLine("hydronom-twin-rollout --input requests.jsonl --output predictions.jsonl");
+            Console.Error.WriteLine("hydronom-twin-rollout test");
+            Console.Error.WriteLine("hydronom-twin-rollout inventory");
+            Console.Error.WriteLine("hydronom-twin-rollout evaluate [--output DIR]");
             return args.Length == 0 ? 2 : 0;
         }
 
-        string? input = null;
-        string? output = null;
-        for (int i = 0; i < args.Length; i++)
+        return args[0] switch
         {
-            if (args[i] == "--input" && i + 1 < args.Length) input = args[++i];
-            else if (args[i] == "--output" && i + 1 < args.Length) output = args[++i];
-        }
+            "test" => SelfTests.Run(),
+            "inventory" => Inventory(),
+            "evaluate" => Evaluate(args),
+            _ => Fail("unknown command")
+        };
+    }
 
-        if (string.IsNullOrWhiteSpace(input) || string.IsNullOrWhiteSpace(output))
+    private static int Fail(string message)
+    {
+        Console.Error.WriteLine(message);
+        return 2;
+    }
+
+    private static int Inventory()
+    {
+        var v2 = CampaignIo.LoadCsv(Path.Combine(Paths.V2StageB(), "campaign_runs.csv"));
+        var legacy = CampaignIo.LoadCsv(Path.Combine(Paths.LegacyStageB(), "campaign_runs.csv"));
+        var ac20 = CampaignIo.LoadCsv(Path.Combine(Paths.Ac20(), "ac20_campaign_cells.csv"));
+        var payload = new Dictionary<string, object?>
         {
-            Console.Error.WriteLine("Both --input and --output are required.");
-            return 2;
-        }
-
-        var loader = new VehicleProfileJsonLoader();
-        var profileCache = new Dictionary<string, VehicleProfile>(StringComparer.Ordinal);
-        var engine = new PredictiveRolloutEngine();
-        int ok = 0;
-        int failed = 0;
-
-        using var reader = new StreamReader(input);
-        using var writer = new StreamWriter(output);
-        string? line;
-        while ((line = reader.ReadLine()) is not null)
-        {
-            if (string.IsNullOrWhiteSpace(line)) continue;
-            ForecastRequest? req;
-            try
+            ["v2_stage_b_135"] = new Dictionary<string, object?>
             {
-                req = JsonSerializer.Deserialize<ForecastRequest>(line, JsonOptions);
-            }
-            catch (Exception ex)
+                ["n"] = v2.Count,
+                ["completed"] = v2.Count(r => r["mission_completed"] == "True")
+            },
+            ["legacy_stage_b_135"] = new Dictionary<string, object?>
             {
-                failed++;
-                writer.WriteLine(JsonSerializer.Serialize(ForecastResponse.Fail("", "REQUEST_PARSE_ERROR", ex.Message), JsonOptions));
-                continue;
-            }
-
-            if (req is null)
+                ["n"] = legacy.Count,
+                ["completed"] = legacy.Count(r => r["mission_completed"] == "True"),
+                ["timeout"] = legacy.Count(r => r["terminal_status"] == "MissionTimeout"),
+                ["raw_ticks_present"] = File.Exists(Path.Combine(Paths.LegacyStageB(), "raw_ticks_all_runs.jsonl.gz"))
+            },
+            ["ac20_450"] = new Dictionary<string, object?>
             {
-                failed++;
-                writer.WriteLine(JsonSerializer.Serialize(ForecastResponse.Fail("", "REQUEST_EMPTY", "Null request."), JsonOptions));
-                continue;
+                ["n"] = ac20.Count,
+                ["completed"] = ac20.Count(r => r["mission_completed"] == "True")
             }
-
-            try
-            {
-                if (!profileCache.TryGetValue(req.ProfileDir, out var profile))
-                {
-                    profile = loader.LoadProfile(req.ProfileDir);
-                    profileCache[req.ProfileDir] = profile;
-                }
-
-                var response = Evaluate(engine, profile, req);
-                writer.WriteLine(JsonSerializer.Serialize(response, JsonOptions));
-                if (response.ForecastValid) ok++;
-                else failed++;
-            }
-            catch (Exception ex)
-            {
-                failed++;
-                writer.WriteLine(JsonSerializer.Serialize(
-                    ForecastResponse.Fail(req.Id, "ENGINE_EXCEPTION", ex.GetType().Name + ": " + ex.Message),
-                    JsonOptions));
-            }
-        }
-
-        Console.Error.WriteLine($"rollout complete valid={ok} invalid_or_failed={failed}");
+        };
+        Console.WriteLine(JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
         return 0;
     }
 
-    private static ForecastResponse Evaluate(PredictiveRolloutEngine engine, VehicleProfile profile, ForecastRequest req)
+    private static int Evaluate(string[] args)
     {
-        double yawRateField = req.AngularUnitMode switch
+        string output = Path.Combine(Paths.PackageRoot(), "results");
+        for (int i = 1; i < args.Length; i++)
         {
-            "si_rad" => req.YawRateDegPerSec * Math.PI / 180.0,
-            _ => req.YawRateDegPerSec // main SilReserve writes VehicleState deg/s into the rad/s field
-        };
-
-        var initial = new RigidBody6DofState(
-            new Vec3(req.X, req.Y, req.Z),
-            new Orientation(0.0, 0.0, req.YawDeg),
-            new Vec3(req.Vx, req.Vy, req.Vz),
-            new Vec3(0.0, 0.0, yawRateField));
-
-        TwinDynamicsOverride? dynamics = null;
-        if (req.Dynamics is { } d)
-        {
-            dynamics = new TwinDynamicsOverride(
-                d.ModelHashSha256,
-                d.ModelVersion,
-                d.LearningArm,
-                d.VehicleId,
-                d.ProfileId,
-                d.MassKg,
-                new Vec3(d.InertiaX, d.InertiaY, d.InertiaZ),
-                new Vec3(d.LinearDragX, d.LinearDragY, d.LinearDragZ),
-                new Vec3(d.QuadraticDragX, d.QuadraticDragY, d.QuadraticDragZ),
-                new Vec3(d.AngularLinearDragX, d.AngularLinearDragY, d.AngularLinearDragZ),
-                new Vec3(d.AngularQuadraticDragX, d.AngularQuadraticDragY, d.AngularQuadraticDragZ),
-                d.SailDriveEfficiencyScale,
-                d.RudderYawEffectivenessScale);
+            if (args[i] == "--output" && i + 1 < args.Length) output = args[++i];
         }
 
-        int steps = Math.Max(1, (int)Math.Round(req.HorizonSeconds / 0.05));
-        var budget = new PredictiveRolloutBudget(
-            HorizonSeconds: req.HorizonSeconds,
-            DtSeconds: 0.05,
-            MaxCandidateCount: 1,
-            DeadlineBudgetMs: 5000.0,
-            MaxTrajectoryPointsPerFork: Math.Max(256, steps + 8),
-            MinObstacleClearanceM: 0.0,
-            MinRemainingEnergyWh: 0.0);
+        var v2 = Evaluator.EvaluateCampaign("v2_stage_b_135", Paths.V2StageB(), Path.Combine(output, "v2_stage_b_135"), useRawTicks: true);
+        var legacy = Evaluator.EvaluateCampaign("legacy_stage_b_135", Paths.LegacyStageB(), Path.Combine(output, "legacy_stage_b_135"), useRawTicks: false);
 
-        var candidate = new RolloutCandidateHypothesis(
-            "recorded_wrench",
-            true,
-            new Vec3(req.Fx, req.Fy, req.Fz),
-            new Vec3(0.0, 0.0, req.Tz),
-            ElectricalPowerFactorWPerN: 3.5,
-            SteeringPowerWPerNm: 5.0);
-
-        var manifest = engine.EvaluateRollouts(
-            profile,
-            initial,
-            new Vec3(req.CurrentEastMps, req.CurrentNorthMps, 0.0),
-            initialUncertaintyStdM: 0.0,
-            currentBatteryWh: 1.0e6,
-            candidates: new[] { candidate },
-            obstacles: null,
-            budget: budget,
-            deterministicSeed: req.Seed,
-            dynamicsOverride: dynamics);
-
-        var outcome = manifest.Candidates.Count > 0 ? manifest.Candidates[0] : null;
-        bool valid = manifest.Status == RolloutRunStatus.Completed
-            && outcome is not null
-            && outcome.Status == RolloutCandidateStatus.Feasible
-            && outcome.FinalState.IsFinite;
-
-        return new ForecastResponse
+        var ac20Rows = CampaignIo.LoadCsv(Path.Combine(Paths.Ac20(), "ac20_campaign_cells.csv"));
+        var ac20 = new Dictionary<string, object?>
         {
-            Id = req.Id,
-            Predictor = "PredictiveRolloutEngine",
-            ForecastValid = valid,
-            EngineStatus = manifest.Status.ToString(),
-            CandidateStatus = outcome?.Status.ToString() ?? "NONE",
-            Reason = outcome?.Reason ?? manifest.Reason,
-            HorizonSeconds = req.HorizonSeconds,
-            AngularUnitMode = req.AngularUnitMode,
-            PredX = outcome?.FinalState.PositionWorldM.X,
-            PredY = outcome?.FinalState.PositionWorldM.Y,
-            PredZ = outcome?.FinalState.PositionWorldM.Z,
-            PredYawDeg = outcome?.FinalState.Orientation.YawDeg,
-            PredVx = outcome?.FinalState.LinearVelocityWorldMps.X,
-            PredVy = outcome?.FinalState.LinearVelocityWorldMps.Y,
-            PredVz = outcome?.FinalState.LinearVelocityWorldMps.Z,
-            PredYawRateRadPerSec = outcome?.FinalState.AngularVelocityBodyRadPerSec.Z,
-            PredictedEnergyWh = outcome?.PredictedEnergyWh,
-            EngineUncertaintyRadiusM = outcome?.UncertaintyRadiusAtHorizonM,
-            ComputeElapsedMs = manifest.ComputeElapsedMs,
-            RolloutDigestSha256 = manifest.RolloutDigestSha256
+            ["campaign_id"] = "ac20_450",
+            ["n"] = ac20Rows.Count,
+            ["mission_completed_true"] = ac20Rows.Count(r => r["mission_completed"] == "True"),
+            ["note"] = "AC20 is a 45-tick identification window. It is not mixed with the 135-run campaigns. No raw tick archive is published, so horizon forecasts are not reconstructed from AC20.",
+            ["heldout_pos_rmse_mean_by_arm"] = new Dictionary<string, object?>
+            {
+                ["Fixed"] = MeanArm(ac20Rows, "Fixed"),
+                ["Passive"] = MeanArm(ac20Rows, "Passive"),
+                ["Active"] = MeanArm(ac20Rows, "Active")
+            },
+            ["reference"] = "campaign-recorded pos_rmse_m; ATHENA Phase 1 states held-out RMSE is relative to estimates"
         };
+        Directory.CreateDirectory(Path.Combine(output, "ac20_450"));
+        Evaluator.WriteJson(Path.Combine(output, "ac20_450", "inventory.json"), ac20);
+
+        var legacyRows = CampaignIo.LoadCsv(Path.Combine(Paths.LegacyStageB(), "campaign_runs.csv"));
+        var legacyInv = new Dictionary<string, object?>
+        {
+            ["campaign_id"] = "legacy_stage_b_135",
+            ["n"] = legacyRows.Count,
+            ["mission_completed"] = legacyRows.Count(r => r["mission_completed"] == "True"),
+            ["mission_timeout"] = legacyRows.Count(r => r["terminal_status"] == "MissionTimeout"),
+            ["raw_ticks_present"] = File.Exists(Path.Combine(Paths.LegacyStageB(), "raw_ticks_all_runs.jsonl.gz")),
+            ["note"] = "Kept separate from v2 Stage B. Timeout rows remain in the denominator."
+        };
+        Evaluator.WriteJson(Path.Combine(output, "legacy_stage_b_135", "inventory.json"), legacyInv);
+
+        var questions = Research.Answer(v2);
+        Evaluator.WriteJson(Path.Combine(output, "research_questions.json"), questions);
+        var report = new Dictionary<string, object?>
+        {
+            ["agent"] = "ATHENA",
+            ["package"] = "Digital Twin Validation and Uncertainty",
+            ["evaluation_base_sha"] = Paths.BaseSha,
+            ["base_sha"] = Paths.BaseSha,
+            ["blue_horizon"] = new Dictionary<string, object?>
+            {
+                ["accessible_on_this_branch"] = Directory.Exists(Path.Combine(Paths.RepoRoot(), "docs", "blue-horizon")),
+                ["note"] = "Blue Horizon records are evaluated only if present. They were not synthesized."
+            },
+            ["campaigns_kept_separate"] = new[] { "v2_stage_b_135", "legacy_stage_b_135", "ac20_450" },
+            ["v2_stage_b_135"] = v2,
+            ["legacy_stage_b_135"] = legacy,
+            ["legacy_inventory"] = legacyInv,
+            ["ac20_450"] = ac20,
+            ["research_questions"] = questions,
+            ["pr39_inspected_readonly"] = new Dictionary<string, object?>
+            {
+                ["pr"] = 39,
+                ["head"] = "937188a8841b11be74faf2e54079f44f4dc54056",
+                ["note"] = "P05 validates paired mission energy and held-out RMSE. Intelligence Lab source was not modified."
+            }
+        };
+        Evaluator.WriteJson(Path.Combine(output, "ATHENA_EVALUATION.json"), report);
+        Console.WriteLine(JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["wrote"] = Path.Combine(output, "ATHENA_EVALUATION.json"),
+            ["v2_acceptance"] = v2["acceptance"]
+        }, new JsonSerializerOptions { WriteIndented = true }));
+        return 0;
+    }
+
+    private static double? MeanArm(List<Dictionary<string, string>> rows, string arm)
+    {
+        var vals = rows.Where(r => r["learning_arm"] == arm).Select(r => double.Parse(r["pos_rmse_m"], CultureInfo.InvariantCulture)).ToList();
+        return vals.Count == 0 ? null : vals.Average();
     }
 }
 
-internal sealed class ForecastRequest
+internal static class Research
 {
-    public string Id { get; set; } = "";
-    public string ProfileDir { get; set; } = "";
-    public int Seed { get; set; }
-    public double HorizonSeconds { get; set; }
-    public string AngularUnitMode { get; set; } = "production_main_deg_as_rad";
-    public double X { get; set; }
-    public double Y { get; set; }
-    public double Z { get; set; }
-    public double YawDeg { get; set; }
-    public double Vx { get; set; }
-    public double Vy { get; set; }
-    public double Vz { get; set; }
-    public double YawRateDegPerSec { get; set; }
-    public double Fx { get; set; }
-    public double Fy { get; set; }
-    public double Fz { get; set; }
-    public double Tz { get; set; }
-    public double CurrentEastMps { get; set; }
-    public double CurrentNorthMps { get; set; }
-    public DynamicsPayload? Dynamics { get; set; }
-}
-
-internal sealed class DynamicsPayload
-{
-    public string ModelHashSha256 { get; set; } = "";
-    public string ModelVersion { get; set; } = "";
-    public string LearningArm { get; set; } = "";
-    public string VehicleId { get; set; } = "";
-    public string ProfileId { get; set; } = "";
-    public double MassKg { get; set; }
-    public double InertiaX { get; set; }
-    public double InertiaY { get; set; }
-    public double InertiaZ { get; set; }
-    public double LinearDragX { get; set; }
-    public double LinearDragY { get; set; }
-    public double LinearDragZ { get; set; }
-    public double QuadraticDragX { get; set; }
-    public double QuadraticDragY { get; set; }
-    public double QuadraticDragZ { get; set; }
-    public double AngularLinearDragX { get; set; }
-    public double AngularLinearDragY { get; set; }
-    public double AngularLinearDragZ { get; set; }
-    public double AngularQuadraticDragX { get; set; }
-    public double AngularQuadraticDragY { get; set; }
-    public double AngularQuadraticDragZ { get; set; }
-    public double SailDriveEfficiencyScale { get; set; } = 1.0;
-    public double RudderYawEffectivenessScale { get; set; } = 1.0;
-}
-
-internal sealed class ForecastResponse
-{
-    public string Id { get; set; } = "";
-    public string Predictor { get; set; } = "PredictiveRolloutEngine";
-    public bool ForecastValid { get; set; }
-    public string EngineStatus { get; set; } = "";
-    public string CandidateStatus { get; set; } = "";
-    public string Reason { get; set; } = "";
-    public double HorizonSeconds { get; set; }
-    public string AngularUnitMode { get; set; } = "";
-    public double? PredX { get; set; }
-    public double? PredY { get; set; }
-    public double? PredZ { get; set; }
-    public double? PredYawDeg { get; set; }
-    public double? PredVx { get; set; }
-    public double? PredVy { get; set; }
-    public double? PredVz { get; set; }
-    public double? PredYawRateRadPerSec { get; set; }
-    public double? PredictedEnergyWh { get; set; }
-    public double? EngineUncertaintyRadiusM { get; set; }
-    public double ComputeElapsedMs { get; set; }
-    public string RolloutDigestSha256 { get; set; } = "";
-
-    public static ForecastResponse Fail(string id, string status, string reason) => new()
+    public static List<Dictionary<string, object?>> Answer(Dictionary<string, object?> v2)
     {
-        Id = id,
-        ForecastValid = false,
-        EngineStatus = status,
-        CandidateStatus = "NONE",
-        Reason = reason
+        var rows = CampaignIo.LoadCsv(Path.Combine(Paths.V2StageB(), "campaign_runs.csv"));
+        double Mean(string arm, string key) => rows.Where(r => r["learning_arm"] == arm).Average(r => double.Parse(r[key], CultureInfo.InvariantCulture));
+        double Sum(string arm, string key) => rows.Where(r => r["learning_arm"] == arm).Sum(r => double.Parse(r[key], CultureInfo.InvariantCulture));
+        int completed(string arm) => rows.Count(r => r["learning_arm"] == arm && r["mission_completed"] == "True");
+        int n(string arm) => rows.Count(r => r["learning_arm"] == arm);
+
+        using var telemetry = CampaignIo.LoadJson(Path.Combine(Paths.V2StageB(), "telemetry_runs_v1.json"));
+        int samples = 0, evaluated = 0, changed = 0;
+        foreach (var run in telemetry.RootElement.EnumerateArray())
+        foreach (var sample in run.GetProperty("samples").EnumerateArray())
+        {
+            samples++;
+            if (sample.TryGetProperty("prediction", out var pred))
+            {
+                if (pred.TryGetProperty("evaluated", out var ev) && ev.ValueKind == JsonValueKind.True) evaluated++;
+                if (pred.TryGetProperty("changed", out var ch) && ch.ValueKind == JsonValueKind.True) changed++;
+            }
+        }
+
+        using var summary = CampaignIo.LoadJson(Path.Combine(Paths.V2StageB(), "campaign_summary.json"));
+        double? uniqueTrain = null;
+        if (summary.RootElement.TryGetProperty("decomposed_energy_accounting", out var acc))
+            uniqueTrain = CampaignIo.Num(acc, "total_unique_training_cost_wh");
+
+        return
+        [
+            Q(1, "Active model tahmin hatasını azaltırken görev başarısını artırıyor mu?",
+                "Tahmin hatası kayıtlarda düşüyor; görev başarısı artmıyor.",
+                new Dictionary<string, object?>
+                {
+                    ["heldout_pos_rmse_m_fixed"] = Mean("Fixed", "heldout_pos_rmse_m"),
+                    ["heldout_pos_rmse_m_active"] = Mean("Active", "heldout_pos_rmse_m"),
+                    ["heldout_reference"] = "estimate, not physics truth",
+                    ["mission_completed_fixed"] = $"{completed("Fixed")}/{n("Fixed")}",
+                    ["mission_completed_active"] = $"{completed("Active")}/{n("Active")}",
+                    ["n_seeds"] = 3,
+                    ["directional_claim"] = false
+                }, "answered_descriptively"),
+            Q(2, "İyileşme ek enerji maliyetine değer mi?",
+                "Gözlenen brüt görev tasarrufu yok. Active görev enerjisi Fixed'den yüksek; öğrenme enerjisi ayrı maliyettir.",
+                new Dictionary<string, object?>
+                {
+                    ["mission_energy_wh_fixed"] = Sum("Fixed", "energy_wh"),
+                    ["mission_energy_wh_active"] = Sum("Active", "energy_wh"),
+                    ["session_unique_training_cost_wh"] = uniqueTrain,
+                    ["payback"] = "INCONCLUSIVE"
+                }, "answered_descriptively"),
+            Q(3, "Batarya kaybı ile enerji tüketimi ayrılıyor mu?",
+                "Kampanya görev enerjisi energy_wh ve öğrenme maliyeti learning_cost_wh olarak ayrılır. Batarya kimyasal kaybı ayrı ölçülmemiştir.",
+                new Dictionary<string, object?> { ["energy_basis"] = "separate", ["battery_chemistry_loss_measured"] = false },
+                "partially_answered"),
+            Q(4, "Model hatası arttığında karar mekanizmasının etkilenmesi ölçülebiliyor mu?",
+                "v2 telemetride prediction.changed işaretlenmemiş. Karar etkisi bu arşivden ufuk hatasıyla eşleştirilemez.",
+                new Dictionary<string, object?> { ["telemetry_samples"] = samples, ["prediction_evaluated_true"] = evaluated, ["prediction_changed_true"] = changed },
+                "cannot_answer_from_v2_horizon_pairs"),
+            Q(5, "Bir model hangi koşullarda reddedilmeli?",
+                "Placeholder yatay kestirim, yetersiz kapsama, düşük tahmin geçerliliği, 4 s fizik RMSE 5 m üstü veya n<10 seed durumunda model Runtime'a alınmamalıdır.",
+                v2["acceptance"], "criteria_defined"),
+            Q(6, "Farklı araç, çevre ve seed'lerde sonuçlar genellenebiliyor mu?",
+                "Hayır, mevcut kayıtlarla genelleme hükmü kurulamaz. Beş aile ve üç seed betimsel ayrım gösterir. Blue Horizon kayıtları bu dalda yoktur.",
+                new Dictionary<string, object?>
+                {
+                    ["families"] = rows.Select(r => r["family"]).Distinct().OrderBy(x => x).ToArray(),
+                    ["seeds"] = rows.Select(r => int.Parse(r["seed"], CultureInfo.InvariantCulture)).Distinct().OrderBy(x => x).ToArray(),
+                    ["blue_horizon_accessible"] = false,
+                    ["family_forecast_rmse"] = v2["family_position_rmse_physics_4s"]
+                }, "cannot_claim_generalization")
+        ];
+    }
+
+    private static Dictionary<string, object?> Q(int id, string question, string answer, object? evidence, string status) => new()
+    {
+        ["id"] = id,
+        ["question"] = question,
+        ["answer"] = answer,
+        ["evidence"] = evidence,
+        ["status"] = status
     };
 }
