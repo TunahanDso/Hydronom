@@ -334,6 +334,10 @@ mod tests {
                     route_points: vec![],
                     lidar_ray_count: 0,
                     overlay: Default::default(),
+                    focus_vehicle_id: None,
+                    vehicle_overlays: Default::default(),
+                    waves: vec![],
+                    water_visibility_m: 0.,
                 })
                 .collect(),
             models: vec![],

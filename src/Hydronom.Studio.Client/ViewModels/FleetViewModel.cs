@@ -1,0 +1,549 @@
+using System.Globalization;
+using System.Text;
+using Hydronom.Contracts;
+using Hydronom.Studio.Client.Fleet;
+using Hydronom.Studio.Client.Localization;
+using Hydronom.Studio.Client.Projects;
+using Hydronom.Studio.Client.Simulation;
+
+namespace Hydronom.Studio.Client.ViewModels;
+
+public enum FleetState { Idle, Starting, Ready, Running, Paused, Finished, Failed, Loading, Replay }
+
+public sealed record FleetChoice(string Value, string Label) { public override string ToString() => Label; }
+public sealed record FleetTaskRow(string Name, string Owner, string State, string Progress, string Reason, string Color, bool Active);
+public sealed record FleetEventRow(double T, string Time, string Subject, string Text, bool Alarm, string Color);
+public sealed record FleetRecordRow(string Folder, string Name, string Detail) { public override string ToString() => Name; }
+
+/// <summary>What the operation screen shows of one vehicle. Unknown values are a dash.</summary>
+public sealed class FleetVehicleCard(string id, string name, string color, IReadOnlyList<string> thrusters, IReadOnlyList<double> limits) : ObservableObject
+{
+    private FleetVehicleFrameV1? _frame;
+    public string Id { get; } = id;
+    public string Name { get; } = name;
+    public string Color { get; } = color;
+    public IReadOnlyList<string> Thrusters { get; } = thrusters;
+    public IReadOnlyList<double> ThrusterLimitsN { get; } = limits;
+    public FleetVehicleFrameV1? Frame { get => _frame; private set { _frame = value; Raise(); } }
+    public string Activity { get; private set; } = "—";
+    public string Task { get; private set; } = "—";
+    public string Motion { get; private set; } = "—";
+    public string Energy { get; private set; } = "—";
+    public double EnergyPercent { get; private set; }
+    public string Reserve { get; private set; } = "—";
+    public string Navigation { get; private set; } = "—";
+    public string Radio { get; private set; } = "—";
+    public string Twin { get; private set; } = "—";
+    public string Decision { get; private set; } = "—";
+    public string Sensors { get; private set; } = "—";
+    public bool Alarm { get; private set; }
+
+    internal void Show(FleetVehicleFrameV1? v, FleetFrameV1? frame, FleetSceneV1 scene, Localizer text)
+    {
+        var d = v?.Detail;
+        string F(string key, params object?[] args) => text.Format(key, args);
+        Activity = v is null ? "—" : !v.Online ? text["fleet.offline"] : d is null ? "—" : text.Find("fleet.activity." + d.Activity) ?? d.Activity;
+        Task = d?.TaskId is { } task ? FleetViewModel.TaskName(task, text) : text["fleet.noTask"];
+        if (v is not null)
+        {
+            double speed = Math.Sqrt(v.Velocity.X * v.Velocity.X + v.Velocity.Y * v.Velocity.Y + v.Velocity.Z * v.Velocity.Z), heading = ((90 - v.YawDeg) % 360 + 360) % 360;
+            Motion = v.Position.Z < -0.6 ? F("fleet.motionDeep", speed, heading, -v.Position.Z, v.Position.Z - v.GroundZ) : v.Position.Z > 1.5 ? F("fleet.motionHigh", speed, heading, v.Position.Z) : F("fleet.motion", speed, heading);
+        }
+        else Motion = "—";
+        if (d is not null)
+        {
+            EnergyPercent = d.Energy.InitialWh > 0 ? 100 * d.Energy.RemainingWh / d.Energy.InitialWh : 0;
+            Energy = F("fleet.energy", EnergyPercent, d.Energy.RemainingWh, d.PowerW);
+            Reserve = F("fleet.reserve", d.Energy.ReserveWh, d.Energy.ReturnForecastWh, d.Energy.AvailableSeconds / 60);
+            Navigation = d.Estimate is null ? text["fleet.noEstimate"] : F("fleet.navigation", d.NavigationSource, d.PositionStdM, v!.EstimateErrorM is { } e ? e.ToString("0.00", CultureInfo.InvariantCulture) : "—");
+            Radio = string.Join("   ", scene.Vehicles.Where(o => o.Id != Id).Select(o => $"{o.Name} {Seconds(FleetSceneBuilder.Age(v!, o.Id, frame!.T))}").Append($"{text["fleet.ground"]} {Seconds(d.GroundHeardS > 0 ? Math.Max(0, frame!.T - d.GroundHeardS) : null)}"));
+            var twin = d.Twin;
+            Twin = twin.Mode is "Disabled" or "Off" ? text["fleet.twinOff"] : F("fleet.twin", twin.HorizonS, twin.LastErrorM is { } miss ? miss.ToString("0.00", CultureInfo.InvariantCulture) : "—", twin.PredictedPowerW, twin.Interventions)
+                + (twin.RiskWith is { } with ? "\n" + F("fleet.twinRisk", with.Replace("contact:ais-", "").Replace("contact:", ""), twin.RiskInS, twin.RiskDistanceM) : "");
+            Decision = FleetViewModel.Reason(d.DecisionReason, text);
+            Sensors = d.SensorHealth is { } h ? string.Join("   ", h.Select(s => s.Split(':')).Select(s => $"{s[0]} {(s[^1] is "Simulated" or "Healthy" ? "✓" : text.Find("fleet.health." + s[^1]) ?? s[^1])}")) : "—";
+            Alarm = !v!.Online || d.ThrustersHealthy.Contains(false) || d.Energy.RemainingWh < d.Energy.ReserveWh || twin.RiskWith is not null || d.SensorHealth?.Any(s => s.EndsWith(":Failed", StringComparison.Ordinal)) == true;
+        }
+        else
+        {
+            (EnergyPercent, Alarm) = (0, v is { Online: false });
+            Energy = Reserve = Navigation = Radio = Twin = Decision = Sensors = "—";
+        }
+        Frame = v;
+        foreach (string p in Shown) Raise(p);
+    }
+
+    private static string Seconds(double? s) => s is { } v ? v.ToString("0", CultureInfo.InvariantCulture) + " s" : "—";
+
+    private static readonly string[] Shown = [nameof(Activity), nameof(Task), nameof(Motion), nameof(Energy), nameof(EnergyPercent), nameof(Reserve), nameof(Navigation), nameof(Radio), nameof(Twin), nameof(Decision), nameof(Sensors), nameof(Alarm)];
+}
+
+/// <summary>
+/// The operation screen: starts the shared world or replays a record of it. Members are used from the UI thread;
+/// lines of the simulator arrive on its reader thread and only the newest frame waits for the screen.
+/// </summary>
+public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
+{
+    public const string ScenarioName = "OPERATION BLUE HORIZON";
+    private readonly Action<Action> _post;
+    private readonly Localizer _text;
+    private readonly string? _program;
+    private readonly string _recordings;
+    private readonly object _arriving = new();
+    private readonly List<FleetFrameV1> _waiting = [];
+    private readonly RelayCommand[] _commands;
+    private bool _posted;
+    private FleetSimLink? _link;
+    private FleetRecording? _recording;
+    private FleetFrameV1? _frame;
+    private FleetState _state;
+    private int _index = -1;
+    private int _run;
+    private string _message = "", _runFolder = "";
+    private double _speed = 1, _head;
+    private bool _playing;
+
+    public FleetViewModel(Localizer text, string recordings, Action<Action> post, string? program, Action<LogLevel, string>? log = null)
+    {
+        (_text, _recordings, _post, _program) = (text, recordings, post, program);
+        Log = log ?? ((_, _) => { });
+        ProfilesRoot = program is null ? null : Path.Combine(Path.GetDirectoryName(program)!, "Profiles");
+        StartCommand = new(Start, () => _program is not null && _state is not (FleetState.Starting or FleetState.Running or FleetState.Loading));
+        PauseCommand = new(Pause, () => _state == FleetState.Running || _state == FleetState.Replay && _playing);
+        StepCommand = new(Step, () => _state is FleetState.Ready or FleetState.Paused or FleetState.Running or FleetState.Replay);
+        StopCommand = new(() => _ = StopAsync(), () => IsLive);
+        _commands = [StartCommand, PauseCommand, StepCommand, StopCommand];
+        text.PropertyChanged += (_, e) => { if (e.PropertyName == "Item[]") { Choices(); ShowFrame(); Raise(nameof(StateText)); } };
+        Choices();
+        RefreshRecordings();
+    }
+
+    public Action<LogLevel, string> Log { get; }
+    /// <summary>Where pictures, films and tables of the operator go.</summary>
+    public string OutputsFolder => Path.GetDirectoryName(_recordings.TrimEnd('\\', '/'))!;
+    /// <summary>Packages of the vehicles, for their pictures.</summary>
+    public string? ProfilesRoot { get; }
+    public RelayCommand StartCommand { get; }
+    public RelayCommand PauseCommand { get; }
+    public RelayCommand StepCommand { get; }
+    public RelayCommand StopCommand { get; }
+
+    // ---- Choices --------------------------------------------------------------------------------------------------
+    public IReadOnlyList<double> Speeds { get; } = [1, 2, 4, 8, 16];
+    public IReadOnlyList<FleetChoice> TwinModes { get; private set; } = [];
+    public IReadOnlyList<FleetChoice> LearningModes { get; private set; } = [];
+    public IReadOnlyList<FleetChoice> Conditions { get; private set; } = [];
+    private FleetChoice? _twinChoice;
+    public FleetChoice? Twin { get => _twinChoice; set => Set(ref _twinChoice, value); }
+    private FleetChoice? _learningChoice;
+    public FleetChoice? Learning { get => _learningChoice; set => Set(ref _learningChoice, value); }
+    private FleetChoice? _conditionChoice;
+    public FleetChoice? Condition { get => _conditionChoice; set => Set(ref _conditionChoice, value); }
+    private decimal? _seed = 1;
+    public decimal? Seed { get => _seed; set => Set(ref _seed, value); }
+    public double RecordHz { get; set; } = 20;
+
+    private void Choices()
+    {
+        FleetChoice[] Named(string prefix, params string[] values) => [.. values.Select(v => new FleetChoice(v, _text[prefix + v]))];
+        string? twin = Twin?.Value, learning = Learning?.Value, condition = Condition?.Value;
+        TwinModes = Named("fleet.twinMode.", "Disabled", "Shadow", "PredictiveAdvisory");
+        LearningModes = Named("fleet.learningMode.", "Fixed", "Passive", "Active");
+        string campaign = _program is null ? "" : Path.Combine(Path.GetDirectoryName(_program)!, "Scenarios", "campaign");
+        Conditions = Named("fleet.condition.", [.. new[] { "nominal", "hard-environment", "comms-degraded", "sensor-faults", "energy-actuator" }.Where(c => c == "nominal" || File.Exists(Path.Combine(campaign, c + ".json")))]);
+        Raise(nameof(TwinModes));
+        Raise(nameof(LearningModes));
+        Raise(nameof(Conditions));
+        Twin = TwinModes.FirstOrDefault(c => c.Value == twin) ?? TwinModes[1];
+        Learning = LearningModes.FirstOrDefault(c => c.Value == learning) ?? LearningModes[0];
+        Condition = Conditions.FirstOrDefault(c => c.Value == condition) ?? Conditions[0];
+    }
+
+    public double Speed
+    {
+        get => _speed;
+        set { if (value > 0 && Set(ref _speed, value)) _link?.Send("speed " + value.ToString(CultureInfo.InvariantCulture)); }
+    }
+
+    // ---- State ----------------------------------------------------------------------------------------------------
+    public FleetState State
+    {
+        get => _state;
+        private set
+        {
+            if (!Set(ref _state, value)) return;
+            Raise(nameof(StateText));
+            Raise(nameof(IsLive));
+            Raise(nameof(IsReplay));
+            Raise(nameof(CanConfigure));
+            _panelsAt = 0;
+            foreach (var c in _commands) c.Refresh();
+        }
+    }
+
+    public bool IsLive => _state is FleetState.Starting or FleetState.Ready or FleetState.Running or FleetState.Paused;
+    public bool IsReplay => _state == FleetState.Replay;
+    public bool CanConfigure => !IsLive && _state != FleetState.Loading;
+    public bool IsAvailable => _program is not null;
+    public string StateText => _text["fleet.state." + _state] + (_message.Length > 0 ? " · " + _message : "");
+    public string Message { get => _message; private set { if (Set(ref _message, value)) Raise(nameof(StateText)); } }
+
+    public FleetSceneV1? Scene { get; private set; }
+    public FleetHistory? History { get; private set; }
+    public FleetFrameV1? Frame => _frame;
+    public FleetRecording? Recording => _recording;
+    /// <summary>Index of the shown frame in the history.</summary>
+    public int Index => _index;
+    public string RunFolder => _runFolder;
+    public double HeadSeconds => _head;
+    /// <summary>Raised when another scene is shown.</summary>
+    public event Action? SceneChanged;
+
+    private IReadOnlyList<FleetVehicleCard> _cards = [];
+    public IReadOnlyList<FleetVehicleCard> Cards { get => _cards; private set => Set(ref _cards, value); }
+    private IReadOnlyList<FleetTaskRow> _tasks = [];
+    public IReadOnlyList<FleetTaskRow> Tasks { get => _tasks; private set => Set(ref _tasks, value); }
+    private IReadOnlyList<FleetEventRow> _events = [];
+    public IReadOnlyList<FleetEventRow> Events { get => _events; private set => Set(ref _events, value); }
+    private IReadOnlyList<FleetRecordRow> _records = [];
+    public IReadOnlyList<FleetRecordRow> Records { get => _records; private set => Set(ref _records, value); }
+    private string _clockText = "00:00";
+    public string ClockText { get => _clockText; private set => Set(ref _clockText, value); }
+    private string _phaseText = "";
+    public string PhaseText { get => _phaseText; private set => Set(ref _phaseText, value); }
+    private string _scoreText = "";
+    public string ScoreText { get => _scoreText; private set => Set(ref _scoreText, value); }
+    private string _seaText = "";
+    public string SeaText { get => _seaText; private set => Set(ref _seaText, value); }
+    private string _linkText = "";
+    public string LinkText { get => _linkText; private set => Set(ref _linkText, value); }
+    private string _paceText = "";
+    public string PaceText { get => _paceText; private set => Set(ref _paceText, value); }
+    private string _runText = "";
+    public string RunText { get => _runText; private set => Set(ref _runText, value); }
+    private string _activeText = "";
+    public string ActiveText { get => _activeText; private set => Set(ref _activeText, value); }
+    private double _progress;
+    public double Progress { get => _progress; private set => Set(ref _progress, value); }
+
+    // ---- Live run -------------------------------------------------------------------------------------------------
+
+    private void Start()
+    {
+        if (_state == FleetState.Replay) { SetPlaying(true); return; }
+        if (_state is FleetState.Ready or FleetState.Paused) { _link?.Send(_state == FleetState.Ready ? "start" : "resume"); return; }
+        _ = PrepareAsync(startAtOnce: true);
+    }
+
+    /// <summary>Starts the vehicle processes and shows the operation before its first step.</summary>
+    public async Task PrepareAsync(bool startAtOnce)
+    {
+        if (_program is null || IsLive) return;
+        CloseRecording();
+        State = FleetState.Starting;
+        Message = "";
+        int run = ++_run;
+        string id = $"{DateTime.Now:yyyyMMdd-HHmmss}-s{Seed ?? 1:0}-{(Twin?.Value ?? "Shadow").ToLowerInvariant()}";
+        string folder = Path.Combine(_recordings, id);
+        string? events = Condition is { Value: not "nominal" } c ? Path.Combine(Path.GetDirectoryName(_program)!, "Scenarios", "campaign", c.Value + ".json") : null;
+        var request = new FleetRunRequest((int)(Seed ?? 1), Twin?.Value ?? "Shadow", Learning?.Value ?? "Fixed", _speed, folder, RecordHz, Events: events, RunId: id);
+        bool begin = startAtOnce;
+        try
+        {
+            var link = await Task.Run(() => FleetSimLink.Start(_program, request, line => Received(run, line, ref begin), code => _post(() => Ended(run, code)))).ConfigureAwait(true);
+            if (run == _run) _link = link; else await link.DisposeAsync().ConfigureAwait(true);
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or System.ComponentModel.Win32Exception) { Fail(e.Message); }
+    }
+
+    private void Received(int run, FleetStreamLineV1 line, ref bool begin)
+    {
+        if (line.Type == "frame" && line.Frame is { } frame)
+        {
+            lock (_arriving)
+            {
+                _waiting.Add(frame);
+                if (_posted) return;
+                _posted = true;
+            }
+            _post(() => TakeFrames(run));
+            return;
+        }
+        if (line.Type == "scene" && line.Scene is { } scene) _post(() => { if (run == _run) Show(scene, new FleetHistory(scene)); });
+        else if (line.Type == "error") _post(() => { if (run == _run) Fail(line.Error ?? "?"); });
+        else if (line.Type == "state")
+        {
+            bool go = begin && line.State == "ready";
+            if (go) begin = false;
+            _post(() =>
+            {
+                if (run != _run) return;
+                if (line.Folder is { } f) _runFolder = f;
+                switch (line.State)
+                {
+                    case "ready": State = FleetState.Ready; if (go) _link?.Send("start"); break;
+                    case "running": State = FleetState.Running; break;
+                    case "paused": State = FleetState.Paused; break;
+                    case "finished": State = FleetState.Finished; Message = _frame is null ? "" : _text.Find("fleet.outcome." + _frame.Outcome) ?? _frame.Outcome; break;
+                }
+            });
+        }
+    }
+
+    private void TakeFrames(int run)
+    {
+        FleetFrameV1[] frames;
+        lock (_arriving) { frames = [.. _waiting]; _waiting.Clear(); _posted = false; }
+        if (run != _run || History is null) return;
+        foreach (var f in frames)
+        {
+            History.Add(f);
+            if (f.Events is { } events) History.Events.AddRange(events);
+        }
+        if (frames.Length == 0) return;
+        _frame = frames[^1].Tasks is null && _frame is { Tasks: not null } last ? frames[^1] with { Tasks = last.Tasks, Candidates = last.Candidates } : frames[^1];
+        _index = History.T.Count - 1;
+        _head = _frame.T;
+        ShowFrame();
+    }
+
+    private void Ended(int run, int code)
+    {
+        if (run != _run) return;
+        string problems = _link?.Problems ?? "";
+        _ = _link?.DisposeAsync().AsTask();
+        _link = null;
+        if (_state == FleetState.Starting || code != 0 && _state is not (FleetState.Finished or FleetState.Failed)) Fail(problems.Length > 0 ? problems : _text.Format("fleet.ended", code));
+        else if (_state != FleetState.Failed) State = FleetState.Finished;
+        RefreshRecordings();
+        if (_state == FleetState.Finished && _runFolder.Length > 0 && FleetRecording.IsRecording(_runFolder)) _ = OpenAsync(_runFolder, atEnd: true);
+    }
+
+    private void Fail(string message)
+    {
+        Message = message;
+        State = FleetState.Failed;
+        Log(LogLevel.Error, message);
+    }
+
+    private void Pause()
+    {
+        if (_state == FleetState.Replay) SetPlaying(false);
+        else _link?.Send("pause");
+    }
+
+    private void Step()
+    {
+        if (_state == FleetState.Replay) { SetPlaying(false); SeekIndex(_index + 1); }
+        else if (_state == FleetState.Running) _link?.Send("pause");
+        else _link?.Send("step");
+    }
+
+    /// <summary>Ends the run and all of its processes.</summary>
+    public async Task StopAsync()
+    {
+        if (_link is not { } link) return;
+        await link.DisposeAsync().ConfigureAwait(true);
+    }
+
+    // ---- Record and replay ----------------------------------------------------------------------------------------
+
+    public void RefreshRecordings()
+    {
+        try
+        {
+            Records = !Directory.Exists(_recordings) ? [] : [.. Directory.EnumerateDirectories(_recordings).Where(FleetRecording.IsRecording).OrderDescending(StringComparer.Ordinal).Take(200)
+                .Select(d => new FleetRecordRow(d, Path.GetFileName(d), $"{new FileInfo(Path.Combine(d, "frames.jsonl")).Length / 1048576.0:0} MB"))];
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log(LogLevel.Warning, e.Message); }
+    }
+
+    public async Task OpenAsync(string folder, bool atEnd = false)
+    {
+        if (IsLive || _state == FleetState.Loading) return;
+        CloseRecording();
+        State = FleetState.Loading;
+        Message = Path.GetFileName(folder.TrimEnd('\\', '/'));
+        int run = ++_run;
+        try
+        {
+            var recording = await Task.Run(() => FleetRecording.Load(folder)).ConfigureAwait(true);
+            if (run != _run) { recording.Dispose(); return; }
+            _recording = recording;
+            _runFolder = folder;
+            Show(recording.Scene, recording.History);
+            State = FleetState.Replay;
+            string result = recording.Summary?.RootElement.TryGetProperty("TerminalStatus", out var s) == true ? s.GetString() ?? "" : "";
+            Message = result.Length > 0 ? _text.Find("fleet.outcome." + result) ?? result : _text["fleet.unfinished"];
+            SeekIndex(atEnd ? recording.Count - 1 : 0);
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { if (run == _run) Fail(e.Message); }
+    }
+
+    public bool IsPlaying => _playing;
+
+    private void SetPlaying(bool on)
+    {
+        if (on && _recording is { } r && _index >= r.Count - 1) SeekIndex(0);
+        _playing = on;
+        Raise(nameof(IsPlaying));
+        foreach (var c in _commands) c.Refresh();
+    }
+
+    /// <summary>Moves a replay on by wall time. Called by the clock of the window.</summary>
+    public void Tick(double wallSeconds)
+    {
+        if (_state != FleetState.Replay || !_playing || _recording is not { } r) return;
+        _head += Math.Min(wallSeconds, 0.5) * _speed;
+        int index = r.History.IndexAt(_head);
+        if (index != _index) SeekIndex(index, keepHead: true);
+        if (_head >= r.History.EndSeconds) SetPlaying(false);
+    }
+
+    public void Seek(double t)
+    {
+        if (_state == FleetState.Replay && _recording is { } r) SeekIndex(Math.Max(0, r.History.IndexAt(t)));
+    }
+
+    public void SeekIndex(int index, bool keepHead = false)
+    {
+        if (_recording is not { } r) return;
+        index = Math.Clamp(index, 0, r.Count - 1);
+        try { _frame = r.Frame(index); }
+        catch (Exception e) when (e is IOException or InvalidDataException) { Fail(e.Message); return; }
+        _index = index;
+        if (!keepHead) _head = r.History.T[index];
+        ShowFrame();
+    }
+
+    private void CloseRecording()
+    {
+        _playing = false;
+        _recording?.Dispose();
+        _recording = null;
+    }
+
+    // ---- What the panels show -------------------------------------------------------------------------------------
+
+    private void Show(FleetSceneV1 scene, FleetHistory history)
+    {
+        (Scene, History, _frame, _index, _head) = (scene, history, null, -1, 0);
+        Builder = new FleetSceneBuilder(scene, ProfilesRoot);
+        Cards = [.. scene.Vehicles.Select((v, i) => new FleetVehicleCard(v.Id, v.Name, FleetSceneBuilder.ColorOf(i),
+            Builder.ProfileOf(i)?.Actuators.Select(a => a.Id).ToArray() ?? [], Builder.ProfileOf(i)?.Actuators.Select(a => a.MaxForwardThrustN).ToArray() ?? []))];
+        RunText = _text.Format("fleet.run", scene.RunId, scene.Seed, _text["fleet.twinMode." + scene.TwinMode], _text["fleet.learningMode." + scene.LearningMode], scene.Commit.Length > 8 ? scene.Commit[..8] : scene.Commit);
+        Tasks = [];
+        Events = [];
+        Raise(nameof(Scene));
+        SceneChanged?.Invoke();
+    }
+
+    public FleetSceneBuilder? Builder { get; private set; }
+
+    private int _eventsShown = -1;
+    private FleetTaskV1[]? _tasksShown;
+    private string _language = "";
+
+    private void ShowFrame()
+    {
+        if (Scene is not { } scene) return;
+        bool other = _language != _text.Language;
+        _language = _text.Language;
+        Raise(nameof(HeadSeconds));
+        Raise(nameof(Frame));
+        // Numbers that change more often than this cannot be read, and each change lays out the panels again.
+        if (!other && (_playing || _state == FleetState.Running) && Environment.TickCount64 - _panelsAt < 180) return;
+        ShowPanels(scene, other);
+    }
+
+    private long _panelsAt;
+
+    private void ShowPanels(FleetSceneV1 scene, bool other)
+    {
+        _panelsAt = Environment.TickCount64;
+        foreach (var card in Cards) card.Show(_frame is null ? null : Array.Find(_frame.Vehicles, v => v.Id == card.Id), _frame, scene, _text);
+        if (_frame is not { } f) return;
+        ClockText = Clock(f.T);
+        PhaseText = _text.Find("fleet.phase." + f.Phase) ?? f.Phase;
+        Progress = 100 * f.Score.Progress;
+        ScoreText = _text.Format("fleet.score", f.Score.Inspected, f.Score.Candidates, f.Score.FalsePositives, f.Score.Collisions, f.Score.NearMisses, Metres(f.Score.MinVehicleSeparationM), Metres(f.Score.MinObstacleSeparationM), f.Score.Reassignments);
+        SeaText = _text.Format("fleet.sea", Math.Sqrt(f.Sea.WindEast * f.Sea.WindEast + f.Sea.WindNorth * f.Sea.WindNorth), Math.Sqrt(f.Sea.CurrentEast * f.Sea.CurrentEast + f.Sea.CurrentNorth * f.Sea.CurrentNorth), f.Sea.SignificantWaveM, f.Sea.VisibilityM / 1000);
+        LinkText = _text.Format("fleet.links", f.Links.RfLatencyMs, f.Links.AcousticLatencyMs, f.Links.Sent > 0 ? 100.0 * f.Links.Lost / (f.Links.Lost + f.Links.Delivered + 1e-9) : 0) + (f.Links.RfOutage ? " · " + _text["fleet.rfOutage"] : "") + (f.Links.AcousticNoise ? " · " + _text["fleet.acousticNoise"] : "");
+        ActiveText = f.ActiveEvents is { Length: > 0 } active ? string.Join(" · ", active.Select(a => _text.Find("fleet.world." + a) ?? a)) : "";
+        if (f.Performance is { } p) PaceText = _text.Format("fleet.pace", p.RealTimeFactor, p.StepWallMs, p.StepWallP95Ms, p.CpuPercent);
+        if (f.Tasks is not null && (other || !ReferenceEquals(_tasksShown, f.Tasks)))
+        {
+            _tasksShown = f.Tasks;
+            Tasks = [.. f.Tasks.OrderBy(t => t.State is "Active" or "Accepted" or "Offered" ? 0 : t.State is "Completed" ? 2 : t.State is "Pending" or "Waiting" or "Blocked" or "Open" ? 1 : 3).ThenByDescending(t => t.EndedS ?? t.StartedS ?? t.CreatedS).Select(Row)];
+        }
+        int until = Until(f.T);
+        if (other || until != _eventsShown || Events.Count == 0 && until > 0)
+        {
+            _eventsShown = until;
+            Events = [.. History!.Events.Take(until).Where(e => e.Kind is not "offered" and not "accepted").TakeLast(60).Reverse().Select(EventRow)];
+        }
+    }
+
+    private int Until(double t)
+    {
+        var events = History!.Events;
+        int low = 0, high = events.Count;
+        while (low < high) { int mid = (low + high) / 2; if (events[mid].T <= t) low = mid + 1; else high = mid; }
+        return low;
+    }
+
+    private FleetTaskRow Row(FleetTaskV1 t)
+    {
+        int owner = t.Owner is null ? -1 : Array.FindIndex(Scene!.Vehicles, v => v.Id == t.Owner);
+        return new(TaskName(t.Id, _text), owner >= 0 ? Scene!.Vehicles[owner].Name : "—", _text.Find("fleet.task." + t.State) ?? t.State, t.State is "Active" or "Completed" ? (100 * t.Progress).ToString("0", CultureInfo.InvariantCulture) + " %" : "",
+            t.Reason, owner >= 0 ? FleetSceneBuilder.ColorOf(owner) : "#5B6B7C", t.State == "Active");
+    }
+
+    private FleetEventRow EventRow(FleetEventV1 e)
+    {
+        int vehicle = Array.FindIndex(Scene!.Vehicles, v => v.Id == e.Source);
+        string subject = vehicle >= 0 ? Scene.Vehicles[vehicle].Name : _text.Find("fleet.source." + e.Source) ?? e.Source;
+        string text = _text.Find("fleet.event." + e.Kind) is { } named && e.Kind != "vehicle" ? $"{named}: {e.Text}" : e.Text;
+        return new(e.T, Clock(e.T), subject, text, e.Kind is "Collision" or "NearMiss" or "lost" or "no-answer", vehicle >= 0 ? FleetSceneBuilder.ColorOf(vehicle) : "#93A1B1");
+    }
+
+    public static string TaskName(string id, Localizer text)
+    {
+        string[] parts = id.Split(':');
+        string kind = text.Find("fleet.kind." + parts[0]) ?? parts[0];
+        return parts.Length < 2 ? kind : parts[0] == "return" ? kind : $"{kind} {parts[1]}";
+    }
+
+    /// <summary>A short name of the codes of the decision engine. The whole code stays in the records.</summary>
+    public static string Reason(string code, Localizer text)
+    {
+        foreach (string part in new[] { "GEOMETRY_HARD_COLLISION_GUARD", "GEOMETRY_COLLISION_CANDIDATE", "PLAN_TARGET_OCCUPIED", "SOFT_RISK_GUARD", "STOPPING_DISTANCE_BRAKE", "ACTIVE_BRAKE", "TURN_ALIGN", "CAPTURE_TURN_PASS", "HOLD_POSITION", "APPROACH", "NAVIGATE", "NONE" })
+            if (code.Contains(part, StringComparison.Ordinal)) return text["fleet.reason." + part];
+        return code.Length > 60 ? code[..60] + "…" : code;
+    }
+
+    public static string Clock(double t) => $"{(int)t / 60:00}:{(int)t % 60:00}";
+    private static string Metres(double? m) => m is { } v ? v.ToString("0.0", CultureInfo.InvariantCulture) + " m" : "—";
+
+    /// <summary>Writes the columns of the shown run, one row for each frame and vehicle.</summary>
+    public string ExportTelemetry(string folder)
+    {
+        if (History is not { T.Count: > 0 } h || Scene is null) throw new InvalidOperationException(_text["fleet.nothing"]);
+        Directory.CreateDirectory(folder);
+        string file = Path.Combine(folder, $"{Scene.RunId}-telemetry.csv");
+        using var w = new StreamWriter(file, append: false, new UTF8Encoding(false));
+        w.WriteLine("run_id,seed,vehicle_id,time_s,x_m,y_m,z_m,speed_mps,energy_percent,power_w,estimate_error_m,cross_track_m,twin_error_m,saturation_percent,compute_ms");
+        string N(double v) => double.IsNaN(v) ? "" : v.ToString("0.####", CultureInfo.InvariantCulture);
+        foreach (var t in h.Tracks)
+            for (int i = 0; i < h.T.Count; i++)
+                w.WriteLine(string.Join(',', Scene.RunId, Scene.Seed, t.Id, N(h.T[i]), N(t.X[i]), N(t.Y[i]), N(t.Z[i]), N(t.SpeedMps[i]), N(t.EnergyPercent[i]), N(t.PowerW[i]), N(t.EstimateErrorM[i]), N(t.CrossTrackM[i]), N(t.TwinErrorM[i]), N(t.Saturation[i]), N(t.ComputeMs[i])));
+        return file;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _run++;
+        if (_link is { } link) await link.DisposeAsync().ConfigureAwait(false);
+        CloseRecording();
+    }
+}

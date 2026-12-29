@@ -41,6 +41,7 @@ public sealed class SceneViewport : Control, IDisposable
     private StudioSceneFrame? _shown;
     private (int Axis, Point[] Line)[] _gizmo = [];
     private (SceneMark Mark, Point From, Point To)[] _marks = [];
+    private (SceneLabel Label, Point At)[] _labels = [];
     private (SceneGizmo Gizmo, int Axis, double Last, double Total)? _turning;
     private int _hoverAxis = -1;
 
@@ -89,7 +90,7 @@ public sealed class SceneViewport : Control, IDisposable
         if ( Bounds.Width < 8 || Bounds.Height < 8 || Environment.TickCount64 < _retryAt || Scene is not { } scene) return;
         if (scene.NextFrame() is not { } frame)
         {
-            if (_front >= 0 || _message is null) { _front = -1; _message = scene.EmptyText; (_handles, _gizmo, _marks) = ([], [], []); InvalidateVisual(); }
+            if (_front >= 0 || _message is null) { _front = -1; _message = scene.EmptyText; (_handles, _gizmo, _marks, _labels) = ([], [], [], []); InvalidateVisual(); }
             return;
         }
         _busy = true;
@@ -101,7 +102,7 @@ public sealed class SceneViewport : Control, IDisposable
         byte[]? model = ReferenceEquals(scene.VehicleModel, _model) ? null : _model = scene.VehicleModel;
         double[]? trail = frame.TrailVersion != _trailVersion || !ReferenceEquals(scene, _drawn) ? frame.Trail : null;
         (_trailVersion, _drawn) = (frame.TrailVersion, scene);
-        var overlay = new Overlay(scene.Handles, scene.Gizmo, scene.Marks);
+        var overlay = new Overlay(scene.Handles, scene.Gizmo, scene.Marks, scene.Labels, scene.VehicleModels, scene.Ground, scene.Paths);
         int target = (_front + 1) % _bitmaps.Length;
         _ = Task.Run(() => RenderInto(target, size, frame, view, model, trail, overlay));
     }
@@ -114,10 +115,11 @@ public sealed class SceneViewport : Control, IDisposable
         return new PixelSize(Math.Clamp((int)(w * shrink), 16, 8192), Math.Clamp((int)(h * shrink), 16, 8192));
     }
 
-    private sealed record Overlay(IReadOnlyList<SceneHandle> Handles, SceneGizmo? Gizmo, IReadOnlyList<SceneMark> Marks);
+    private sealed record Overlay(IReadOnlyList<SceneHandle> Handles, SceneGizmo? Gizmo, IReadOnlyList<SceneMark> Marks, IReadOnlyList<SceneLabel> Labels,
+        IReadOnlyList<byte[]> Models, SceneGround? Ground, IReadOnlyList<byte[]> Paths);
 
     /// <summary>Overlay in fractions of the picture, projected with the camera of the same frame.</summary>
-    private sealed record Placed((SceneHandle, Point)[] Handles, (int, Point[])[] Gizmo, (SceneMark, Point, Point)[] Marks);
+    private sealed record Placed((SceneHandle, Point)[] Handles, (int, Point[])[] Gizmo, (SceneMark, Point, Point)[] Marks, (SceneLabel, Point)[] Labels);
 
     private Placed Place(Overlay overlay, PixelSize size)
     {
@@ -135,20 +137,24 @@ public sealed class SceneViewport : Control, IDisposable
                 gizmo.Add((axis, line.Select(At).OfType<Point>().ToArray()));
             }
         return new([.. from h in overlay.Handles let p = At(new(h.X, h.Y, h.Z)) where p != null select (h, p.Value)], [.. gizmo.Where(l => l.Item2.Length > 1)],
-            [.. from m in overlay.Marks let a = At(m.From) let b = At(m.To) where a != null && b != null select (m, a.Value, b.Value)]);
+            [.. from m in overlay.Marks let a = At(m.From) let b = At(m.To) where a != null && b != null select (m, a.Value, b.Value)],
+            [.. from l in overlay.Labels let p = At(new(l.X, l.Y, l.Z)) where p is { X: > 0 and < 1, Y: > 0 and < 1 } select (l, p.Value)]);
     }
 
     private void RenderInto(int slot, PixelSize size, StudioSceneFrame frame, VizNativeView view, byte[]? model, double[]? trail, Overlay overlay)
     {
         string? error = null;
         double milliseconds = 0;
-        var placed = new Placed([], [], []);
+        var placed = new Placed([], [], [], []);
         try
         {
             long start = Stopwatch.GetTimestamp();
             _renderer.Resize(size.Width, size.Height);
             if (model != null) _renderer.SetVehicleModel(model);
             if (trail != null) _renderer.SetTrail(trail);
+            if (overlay.Models.Count > 0) _renderer.SetVehicleModels(overlay.Models);
+            if (overlay.Ground is { } ground) _renderer.SetGround(ground);
+            for (int i = 0; i < overlay.Paths.Count; i++) _renderer.SetPaths(i, overlay.Paths[i]);
             _renderer.SetView(view);
             int bytes = size.Width * size.Height * 4;
             if (_pixels.Length < bytes) _pixels = new byte[bytes];
@@ -196,7 +202,7 @@ public sealed class SceneViewport : Control, IDisposable
             _failed = false;
             _front = slot;
             _shown = frame;
-            (_handles, _gizmo, _marks) = (placed.Handles, placed.Gizmo, placed.Marks);
+            (_handles, _gizmo, _marks, _labels) = (placed.Handles, placed.Gizmo, placed.Marks, placed.Labels);
             _message = null;
             // A new size or a pause in drawing starts a new measurement.
             long now = Stopwatch.GetTimestamp();
@@ -238,6 +244,7 @@ public sealed class SceneViewport : Control, IDisposable
             foreach (var (handle, _) in _handles) DrawHandle(context, handle);
             foreach (var (axis, line) in _gizmo) DrawAxis(context, axis, line, Scene?.Gizmo?.Turns == true);
             foreach (var (mark, from, to) in _marks) DrawMark(context, mark, OnScreen(from), OnScreen(to));
+            DrawLabels(context);
         }
         if (_dragTarget is { } drag && ToScreen(drag, _drag!.Z) is { } at)
         {
@@ -252,6 +259,25 @@ public sealed class SceneViewport : Control, IDisposable
     private static readonly IPen Rim = new Pen(Ink, 1.2), AccentRim = new Pen(Accent, 2);
 
     private Point OnScreen(Point fraction) => new(fraction.X * Bounds.Width, fraction.Y * Bounds.Height);
+
+    /// <summary>Strong labels first. A label that would cover an earlier one is left out.</summary>
+    private void DrawLabels(DrawingContext context)
+    {
+        var taken = new List<Rect>();
+        foreach (var (label, at) in _labels.OrderByDescending(l => l.Label.Strong))
+        {
+            var text = new FormattedText(label.Text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, label.Strong ? Bold : Typeface.Default, label.Strong ? 13 : 11.5, Ink);
+            var p = OnScreen(at);
+            var box = new Rect(p.X - text.Width / 2 - 14, p.Y - text.Height - 12, text.Width + 22, text.Height + 5);
+            if (taken.Exists(t => t.Intersects(box))) continue;
+            taken.Add(box);
+            context.DrawRectangle(Shade, null, box, 3, 3);
+            context.DrawEllipse(new SolidColorBrush(Color.Parse(label.Color)), null, new Point(box.X + 8, box.Center.Y), 3.5, 3.5);
+            context.DrawText(text, new Point(box.X + 16, box.Y + 2.5));
+        }
+    }
+
+    private static readonly Typeface Bold = new(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
 
     private void DrawHandle(DrawingContext context, SceneHandle handle)
     {

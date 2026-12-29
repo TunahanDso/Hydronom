@@ -3,12 +3,20 @@ namespace Hydronom.Contracts;
 /// <summary>What does not change during an operation: the ground, the solids and who takes part. Sent once before the first frame.</summary>
 public sealed record FleetSceneV1(string ScenarioId, string Name, string RunId, int Seed, double NominalSeconds, double MaxSeconds, double AreaHalfM,
     double GridMinX, double GridMinY, double GridStepM, int GridColumns, int GridRows, float[] GroundZ, FleetSceneSolidV1[] Solids, FleetSceneBoatV1[] Boats,
-    FleetSceneSiteV1[] Sites, FleetSceneZoneV1[] Zones, FleetSceneVehicleV1[] Vehicles, Vector3SiV1 Base, Vector3SiV1 Pad, Vector3SiV1 Dock, Vector3SiV1 Recovery, string TwinMode, string LearningMode, string Commit);
+    FleetSceneSiteV1[] Sites, FleetSceneZoneV1[] Zones, FleetSceneVehicleV1[] Vehicles, Vector3SiV1 Base, Vector3SiV1 Pad, Vector3SiV1 Dock, Vector3SiV1 Recovery, string TwinMode, string LearningMode, string Commit)
+{
+    /// <summary>Sight under water at the start. Records of older versions do not have it.</summary>
+    public double? WaterVisibilityM { get; init; }
+}
 
 public sealed record FleetSceneSolidV1(string Id, string Kind, double X, double Y, double RadiusM, double BottomZ, double TopZ, bool Charted);
 public sealed record FleetSceneBoatV1(string Id, string Kind, double LengthM, double BeamM, double HeightM);
 /// <summary>True content of a site. It is for the viewer and for the evaluation after the run; no vehicle gets it.</summary>
-public sealed record FleetSceneSiteV1(string Id, string Zone, double X, double Y, double GroundZ, string MarkKind, string ObjectKind, double MarkRadiusM, bool FalseMark);
+public sealed record FleetSceneSiteV1(string Id, string Zone, double X, double Y, double GroundZ, string MarkKind, string ObjectKind, double MarkRadiusM, bool FalseMark)
+{
+    /// <summary>World event that brings the site. Null when it is there from the start.</summary>
+    public string? AppearsWith { get; init; }
+}
 public sealed record FleetSceneZoneV1(string Id, double X, double Y, double WidthM, double HeightM);
 public sealed record FleetSceneVehicleV1(string Id, string Name, string Medium, string ProfileId, double RadiusM, string[] Sensors);
 

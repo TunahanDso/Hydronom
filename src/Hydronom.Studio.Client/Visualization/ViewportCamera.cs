@@ -34,6 +34,8 @@ public enum ViewportLayers : uint
     Measurements = 1 << 19,
     Forecast = 1 << 20,
     WorldAxes = 1 << 21,
+    /// <summary>Clears the water surface so that the seabed and divers show from above.</summary>
+    ClearSea = 1 << 22,
     Default = Route | Trail | Obstacles | Wake | Geofence,
     /// <summary>Layers that an operator switches in the simulation view.</summary>
     Selectable = 0x1FFF | Twin | Uncertainty | Wrench | Flow | Measurements | Forecast | WorldAxes
@@ -109,6 +111,12 @@ public sealed class ViewportCamera
         DistanceM = Math.Clamp(distanceM, 0.2, 5000);
         FovDeg = 40;
     }
+
+    /// <summary>Changes the distance without a jump of the direction, for a view that keeps several things in the picture.</summary>
+    public void KeepDistance(double distanceM) => DistanceM = Math.Clamp(distanceM, 0.2, 5000);
+
+    /// <summary>Direction from the target to the eye, as compass-free azimuth (0 is east) and height above the horizon.</summary>
+    public void Aim(double yawDeg, double pitchDeg) => (YawDeg, PitchDeg) = (yawDeg % 360, Math.Clamp(pitchDeg, -85, 89));
 
     public void Orbit(double yawDeg, double pitchDeg)
     {

@@ -1,6 +1,7 @@
 //! Hydronom Visualization Core (`hydronom-viz-core`) — HYD-F09-01, F09-03, F09-04, Z01, Z03.
 //!
 //! GPU rendering uses gpu::render. The CPU rasterizer is retained as a diagnostic reference.
+pub mod fleet;
 pub mod gpu;
 
 pub mod math;
@@ -232,6 +233,14 @@ pub struct VizSceneDeltaV1 {
     pub route_points: Vec<RoutePointV1>,
     pub lidar_ray_count: u32,
     pub overlay: SceneOverlayV1,
+    /// Vehicle that cameras follow. Without it that is the first one.
+    pub focus_vehicle_id: Option<String>,
+    /// Overlay data of each vehicle by its id. `overlay` stays the one of the first vehicle.
+    pub vehicle_overlays: BTreeMap<String, SceneOverlayV1>,
+    /// Components of the simulated sea. Without them the surface shows a picture of the declared amplitude.
+    pub waves: Vec<fleet::WaveV1>,
+    /// Sight under water for the picture. Zero keeps the default.
+    pub water_visibility_m: f64,
 }
 
 impl VizSceneDeltaV1 {
@@ -268,7 +277,14 @@ impl VizSceneDeltaV1 {
                 return Err(VizError::NonFiniteValue);
             }
         }
-        if self.route_points.iter().any(|p| !(p.x.is_finite() && p.y.is_finite() && p.z.is_finite())) || !self.overlay.is_finite() {
+        if self.route_points.iter().any(|p| !(p.x.is_finite() && p.y.is_finite() && p.z.is_finite())) || !self.overlay.is_finite() || !self.vehicle_overlays.values().all(|o| o.is_finite()) {
+            return Err(VizError::NonFiniteValue);
+        }
+        let bad = |w: &fleet::WaveV1| ![w.amplitude_m, w.wavelength_m, w.direction_rad, w.phase_rad].iter().all(|v| v.is_finite()) || w.wavelength_m <= 0.;
+        if !self.water_visibility_m.is_finite() || self.water_visibility_m < 0. {
+            return Err(VizError::NonFiniteValue);
+        }
+        if self.waves.len() > fleet::MAX_WAVES || self.waves.iter().any(bad) {
             return Err(VizError::NonFiniteValue);
         }
         Ok(())
@@ -338,6 +354,14 @@ pub struct SceneWorld {
     pub budget: GpuResourceBudget,
     pub stats: RenderFrameStats,
     pub overlay: SceneOverlayV1,
+    pub focus_vehicle_id: Option<String>,
+    pub vehicle_overlays: BTreeMap<String, SceneOverlayV1>,
+    pub waves: Vec<fleet::WaveV1>,
+    pub terrain: Option<fleet::Terrain>,
+    pub paths: [Vec<fleet::PathV1>; fleet::PATH_SLOTS],
+    /// Simulation time of the scene, for the phase of its waves.
+    pub sim_time_s: f64,
+    pub water_visibility_m: f64,
     /// Past positions supplied by the host. The renderer never extrapolates.
     pub trail: Vec<Vec3f>,
     pub view: view::ViewSettings,
@@ -374,6 +398,13 @@ impl SceneWorld {
             budget,
             stats: RenderFrameStats::default(),
             overlay: SceneOverlayV1::default(),
+            focus_vehicle_id: None,
+            vehicle_overlays: BTreeMap::new(),
+            waves: Vec::new(),
+            terrain: None,
+            paths: Default::default(),
+            sim_time_s: 0.0,
+            water_visibility_m: 0.0,
             trail: Vec::new(),
             view: view::ViewSettings::default(),
             models: BTreeMap::new(),
@@ -448,6 +479,7 @@ impl SceneWorld {
             }
             self.route_points = delta.route_points.clone();
             self.overlay = delta.overlay.clone();
+            self.take_fleet(delta);
             self.lidar_ray_count = delta.lidar_ray_count;
             self.refresh_stats();
             return Ok(DeltaApplyStatus::Applied);
@@ -475,6 +507,7 @@ impl SceneWorld {
         self.underwater_fog_density = delta.underwater_fog_density;
         self.lidar_ray_count = delta.lidar_ray_count;
         self.overlay = delta.overlay.clone();
+        self.take_fleet(delta);
 
         for v in &delta.vehicles {
             let prev = self.vehicle_last_seq.get(&v.vehicle_id).copied().unwrap_or(0);
@@ -491,6 +524,27 @@ impl SceneWorld {
         }
         self.refresh_stats();
         Ok(DeltaApplyStatus::Applied)
+    }
+
+    fn take_fleet(&mut self, delta: &VizSceneDeltaV1) {
+        self.focus_vehicle_id = delta.focus_vehicle_id.clone();
+        self.vehicle_overlays = delta.vehicle_overlays.clone();
+        self.waves = delta.waves.clone();
+        self.sim_time_s = delta.sim_time_s;
+        self.water_visibility_m = delta.water_visibility_m;
+    }
+
+    /// Vehicle that cameras and the near shadow follow.
+    pub fn focus(&self) -> Option<&VehicleNodeV1> {
+        self.focus_vehicle_id.as_ref().and_then(|id| self.vehicles.get(id)).or_else(|| self.vehicles.values().next())
+    }
+
+    /// Reported data of a vehicle. The scene overlay belongs to the first vehicle when no vehicle has its own.
+    pub fn overlay_of(&self, index: usize, vehicle_id: &str) -> Option<&SceneOverlayV1> {
+        match self.vehicle_overlays.get(vehicle_id) {
+            Some(o) => Some(o),
+            None => (index == 0 && self.vehicle_overlays.is_empty()).then_some(&self.overlay),
+        }
     }
 
     /// Computes local-origin rebased coordinates to prevent float32 jitter in large worlds (HYD-Z01).
@@ -664,6 +718,10 @@ mod tests {
             ],
             lidar_ray_count: 181,
             overlay: SceneOverlayV1::default(),
+            focus_vehicle_id: None,
+            vehicle_overlays: BTreeMap::new(),
+            waves: vec![],
+            water_visibility_m: 0.0,
         }
     }
 

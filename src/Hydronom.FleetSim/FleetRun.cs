@@ -144,10 +144,10 @@ internal sealed class FleetRun : IAsyncDisposable
         return new(_scenario.Id, _scenario.Name, _o.RunId, _o.Seed, _scenario.NominalSeconds, _scenario.MaxSeconds, _scenario.AreaHalfM, -half, -half, step, n, n, z,
             [.. _scenario.Solids.Select(o => new FleetSceneSolidV1(o.Id, o.Kind, o.X, o.Y, o.RadiusM, o.BottomZ, o.TopZ, o.Charted))],
             [.. _scenario.Boats.Select(b => new FleetSceneBoatV1(b.Id, b.Kind, b.LengthM, b.BeamM, b.HeightM))],
-            [.. _scenario.Sites.Select(q => new FleetSceneSiteV1(q.Id, q.Zone, q.X, q.Y, Math.Round(_scenario.GroundZ(q.X, q.Y), 2), q.MarkKind, q.ObjectKind, q.MarkRadiusM, q.SurfaceSignature < 0))],
+            [.. _scenario.Sites.Select(q => new FleetSceneSiteV1(q.Id, q.Zone, q.X, q.Y, Math.Round(_scenario.GroundZ(q.X, q.Y), 2), q.MarkKind, q.ObjectKind, q.MarkRadiusM, q.SurfaceSignature < 0) { AppearsWith = q.AppearsWith })],
             [.. _scenario.Zones.Select(q => new FleetSceneZoneV1(q.Id, q.X, q.Y, q.WidthM, q.HeightM))],
             [.. _members.Select(m => new FleetSceneVehicleV1(m.Spec.Id, m.Spec.Name, m.Medium, m.Spec.ProfileId, m.Profile.Physical.CollisionRadiusM, m.Sensors))],
-            new(_scenario.BaseX, _scenario.BaseY, _scenario.BaseMastZ), P(_scenario.Pad), P(_scenario.Dock), P(_scenario.RecoveryPoint), _o.TwinMode, _o.LearningMode, _commit);
+            new(_scenario.BaseX, _scenario.BaseY, _scenario.BaseMastZ), P(_scenario.Pad), P(_scenario.Dock), P(_scenario.RecoveryPoint), _o.TwinMode, _o.LearningMode, _commit) { WaterVisibilityM = _scenario.Sea.WaterVisibilityM };
     }
 
     // ---- One step of 50 ms ----

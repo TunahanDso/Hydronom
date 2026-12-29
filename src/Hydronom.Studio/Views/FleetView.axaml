@@ -1,0 +1,133 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Hydronom.Studio.Client.ViewModels" xmlns:c="using:Hydronom.Studio.Controls" xmlns:v="using:Hydronom.Studio.Views"
+             x:Class="Hydronom.Studio.Views.FleetView" x:DataType="vm:FleetViewModel">
+  <UserControl.Styles>
+    <Style Selector="TextBlock.small"><Setter Property="FontSize" Value="11.5"/><Setter Property="Foreground" Value="{StaticResource HsText}"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="FontFeatures" Value="tnum"/></Style>
+    <Style Selector="TextBlock.tag"><Setter Property="FontSize" Value="11"/><Setter Property="Foreground" Value="{StaticResource HsTextMuted}"/></Style>
+    <Style Selector="ListBoxItem"><Setter Property="Padding" Value="8,3"/></Style>
+  </UserControl.Styles>
+  <Grid RowDefinitions="Auto,*,Auto" Name="Root">
+    <Border Name="Bar" Classes="panel" Padding="10,6">
+      <Grid RowDefinitions="Auto,Auto" RowSpacing="6">
+        <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
+          <TextBlock Text="OPERATION BLUE HORIZON" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center" Margin="0,0,10,0"/>
+          <Button Name="StartButton" Classes="primary" Command="{Binding StartCommand}" ToolTip.Tip="F5"><StackPanel Orientation="Horizontal" Spacing="6"><PathIcon Data="{StaticResource IconPlay}"/><TextBlock Text="{c:Tr fleet.start}"/></StackPanel></Button>
+          <Button Command="{Binding PauseCommand}" ToolTip.Tip="F6"><StackPanel Orientation="Horizontal" Spacing="6"><PathIcon Data="{StaticResource IconPause}"/><TextBlock Text="{c:Tr sim.pause}"/></StackPanel></Button>
+          <Button Command="{Binding StepCommand}" ToolTip.Tip="F10"><StackPanel Orientation="Horizontal" Spacing="6"><PathIcon Data="{StaticResource IconStep}"/><TextBlock Text="{c:Tr sim.step}"/></StackPanel></Button>
+          <Button Command="{Binding StopCommand}" ToolTip.Tip="Shift+F5"><StackPanel Orientation="Horizontal" Spacing="6"><PathIcon Data="{StaticResource IconStop}"/><TextBlock Text="{c:Tr sim.stop}"/></StackPanel></Button>
+          <ComboBox ItemsSource="{Binding Speeds}" SelectedItem="{Binding Speed}" ToolTip.Tip="{c:Tr sim.speed}" MinWidth="78">
+            <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Converter={x:Static v:SpeedText.Instance}}"/></DataTemplate></ComboBox.ItemTemplate>
+          </ComboBox>
+          <ComboBox Name="CameraBox" ToolTip.Tip="{c:Tr fleet.camera}" MinWidth="130" SelectionChanged="ChooseCamera"/>
+          <ComboBox Name="VehicleBox" ToolTip.Tip="{c:Tr fleet.vehicle}" MinWidth="110" SelectionChanged="ChooseCamera"/>
+          <ToggleButton Name="SplitButton" Content="{c:Tr fleet.split}" Click="ToggleSplit"/>
+          <DropDownButton Content="{c:Tr fleet.layers}"><DropDownButton.Flyout><Flyout><StackPanel Name="LayerList" Spacing="2"/></Flyout></DropDownButton.Flyout></DropDownButton>
+          <Button Content="{c:Tr fleet.picture}" Click="SavePicture"/>
+          <ToggleButton Name="FilmButton" Content="{c:Tr fleet.film}" Click="ToggleFilm"/>
+          <Button Content="{c:Tr fleet.export}" Click="ExportTelemetry"/>
+          <DropDownButton Content="{c:Tr fleet.records}" IsEnabled="{Binding CanConfigure}"><DropDownButton.Flyout><Flyout Opened="RefreshRecords">
+            <StackPanel Spacing="6" Width="420">
+              <ListBox Name="RecordList" ItemsSource="{Binding Records}" MaxHeight="340">
+                <ListBox.ItemTemplate><DataTemplate><Grid ColumnDefinitions="*,Auto" ColumnSpacing="10"><TextBlock Text="{Binding Name}"/><TextBlock Grid.Column="1" Classes="muted" Text="{Binding Detail}"/></Grid></DataTemplate></ListBox.ItemTemplate>
+              </ListBox>
+              <StackPanel Orientation="Horizontal" Spacing="6"><Button Classes="primary" Content="{c:Tr fleet.replay}" Click="OpenRecord"/><Button Content="{c:Tr fleet.openFolder}" Click="PickRecord"/></StackPanel>
+            </StackPanel></Flyout></DropDownButton.Flyout></DropDownButton>
+          <ToggleButton Name="PanelsButton" Content="{c:Tr fleet.panels}" IsChecked="True" Click="TogglePanels"/>
+        </WrapPanel>
+        <WrapPanel Grid.Row="1" Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
+          <TextBlock Classes="tag" Text="{c:Tr fleet.condition}" VerticalAlignment="Center"/>
+          <ComboBox ItemsSource="{Binding Conditions}" SelectedItem="{Binding Condition}" IsEnabled="{Binding CanConfigure}" MinWidth="170"/>
+          <TextBlock Classes="tag" Text="{c:Tr fleet.seed}" VerticalAlignment="Center"/>
+          <NumericUpDown Value="{Binding Seed}" Minimum="1" Maximum="99999" FormatString="0" IsEnabled="{Binding CanConfigure}" Width="70"/>
+          <TextBlock Classes="tag" Text="{c:Tr fleet.twinModeLabel}" VerticalAlignment="Center"/>
+          <ComboBox ItemsSource="{Binding TwinModes}" SelectedItem="{Binding Twin}" IsEnabled="{Binding CanConfigure}" MinWidth="130"/>
+          <TextBlock Classes="tag" Text="{c:Tr fleet.learningLabel}" VerticalAlignment="Center"/>
+          <ComboBox ItemsSource="{Binding LearningModes}" SelectedItem="{Binding Learning}" IsEnabled="{Binding CanConfigure}" MinWidth="110"/>
+          <TextBlock Text="{Binding StateText}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="10,0,0,0" MaxWidth="700" TextTrimming="CharacterEllipsis"/>
+        </WrapPanel>
+      </Grid>
+    </Border>
+
+    <Grid Grid.Row="1" Name="Body" ColumnDefinitions="318,4,*,4,330">
+      <Border Name="LeftSide" Classes="panel">
+        <ScrollViewer>
+          <ItemsControl ItemsSource="{Binding Cards}" Margin="8,8,8,0">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:FleetVehicleCard">
+                <Border Classes="card" Margin="0,0,0,8" Padding="10,8">
+                  <StackPanel Spacing="4">
+                    <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8">
+                      <Ellipse Width="10" Height="10" Fill="{Binding Color}" VerticalAlignment="Center"/>
+                      <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold" FontSize="14"/>
+                      <TextBlock Grid.Column="2" Text="{Binding Activity}" Classes="small" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                      <TextBlock Grid.Column="3" Text="⚠" Foreground="{StaticResource HsWarning}" IsVisible="{Binding Alarm}" VerticalAlignment="Center"/>
+                    </Grid>
+                    <TextBlock Classes="small" Text="{Binding Task}" FontWeight="SemiBold"/>
+                    <TextBlock Classes="small" Text="{Binding Motion}"/>
+                    <ProgressBar Value="{Binding EnergyPercent}" Maximum="100" Height="6" MinHeight="6" MinWidth="0" Foreground="{Binding Color}"/>
+                    <TextBlock Classes="small" Text="{Binding Energy}"/>
+                    <TextBlock Classes="tag" Text="{Binding Reserve}" TextWrapping="Wrap"/>
+                    <Grid ColumnDefinitions="92,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="3">
+                      <TextBlock Classes="tag" Text="{c:Tr fleet.decision}"/><TextBlock Grid.Column="1" Classes="small" Text="{Binding Decision}"/>
+                      <TextBlock Grid.Row="1" Classes="tag" Text="{c:Tr fleet.position}"/><TextBlock Grid.Row="1" Grid.Column="1" Classes="small" Text="{Binding Navigation}"/>
+                      <TextBlock Grid.Row="2" Classes="tag" Text="{c:Tr fleet.twinLabel}"/><TextBlock Grid.Row="2" Grid.Column="1" Classes="small" Text="{Binding Twin}"/>
+                      <TextBlock Grid.Row="3" Classes="tag" Text="{c:Tr fleet.sensors}"/><TextBlock Grid.Row="3" Grid.Column="1" Classes="small" Text="{Binding Sensors}"/>
+                      <TextBlock Grid.Row="4" Classes="tag" Text="{c:Tr fleet.lastHeard}"/><TextBlock Grid.Row="4" Grid.Column="1" Classes="small" Text="{Binding Radio}"/>
+                      <TextBlock Grid.Row="5" Classes="tag" Text="{c:Tr fleet.thrust}" VerticalAlignment="Center"/><c:ThrustBars Grid.Row="5" Grid.Column="1" Card="{Binding}" Height="26"/>
+                    </Grid>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Border>
+      <GridSplitter Grid.Column="1" ResizeDirection="Columns"/>
+      <Grid Grid.Column="2" Name="Pictures">
+        <Grid Name="Panes"/>
+        <Border Classes="hud" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10" IsHitTestVisible="False">
+          <StackPanel Spacing="1">
+            <StackPanel Orientation="Horizontal" Spacing="10"><TextBlock Text="{Binding ClockText}" FontSize="20" FontWeight="SemiBold" FontFeatures="tnum"/><TextBlock Text="{Binding PhaseText}" FontSize="14" VerticalAlignment="Center"/></StackPanel>
+            <TextBlock Classes="small" Text="{Binding ScoreText}" MaxWidth="560"/>
+            <TextBlock Classes="tag" Text="{Binding SeaText}"/>
+            <TextBlock Classes="tag" Text="{Binding LinkText}"/>
+            <TextBlock Classes="small" Foreground="{StaticResource HsWarning}" Text="{Binding ActiveText}" IsVisible="{Binding ActiveText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" MaxWidth="560"/>
+          </StackPanel>
+        </Border>
+        <Border Classes="hud" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="10" IsHitTestVisible="False">
+          <StackPanel><TextBlock Classes="tag" Text="{Binding RunText}" HorizontalAlignment="Right"/><TextBlock Classes="tag" Text="{Binding PaceText}" HorizontalAlignment="Right"/><TextBlock Classes="tag" Name="FrameText" HorizontalAlignment="Right"/></StackPanel>
+        </Border>
+      </Grid>
+      <GridSplitter Grid.Column="3" ResizeDirection="Columns"/>
+      <Border Grid.Column="4" Name="RightSide" Classes="panel">
+        <Grid RowDefinitions="320,Auto,*,Auto,*" Margin="8">
+          <c:FleetMap Name="Map"/>
+          <TextBlock Grid.Row="1" Classes="section" Text="{c:Tr fleet.tasks}"/>
+          <ListBox Grid.Row="2" ItemsSource="{Binding Tasks}" Background="Transparent">
+            <ListBox.ItemTemplate><DataTemplate x:DataType="vm:FleetTaskRow">
+              <Grid ColumnDefinitions="10,*,Auto,40" ColumnSpacing="6">
+                <Ellipse Width="7" Height="7" Fill="{Binding Color}" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="1" Classes="small" Text="{Binding Name}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Reason}"/>
+                <TextBlock Grid.Column="2" Classes="tag" Text="{Binding State}"/><TextBlock Grid.Column="3" Classes="tag" Text="{Binding Progress}" TextAlignment="Right"/>
+              </Grid></DataTemplate></ListBox.ItemTemplate>
+          </ListBox>
+          <TextBlock Grid.Row="3" Classes="section" Text="{c:Tr fleet.events}"/>
+          <ListBox Grid.Row="4" ItemsSource="{Binding Events}" Background="Transparent">
+            <ListBox.ItemTemplate><DataTemplate x:DataType="vm:FleetEventRow">
+              <Grid ColumnDefinitions="36,10,*" ColumnSpacing="4">
+                <TextBlock Classes="tag" Text="{Binding Time}"/><Ellipse Grid.Column="1" Width="7" Height="7" Fill="{Binding Color}" VerticalAlignment="Top" Margin="0,4,0,0"/>
+                <TextBlock Grid.Column="2" Classes="small" Text="{Binding Text}"/>
+              </Grid></DataTemplate></ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <Border Grid.Row="2" Name="Foot" Classes="panel" Padding="8,6">
+      <Grid RowDefinitions="44,150" RowSpacing="6">
+        <c:FleetTimeline Name="Timeline"/>
+        <Grid Grid.Row="1" Name="Charts" ColumnDefinitions="*,*,*,*" ColumnSpacing="6"/>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

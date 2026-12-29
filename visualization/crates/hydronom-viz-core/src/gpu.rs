@@ -1,5 +1,6 @@
 use crate::math::{self, Mat4};
 use crate::view::{layer, resolve_camera};
+use crate::fleet::{Scenery, MAX_WAVES};
 use crate::{model, overlay, shaders, SceneWorld, VizError};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,7 +13,8 @@ const SAMPLES: u32 = 4;
 /// Edge of each of the two shadow maps: one around the vehicle, one around what the camera looks at.
 const SHADOW_SIZE: u32 = 1536;
 /// Two viewports and a recording may render different picture sizes in turn.
-const MAX_CACHED_TARGETS: usize = 3;
+const MAX_CACHED_TARGETS: usize = 6;
+const MAX_CACHED_GROUNDS: usize = 2;
 const OBJECT_STRIDE: u64 = 256;
 const MAX_CACHED_MODELS: usize = 32;
 /// Shadow map, environment grid and mesh buffers that do not depend on the surface size.
@@ -39,6 +41,11 @@ struct Mesh {
 struct VehicleMesh {
     body: Mesh,
     rudder: Option<(math::V3, Mesh)>,
+}
+
+struct Ground {
+    mesh: Mesh,
+    group: w::BindGroup,
 }
 
 /// Buffer that keeps its allocation between frames and only grows.
@@ -86,6 +93,12 @@ struct Renderer {
     pipelines: Pipelines,
     globals: w::Buffer,
     globals_group: w::BindGroup,
+    globals_layout: w::BindGroupLayout,
+    shadow_array: w::TextureView,
+    shadow_sampler: w::Sampler,
+    scenery: HashMap<Scenery, Mesh>,
+    /// Ground of the scenes in use, most recently used last.
+    grounds: Vec<(u64, Ground)>,
     shadow_globals_group: w::BindGroup,
     shadow_views: [w::TextureView; 2],
     object_layout: w::BindGroupLayout,
@@ -131,6 +144,11 @@ struct Globals {
     viewport: [f32; 4],
     focus: [f32; 4],
     shadow: [f32; 4],
+    /// South-west corner of the ground grid, its step and its number of columns. No columns: no ground.
+    ground: [f32; 4],
+    /// Rows of the ground grid, number of waves, share of the water surface that hides, sight under water.
+    more: [f32; 4],
+    waves: [[f32; 4]; MAX_WAVES],
 }
 
 #[repr(C)]
@@ -262,6 +280,16 @@ impl Renderer {
                 ty: w::BindingType::Sampler(w::SamplerBindingType::Comparison),
                 count: None,
             },
+            w::BindGroupLayoutEntry {
+                binding: 3,
+                visibility: w::ShaderStages::VERTEX_FRAGMENT,
+                ty: w::BindingType::Texture {
+                    sample_type: w::TextureSampleType::Float { filterable: false },
+                    view_dimension: w::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
         ]);
         let shadow_globals_layout = layout(&[uniform_entry(false, globals_size)]);
         let object_layout = layout(&[uniform_entry(true, object_size)]);
@@ -298,15 +326,8 @@ impl Renderer {
             compare: Some(w::CompareFunction::GreaterEqual),
             ..Default::default()
         });
-        let globals_group = device.create_bind_group(&w::BindGroupDescriptor {
-            label: None,
-            layout: &globals_layout,
-            entries: &[
-                w::BindGroupEntry { binding: 0, resource: globals.as_entire_binding() },
-                w::BindGroupEntry { binding: 1, resource: w::BindingResource::TextureView(&shadow_array) },
-                w::BindGroupEntry { binding: 2, resource: w::BindingResource::Sampler(&sampler) },
-            ],
-        });
+        let no_ground = height_texture(&device, &queue, 1, 1, &[0.]);
+        let globals_group = scene_bind_group(&device, &globals_layout, &globals, &shadow_array, &sampler, &no_ground);
         let shadow_globals_group = device.create_bind_group(&w::BindGroupDescriptor {
             label: None,
             layout: &shadow_globals_layout,
@@ -400,6 +421,11 @@ impl Renderer {
             globals_group,
             shadow_globals_group,
             shadow_views,
+            globals_layout,
+            shadow_array,
+            shadow_sampler: sampler,
+            scenery: HashMap::new(),
+            grounds: Vec::new(),
             objects,
             object_group,
             object_layout,
@@ -462,6 +488,34 @@ impl Renderer {
         self.targets.push(created);
     }
 
+    fn upload(&self, data: &[model::Vertex]) -> Mesh {
+        let contents = bytemuck::cast_slice(data);
+        let buffer = self.device.create_buffer_init(&w::util::BufferInitDescriptor { label: Some("scenery"), contents, usage: w::BufferUsages::VERTEX });
+        Mesh { buffer, count: data.len() as u32, radius: radius(data) }
+    }
+
+    fn ensure_scenery(&mut self, kind: Scenery) {
+        if !self.scenery.contains_key(&kind) {
+            let mesh = self.upload(&kind.mesh());
+            self.scenery.insert(kind, mesh);
+        }
+    }
+
+    fn ensure_ground(&mut self, terrain: &crate::fleet::Terrain) {
+        if let Some(i) = self.grounds.iter().position(|g| g.0 == terrain.key) {
+            let used = self.grounds.remove(i);
+            self.grounds.push(used);
+            return;
+        }
+        if self.grounds.len() >= MAX_CACHED_GROUNDS {
+            self.grounds.remove(0);
+        }
+        let view = height_texture(&self.device, &self.queue, terrain.columns as u32, terrain.rows as u32, &terrain.heights);
+        let group = scene_bind_group(&self.device, &self.globals_layout, &self.globals, &self.shadow_array, &self.shadow_sampler, &view);
+        let mesh = self.upload(&terrain.mesh());
+        self.grounds.push((terrain.key, Ground { mesh, group }));
+    }
+
     fn ensure_mesh(&mut self, key: u64, source: &model::VehicleModel) {
         if self.meshes.contains_key(&key) {
             return;
@@ -482,6 +536,39 @@ impl Renderer {
         let mesh = VehicleMesh { body: upload(&built.body), rudder: built.rudder.map(|(hinge, part)| (hinge, upload(&part))) };
         self.meshes.insert(key, mesh);
     }
+}
+
+fn height_texture(device: &w::Device, queue: &w::Queue, columns: u32, rows: u32, heights: &[f32]) -> w::TextureView {
+    device
+        .create_texture_with_data(
+            queue,
+            &w::TextureDescriptor {
+                label: Some("ground"),
+                size: w::Extent3d { width: columns, height: rows, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: w::TextureDimension::D2,
+                format: w::TextureFormat::R32Float,
+                usage: w::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            w::util::TextureDataOrder::LayerMajor,
+            bytemuck::cast_slice(heights),
+        )
+        .create_view(&Default::default())
+}
+
+fn scene_bind_group(device: &w::Device, layout: &w::BindGroupLayout, globals: &w::Buffer, shadow: &w::TextureView, sampler: &w::Sampler, ground: &w::TextureView) -> w::BindGroup {
+    device.create_bind_group(&w::BindGroupDescriptor {
+        label: None,
+        layout,
+        entries: &[
+            w::BindGroupEntry { binding: 0, resource: globals.as_entire_binding() },
+            w::BindGroupEntry { binding: 1, resource: w::BindingResource::TextureView(shadow) },
+            w::BindGroupEntry { binding: 2, resource: w::BindingResource::Sampler(sampler) },
+            w::BindGroupEntry { binding: 3, resource: w::BindingResource::TextureView(ground) },
+        ],
+    })
 }
 
 fn radius(vertices: &[model::Vertex]) -> f32 {
@@ -533,6 +620,8 @@ enum Shape {
     Buoy,
     Post,
     Box,
+    Scenery(Scenery),
+    Ground,
 }
 
 struct Draw {
@@ -548,12 +637,26 @@ fn collect_draws(world: &SceneWorld, hinge: impl Fn(u64) -> Option<math::V3>) ->
         ghost: false,
         uniform: ObjectUniform { model, tint: [tint[0], tint[1], tint[2], 1.], params: [0.; 4] },
     };
+    if let Some(t) = &world.terrain {
+        let p = overlay::local(world, crate::Vec3f { x: t.min[0], y: t.min[1], z: 0. });
+        let mut ground = opaque(Shape::Ground, math::pose(p, 0., 0., 0.), [1.; 3]);
+        ground.uniform.params[1] = 1.;
+        draws.push(ground);
+    }
     if world.view.has(layer::OBSTACLES) {
         for o in world.obstacles.values() {
             let p = overlay::local(world, o.position_world_m);
             let (r, h) = (o.radius_m.max(0.05) as f32, o.height_m.max(0.1) as f32);
             let (s, c) = (o.yaw_deg.to_radians() as f32).sin_cos();
             let at = |p: math::V3, x: f32, y: f32, z: f32| [[c * x, s * x, 0., 0.], [-s * y, c * y, 0., 0.], [0., 0., z, 0.], [p[0], p[1], p[2], 1.]];
+            if let Some(kind) = Scenery::of(&o.kind, &o.obstacle_id) {
+                // Boats are modelled one metre long and wide, everything else with radius one.
+                let boat = matches!(kind, Scenery::Boat(_));
+                let x = if boat { 2. * r } else { r };
+                let y = if o.width_m > 0. { o.width_m as f32 * if boat { 1. } else { 0.5 } } else { x };
+                draws.push(opaque(Shape::Scenery(kind), at(p, x, y, h), [1.; 3]));
+                continue;
+            }
             match o.kind.as_str() {
                 "obstacle" => draws.push(opaque(Shape::Post, at(p, r, r, h), [0.62, 0.42, 0.30])),
                 "mission_object" => draws.push(opaque(Shape::Box, at(p, r, r, h), [1.; 3])),
@@ -579,16 +682,14 @@ fn collect_draws(world: &SceneWorld, hinge: impl Fn(u64) -> Option<math::V3>) ->
         draws.push(opaque(Shape::Vehicle(key), pose, tint));
         if let Some(hinge) = hinge(key) {
             // A positive angle asks for a turn to port, which moves the trailing edge to port.
-            let angle = if index == 0 { -world.overlay.rudder_deg.unwrap_or(0.) } else { 0. };
+            let angle = -world.overlay_of(index, &v.vehicle_id).and_then(|o| o.rudder_deg).unwrap_or(0.);
             draws.push(opaque(Shape::Rudder(key), math::mul(&pose, &math::pose(hinge, 0., 0., angle)), tint));
         }
     }
-    let ghosts = [(layer::ESTIMATE, &world.overlay.estimate, [1.0, 0.80, 0.15, 0.5]), (layer::TWIN, &world.overlay.twin, [0.70, 0.42, 0.95, 0.5])];
-    for (shown, pose, tint) in ghosts {
-        if !world.view.has(shown) {
-            continue;
-        }
-        if let (Some(e), Some(v)) = (pose, world.vehicles.values().next()) {
+    for (index, v) in world.vehicles.values().enumerate() {
+        let Some(o) = world.overlay_of(index, &v.vehicle_id) else { continue };
+        for (shown, pose, tint) in [(layer::ESTIMATE, &o.estimate, [1.0, 0.80, 0.15, 0.5]), (layer::TWIN, &o.twin, [0.70, 0.42, 0.95, 0.5])] {
+            let (true, Some(e)) = (world.view.has(shown), pose) else { continue };
             draws.push(Draw {
                 shape: Shape::Vehicle(world.model_entry(&v.profile_id).1),
                 ghost: true,
@@ -610,7 +711,7 @@ fn globals(world: &SceneWorld) -> Option<Globals> {
     let (se, ce) = (v.sun_elevation_deg.to_radians() as f32).sin_cos();
     // Azimuth is a compass bearing: 0 is north and 90 is east.
     let sun = [ce * sa, ce * ca, se];
-    let first = world.vehicles.values().next();
+    let first = world.focus();
     let focus = first.map(|n| overlay::local(world, n.position_world_m)).unwrap_or(cam.eye);
     let extent = first.map(|n| world.model_for(&n.profile_id).length_m as f32 * 1.6).unwrap_or(2.).max(1.5);
     // The wide map covers more when the camera is farther away, in steps, so that it stays still while the camera moves a little.
@@ -630,7 +731,19 @@ fn globals(world: &SceneWorld) -> Option<Globals> {
     // The workshop floor lies below the vehicle; everywhere else the surface is world height zero.
     let surface = if neutral { focus[2] - v.floor_depth_m as f32 } else { surface };
     let floor = surface - v.floor_depth_m as f32;
+    let terms = overlay::wave_terms(world);
+    let mut waves = [[0.; 4]; MAX_WAVES];
+    waves[..terms.len()].copy_from_slice(&terms);
+    let ground = world.terrain.as_ref().map(|t| [(t.min[0] - o.x) as f32, (t.min[1] - o.y) as f32, t.step_m as f32, t.columns as f32]);
     Some(Globals {
+        ground: ground.unwrap_or_default(),
+        more: [
+            world.terrain.as_ref().map_or(0., |t| t.rows as f32),
+            terms.len() as f32,
+            if v.has(layer::CLEAR_SEA) { 0.18 } else { 1. },
+            world.water_visibility_m as f32,
+        ],
+        waves,
         view_proj: cam.view_proj,
         inv_view_proj: cam.inv_view_proj,
         light_vp,
@@ -657,7 +770,8 @@ pub fn render(world: &mut SceneWorld, out: &mut [u8]) -> Result<(), VizError> {
     }
     // Resolve and readback plus multisampled colour and depth.
     let imported: usize = world.vehicles.values().filter_map(|v| world.model_for(&v.profile_id).mesh_data.as_ref()).map(|m| m.vertices.len() * 40).sum();
-    let vram = bytes * (2 + 2 * SAMPLES as u64) + FIXED_VRAM + imported as u64;
+    let ground = world.terrain.as_ref().map_or(0, |t| t.heights.len() as u64 * (6 * 40 + 4));
+    let vram = bytes * (2 + 2 * SAMPLES as u64) + FIXED_VRAM + imported as u64 + ground;
     if vram > world.budget.max_vram_bytes as u64 {
         return Err(VizError::VramBudgetExceeded);
     }
@@ -679,6 +793,14 @@ pub fn render(world: &mut SceneWorld, out: &mut [u8]) -> Result<(), VizError> {
     for v in world.vehicles.values() {
         let (source, key) = world.model_entry(&v.profile_id);
         gpu.ensure_mesh(key, source);
+    }
+    for o in world.obstacles.values() {
+        if let Some(kind) = Scenery::of(&o.kind, &o.obstacle_id) {
+            gpu.ensure_scenery(kind);
+        }
+    }
+    if let Some(t) = &world.terrain {
+        gpu.ensure_ground(t);
     }
 
     let uniform = globals(world).ok_or(VizError::NonFiniteValue)?;
@@ -725,7 +847,8 @@ pub fn render(world: &mut SceneWorld, out: &mut [u8]) -> Result<(), VizError> {
             timestamp_writes: None,
             occlusion_query_set: None,
         });
-        pass.set_bind_group(0, &scene.globals_group, &[]);
+        let ground = scene.grounds.last().filter(|_| world.terrain.is_some());
+        pass.set_bind_group(0, ground.map_or(&scene.globals_group, |g| &g.1.group), &[]);
         pass.set_pipeline(&scene.pipelines.sky);
         pass.draw(0..3, 0..1);
         pass.set_pipeline(&scene.pipelines.mesh);
@@ -802,6 +925,14 @@ fn draw_objects<'a>(pass: &mut w::RenderPass<'a>, scene: &'a Renderer, draws: &[
             Shape::Buoy => &scene.buoy,
             Shape::Post => &scene.post,
             Shape::Box => &scene.crate_box,
+            Shape::Scenery(kind) => match scene.scenery.get(&kind) {
+                Some(m) => m,
+                None => continue,
+            },
+            Shape::Ground => match scene.grounds.last() {
+                Some((_, g)) => &g.mesh,
+                None => continue,
+            },
             Shape::Vehicle(key) => match scene.meshes.get(&key) {
                 Some(m) => &m.body,
                 None => continue,

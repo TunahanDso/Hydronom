@@ -1,0 +1,130 @@
+using System.Text;
+using System.Text.Json;
+using Hydronom.Contracts;
+
+namespace Hydronom.Studio.Client.Fleet;
+
+/// <summary>A recorded operation. Frames are read from the file when they are shown; only the columns of the charts stay in memory.</summary>
+public sealed class FleetRecording : IDisposable
+{
+    private readonly FileStream _file;
+    private readonly long[] _offsets;
+    private readonly int[] _lastFull;
+    private readonly object _reading = new();
+
+    private FleetRecording(string folder, FleetSceneV1 scene, FleetHistory history, FileStream file, long[] offsets, int[] lastFull, JsonDocument? summary)
+    {
+        (Folder, Scene, History, _file, _offsets, _lastFull, Summary) = (folder, scene, history, file, offsets, lastFull, summary);
+    }
+
+    public string Folder { get; }
+    public FleetSceneV1 Scene { get; }
+    public FleetHistory History { get; }
+    /// <summary>Evaluation written at the end of the run. A run that broke off has none.</summary>
+    public JsonDocument? Summary { get; }
+    public int Count => History.T.Count;
+    /// <summary>Frames in a simulated second, from the usual distance between two frames.</summary>
+    public double RateHz => Count > 2 ? Math.Round(1 / Math.Max(1e-3, History.T[Count / 2] - History.T[Count / 2 - 1]), 1) : 0;
+
+    public static bool IsRecording(string folder) => File.Exists(Path.Combine(folder, "scene.json")) && File.Exists(Path.Combine(folder, "frames.jsonl"));
+
+    /// <exception cref="InvalidDataException">The folder holds no complete record.</exception>
+    public static FleetRecording Load(string folder, CancellationToken stop = default)
+    {
+        if (!IsRecording(folder)) throw new InvalidDataException($"No fleet record in {folder}");
+        var scene = JsonSerializer.Deserialize<FleetSceneV1>(File.ReadAllBytes(Path.Combine(folder, "scene.json"))) ?? throw new InvalidDataException("scene.json is empty");
+        var file = new FileStream(Path.Combine(folder, "frames.jsonl"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 20);
+        try
+        {
+            var offsets = FindLines(file, stop);
+            var history = new FleetHistory(scene);
+            var full = new int[offsets.Length - 1];
+            int last = -1, taken = 0;
+            const int block = 512;
+            for (int start = 0; start < offsets.Length - 1; start += block)
+            {
+                stop.ThrowIfCancellationRequested();
+                int count = Math.Min(block, offsets.Length - 1 - start);
+                var bytes = new byte[offsets[start + count] - offsets[start]];
+                file.Position = offsets[start];
+                file.ReadExactly(bytes);
+                var frames = new FleetFrameV1?[count];
+                Parallel.For(0, count, i => frames[i] = Parse(bytes.AsSpan((int)(offsets[start + i] - offsets[start]), (int)(offsets[start + i + 1] - offsets[start + i]))));
+                foreach (var f in frames)
+                {
+                    int before = history.T.Count;
+                    if (f is null) throw new InvalidDataException($"Frame {start + taken} cannot be read");
+                    history.Add(f);
+                    if (history.T.Count == before) { offsets = [.. offsets[..taken], .. offsets[(taken + 1)..]]; continue; } // The final frame may repeat a time.
+                    if (f.Tasks is not null) last = taken;
+                    full[taken++] = last;
+                }
+            }
+            string events = Path.Combine(folder, "events.jsonl"), summary = Path.Combine(folder, "summary.json");
+            if (File.Exists(events))
+                foreach (string line in File.ReadLines(events, Encoding.UTF8))
+                    if (line.Length > 0 && JsonSerializer.Deserialize<FleetEventV1>(line) is { } e) history.Events.Add(e);
+            return new(folder, scene, history, file, offsets, full, File.Exists(summary) ? JsonDocument.Parse(File.ReadAllBytes(summary)) : null);
+        }
+        catch (Exception e)
+        {
+            file.Dispose();
+            if (e is JsonException) throw new InvalidDataException($"The record cannot be read: {e.Message}", e);
+            throw;
+        }
+    }
+
+    /// <summary>The frame with this index, completed by the last task and candidate lists before it.</summary>
+    public FleetFrameV1 Frame(int index)
+    {
+        var frame = Read(index);
+        if (frame.Tasks is not null || _lastFull[index] < 0) return frame;
+        var full = Read(_lastFull[index]);
+        return frame with { Tasks = full.Tasks, Candidates = full.Candidates, Performance = full.Performance, Sea = frame.Sea with { Waves = full.Sea.Waves } };
+    }
+
+    private (int Index, FleetFrameV1 Frame)[] _recent = [];
+
+    private FleetFrameV1 Read(int index)
+    {
+        lock (_reading)
+        {
+            foreach (var r in _recent) if (r.Index == index) return r.Frame;
+            var bytes = new byte[_offsets[index + 1] - _offsets[index]];
+            _file.Position = _offsets[index];
+            _file.ReadExactly(bytes);
+            var frame = Parse(bytes) ?? throw new InvalidDataException($"Frame {index} cannot be read");
+            _recent = [(index, frame), .. _recent.Take(3)];
+            return frame;
+        }
+    }
+
+    private static FleetFrameV1? Parse(ReadOnlySpan<byte> line) => JsonSerializer.Deserialize<FleetFrameV1>(line);
+
+    /// <summary>Start of every line and the end of the last complete one. A line without an end belongs to a run that broke off.</summary>
+    private static long[] FindLines(FileStream file, CancellationToken stop)
+    {
+        var starts = new List<long> { 0 };
+        var buffer = new byte[1 << 20];
+        long at = 0;
+        for (int n; (n = file.Read(buffer)) > 0; at += n)
+        {
+            stop.ThrowIfCancellationRequested();
+            for (int i = 0; i < n;)
+            {
+                int found = buffer.AsSpan(i, n - i).IndexOf((byte)'\n');
+                if (found < 0) break;
+                i += found + 1;
+                starts.Add(at + i);
+            }
+        }
+        if (starts.Count < 2) throw new InvalidDataException("frames.jsonl holds no frame");
+        return [.. starts];
+    }
+
+    public void Dispose()
+    {
+        _file.Dispose();
+        Summary?.Dispose();
+    }
+}

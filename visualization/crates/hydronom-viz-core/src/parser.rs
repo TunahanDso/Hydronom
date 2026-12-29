@@ -35,6 +35,14 @@ struct WireScene {
     route: Option<Vec<WireVec>>,
     #[serde(default)]
     overlay: Option<WireOverlay>,
+    #[serde(default)]
+    focus_vehicle_id: Option<String>,
+    #[serde(default)]
+    vehicle_overlays: Option<std::collections::BTreeMap<String, WireOverlay>>,
+    #[serde(default)]
+    waves: Option<Vec<crate::fleet::WaveV1>>,
+    #[serde(default)]
+    water_visibility_m: Option<f64>,
 }
 
 #[derive(Deserialize, Clone, Copy)]
@@ -316,6 +324,10 @@ pub fn decode_viz_scene_delta_json(raw: &str) -> Result<VizSceneDeltaV1, VizErro
             .map(|p| RoutePointV1 { x: p.x, y: p.y, z: p.z })
             .collect(),
         overlay: scene.overlay.map(overlay).unwrap_or_default(),
+        focus_vehicle_id: scene.focus_vehicle_id,
+        vehicle_overlays: scene.vehicle_overlays.unwrap_or_default().into_iter().map(|(id, o)| (id, overlay(o))).collect(),
+        waves: scene.waves.unwrap_or_default(),
+        water_visibility_m: scene.water_visibility_m.unwrap_or(0.),
     };
     delta.validate()?;
     Ok(delta)

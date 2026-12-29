@@ -13,6 +13,9 @@ struct Globals {
     viewport: vec4<f32>,      // width, height, origin offset x/y for stable patterns
     focus: vec4<f32>,         // focus xy, seabed z, surface z
     shadow: vec4<f32>,        // texel size of both shadow maps, their depth range, in metres
+    ground: vec4<f32>,        // south-west corner of the ground grid, its step, its columns (0 without ground)
+    more: vec4<f32>,          // ground rows, number of waves, opacity of the water surface, sight under water
+    waves: array<vec4<f32>, 16>, // amplitude, wave vector, phase
 };
 @group(0) @binding(0) var<uniform> g: Globals;
 
@@ -74,19 +77,33 @@ fn water_tint() -> vec3<f32> { return vec3<f32>(0.012, 0.115, 0.155); }
 // The eye is below the water, in an underwater scene or under a surface vessel.
 fn submerged() -> bool { return g.env.x == 1.0 || (g.env.x == 0.0 && g.cam_time.z < g.focus.w); }
 fn visibility() -> f32 {
+    if (submerged() && g.more.w > 0.0) { return g.more.w; }
     if (g.env.z > 0.0) { return g.env.z; }
-    if (submerged()) { return 14.0; }
+    if (submerged()) { return water_sight(); }
     return 1400.0;
 }
-fn fog(color: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+fn water_sight() -> f32 { return select(14.0, g.more.w, g.more.w > 0.0); }
+// Light that the water itself sends to the eye. It belongs to the visible part of the way, so everything far fades to the colour of the background.
+fn scatter(up: f32, way: f32) -> vec3<f32> {
+    let depth = clamp(1.0 + (g.cam_time.z + up * way * 0.6 - g.focus.w) * 0.045, 0.15, 1.0);
+    return (water_tint() * 2.3 + vec3<f32>(0.06, 0.22, 0.25) * pow(max(up, 0.0), 1.5)) * depth;
+}
+fn fog(color_in: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     let to = world - g.cam_time.xyz;
     let d = length(to);
     if (submerged()) {
         let t = exp(-vec3<f32>(1.9, 1.05, 0.9) * d / visibility());
         let light = clamp(1.0 + (world.z - g.focus.w) * 0.045, 0.15, 1.0);
-        return color * t * light + water_tint() * 2.3 * light * (1.0 - t);
+        return color_in * t * light + scatter(to.z / max(d, 1e-3), min(d, visibility())) * (1.0 - t);
     }
-    if (g.env.x == WORKSHOP) { return color; }
+    if (g.env.x == WORKSHOP) { return color_in; }
+    var color = color_in;
+    if (g.env.x == 0.0 && g.ground.w > 0.0 && world.z < g.focus.w && g.cam_time.z > g.focus.w) {
+        // Seen through the surface: only the part of the way that lies in water takes the colour away.
+        let wet = d * (g.focus.w - world.z) / max(g.cam_time.z - world.z, 1e-3);
+        let t = exp(-vec3<f32>(1.9, 1.05, 0.9) * wet / max(water_sight() * 3.0, 1.0));
+        color = color * t + water_tint() * 1.5 * (1.0 - t);
+    }
     let v = visibility();
     let k = 1.0 - exp(-pow(d / v, 1.6) * 2.4);
     return mix(color, horizon_color(), k);
@@ -139,15 +156,28 @@ fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
     let b = g.inv_view_proj * vec4<f32>(in.ndc, 0.2, 1.0);
     let dir = normalize(b.xyz / b.w - a.xyz / a.w);
     if (submerged()) {
-        let glow = pow(max(dir.z, 0.0), 1.5);
-        let depth = clamp(1.0 + (g.cam_time.z - g.focus.w) * 0.045, 0.15, 1.0);
-        return vec4<f32>(finish(water_tint() * 2.3 * depth + vec3<f32>(0.10, 0.36, 0.40) * glow * depth), 1.0);
+        return vec4<f32>(finish(scatter(dir.z, visibility())), 1.0);
     }
     return vec4<f32>(finish(sky(dir, true)), 1.0);
 }
 "#;
 
 const ENVIRONMENT: &str = r#"
+@group(0) @binding(3) var ground_z: texture_2d<f32>;
+/// Height of the ground below a point of the picture, interpolated in the grid. Far below where there is no grid.
+fn ground_at(local: vec2<f32>) -> f32 {
+    if (g.ground.w < 2.0) { return -1000.0; }
+    let size = vec2<f32>(g.ground.w, g.more.x);
+    let q = (local - g.ground.xy) / g.ground.z;
+    if (q.x < 0.0 || q.y < 0.0 || q.x >= size.x - 1.0 || q.y >= size.y - 1.0) { return -1000.0; }
+    let i = vec2<i32>(floor(q));
+    let f = fract(q);
+    let a = textureLoad(ground_z, i, 0).x;
+    let b = textureLoad(ground_z, i + vec2<i32>(1, 0), 0).x;
+    let c = textureLoad(ground_z, i + vec2<i32>(0, 1), 0).x;
+    let d = textureLoad(ground_z, i + vec2<i32>(1, 1), 0).x;
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
 struct EnvOut { @builtin(position) pos: vec4<f32>, @location(0) world: vec3<f32>, @location(1) plane: vec2<f32> };
 
 fn wave(p: vec2<f32>, dir: vec2<f32>, len: f32, amp: f32) -> vec3<f32> {
@@ -157,6 +187,17 @@ fn wave(p: vec2<f32>, dir: vec2<f32>, len: f32, amp: f32) -> vec3<f32> {
     return vec3<f32>(sin(phase) * amp, slope * dir.x, slope * dir.y);
 }
 fn swell(p: vec2<f32>) -> vec3<f32> {
+    if (g.more.y > 0.5) {
+        // The waves of the simulation, at its time.
+        let q = p - g.viewport.zw;
+        var sum = vec3<f32>(0.0);
+        for (var i = 0; i < i32(g.more.y); i = i + 1) {
+            let w = g.waves[i];
+            let phase = dot(w.yz, q) + w.w;
+            sum = sum + vec3<f32>(w.x * cos(phase), -w.x * sin(phase) * w.yz);
+        }
+        return sum;
+    }
     let a = g.env.y;
     return wave(p, vec2<f32>(0.94, 0.34), 9.7, a * 0.55) + wave(p, vec2<f32>(0.64, 0.77), 6.1, a * 0.34)
          + wave(p, vec2<f32>(0.99, -0.12), 3.7, a * 0.20) + wave(p, vec2<f32>(0.28, 0.96), 2.3, a * 0.12);
@@ -178,6 +219,8 @@ fn grid_mask(p: vec2<f32>, cell: f32, width: f32) -> f32 {
     let density = max(fwidth(q).x, fwidth(q).y);
     return (1.0 - min(min(d.x, d.y) / width, 1.0)) * (1.0 - smoothstep(0.15, 0.5, density));
 }
+
+fn fine_foam(d: f32) -> f32 { return 1.0 - smoothstep(250.0, 700.0, d); }
 
 @vertex
 fn vs_env(@location(0) polar: vec2<f32>) -> EnvOut {
@@ -228,6 +271,19 @@ fn fs_env(in: EnvOut) -> @location(0) vec4<f32> {
         let sparkle = pow(max(dot(n, half_v), 0.0), mix(90.0, 420.0, far));
         color = color + sun_light * sparkle * 2.6 * shade;
         alpha = mix(0.90, 1.0, clamp(fresnel + d * 0.02, 0.0, 1.0));
+        let depth = in.world.z - ground_at(in.world.xy);
+        if (depth < 0.0) { discard; }
+        if (depth < 900.0) {
+            // Shallow water lets the bottom through and turns lighter; a line of foam follows the edge of the land.
+            let shallow = exp(-depth * 0.30);
+            color = mix(color, vec3<f32>(0.045, 0.27, 0.27) * clamp(g.sun.w, 0.1, 1.2) * mix(0.6, 1.0, shade), shallow * 0.55 * (1.0 - fresnel));
+            alpha = mix(alpha, 0.45, exp(-depth * 0.75));
+            let lap = noise(in.plane * 1.7 + g.cam_time.w * 0.25) * 0.7 + noise(in.plane * 5.1 - g.cam_time.w * 0.4) * 0.5;
+            let foam = (1.0 - smoothstep(0.05, 0.55, depth)) * smoothstep(0.35, 0.85, lap) * fine_foam(d);
+            color = mix(color, vec3<f32>(0.85, 0.90, 0.92) * clamp(g.sun.w, 0.1, 1.0), foam);
+            alpha = max(alpha, foam);
+        }
+        alpha = max(alpha * g.more.z, fresnel * fresnel * g.more.z);
         if (submerged()) {
             // Seen from below: the sky shows only inside the critical angle, the rest mirrors the water.
             let up = max(dot(n, -v), 0.0);
@@ -296,7 +352,26 @@ fn fs_mesh(in: MeshOut) -> @location(0) vec4<f32> {
     var n = normalize(in.normal);
     let v = normalize(g.cam_time.xyz - in.world);
     if (dot(n, v) < -0.15) { n = -n; }
-    let albedo = pow(in.color.rgb, vec3<f32>(2.2)) * obj.tint.rgb;
+    var albedo = pow(in.color.rgb, vec3<f32>(2.2)) * obj.tint.rgb;
+    var light = 1.0;
+    if (obj.params.y > 0.5) {
+        // Texture of the ground. It breaks up the 6 m grid and says nothing about the real sediment.
+        let p = in.world.xy + g.viewport.zw;
+        let d = length(g.cam_time.xyz - in.world);
+        let near = 1.0 - smoothstep(20.0, 120.0, d);
+        let small = fbm(p * 1.3);
+        albedo = albedo * (0.72 + 0.34 * fbm(p * 0.11) + 0.22 * mix(0.5, small, near) + 0.10 * noise(p * 17.0) * near);
+        let e = 0.15;
+        let bump = vec2<f32>(fbm((p + vec2<f32>(e, 0.0)) * 1.3) - small, fbm((p + vec2<f32>(0.0, e)) * 1.3) - small) / e;
+        n = normalize(n - vec3<f32>(bump * 0.30 * near, 0.0));
+    }
+    if (g.env.x == 0.0 && in.world.z < g.focus.w - 0.2 && g.ground.w > 0.0) {
+        // Light through moving water, weaker with depth.
+        let c = (in.world.xy + g.viewport.zw) * 0.9;
+        let t = g.cam_time.w * 0.5;
+        let caustic = pow(1.0 - abs(noise(c + t) - noise(c * 1.3 - t)), 9.0);
+        light = mix(1.0, 0.70 + 1.3 * caustic, exp((in.world.z - g.focus.w) * 0.09));
+    }
     if (obj.params.x > 0.5) {
         // Translucent stand-in. Rim lighting keeps the silhouette readable.
         let rim = pow(1.0 - max(dot(n, v), 0.0), 2.0);
@@ -315,7 +390,7 @@ fn fs_mesh(in: MeshOut) -> @location(0) vec4<f32> {
     r.z = abs(r.z);
     var color = albedo * (vec3<f32>(1.0, 0.95, 0.86) * g.sun.w * nl * 1.7 + ambient);
     color = color + vec3<f32>(1.0, 0.95, 0.88) * spec * g.sun.w + sky(r, false) * f * gloss * 0.55;
-    return vec4<f32>(finish(fog(color, in.world)), 1.0);
+    return vec4<f32>(finish(fog(color * light, in.world)), 1.0);
 }
 "#;
 

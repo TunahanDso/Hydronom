@@ -9,8 +9,10 @@ public sealed partial class StudioAppViewModel
 {
     public VehicleDesignerViewModel Designer { get; }
     /// <summary>The document has its own property panel and shows no run data.</summary>
-    public bool HidesInspector => InDesigner || _document == StudioDocument.Twin;
-    public bool HidesRunData => InDesigner;
+    public bool HidesInspector => InDesigner || _document is StudioDocument.Twin or StudioDocument.Fleet;
+    public bool HidesRunData => InDesigner || InFleet;
+    /// <summary>The operation has its own panels and commands.</summary>
+    public bool InFleet => _document == StudioDocument.Fleet;
     private string? _designerFollowed;
     private bool InDesigner => _document == StudioDocument.Vehicle;
 

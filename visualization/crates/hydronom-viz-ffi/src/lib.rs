@@ -7,7 +7,7 @@ use std::slice;
 
 use hydronom_viz_core::parser::decode_viz_scene_delta_json;
 use hydronom_viz_core::view::{self, ViewCamera, ViewSettings};
-use hydronom_viz_core::{gpu, mesh_import, model::VehicleModel, DeltaApplyStatus, SceneWorld, Vec3f};
+use hydronom_viz_core::{fleet, gpu, mesh_import, model::VehicleModel, DeltaApplyStatus, SceneWorld, Vec3f};
 
 pub const VIZ_ABI_VERSION: u32 = 1;
 
@@ -259,6 +259,51 @@ pub unsafe extern "C" fn viz_set_trail(ctx: *mut VizContext, xyz: *const f64, co
         world.trail.clear();
         world.trail.extend(values.chunks_exact(3).map(|p| Vec3f { x: p[0], y: p[1], z: p[2] }));
         VIZ_OK
+    })
+}
+
+/// Ground of the scene: `columns` × `rows` heights in metres, west to east and then south to north. No points removes it.
+#[no_mangle]
+pub unsafe extern "C" fn viz_set_terrain(ctx: *mut VizContext, min_x: f64, min_y: f64, step_m: f64, columns: u32, rows: u32, heights: *const f32) -> i32 {
+    let count = columns as usize * rows as usize;
+    if count > 0 && heights.is_null() {
+        return VIZ_ERR_NULL_PTR;
+    }
+    if count > fleet::MAX_TERRAIN_POINTS {
+        return VIZ_ERR_INVALID_ARGS;
+    }
+    let values: &[f32] = if count == 0 { &[] } else { slice::from_raw_parts(heights, count) };
+    with_context(ctx, |world| {
+        if count == 0 {
+            world.terrain = None;
+            return VIZ_OK;
+        }
+        match fleet::Terrain::new([min_x, min_y], step_m, columns as usize, rows as usize, values) {
+            Ok(t) => {
+                world.terrain = Some(t);
+                VIZ_OK
+            }
+            Err(_) => VIZ_ERR_INVALID_ARGS,
+        }
+    })
+}
+
+/// Replaces one of the lists of coloured paths. `json` is an array of paths, see `fleet::PathV1`.
+#[no_mangle]
+pub unsafe extern "C" fn viz_set_paths(ctx: *mut VizContext, slot: u32, json_ptr: *const u8, json_len: usize) -> i32 {
+    if json_ptr.is_null() || json_len == 0 {
+        return VIZ_ERR_NULL_PTR;
+    }
+    if slot as usize >= fleet::PATH_SLOTS {
+        return VIZ_ERR_INVALID_ARGS;
+    }
+    let bytes = slice::from_raw_parts(json_ptr, json_len);
+    with_context(ctx, |world| match std::str::from_utf8(bytes).ok().and_then(|t| fleet::parse_paths(t).ok()) {
+        Some(paths) => {
+            world.paths[slot as usize] = paths;
+            VIZ_OK
+        }
+        None => VIZ_ERR_DECODE,
     })
 }
 
