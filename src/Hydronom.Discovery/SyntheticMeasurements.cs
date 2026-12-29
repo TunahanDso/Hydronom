@@ -142,18 +142,74 @@ public static class SyntheticMeasurements
         return (sensor, reference);
     }
 
-    public static VectorSample AlignmentGravity(SyntheticCalibrationTruth truth)
+    public static VectorSample AlignmentGravity(SyntheticCalibrationTruth truth) =>
+        AlignmentWindow(truth, 1)[0];
+
+    public static IReadOnlyList<VectorSample> AlignmentWindow(SyntheticCalibrationTruth truth, int count = 24)
     {
+        var rng = new Random(truth.Seed + 77);
         var body = new Vector3(0, 0, CalibrationEngine.GravityMps2);
         var rot = Numerics.Multiply(
             Numerics.AxisAngle(new Vector3(1, 0, 0), truth.AlignRollRad),
             Numerics.AxisAngle(new Vector3(0, 1, 0), truth.AlignPitchRad));
-        // Sensor measurement is body gravity expressed in the tilted sensor frame: R^T * g_body.
         var sensor = new Vector3(
             rot[0, 0] * body.X + rot[1, 0] * body.Y + rot[2, 0] * body.Z,
             rot[0, 1] * body.X + rot[1, 1] * body.Y + rot[2, 1] * body.Z,
             rot[0, 2] * body.X + rot[1, 2] * body.Y + rot[2, 2] * body.Z);
-        return new VectorSample(0, sensor, 0, 0);
+        var list = new List<VectorSample>(count);
+        for (int i = 0; i < count; i++)
+        {
+            list.Add(new VectorSample(
+                i * 0.02,
+                new Vector3(
+                    sensor.X + 0.01 * Numerics.Gaussian(rng),
+                    sensor.Y + 0.01 * Numerics.Gaussian(rng),
+                    sensor.Z + 0.01 * Numerics.Gaussian(rng)),
+                0, 0));
+        }
+        return list;
+    }
+
+    public static CalibrationRequest BuildRequest(
+        CalibrationKind kind,
+        string identity,
+        string inventoryKey,
+        SyntheticCalibrationTruth truth,
+        bool includeHoldout)
+    {
+        var request = BuildCore(kind, identity, inventoryKey, truth);
+        if (!includeHoldout)
+            return request;
+        var holdoutTruth = truth with { Seed = truth.Seed + 7919 };
+        return request with { Holdout = BuildCore(kind, identity, inventoryKey, holdoutTruth) };
+    }
+
+    private static CalibrationRequest BuildCore(
+        CalibrationKind kind,
+        string identity,
+        string inventoryKey,
+        SyntheticCalibrationTruth truth)
+    {
+        var (sensorEvents, referenceEvents) = TimeEvents(truth);
+        return new CalibrationRequest
+        {
+            Kind = kind,
+            DeviceIdentity = identity,
+            InventoryKey = inventoryKey,
+            Seed = truth.Seed,
+            GyroSamples = GyroWindow(truth),
+            AccelPoses = SixFace(truth),
+            MagSamples = MagnetometerSweep(truth),
+            PressureSamples = PressureWindow(truth),
+            PressureReferencePa = truth.PressureReferencePa,
+            SensorEvents = sensorEvents,
+            ReferenceEvents = referenceEvents,
+            AlignmentGravityWindow = AlignmentWindow(truth),
+            AlignmentMagBody = new Vector3(1, 0, 0),
+            AlignmentMagSensor = new Vector3(1, 0, 0),
+            NoiseSamples = NoiseWindow(truth),
+            DriftSamples = DriftWindow(truth)
+        };
     }
 
     public static IReadOnlyList<ScalarSample> NoiseWindow(SyntheticCalibrationTruth truth, int count = 60)

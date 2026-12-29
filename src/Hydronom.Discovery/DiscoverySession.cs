@@ -9,25 +9,17 @@ public sealed class DiscoverySession
     private readonly CalibrationEngine _calibration = new();
     private readonly CalibrationStore _store = new();
     private readonly DiscoveryEngine _discovery = new();
+    private readonly Dictionary<string, CalibrationRequest> _requests = new(StringComparer.Ordinal);
     private DiscoverySessionState _state = new();
 
     public DiscoverySessionState State => _state with { CalibrationHistory = _store.History.ToArray() };
 
-    public static string DefaultRecordedHydroLinkPath()
+    public DiscoverySessionState DiscoverSimulated(string scenario, int seed)
     {
-        string baseDir = AppContext.BaseDirectory;
-        string candidate = Path.Combine(baseDir, "Fixtures", "recorded-hydrolink-capability.json");
-        if (File.Exists(candidate))
-            return candidate;
-        return Path.Combine("src", "Hydronom.Discovery", "Fixtures", "recorded-hydrolink-capability.json");
-    }
-
-    public DiscoverySessionState DiscoverSimulated(string scenario, int seed, string? recordedHydroLinkPath = null)
-    {
-        recordedHydroLinkPath ??= DefaultRecordedHydroLinkPath();
-        var bus = SimulatedCatalog.CreateBus(scenario, recordedHydroLinkPath);
-        var result = _discovery.Discover(bus, SimulatedCatalog.ExpectedDefaultSensors);
+        var fabric = SimulatedCatalog.CreateFabric(scenario);
+        var result = _discovery.Discover(fabric, SimulatedCatalog.ExpectedDefaultSensors);
         _store.Load(Array.Empty<CalibrationRecord>());
+        _requests.Clear();
         _state = new DiscoverySessionState
         {
             Seed = seed,
@@ -40,6 +32,7 @@ public sealed class DiscoverySession
             {
                 "Virtual transports only; physical device scanning is disabled.",
                 "PWM and analog declarations do not create device identity.",
+                "Calibration activation requires explicit operator approval.",
                 $"seed={seed}",
                 $"scenario={scenario}"
             }
@@ -63,11 +56,12 @@ public sealed class DiscoverySession
         {
             foreach (var kind in KindsFor(device))
             {
-                var request = BuildRequest(device, kind, truth, seed);
+                var request = SyntheticMeasurements.BuildRequest(kind, device.DeviceIdentity!, device.InventoryKey, truth, includeHoldout: true);
                 int version = _store.NextVersion(device.InventoryKey, kind);
                 string? previous = _store.LatestRecordId(device.InventoryKey, kind);
                 var candidate = _calibration.Estimate(request, version, previous);
                 _store.Add(candidate);
+                _requests[candidate.RecordId] = request;
                 produced.Add(candidate);
             }
         }
@@ -76,27 +70,23 @@ public sealed class DiscoverySession
         return produced;
     }
 
-    public IReadOnlyList<CalibrationRecord> EvaluateCandidates(DateTimeOffset? nowUtc = null)
+    public IReadOnlyList<CalibrationRecord> EvaluateCandidates(DateTimeOffset? nowUtc = null, bool activateValidated = false)
     {
         var now = nowUtc ?? DateTimeOffset.UnixEpoch.AddYears(56);
         var updated = new List<CalibrationRecord>();
         foreach (var record in _store.History.Where(r => r.State == CalibrationRecordState.Candidate).ToArray())
         {
-            double maxQuality = MaxHoldout(record.Kind);
-            var evaluated = _calibration.Evaluate(record, record.QualityMetric, maxQuality);
-            Replace(record.RecordId, evaluated);
-            if (evaluated.State == CalibrationRecordState.Validated)
+            if (!_requests.TryGetValue(record.RecordId, out var request))
             {
-                try
-                {
-                    evaluated = _store.Activate(evaluated.RecordId, now);
-                }
-                catch (InvalidOperationException)
-                {
-                    // Leave validated if activation is refused.
-                }
+                int seed = record.Seed ?? _state.Seed;
+                request = SyntheticMeasurements.BuildRequest(record.Kind, record.DeviceIdentity, record.InventoryKey, SyntheticMeasurements.DefaultTruth(seed), includeHoldout: true);
+                _requests[record.RecordId] = request;
             }
-
+            var holdout = request.Holdout;
+            var evaluated = _calibration.Evaluate(record, holdout, MaxHoldout(record.Kind));
+            Replace(record.RecordId, evaluated);
+            if (activateValidated && evaluated.State == CalibrationRecordState.Validated)
+                evaluated = _store.Activate(evaluated.RecordId, now);
             updated.Add(evaluated);
         }
 
@@ -104,6 +94,14 @@ public sealed class DiscoverySession
         RefreshInventoryCalibrationStatus();
         _state = State;
         return updated;
+    }
+
+    public CalibrationRecord Activate(string recordId, DateTimeOffset? nowUtc = null)
+    {
+        var activated = _store.Activate(recordId, nowUtc ?? DateTimeOffset.UnixEpoch.AddYears(56));
+        RefreshInventoryCalibrationStatus();
+        _state = State;
+        return activated;
     }
 
     public CalibrationRecord Rollback(string inventoryKey, CalibrationKind kind, DateTimeOffset? nowUtc = null)
@@ -114,6 +112,13 @@ public sealed class DiscoverySession
         return restored;
     }
 
+    public void ExpireNow(DateTimeOffset nowUtc)
+    {
+        _store.ExpireStale(nowUtc);
+        RefreshInventoryCalibrationStatus();
+        _state = State;
+    }
+
     public void ApplyReplacementScenario(int seed)
     {
         var previous = _state.Inventory
@@ -121,14 +126,12 @@ public sealed class DiscoverySession
             .GroupBy(r => r.MountId!, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         var history = _store.History.ToArray();
-        int previousSeed = _state.Seed;
-        string recorded = DefaultRecordedHydroLinkPath();
-        var bus = SimulatedCatalog.CreateBus("replaced-device", recorded);
-        var result = _discovery.Discover(bus, SimulatedCatalog.ExpectedDefaultSensors);
+        var fabric = SimulatedCatalog.CreateFabric("replaced-device");
+        var result = _discovery.Discover(fabric, SimulatedCatalog.ExpectedDefaultSensors);
         _store.Load(history);
         _state = new DiscoverySessionState
         {
-            Seed = seed == 0 ? previousSeed : seed,
+            Seed = seed,
             Scenario = "replaced-device",
             DiscoveredUtc = DateTimeOffset.UnixEpoch.AddSeconds(seed),
             Inventory = result.Inventory,
@@ -137,14 +140,13 @@ public sealed class DiscoverySession
             Notes = new[] { "Device replacement re-scan; previous calibration history retained until identity checks expire it." }
         };
 
-        foreach (var record in _state.Inventory)
+        foreach (var old in previous.Values)
         {
-            if (record.MountId is null)
-                continue;
-            if (previous.TryGetValue(record.MountId, out var old) &&
-                !string.Equals(old.DeviceIdentity, record.DeviceIdentity, StringComparison.Ordinal))
+            var current = _state.Inventory.FirstOrDefault(r => r.BusAddress == old.BusAddress && r.Transport == old.Transport);
+            if (current is not null &&
+                !string.Equals(old.DeviceIdentity, current.DeviceIdentity, StringComparison.Ordinal))
             {
-                _store.InvalidateForIdentityChange(old.InventoryKey, record.DeviceIdentity);
+                _store.InvalidateForIdentityChange(old.InventoryKey, current.DeviceIdentity);
             }
         }
 
@@ -155,8 +157,7 @@ public sealed class DiscoverySession
     public void Save(string stateDir)
     {
         Directory.CreateDirectory(stateDir);
-        var json = JsonSerializer.Serialize(State, DiscoveryJson.Options);
-        File.WriteAllText(Path.Combine(stateDir, "session.json"), json);
+        File.WriteAllText(Path.Combine(stateDir, "session.json"), JsonSerializer.Serialize(State, DiscoveryJson.Options));
     }
 
     public void Load(string stateDir)
@@ -222,39 +223,15 @@ public sealed class DiscoverySession
         }
     }
 
-    private static CalibrationRequest BuildRequest(HardwareInventoryRecord device, CalibrationKind kind, SyntheticCalibrationTruth truth, int seed)
-    {
-        var (sensorEvents, referenceEvents) = SyntheticMeasurements.TimeEvents(truth);
-        return new CalibrationRequest
-        {
-            Kind = kind,
-            DeviceIdentity = device.DeviceIdentity!,
-            InventoryKey = device.InventoryKey,
-            Seed = seed,
-            GyroSamples = SyntheticMeasurements.GyroWindow(truth),
-            AccelPoses = SyntheticMeasurements.SixFace(truth),
-            MagSamples = SyntheticMeasurements.MagnetometerSweep(truth),
-            PressureSamples = SyntheticMeasurements.PressureWindow(truth),
-            PressureReferencePa = truth.PressureReferencePa,
-            SensorEvents = sensorEvents,
-            ReferenceEvents = referenceEvents,
-            AlignmentGravity = SyntheticMeasurements.AlignmentGravity(truth),
-            AlignmentMagBody = new Vector3(1, 0, 0),
-            AlignmentMagSensor = new Vector3(1, 0, 0),
-            NoiseSamples = SyntheticMeasurements.NoiseWindow(truth),
-            DriftSamples = SyntheticMeasurements.DriftWindow(truth)
-        };
-    }
-
     private static double MaxHoldout(CalibrationKind kind) => kind switch
     {
-        CalibrationKind.ImuBias => 0.02,
-        CalibrationKind.AccelerometerOffset => 0.05,
-        CalibrationKind.MagnetometerCalibration => 1.5,
+        CalibrationKind.ImuBias => 0.03,
+        CalibrationKind.AccelerometerOffset => 0.15,
+        CalibrationKind.MagnetometerCalibration => 2.0,
         CalibrationKind.PressureOffset => 8.0,
         CalibrationKind.SensorTimeOffset => 0.01,
-        CalibrationKind.CoordinateAlignment => 0.2,
-        CalibrationKind.NoiseEstimation => 0.02,
+        CalibrationKind.CoordinateAlignment => 0.25,
+        CalibrationKind.NoiseEstimation => 0.003,
         CalibrationKind.DriftEstimation => 0.002,
         _ => 1.0
     };

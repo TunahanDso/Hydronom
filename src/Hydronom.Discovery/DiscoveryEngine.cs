@@ -18,16 +18,16 @@ public sealed class DiscoveryEngine
         new CanDiscoveryAdapter(),
         new EthernetDiscoveryAdapter(),
         new HydroLinkCapabilityAdapter(),
-        new PwmDeclarationAdapter(),
-        new AnalogDeclarationAdapter()
+        new DeclaredChannelAdapter(TransportKind.Pwm),
+        new DeclaredChannelAdapter(TransportKind.Analog)
     ];
 
-    public DiscoveryResult Discover(VirtualTransportBus bus, IReadOnlyList<string>? expectedSensorTypes = null)
+    public DiscoveryResult Discover(VirtualHardwareFabric fabric, IReadOnlyList<string>? expectedSensorTypes = null)
     {
-        ArgumentNullException.ThrowIfNull(bus);
+        ArgumentNullException.ThrowIfNull(fabric);
         var inventory = new List<HardwareInventoryRecord>();
         foreach (var adapter in _adapters)
-            inventory.AddRange(adapter.Discover(bus));
+            inventory.AddRange(adapter.Discover(fabric));
 
         var presentTypes = inventory
             .Where(r => r.IdentityStatus != IdentityStatus.MissingExpected && !string.IsNullOrWhiteSpace(r.DeviceType))
@@ -47,14 +47,7 @@ public sealed class DiscoveryEngine
                         InventoryKey = $"missing:{expected}",
                         DeviceIdentity = null,
                         DeviceType = expected,
-                        Vendor = null,
-                        Product = null,
-                        HardwareRevision = null,
-                        FirmwareRevision = null,
                         Transport = TransportKind.Virtual,
-                        EndpointLocator = null,
-                        SupportedCapabilities = Array.Empty<string>(),
-                        MeasurementUnits = Array.Empty<string>(),
                         SamplingRateHz = null,
                         SensorQuality = null,
                         CalibrationStatus = null,
@@ -62,8 +55,8 @@ public sealed class DiscoveryEngine
                         DiscoveryEvidence = new DiscoveryEvidence(
                             "expected-suite",
                             $"Expected sensor '{expected}' was not observed on any virtual transport.",
-                            WriteAttempted: false,
-                            PhysicalHardwareAccessed: false),
+                            false,
+                            false),
                         IdentityStatus = IdentityStatus.MissingExpected,
                         EvidenceState = InventoryEvidenceState.MissingExpected,
                         DiagnosticNote = "Missing sensor reported as absent observation; values stay null."

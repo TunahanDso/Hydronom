@@ -11,6 +11,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Hydronom.Contracts\Hydronom.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Include="Fixtures\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>

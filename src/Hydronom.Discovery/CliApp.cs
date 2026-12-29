@@ -58,9 +58,26 @@ public static class CliApp
                     stdout.WriteLine($"calibration candidates={produced.Count} seed={parsed.Seed}");
                     return 0;
                 case CliCommand.EvaluateCalibration:
-                    var evaluated = session.EvaluateCandidates();
+                    var evaluated = session.EvaluateCandidates(activateValidated: parsed.Activate);
                     session.Save(parsed.StateDir);
-                    stdout.WriteLine($"evaluated={evaluated.Count} validated={evaluated.Count(e => e.State is CalibrationRecordState.Validated or CalibrationRecordState.Active)} rejected={evaluated.Count(e => e.State == CalibrationRecordState.Rejected)}");
+                    stdout.WriteLine($"evaluated={evaluated.Count} validated={evaluated.Count(e => e.State is CalibrationRecordState.Validated or CalibrationRecordState.Active)} rejected={evaluated.Count(e => e.State == CalibrationRecordState.Rejected)} activateOptIn={parsed.Activate}");
+                    return 0;
+                case CliCommand.ActivateCalibration:
+                    if (parsed.Device is null || parsed.Kind is null)
+                    {
+                        stderr.WriteLine("activate requires --device and --kind");
+                        return 2;
+                    }
+                    var validated = session.State.CalibrationHistory.LastOrDefault(r =>
+                        r.InventoryKey == parsed.Device && r.Kind == parsed.Kind && r.State == CalibrationRecordState.Validated);
+                    if (validated is null)
+                    {
+                        stderr.WriteLine("NO_VALIDATED_CALIBRATION");
+                        return 1;
+                    }
+                    var activated = session.Activate(validated.RecordId);
+                    session.Save(parsed.StateDir);
+                    stdout.WriteLine($"activated {activated.RecordId} state={activated.State}");
                     return 0;
                 case CliCommand.ShowCalibrationHistory:
                     foreach (var record in session.State.CalibrationHistory)
@@ -112,11 +129,13 @@ public static class CliApp
         sb.AppendLine("  --list-inventory");
         sb.AppendLine("  --show-capabilities [--device KEY]");
         sb.AppendLine("  --run-calibration [--seed N] [--device KEY]");
-        sb.AppendLine("  --evaluate-calibration");
+        sb.AppendLine("  --evaluate-calibration [--activate]");
+        sb.AppendLine("  --activate-calibration --device KEY --kind ImuBias");
         sb.AppendLine("  --show-calibration-history");
         sb.AppendLine("  --rollback-calibration --device KEY --kind ImuBias");
         sb.AppendLine("  --export-json [--out PATH]");
-        sb.AppendLine("Verb aliases: discover, inventory, capabilities, calibrate, evaluate, history, rollback, export");
+        sb.AppendLine("Evaluation leaves records Validated. Activation is operator opt-in.");
+        sb.AppendLine("Verb aliases: discover, inventory, capabilities, calibrate, evaluate, activate, history, rollback, export");
         return sb.ToString();
     }
 
@@ -132,6 +151,7 @@ internal enum CliCommand
     RunCalibration,
     EvaluateCalibration,
     ShowCalibrationHistory,
+    ActivateCalibration,
     RollbackCalibration,
     ExportJson
 }
@@ -145,6 +165,7 @@ internal sealed class CliArguments
     public string? Device { get; init; }
     public CalibrationKind? Kind { get; init; }
     public string? OutPath { get; init; }
+    public bool Activate { get; init; }
 
     public static CliArguments Parse(string[] args)
     {
@@ -156,6 +177,7 @@ internal sealed class CliArguments
             "--show-capabilities" or "capabilities" => CliCommand.ShowCapabilities,
             "--run-calibration" or "calibrate" => CliCommand.RunCalibration,
             "--evaluate-calibration" or "evaluate" => CliCommand.EvaluateCalibration,
+            "--activate-calibration" or "activate" => CliCommand.ActivateCalibration,
             "--show-calibration-history" or "history" => CliCommand.ShowCalibrationHistory,
             "--rollback-calibration" or "rollback" => CliCommand.RollbackCalibration,
             "--export-json" or "export" => CliCommand.ExportJson,
@@ -168,6 +190,7 @@ internal sealed class CliArguments
         string? device = null;
         CalibrationKind? kind = null;
         string? outPath = null;
+        bool activate = false;
 
         for (int i = 1; i < args.Length; i++)
         {
@@ -181,6 +204,7 @@ internal sealed class CliArguments
                 case "--device": device = Next(); break;
                 case "--kind": kind = Enum.Parse<CalibrationKind>(Next(), ignoreCase: true); break;
                 case "--out": outPath = Next(); break;
+                case "--activate": activate = true; break;
                 default: throw new InvalidOperationException($"UNKNOWN_OPTION:{a}");
             }
         }
@@ -193,7 +217,8 @@ internal sealed class CliArguments
             StateDir = stateDir,
             Device = device,
             Kind = kind,
-            OutPath = outPath
+            OutPath = outPath,
+            Activate = activate
         };
     }
 }

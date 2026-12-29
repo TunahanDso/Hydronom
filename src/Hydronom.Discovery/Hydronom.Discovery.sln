@@ -6,6 +6,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Hydronom.Discovery", "Hydro
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Hydronom.Discovery.Tests", "..\..\tests\Hydronom.Discovery.Tests\Hydronom.Discovery.Tests.csproj", "{A7C01554-2026-4A01-9B01-00000000A602}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Hydronom.Contracts", "..\Hydronom.Contracts\Hydronom.Contracts.csproj", "{16D580FE-B9BB-4A25-BC0A-20A6FFE1EC01}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -20,5 +22,9 @@ Global
 		{A7C01554-2026-4A01-9B01-00000000A602}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{A7C01554-2026-4A01-9B01-00000000A602}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{A7C01554-2026-4A01-9B01-00000000A602}.Release|Any CPU.Build.0 = Release|Any CPU
+		{16D580FE-B9BB-4A25-BC0A-20A6FFE1EC01}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{16D580FE-B9BB-4A25-BC0A-20A6FFE1EC01}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{16D580FE-B9BB-4A25-BC0A-20A6FFE1EC01}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{16D580FE-B9BB-4A25-BC0A-20A6FFE1EC01}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

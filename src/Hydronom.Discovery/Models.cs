@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Hydronom.Contracts;
 
 namespace Hydronom.Discovery;
 
@@ -85,6 +86,7 @@ public sealed record HardwareInventoryRecord
     public string? CalibrationStatus { get; init; }
     public double? Confidence { get; init; }
     public required DiscoveryEvidence DiscoveryEvidence { get; init; }
+    public EvidenceProvenanceKind Provenance { get; init; } = EvidenceProvenanceKind.Unknown;
     public required IdentityStatus IdentityStatus { get; init; }
     public required InventoryEvidenceState EvidenceState { get; init; }
     public string? MountId { get; init; }

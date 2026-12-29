@@ -1,10 +1,14 @@
-# Hydronom.Discovery — ARGUS self-discovery and calibration
+# Hydronom.Discovery — Self-Discovery and Calibration
 
-Independent Phase 02 package for simulated device discovery, hardware inventory, and calibration records. It does not open USB, UART, I2C, SPI, CAN, Ethernet, PWM, or analog hardware, and it does not flash firmware or command motors.
+Independent Phase 02 package. Discovery talks to deterministic virtual transports at byte/frame level. It does not open real USB, UART, I2C, SPI, CAN, Ethernet, PWM, or analog hardware, and it does not flash firmware or command motors.
+
+## Reuse
+
+This package references `Hydronom.Contracts` and uses `HydroLinkCapabilityPageV2`, `HydroLinkCapabilityPageAssemblerV2`, `EvidenceProvenanceKind`, and `ComponentHealthCodeV1`.
+
+Runtime commissioning types (`PassiveDeviceDiscoveryService`, `PassiveSensorCalibrationService`, `HardwareTargetCatalog`) live in the `Hydronom.Runtime` executable. Referencing that executable from this package is impractical, so those classes are not linked. Their rules are restated here: OS paths are not identity, serial-less twins stay ambiguous, PWM/analog never imply a motor, and passive discovery never grants write authority.
 
 ## Run
-
-From the repository root, after a .NET 8 SDK is installed:
 
 ```bash
 dotnet test src/Hydronom.Discovery/Hydronom.Discovery.sln -c Release
@@ -13,31 +17,34 @@ dotnet run --project src/Hydronom.Discovery/Hydronom.Discovery.csproj -c Release
 dotnet run --project src/Hydronom.Discovery/Hydronom.Discovery.csproj -c Release -- --show-capabilities --state-dir /tmp/hydronom-discovery
 dotnet run --project src/Hydronom.Discovery/Hydronom.Discovery.csproj -c Release -- --run-calibration --seed 20261229 --state-dir /tmp/hydronom-discovery
 dotnet run --project src/Hydronom.Discovery/Hydronom.Discovery.csproj -c Release -- --evaluate-calibration --state-dir /tmp/hydronom-discovery
+dotnet run --project src/Hydronom.Discovery/Hydronom.Discovery.csproj -c Release -- --activate-calibration --device <inventoryKey> --kind ImuBias --state-dir /tmp/hydronom-discovery
 dotnet run --project src/Hydronom.Discovery/Hydronom.Discovery.csproj -c Release -- --show-calibration-history --state-dir /tmp/hydronom-discovery
 dotnet run --project src/Hydronom.Discovery/Hydronom.Discovery.csproj -c Release -- --rollback-calibration --device <inventoryKey> --kind ImuBias --state-dir /tmp/hydronom-discovery
 dotnet run --project src/Hydronom.Discovery/Hydronom.Discovery.csproj -c Release -- --export-json --out /tmp/hydronom-discovery/report.json --state-dir /tmp/hydronom-discovery
 ```
 
-Verb aliases `discover`, `inventory`, `capabilities`, `calibrate`, `evaluate`, `history`, `rollback`, and `export` are accepted. Flag names follow the Runtime `--sil-session` style.
+`--evaluate-calibration` leaves records `Validated`. Activation is operator opt-in (`--activate-calibration`, or `--evaluate-calibration --activate`). Runtime should keep operator approval as the default.
 
 ## Design
 
-- Inventory fields: identity, type, vendor, product, hardware/firmware revision, transport, capabilities, units, sampling rate, sensor quality, calibration status, confidence, discovery evidence.
-- Adapters: USB, UART, I2C, SPI, CAN, Ethernet, HydroLink capability descriptions, plus PWM/analog declaration guards.
-- Inputs: simulated devices, recorded HydroLink descriptions, virtual transports, deterministic emulators.
-- Calibration kinds: IMU bias, accelerometer offset, magnetometer hard-iron, pressure offset, sensor time offset, coordinate alignment, noise, drift.
-- Record states: Candidate, Validated, Rejected, Active, Expired, RolledBack.
-- Unmeasured values stay `null`. Insufficient or unobservable windows do not emit fabricated parameters.
+- USB: GET_DESCRIPTOR VID/PID/serial. USB-serial bridges identify the bridge, not the hidden sensor.
+- UART: passive listen, NMEA checksum parse, UBX unique-ID parse, baud mismatch stays unidentified.
+- I2C: address scan, WHO_AM_I register read, address conflict.
+- SPI: chip-select plus WHO_AM_I.
+- CAN: GetNodeInfo persistent UID; dynamic node ID is only a locator.
+- Ethernet: service announcement frames.
+- HydroLink: real `HydroLinkCapabilityPageV2` wire pages.
+- PWM/analog: declared channels only.
+- Unknown signatures stay unidentified. Unmeasured fields stay null.
 
-Identity rules reuse the production commissioning constraints: OS paths are locators, serial-less twins stay ambiguous, PWM/analog never imply a motor or sensor identity, and HydroLink silent/unknown components stay unidentified.
+Calibration estimates on one window and validates on an independent holdout by applying candidate parameters and measuring residual. Missing holdout is rejected. Uncertainty comes from sample statistics or regression standard errors.
 
 ## Limits
 
 - No physical bus scan, no HIL, no Runtime host wiring.
-- UART NMEA without a serial remains unidentified.
-- Magnetometer yaw alignment needs a heading reference; otherwise `yawRad` stays null.
-- Production `CalibrationId` on Runtime samples is unchanged.
+- NMEA without a serial remains unidentified.
+- Magnetometer yaw alignment needs a heading reference.
 
 ## Integration notes
 
-Şap Şup can later call `DiscoveryEngine` / `CalibrationStore` from a commissioning host. Runtime should continue to load only operator-approved profiles. Adding this project under `src/` requires solution membership, architecture-matrix registration, and smoke-inventory classification; those shared-file updates are kept in a separate commit.
+Şap Şup can later call `DiscoveryEngine` / `CalibrationStore` from a commissioning host. Runtime should load only operator-approved profiles. Architecture matrix registration of the Contracts reference is a separate commit.
