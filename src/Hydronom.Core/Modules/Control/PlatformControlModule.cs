@@ -19,6 +19,8 @@ namespace Hydronom.Core.Modules.Control
     public sealed partial class PlatformControlModule : IControlModule
     {
         private const double MaxFxN = 24.0;
+        // A host that knows its vehicle may allow more forward force than the general bound. Gains stay as they are.
+        private double MaxForwardFxN => Math.Max(MaxFxN, DynamicsModel.SurgeForceLimitN);
         private const double MaxFyN = 12.0;
         private const double MaxFzN = 35.0;
 
@@ -91,6 +93,7 @@ namespace Hydronom.Core.Modules.Control
             dt = SanitizeDt(dt);
 
             var capability = CapabilityProfile.Sanitized();
+            ObserveDrift(state, dt);
 
             if (intent.Kind is ControlIntentKind.Idle or ControlIntentKind.EmergencyStop or ControlIntentKind.Manual)
                 _depthIntegralN = 0.0;
@@ -156,7 +159,7 @@ namespace Hydronom.Core.Modules.Control
                     : Math.Min(400.0, DynamicsModel.HoverGravityTrimN + MaxFzN + MaxDepthIntegralN))
                 : MaxFzN;
             return new DecisionCommand(
-                fx: Math.Clamp(Safe(command.Fx), -MaxFxN, MaxFxN),
+                fx: Math.Clamp(Safe(command.Fx), -MaxFxN, MaxForwardFxN),
                 fy: Math.Clamp(Safe(command.Fy), -MaxFyN, MaxFyN),
                 fz: Math.Clamp(Safe(command.Fz), -MaxFzN, maxPosFz),
                 tx: Math.Clamp(Safe(command.Tx), -MaxTxNm, MaxTxNm),
@@ -229,7 +232,7 @@ namespace Hydronom.Core.Modules.Control
 
                 var maxFx = avoidanceMode
                     ? MaxFxN * 0.45
-                    : MaxFxN;
+                    : MaxForwardFxN;
 
                 fx = Math.Clamp(fx, minFx, maxFx);
             }

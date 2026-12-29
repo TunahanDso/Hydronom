@@ -47,6 +47,10 @@ namespace Hydronom.Core.Modules.Control
                 ? NormalizeDeg(intent.TargetHeadingDeg)
                 : NormalizeDeg(geometricHeadingDeg);
 
+            double brakingMps2 = BrakingMps2(capability);
+            var crab = Crab(targetHeadingDeg, SpeedForCrab(intent.DesiredForwardSpeedMps, intent.DistanceToStopM, brakingMps2));
+            targetHeadingDeg = crab.HeadingDeg;
+
             var headingErrorDeg = NormalizeDeg(targetHeadingDeg - state.Orientation.YawDeg);
 
             var velocityBody = state.Orientation.WorldToBody(state.LinearVelocity);
@@ -72,7 +76,8 @@ namespace Hydronom.Core.Modules.Control
             var desiredSpeed = ResolveTrajectoryDesiredSpeed(
                 intent,
                 avoidanceMode,
-                bypassFollowMode);
+                bypassFollowMode,
+                CruiseCeilingMps);
 
             var speedLimit = ComputeOptimalSpeedLimit(
                 intent,
@@ -80,7 +85,8 @@ namespace Hydronom.Core.Modules.Control
                 absHeadingError,
                 absYawRate,
                 avoidanceMode,
-                bypassFollowMode);
+                bypassFollowMode,
+                CruiseCeilingMps);
 
             /*
              * Paket-8H:
@@ -94,7 +100,6 @@ namespace Hydronom.Core.Modules.Control
                 intent.AllowReverse &&
                 !bypassFollowMode;
 
-            double brakingMps2 = BrakingMps2(capability);
             if (intent.DistanceToStopM is { } stopDistance)
                 speedLimit = Math.Min(speedLimit, SpeedToStopWithinMps(Math.Max(0.0, stopDistance), brakingMps2));
 
@@ -125,7 +130,7 @@ namespace Hydronom.Core.Modules.Control
             var gatedSpeedError = gatedDesiredSpeed - forwardSpeed;
 
             var dyn = DynamicsModel;
-            var feedForwardFx = ComputeSpeedFeedForwardFx(gatedDesiredSpeed, dyn);
+            var feedForwardFx = ComputeSpeedFeedForwardFx(gatedDesiredSpeed - crab.DriftAheadMps, dyn);
             var massGainScale = dyn.Enabled ? dyn.MassRatio : 1.0;
 
             var fx =
@@ -276,7 +281,7 @@ namespace Hydronom.Core.Modules.Control
                 intent.AllowReverse || braking);
             if (brakeForceN < -MaxFxN)
                 command = command with { Fx = Math.Max(brakeForceN, -MaxBrakeForceN(capability)) };
-            command = MoveInAir(command, state, headingErrorDeg, gatedDesiredSpeed, intent.DistanceToStopM, intent.AllowReverse, capability);
+            command = MoveInAir(command, state, headingErrorDeg, gatedDesiredSpeed, intent.DistanceToStopM, intent.AllowReverse, capability, crab.AheadShare, crab.DriftAheadMps);
 
             var mode = geometryEscapeRecoveryMode
                 ? "GEOMETRY_ESCAPE_RECOVERY_CONTROL"
@@ -327,13 +332,20 @@ namespace Hydronom.Core.Modules.Control
             var targetWorld = new Vec3(dx, dy, 0.0);
             var targetBody = state.Orientation.WorldToBody(targetWorld);
 
-            var fx = targetBody.X * HoldNPerM() - velocityBody.X * HoldDampingNsPerM(DynamicsModel.SurgeDragLinear);
+            var headingDeg = intent.TargetHeadingDeg;
+            double away = Math.Sqrt(dx * dx + dy * dy);
+            // A vehicle that can only push ahead holds its place by facing what carries it away.
+            var crab = InAir ? Crab(Math.Atan2(dy, dx) * 180.0 / Math.PI, SpeedForCrab(away, away, 0.0)) : Crab(headingDeg, 0.0);
+            if (InAir && CompensatesDrift && DriftWorldMps.Length > 0.3) headingDeg = crab.HeadingDeg;
+            double driftAhead = !CompensatesDrift ? 0.0 : DriftWorldMps.X * Math.Cos(state.Orientation.YawDeg * Math.PI / 180.0) + DriftWorldMps.Y * Math.Sin(state.Orientation.YawDeg * Math.PI / 180.0);
+
+            var fx = targetBody.X * HoldNPerM() + ComputeSpeedFeedForwardFx(-driftAhead, DynamicsModel) - velocityBody.X * HoldDampingNsPerM(DynamicsModel.SurgeDragLinear);
             // Damping alone still passes the point when the vehicle comes in fast.
             double brakeForceN = BrakeInTimeN(velocityBody.X, Math.Max(0.0, targetBody.X), BrakingMps2(capability), MaxBrakeForceN(capability));
             if (brakeForceN < 0.0) fx = Math.Min(fx, brakeForceN);
             var fy = targetBody.Y * HoldNPerM() - velocityBody.Y * HoldDampingNsPerM(DynamicsModel.SurgeDragLinear);
 
-            var headingErrorDeg = NormalizeDeg(intent.TargetHeadingDeg - state.Orientation.YawDeg);
+            var headingErrorDeg = NormalizeDeg(headingDeg - state.Orientation.YawDeg);
             var yawRateDeg = Safe(state.AngularVelocity.Z);
 
             var yawCommandNorm =
@@ -362,7 +374,8 @@ namespace Hydronom.Core.Modules.Control
                 allowReverse: intent.AllowReverse || brakeForceN < 0.0);
             if (brakeForceN < 0.0)
                 command = command with { Fx = Math.Max(fx, -MaxBrakeForceN(capability)) };
-            command = MoveInAir(command, state, headingErrorDeg, Math.Max(0.0, targetBody.X), Math.Max(0.0, targetBody.X), intent.AllowReverse, capability);
+            command = MoveInAir(command, state, headingErrorDeg, Math.Max(0.0, targetBody.X), Math.Max(0.0, targetBody.X), intent.AllowReverse, capability,
+                1.0, driftAhead);
 
             return new ControlOutput(
                 command,
@@ -589,16 +602,20 @@ namespace Hydronom.Core.Modules.Control
                 SpeedQuadraticFeedForwardNPerMps2 * desiredSpeedMps * Math.Abs(desiredSpeedMps);
         }
 
+        /// <summary>The fixed value fits small boats. A vehicle whose limits are known to reach further brings its own.</summary>
+        private double CruiseCeilingMps => DynamicsModel.CruiseCeilingMps > 0.0 ? DynamicsModel.CruiseCeilingMps : 2.25;
+
         private static double ResolveTrajectoryDesiredSpeed(
             ControlIntent intent,
             bool avoidanceMode,
-            bool bypassFollowMode)
+            bool bypassFollowMode,
+            double ceilingMps)
         {
             var maxSpeed = bypassFollowMode
                 ? 0.85
                 : avoidanceMode
                     ? 1.10
-                    : 2.25;
+                    : ceilingMps;
 
             return Math.Clamp(
                 Safe(intent.DesiredForwardSpeedMps),
@@ -612,13 +629,14 @@ namespace Hydronom.Core.Modules.Control
             double absHeadingErrorDeg,
             double absYawRateDeg,
             bool avoidanceMode,
-            bool bypassFollowMode)
+            bool bypassFollowMode,
+            double ceilingMps)
         {
             var limit = bypassFollowMode
                 ? 0.85
                 : avoidanceMode
                     ? 1.10
-                    : 2.25;
+                    : ceilingMps;
 
             if (!double.IsFinite(distanceMeters) || distanceMeters <= 0.15)
                 return 0.0;
@@ -682,7 +700,7 @@ namespace Hydronom.Core.Modules.Control
             return Math.Clamp(
                 limit,
                 0.0,
-                bypassFollowMode ? 0.85 : avoidanceMode ? 1.10 : 2.25);
+                bypassFollowMode ? 0.85 : avoidanceMode ? 1.10 : ceilingMps);
         }
 
         private static bool ContainsIgnoreCase(

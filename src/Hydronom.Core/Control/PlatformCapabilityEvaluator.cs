@@ -125,6 +125,8 @@ namespace Hydronom.Core.Control
             bool hasAerialLift = medium == SimMediumKind.Air && act.Enabled && maxPosHeaveN > 1e-3;
             bool hasGroundLocomotion = medium == SimMediumKind.Ground && act.Enabled && (hasMotorSurge || cap.NegativeSurgeAuthority > 1e-6);
 
+            // Bottom track alone gives no position. With a GNSS fix at the surface as its start it gives one under water.
+            bool bottomTrack = sens.Enabled && sens.HasGps && sens.HasDvl && sens.HasImu;
             bool profileHorizObs = sens.Enabled && sens.HasGps;
             bool profileVertObs = sens.Enabled && sens.HasDepthSensor;
             bool profileImuObs = sens.Enabled && sens.HasImu;
@@ -154,7 +156,7 @@ namespace Hydronom.Core.Control
                 profileHorizObs,
                 liveHoriz,
                 profileHorizObs
-                    ? (liveHoriz == false ? "LIVE_HORIZONTAL_OBSERVATION_UNAVAILABLE_OR_STALE" : "GNSS_ENABLED")
+                    ? (liveHoriz == false ? "LIVE_HORIZONTAL_OBSERVATION_UNAVAILABLE_OR_STALE" : bottomTrack ? "GNSS_AT_SURFACE_AND_BOTTOM_TRACK" : "GNSS_ENABLED")
                     : (medium == SimMediumKind.Underwater
                         ? "NO_HORIZONTAL_POSITION_SENSOR:UNDERWATER_GPS_LESS_NO_DVL"
                         : "NO_HORIZONTAL_POSITION_SENSOR"));

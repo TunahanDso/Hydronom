@@ -26,6 +26,10 @@ public sealed record ControlDynamicsAdaptation(
 {
     /// <summary>Forward drag in the air, N per m/s. Without reverse thrust it is all that slows a flying vehicle. 0 = unknown.</summary>
     public double AirSurgeDragNPerMps { get; init; }
+    /// <summary>Forward speed that the safety limits of a flying vehicle allow. 0 = use the general ceiling of the controller.</summary>
+    public double CruiseCeilingMps { get; init; }
+    /// <summary>Forward force that the control may ask for, when the host allows more than the general bound. 0 = general bound.</summary>
+    public double SurgeForceLimitN { get; init; }
     /// <summary>Mass that the vehicle must brake, from its profile in every twin mode. 0 = unknown.</summary>
     public double SurgeMassKg { get; init; }
     /// <summary>Drag of the profile, N per m/s and N per (m/s)². It is all that slows a vehicle without reverse thrust. 0 = unknown.</summary>
@@ -66,6 +70,8 @@ public sealed record ControlDynamicsAdaptation(
                 HoverGravityTrimN = NonNeg(HoverGravityTrimN),
                 MaxPositiveHeaveN = NonNeg(MaxPositiveHeaveN),
                 AirSurgeDragNPerMps = NonNeg(AirSurgeDragNPerMps),
+                CruiseCeilingMps = NonNeg(CruiseCeilingMps),
+                SurgeForceLimitN = NonNeg(SurgeForceLimitN),
                 AirYawInertiaKgM2 = NonNeg(AirYawInertiaKgM2),
                 SurgeMassKg = NonNeg(SurgeMassKg),
                 SurgeDragLinear = NonNeg(SurgeDragLinear),
@@ -92,6 +98,7 @@ public sealed record ControlDynamicsAdaptation(
             MaxPositiveHeaveN: NonNeg(MaxPositiveHeaveN))
         {
             AirSurgeDragNPerMps = NonNeg(AirSurgeDragNPerMps),
+            CruiseCeilingMps = NonNeg(CruiseCeilingMps), SurgeForceLimitN = NonNeg(SurgeForceLimitN),
             AirYawInertiaKgM2 = NonNeg(AirYawInertiaKgM2),
             SurgeMassKg = NonNeg(SurgeMassKg),
             SurgeDragLinear = NonNeg(SurgeDragLinear),

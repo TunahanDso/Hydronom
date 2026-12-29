@@ -227,12 +227,11 @@ namespace Hydronom.Core.Planning.Planners
              * The true cap is MaxPlanSpeed + vehicle/control envelope.
              */
             var nominalCruise = scenarioFlowGoal
-                ? Math.Min(context.MaxPlanSpeedMps, MaximumNominalCruiseMps)
+                ? Math.Min(context.MaxPlanSpeedMps, Math.Max(requestedCruise, MaximumNominalCruiseMps))
                 : Math.Min(
                     context.MaxPlanSpeedMps,
-                    Math.Min(
-                        requestedCruise > 0.0 ? requestedCruise : MaximumNominalCruiseMps,
-                        MaximumNominalCruiseMps));
+                    // A goal that names its cruise speed gets it within the plan limit. The fixed value is only for a goal that names none.
+                    requestedCruise > 0.0 ? requestedCruise : MaximumNominalCruiseMps);
 
             nominalCruise = Math.Max(0.0, nominalCruise);
 

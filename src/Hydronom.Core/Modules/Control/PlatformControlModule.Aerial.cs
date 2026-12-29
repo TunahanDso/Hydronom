@@ -17,7 +17,7 @@ namespace Hydronom.Core.Modules.Control
         /// therefore stay below what the vehicle can still stop from. Both follow from mass, drag, inertia and moment, not from a vehicle type.
         /// </summary>
         private DecisionCommand MoveInAir(DecisionCommand command, VehicleState state, double headingErrorDeg, double speedMps, double? stopDistanceM,
-            bool allowReverse, VehicleCapabilityProfile capability)
+            bool allowReverse, VehicleCapabilityProfile capability, double aheadShare = 1.0, double driftAheadMps = 0.0)
         {
             var dynamics = DynamicsModel;
             if (dynamics.HoverGravityTrimN <= 0.0) return command;
@@ -38,9 +38,10 @@ namespace Hydronom.Core.Modules.Control
                 double coastMPerMps = massKg / dynamics.AirSurgeDragNPerMps; // Way that it drifts per m/s after the thrust ends.
                 if (stopDistanceM is { } stop) speedMps = Math.Min(speedMps, AirBrakingShare * Math.Max(0.0, stop) / coastMPerMps);
                 speedMps *= Math.Max(0.0, Math.Cos(headingErrorDeg * Math.PI / 180.0)); // Speed away from the target cannot be taken back.
+                speedMps *= aheadShare;
                 double forward = Safe(state.Orientation.WorldToBody(state.LinearVelocity).X);
-                double fx = dynamics.AirSurgeDragNPerMps * speedMps + massKg * SpeedKp * (speedMps - forward);
-                command = command with { Fx = Math.Clamp(fx, 0.0, Math.Min(MaxFxN, capability.PositiveSurgeAuthority)) };
+                double fx = dynamics.AirSurgeDragNPerMps * (speedMps - driftAheadMps) + massKg * SpeedKp * (speedMps - forward);
+                command = command with { Fx = Math.Clamp(fx, 0.0, Math.Min(MaxForwardFxN, capability.PositiveSurgeAuthority)) };
             }
 
             return command;
