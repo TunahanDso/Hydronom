@@ -70,6 +70,9 @@ Bunlar kod okumakla değil, tam görev uçurmakla ortaya çıktı.
 ## Açık kalanlar
 
 - Zayıf işaretleri hava kamerası tek geçişte bazen hiç görmüyor. Operasyon bunu bilemez ve "tamamlandı" der; bağımsız değerlendirme `MissedDetections` ile reddeder.
+- İstasyon her araca tek görev verir. Akustik bağ bozukken Derun yaklaşık 20 dakika emir bekler (nominalde 8) ve incelemeler yetişmez; son kampanyada bu koşulun 15 koşusundan hiçbiri tamamlanmadı.
+- Batarya arızasından sonra Derun son incelemeyi enerjisi yetmediği için reddeder. Davranış doğrudur, ama görev tam sayılmaz (0/15).
+- Uçuş sırasında öğrenilen hareket modelleri ayrılmış veride profilden iyi çıkmadı; hiçbiri kabul edilmedi.
 - Kıyı yalnız derinlik haritasında durur; yol planlayıcı için ayrı bir engel değildir.
 - Profillerdeki eklenmiş kütle değerlerini SIL fiziği kullanmıyor.
 - Derun'un dalış hızı profildeki hedefin üzerinde; nedeni incelenmedi.

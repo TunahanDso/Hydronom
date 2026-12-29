@@ -18,15 +18,32 @@ Bu dosya, işe kaldığı yerden devam edecek kişi içindir. Dal: `development/
 
 ## Kampanyalar
 
-Tam kampanya 75 koşudur: 5 koşul grubu × 5 tohum × 3 ikiz kipi. Hiçbir kayıt silinmedi.
+Tam kampanya 75 koşudur: 5 koşul grubu × 5 tohum × 3 ikiz kipi. Hiçbir kayıt silinmedi. Sonuçlar bağımsız değerlendiricinindir.
 
-| Kampanya | Kod | Durum |
+| Kampanya | Kod | Sonuç |
 |---|---|---|
-| `campaign` | P0 öncesi | 30 koşuda durduruldu, bağımsız değerlendirici ile yeniden puanlandı: 2 tamamlandı, 23 kısmen, 5 çarpışmalı |
-| `campaign-2` | `f6a4bd1a` | Bitti: 42 tamamlandı, 33 kısmen; çarpışma yok; 11 yanlış "tamamlandı" bildirimi yakalandı |
-| `campaign-3` | son kod | Sürüyor |
+| `campaign` | P0 öncesi (`cf6aa1f7`) | 30 koşuda durduruldu: 2 tamamlandı, 23 kısmen, 5 çarpışma |
+| `campaign-2` | `f6a4bd1a` | 42 tamamlandı, 33 kısmen; temas yok; 11 yanlış "tamamlandı" bildirimi yakalandı |
+| `campaign-3` | `5ca148f1` (son) | 42 tamamlandı, 31 kısmen, 2 süre doldu; temas yok; 9 yanlış bildirim yakalandı |
 
-`campaign-2` kusurları [boşluk listesinde](GAP_AUDIT.md) 7–10. maddelerdir.
+| `campaign-3` | OFF | SHADOW | PREDICTIVE |
+|---|---|---|---|
+| Nominal | 5/5 | 5/5 | 5/5 |
+| Zor çevre | 5/5 | 5/5 | 5/5 |
+| Bozuk iletişim | 0/5 | 0/5 | 0/5 |
+| Sensör arızası | 4/5 | 4/5 | 4/5 |
+| Enerji ve aktüatör | 0/5 | 0/5 | 0/5 |
+
+- İkiz hiçbir görevin sonucunu değiştirmedi. Enerji arızasında PREDICTIVE yedeği korudu (0/5 ihlal, OFF 3/5) ama biraz daha az bölge bitirdi.
+- Öğrenme fayda sağlamadı: Passive uçuşlardan çıkan dokuz adayın hiçbiri kabul edilmedi, Active bu yüzden Fixed ile aynı uçtu.
+- `campaign-3` programları commit'ten birkaç dakika önce aynı kaynaktan derlendi; kayıtlarda `82554f89` damgası var. Aynı kod olduğu bayt karşılaştırmasıyla gösterildi.
+- Aynı tohum aynı uçuşu verir: 20 Hz ile yeniden uçurulan `nominal-s1-predictive` kampanya kaydıyla birebir eşittir.
+
+## Kanıt
+
+Yerel klasör `%USERPROFILE%\Hydronom-Blue-Horizon`: uygulama, senaryolar, görüntüler, filmler, kayıtlar, grafikler, raporlar ve `EVIDENCE_MANIFEST.json`. Büyük dosyalar depoya konmaz. Rapor ve grafik üreten programlar `06_Experiments\tools` altındadır.
+
+PR: https://github.com/TunahanDso/Hydronom/pull/40 (merge yapılmadı).
 
 ## Yeniden başlatma
 
@@ -42,6 +59,14 @@ powershell -ExecutionPolicy Bypass -File scripts\blue-horizon\Start-BlueHorizon.
 powershell -ExecutionPolicy Bypass -File scripts\blue-horizon\Run-BlueHorizonCampaign.ps1
 ```
 
-## Kalan işler
+## Bilinen test durumu
 
-Açık teknik konular [boşluk listesindedir](GAP_AUDIT.md). Teslim işleri: son kampanya, öğrenme deneyleri, görüntü ve videolar, raporlar, paket, regresyonlar ve PR.
+Resilience Lab'da 1, Intelligence Lab'da 1 test bu bilgisayarda kalıyor, CI'da geçiyor. İkisi de başka ajanların alanıdır ve değiştirilmedi.
+
+## Sıradaki adımlar
+
+1. Derun'a sıradaki görevi önceden vermek. Bozuk iletişimde görev süresinin üçte birini emir bekleyerek geçiriyor.
+2. Zayıf işaretler için hava taramasını ikinci bir açıyla tekrarlamak; hiç görülmeyen bölgeler dokuz koşuyu bozdu.
+3. Koordinatör kaybı deneyi ve Web Ops filo sayfası.
+
+Açık teknik konuların tamamı [boşluk listesindedir](GAP_AUDIT.md).
