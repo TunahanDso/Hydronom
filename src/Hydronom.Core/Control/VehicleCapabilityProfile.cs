@@ -72,6 +72,12 @@ namespace Hydronom.Core.Control
             var lateralConfidence = Clamp01(LateralConfidence);
             var yawConfidence = Clamp01(YawConfidence);
 
+            // Checked in every control step. A clean profile is not copied.
+            if (posSurge == PositiveSurgeAuthority && negSurge == NegativeSurgeAuthority && posSway == PositiveSwayAuthority && negSway == NegativeSwayAuthority &&
+                posYaw == PositiveYawAuthority && negYaw == NegativeYawAuthority && S(SurgeNPerYawNm) == SurgeNPerYawNm && reverseConfidence == ReverseConfidence &&
+                lateralConfidence == LateralConfidence && yawConfidence == YawConfidence && !string.IsNullOrWhiteSpace(Summary) && Summary.Trim().Length == Summary.Length)
+                return this;
+
             return this with
             {
                 PositiveSurgeAuthority = posSurge,

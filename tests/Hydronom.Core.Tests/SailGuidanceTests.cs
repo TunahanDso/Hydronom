@@ -32,6 +32,20 @@ public sealed class SailGuidanceTests
         Assert.Equal(0.0, Math.IEEERemainder(plan.HeadingDeg - bearing, 360.0), 6);
     }
 
+    /// <summary>The sailing boat hit a wall because it follows its tack, not the route, while it sails upwind.</summary>
+    [Fact]
+    public void TackThatEndsAtAnObstacle_IsLeftInTime()
+    {
+        var target = new Vec3(0, 30, 0);
+        var free = new SailGuidance().Resolve(At(0, 0, 42, 1.0), target, FromNorth, NoGo, _ => 50, 6);
+        double course = FromNorth.FromDeg + free.Side * 48;
+        double Way(double c) => Math.Abs(Math.IEEERemainder(c - course, 360)) < 20 ? 4 : 50;
+        Assert.Equal(-free.Side, new SailGuidance().Resolve(At(0, 0, 42, 1.0), target, FromNorth, NoGo, Way, 6).Side);
+        // With room left, or with no better side, it stays on its tack.
+        Assert.Equal(free.Side, new SailGuidance().Resolve(At(0, 0, 42, 1.0), target, FromNorth, NoGo, Way, 3).Side);
+        Assert.Equal(free.Side, new SailGuidance().Resolve(At(0, 0, 42, 1.0), target, FromNorth, NoGo, _ => 4, 6).Side);
+    }
+
     [Theory]
     [InlineData(0, 20)]
     [InlineData(5, 20)]

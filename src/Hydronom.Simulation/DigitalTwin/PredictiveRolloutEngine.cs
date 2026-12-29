@@ -113,7 +113,20 @@ public sealed record RolloutCandidateHypothesis(
     Vec3 ConstantForceBodyN,
     Vec3 ConstantTorqueBodyNm,
     double ElectricalPowerFactorWPerN = 3.5,
-    double SteeringPowerWPerNm = 0);
+    double SteeringPowerWPerNm = 0)
+{
+    /// <summary>
+    /// What the vehicle does in each step of the fork, from the predicted state. Null keeps the constant force and moment. A constant moment predicts
+    /// a vehicle that never stops turning, so its place and its energy are wrong as soon as the turn is shorter than the horizon.
+    /// </summary>
+    public Func<RigidBody6DofState, RolloutAction>? Act { get; init; }
+
+    /// <summary>Power that the vehicle needs without moving.</summary>
+    public double HotelPowerW { get; init; } = 25.0;
+}
+
+/// <param name="PassiveForceBodyN">Force that needs no energy, such as the weight.</param>
+public readonly record struct RolloutAction(Vec3 ForceBodyN, Vec3 TorqueBodyNm, Vec3 PassiveForceBodyN = default);
 
 public sealed record RolloutCandidateOutcome(
     string CandidateId,
@@ -126,7 +139,11 @@ public sealed record RolloutCandidateOutcome(
     double MinObstacleClearanceM,
     double UncertaintyRadiusAtHorizonM,
     bool HasActuationAuthority,
-    string Reason);
+    string Reason)
+{
+    /// <summary>Time after the initial state that <see cref="FinalState"/> belongs to. Null when the fork did not run to its end.</summary>
+    public double? HorizonSeconds { get; init; }
+}
 
 public sealed record PredictiveRolloutManifest(
     RolloutRunStatus Status,
@@ -276,6 +293,9 @@ public sealed class PredictiveRolloutEngine
         var linDrag = dynamicsOverride?.LinearDragBody ?? profile.Physical.Hydrodynamics?.LinearDrag ?? new Vec3(4.0, 8.0, 8.0);
         var quadDrag = dynamicsOverride?.QuadraticDragBody ?? profile.Physical.Hydrodynamics?.QuadraticDrag ?? new Vec3(2.0, 4.0, 4.0);
         var angDrag = dynamicsOverride?.AngularLinearDragBody ?? profile.Physical.Hydrodynamics?.AngularLinearDrag ?? new Vec3(2.0, 2.0, 2.0);
+        var inertia = dynamicsOverride?.InertiaKgM2 ?? profile.Physical.Mass.InertiaKgM2;
+        var mass = new Vec3(bodyParams.MassKg, bodyParams.MassKg, bodyParams.MassKg) + bodyParams.AddedMassBodyKg;
+        var angQuadDrag = dynamicsOverride?.AngularQuadraticDragBody ?? Vec3.Zero;
         double vehicleRadius = Math.Max(0.2, profile.Physical.CollisionRadiusM);
         var obstacleList = obstacles ?? Array.Empty<Collider3D>();
 
@@ -348,24 +368,26 @@ public sealed class PredictiveRolloutEngine
                 Vec3 relVelWorld = cur.LinearVelocityWorldMps - environmentFlowWorldMps;
                 Vec3 relVelBody = cur.Orientation.WorldToBody(relVelWorld);
 
-                Vec3 dragForceBody = new(
-                    -(linDrag.X * relVelBody.X + quadDrag.X * Math.Abs(relVelBody.X) * relVelBody.X),
-                    -(linDrag.Y * relVelBody.Y + quadDrag.Y * Math.Abs(relVelBody.Y) * relVelBody.Y),
-                    -(linDrag.Z * relVelBody.Z + quadDrag.Z * Math.Abs(relVelBody.Z) * relVelBody.Z));
+                var spin = cur.AngularVelocityBodyRadPerSec;
+                var action = cand.Act?.Invoke(cur) ?? new RolloutAction(cand.ConstantForceBodyN, cand.ConstantTorqueBodyNm);
+                var push = action.ForceBodyN + action.PassiveForceBodyN;
 
-                Vec3 dragTorqueBody = new(
-                    -angDrag.X * cur.AngularVelocityBodyRadPerSec.X,
-                    -angDrag.Y * cur.AngularVelocityBodyRadPerSec.Y,
-                    -angDrag.Z * cur.AngularVelocityBodyRadPerSec.Z);
-
-                Vec3 netForceBody = cand.ConstantForceBodyN + dragForceBody;
-                Vec3 netTorqueBody = cand.ConstantTorqueBodyNm + dragTorqueBody;
+                // Force on one axis with the drag at the end of the step. With the drag at its start, a light axis with much drag swings up without limit.
+                double Net(double applied, double linear, double quadratic, double speed, double inertiaOrMass)
+                {
+                    double damping = linear + quadratic * Math.Abs(speed);
+                    return (applied - damping * speed) / (1.0 + damping * effBudget.DtSeconds / inertiaOrMass);
+                }
+                Vec3 netForceBody = new(Net(push.X, linDrag.X, quadDrag.X, relVelBody.X, mass.X), Net(push.Y, linDrag.Y, quadDrag.Y, relVelBody.Y, mass.Y),
+                    Net(push.Z, linDrag.Z, quadDrag.Z, relVelBody.Z, mass.Z));
+                Vec3 netTorqueBody = new(Net(action.TorqueBodyNm.X, angDrag.X, angQuadDrag.X, spin.X, inertia.X),
+                    Net(action.TorqueBodyNm.Y, angDrag.Y, angQuadDrag.Y, spin.Y, inertia.Y), Net(action.TorqueBodyNm.Z, angDrag.Z, angQuadDrag.Z, spin.Z, inertia.Z));
                 var wrench = Wrench6Dof.FromBodyWrench(netForceBody, netTorqueBody, cur.Orientation);
 
                 var after = forkEngine.StepStateOnly(wrench);
                 peakSpeed = Math.Max(peakSpeed, after.LinearVelocityWorldMps.Length);
-                totalEnergyJ += (25.0 + cand.ConstantForceBodyN.Length * cand.ElectricalPowerFactorWPerN
-                    + cand.ConstantTorqueBodyNm.Length * cand.SteeringPowerWPerNm) * effBudget.DtSeconds;
+                totalEnergyJ += (cand.HotelPowerW + action.ForceBodyN.Length * cand.ElectricalPowerFactorWPerN
+                    + action.TorqueBodyNm.Length * cand.SteeringPowerWPerNm) * effBudget.DtSeconds;
 
                 if (obstacleList.Count > 0)
                 {
@@ -427,7 +449,7 @@ public sealed class PredictiveRolloutEngine
                 MinObstacleClearanceM: minClearance,
                 UncertaintyRadiusAtHorizonM: uncertaintyHorizon,
                 HasActuationAuthority: false,
-                Reason: reason));
+                Reason: reason) { HorizonSeconds = steps * effBudget.DtSeconds });
         }
 
         string digest = ComputeManifestDigest(profile.Identity.ProfileId, deterministicSeed, effBudget, outcomes, dynamicsOverride?.ModelHashSha256);

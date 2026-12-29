@@ -12,6 +12,9 @@ using Hydronom.Simulation.DigitalTwin;
 
 partial class Program
 {
+    /// <summary>Power model of the SIL for the electronics. The energy account and the forecast use the same one; it is not a measurement.</summary>
+    internal static double AvionicsPowerW(int activeSensors) => 8.0 + 1.5 * activeSensors;
+
     internal sealed partial class RuntimeHostEngine
     {
         public ControlIntent? LastConsumedIntent { get; private set; }
@@ -48,6 +51,9 @@ partial class Program
 
             double airDrag = aerialGravity ? AerialFlightPhysics.SurgeDragNPerMps(profile.Physical.Hydrodynamics?.LinearDrag) : 0.0;
 
+            // Only a vehicle in the water has this drag. The profile of a ground vehicle holds values that its physics does not use.
+            var waterDrag = !aerialGravity && profile.Simulation.EnableHydrodynamicDrag && profile.Physical.Hydrodynamics is { Enabled: true } water ? water : null;
+
             bool enabled = ReadBool(_config, "ActiveDigitalTwin:AdaptiveControlFromActiveTwin", false);
             if (!enabled || _digitalTwinSession?.Mode != TwinModeV1.PredictiveAdvisory)
             {
@@ -60,8 +66,10 @@ partial class Program
                     AirYawInertiaKgM2 = aerialGravity ? profile.Physical.Mass.InertiaKgM2.Z : 0.0,
                     SurgeMassKg = profile.Physical.Mass.MassKg,
                     YawInertiaKgM2 = profile.Physical.Mass.InertiaKgM2.Z,
-                    SurgeDragLinear = aerialGravity ? 0.0 : profile.Physical.Hydrodynamics?.LinearDrag.X ?? 0.0,
-                    SurgeDragQuadratic = aerialGravity ? 0.0 : profile.Physical.Hydrodynamics?.QuadraticDrag.X ?? 0.0
+                    SurgeDragLinear = waterDrag?.LinearDrag.X ?? 0.0,
+                    SurgeDragQuadratic = waterDrag?.QuadraticDrag.X ?? 0.0,
+                    YawDragLinear = waterDrag?.AngularLinearDrag.Z ?? 0.0,
+                    YawDragQuadratic = waterDrag?.AngularQuadraticDrag.Z ?? 0.0
                 };
             }
 
@@ -88,8 +96,26 @@ partial class Program
                 SurgeMassKg = model.MassKg,
                 SurgeDragLinear = aerialGravity ? 0.0 : model.LinearDragBody.X,
                 SurgeDragQuadratic = aerialGravity ? 0.0 : model.QuadraticDragBody.X,
-                YawInertiaKgM2 = model.InertiaKgM2.Z
+                YawInertiaKgM2 = model.InertiaKgM2.Z,
+                YawDragLinear = aerialGravity ? 0.0 : model.AngularLinearDragBody.Z,
+                YawDragQuadratic = aerialGravity ? 0.0 : model.AngularQuadraticDragBody.Z
             };
+        }
+
+        /// <summary>The turn of the vehicle as the decision predicts it: learned values where the twin may act, otherwise the profile.</summary>
+        private TurnModel? BuildTurnModel()
+        {
+            if (_activeVehicleContext.Profile is not { } profile || profile.Simulation.Medium == Hydronom.Core.Simulation.Environment.SimMediumKind.Air) return null;
+            double authority = Math.Min(_controlCapability.PositiveYawAuthority, _controlCapability.NegativeYawAuthority);
+            if (AdaptiveControlActive)
+            {
+                var m = ResolveActiveTwinDynamicsModel(profile);
+                return new(m.MassKg, m.InertiaKgM2.Z, authority, _controlCapability.SurgeNPerYawNm, m.LinearDragBody.X, m.QuadraticDragBody.X,
+                    m.LinearDragBody.Y, m.QuadraticDragBody.Y, m.AngularLinearDragBody.Z, m.AngularQuadraticDragBody.Z);
+            }
+            if (!profile.Simulation.EnableHydrodynamicDrag || profile.Physical.Hydrodynamics is not { Enabled: true } h) return null;
+            return new(profile.Physical.Mass.MassKg, profile.Physical.Mass.InertiaKgM2.Z, authority, _controlCapability.SurgeNPerYawNm, h.LinearDrag.X, h.QuadraticDrag.X,
+                h.LinearDrag.Y, h.QuadraticDrag.Y, h.AngularLinearDrag.Z, h.AngularQuadraticDrag.Z);
         }
 
         private TwinDynamicsOverride ResolveActiveTwinDynamicsModel(VehicleProfile profile)
@@ -283,6 +309,41 @@ partial class Program
         public string? SilProposalSkipped { get; private set; }
         public PredictiveMotionTargetProposal? LatestSilProposal { get; private set; }
 
+        /// <summary>
+        /// The forecast runs the controller that really drives the vehicle, step by step, on the model of the twin. Null when wind drives the vehicle:
+        /// its propulsion is not in the model of the twin, so there is nothing to follow.
+        /// </summary>
+        private Func<RigidBody6DofState, RolloutAction>? PredictedControl(ControlIntent intent, VehicleProfile profile, TwinDynamicsOverride model)
+        {
+            if (!profile.Actuation.HasAnyActiveThruster) return null;
+            var control = new Hydronom.Core.Modules.Control.PlatformControlModule { Explains = false };
+            var dynamics = BuildControlDynamicsAdaptation();
+            control.SetDynamicsModel(dynamics);
+            control.SetCapabilityProfile(_controlCapability);
+            double weightN = dynamics.HoverGravityTrimN > 0.0 ? AerialFlightPhysics.ComputeHoverThrustN(model.MassKg) : 0.0;
+            return state =>
+            {
+                var c = control.Update(intent, state.ToVehicleState(), 0.05).Command;
+                if (weightN <= 0.0) return new RolloutAction(new Vec3(c.Fx, c.Fy, c.Fz), new Vec3(c.Tx, c.Ty, c.Tz));
+                // The model of the twin has water drag only, so weight and air drag are added here.
+                double forward = state.Orientation.WorldToBody(state.LinearVelocityWorldMps).X;
+                return new RolloutAction(new Vec3(c.Fx, c.Fy, c.Fz), new Vec3(c.Tx, c.Ty, c.Tz),
+                    state.Orientation.WorldToBody(new Vec3(0, 0, -weightN)) + new Vec3(-dynamics.AirSurgeDragNPerMps * forward, 0, 0));
+            };
+        }
+
+        /// <summary>The twin only advises. When its forecast fails, the vehicle goes on with its own plan, and the telemetry names the fault.</summary>
+        private ControlIntent AdviseFromTwin(ControlIntent intent, VehicleState estimate, DecisionStateProvenanceRecord source)
+        {
+            try { return EvaluateSilReserve(intent, estimate, source); }
+            catch (Exception e)
+            {
+                LastSilProposal = null;
+                SilProposalSkipped = $"TWIN_FAULT:{e.GetType().Name}: {e.Message}";
+                return intent;
+            }
+        }
+
         // Isolated SIL energy-reserve evaluation. Preserves EstimatedOnly (zero truth reads), SimMode,
         // Mock motor controller (zero physical I/O), and routes decisions strictly through high-level ControlIntent
         // -> Decision -> Control -> SafetyLimiter -> SimulationActuationGate -> (optional external hydrust-host).
@@ -319,6 +380,8 @@ partial class Program
 
             if (ReadBool(_config, "ActiveDigitalTwin:SimulateUnavailable", false))
                 return Skip("TWIN_UNAVAILABLE");
+            if (ReadBool(_config, "ActiveDigitalTwin:SimulateFault", false))
+                throw new InvalidOperationException("Simulated twin fault.");
 
             double deadlineMs = double.TryParse(_config["ActiveDigitalTwin:RolloutDeadlineMs"], NumberStyles.Float,
                 CultureInfo.InvariantCulture, out var parsedDeadline) && double.IsFinite(parsedDeadline) && parsedDeadline > 0
@@ -380,10 +443,13 @@ partial class Program
                 double heaveRatio = useNomHydro ? Math.Clamp(activeTwinModel.LinearDragBody.Z / nomHeaveD, 0.25, 3.0) : massRatio;
                 heave = Math.Clamp((intent.TargetPosition.Z - estimate.Position.Z) * 4.0, -10.0, 10.0) * (0.5 * heaveRatio + 0.5 * massRatio);
             }
+            double hotelW = AvionicsPowerW(profile.Sensors.Sensors.Count(s => s.IsEnabled));
             bool enableEcoCruise = ReadBool(_config, "ActiveDigitalTwin:EnableEcoCruise", false);
-            var reference = new RolloutCandidateHypothesis("track", true, new Vec3(surge, 0, heave), new Vec3(0, 0, yaw), SteeringPowerWPerNm: 5);
-            var ecoCruise = new RolloutCandidateHypothesis("eco_cruise", false, new Vec3(surge * 0.55, 0, heave * 0.70), new Vec3(0, 0, yaw), SteeringPowerWPerNm: 5);
-            var coast = new RolloutCandidateHypothesis("hold", false, Vec3.Zero, Vec3.Zero);
+            var reference = new RolloutCandidateHypothesis("track", true, new Vec3(surge, 0, heave), new Vec3(0, 0, yaw), SteeringPowerWPerNm: 5)
+                { Act = PredictedControl(intent, profile, activeTwinModel), HotelPowerW = hotelW };
+            var ecoCruise = new RolloutCandidateHypothesis("eco_cruise", false, new Vec3(surge * 0.55, 0, heave * 0.70), new Vec3(0, 0, yaw), SteeringPowerWPerNm: 5)
+                { Act = PredictedControl(intent with { DesiredForwardSpeedMps = Math.Max(0.25, intent.DesiredForwardSpeedMps * 0.55) }, profile, activeTwinModel), HotelPowerW = hotelW };
+            var coast = new RolloutCandidateHypothesis("hold", false, Vec3.Zero, Vec3.Zero) { HotelPowerW = hotelW };
             var options = enableEcoCruise
                 ? new[] { reference, ecoCruise, coast }
                 : new[] { reference, coast };
@@ -395,7 +461,7 @@ partial class Program
                 : 10.0;
             var manifest = new PredictiveRolloutEngine().EvaluateRollouts(profile, state, envFlowWorld, uncertaintyStdM,
                 energy, options, null, new PredictiveRolloutBudget(DeadlineBudgetMs: deadlineMs, MinRemainingEnergyWh: minReserveWh),
-                dynamicsOverride: ReadBool(_config, "ActiveDigitalTwin:LearnedModel:Enabled", false) ? activeTwinModel : null);
+                dynamicsOverride: activeTwinModel);
             LastPredictedTrackEnergyWh = manifest.Candidates.FirstOrDefault(c => c.IsReferencePlan)?.PredictedEnergyWh ?? 0.0;
             if (manifest.ComputeElapsedMs > deadlineMs)
                 manifest = manifest with { Status = RolloutRunStatus.AbstainedDeadlineExceeded };

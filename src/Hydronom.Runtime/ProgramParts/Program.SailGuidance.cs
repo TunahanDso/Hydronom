@@ -1,10 +1,13 @@
 using Hydronom.Core.Control;
 using Hydronom.Core.Domain;
+using Hydronom.Core.Planning.Planners;
 
 partial class Program
 {
     internal sealed partial class RuntimeHostEngine
     {
+        /// <summary>Time that a turn through the wind takes, measured in simulation at 0.75 m/s: 3 s and a second to regain the course.</summary>
+        private const double TackSeconds = 4.0;
         private readonly SailGuidance _sailGuidance = new();
 
         /// <summary>Last sail decision. Null when the vehicle is not wind-propelled or no wind measurement exists.</summary>
@@ -34,7 +37,11 @@ partial class Program
             if (capability.SailNoGoHalfAngleDeg is not { } noGo || ObserveWind(capability, nowUtc) is not { } wind)
                 return intent with { Reason = $"{intent.Reason}|SAIL_GUIDANCE_UNAVAILABLE:WIND_OR_NO_GO_ANGLE_UNKNOWN" };
 
-            var sail = _sailGuidance.Resolve(estimate, intent.TargetPosition, wind, noGo);
+            double hullM = profile.Physical.CollisionRadiusM;
+            var sail = _sailGuidance.Resolve(estimate, intent.TargetPosition, wind, noGo,
+                course => ObstacleStopRule.FreeWayM(estimate.Position, course, hullM, _loopWorld.ActiveObjects, nowUtc),
+                // One length of the hull to turn in, and the way that it makes while it turns.
+                2.0 * hullM + TackSeconds * estimate.LinearVelocity.Length);
             LastSailGuidance = sail;
             return intent with
             {

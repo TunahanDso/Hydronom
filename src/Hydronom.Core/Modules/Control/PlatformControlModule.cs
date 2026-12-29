@@ -63,6 +63,9 @@ namespace Hydronom.Core.Modules.Control
         /// Active model-based dynamics adaptation (nominal or learned from Active Digital Twin).
         /// Disabled by default so Disabled/Shadow modes remain bit-for-bit identical to baseline.
         /// </summary>
+        /// <summary>False for a forecast, which runs the controller many times and reads only its command.</summary>
+        public bool Explains { get; init; } = true;
+
         public ControlDynamicsAdaptation DynamicsModel { get; private set; } =
             ControlDynamicsAdaptation.Disabled;
 
@@ -207,8 +210,9 @@ namespace Hydronom.Core.Modules.Control
             }
             else
             {
-                var yawScale = Math.Clamp(capability.YawConfidence, 0.05, 1.0);
-                tz *= yawScale;
+                // A known moment and inertia already limit the turn.
+                if (DynamicsModel.YawInertiaKgM2 <= 0.0 || Math.Min(capability.PositiveYawAuthority, capability.NegativeYawAuthority) <= 0.0)
+                    tz *= Math.Clamp(capability.YawConfidence, 0.05, 1.0);
             }
 
             if (capability.IsUnderactuatedSurfaceVehicle)

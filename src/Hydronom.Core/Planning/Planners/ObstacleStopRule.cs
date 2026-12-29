@@ -15,6 +15,30 @@ namespace Hydronom.Core.Planning.Planners
         public const double ReserveM = 0.3;
         private const double MinSpeedMps = 0.1, HorizonS = 10.0;
 
+        /// <summary>Highest speed from which drag alone stops the vehicle within the way. Infinite when the drag is unknown.</summary>
+        public static double CoastingSpeedMps(double wayM, double massKg, double dragLinear, double dragQuadratic)
+        {
+            if (massKg <= 0.0 || dragLinear <= 0.0) return double.PositiveInfinity;
+            return dragQuadratic <= 1e-6 ? wayM * dragLinear / massKg
+                : dragLinear / dragQuadratic * (Math.Exp(Math.Min(20.0, wayM * dragQuadratic / massKg)) - 1.0);
+        }
+
+        /// <summary>Way that a straight course leaves free now, for a vehicle that chooses between two courses. Infinite when nothing is on it.</summary>
+        public static double FreeWayM(Vec3 from, double courseDeg, double hullRadiusM, IEnumerable<HydronomWorldObject> objects, DateTime nowUtc)
+        {
+            ArgumentNullException.ThrowIfNull(objects);
+            double cx = Math.Cos(courseDeg * Math.PI / 180.0), cy = Math.Sin(courseDeg * Math.PI / 180.0), free = double.PositiveInfinity;
+            foreach (var o in objects)
+            {
+                if (!o.BlocksWay || o.FootprintRadiusM <= 0.01) continue;
+                var (x, y) = o.PositionAt(nowUtc);
+                double rx = x - from.X, ry = y - from.Y, along = rx * cx + ry * cy, radius = o.FootprintRadiusM + hullRadiusM + ReserveM;
+                double chord = radius * radius - (rx * rx + ry * ry - along * along);
+                if (along > 0.0 && chord > 0.0) free = Math.Min(free, Math.Max(0.0, along - Math.Sqrt(chord)));
+            }
+            return free;
+        }
+
         /// <returns>Null when the present course is free.</returns>
         public static double? DistanceToContactM(VehicleState state, double hullRadiusM, IEnumerable<HydronomWorldObject> objects, DateTime nowUtc)
         {

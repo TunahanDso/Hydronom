@@ -262,7 +262,10 @@ partial class Program
                     CanStop: !arrivalCapability.WindPropulsion.ProfileSupported || arrivalProfile.Actuation.HasAnyActiveThruster,
                     ControlsVertical: arrivalCapability.ControlledVerticalMotion.ProfileSupported));
             }
-            _planningHost = new RuntimePlanningHost(_config, _tasks, _runtimeWorldModel, hullRadiusM: _activeVehicleContext.Profile?.Physical.CollisionRadiusM);
+            _planningHost = new RuntimePlanningHost(_config, _tasks, _runtimeWorldModel, hullRadiusM: _activeVehicleContext.Profile?.Physical.CollisionRadiusM)
+            {
+                TurnsByPushing = () => _controlCapability.SurgeNPerYawNm > 0.0 ? BuildTurnModel() : null
+            };
             _planningCache = new RuntimePlanningCache();
             _feedback = CreateFeedbackRecorder(_config);
             var motors = CreateMotorController(_config);
@@ -702,8 +705,12 @@ partial class Program
                         var softBlocked = IsWorldAwareSoftBlocked(planningSnapshot, geometrySnapshot, finalRiskScore);
                         var geometryHardBlocked = geometrySnapshot.CollisionCandidate || geometrySnapshot.HardBlocked;
 
+                        // A route that keeps clear of every obstacle needs no advice against them: distance, turns and the stop rule limit the speed.
+                        // Only an obstacle that the world does not hold may slow or overrule it.
+                        bool unmappedObstacle = insights.HasObstacleAhead && HasUnmappedObstacle(_latestPerception.Frame, _loopWorld.ActiveObjects);
+                        bool routeKeepsClear = !unmappedObstacle && planningSnapshot.GlobalPath.Route is { Found: true };
                         var worldAwareAdvice = BuildWorldAwareDecisionAdvice(
-                            analysisSnapshot.Advice,
+                            routeKeepsClear ? DecisionAdviceProfile.Neutral : analysisSnapshot.Advice,
                             planningSnapshot,
                             geometrySnapshot);
                         advancedDecision.UpdateAdvice(worldAwareAdvice);
@@ -711,15 +718,16 @@ partial class Program
                         string? routeBlocked = planningSnapshot.GlobalPath.Route is { Found: false } missing ? ObstacleAwareGlobalPlanner.Reason(missing) : null;
                         var approach = taskForDecision is null ? ArrivalProfileKind.PrecisionStop
                             : ArrivalRule.ProfileAt(taskForDecision, taskSnapshot.WaypointIndex, AutonomyState ?? here);
-                        if (routeBlocked is null || _routeBlocked?.TaskRevision != taskSnapshot.Revision)
-                            _routeBlocked = routeBlocked is null ? null : (taskSnapshot.Revision, nowUtc);
+                        string? stuck = routeBlocked ?? (_noTurningRoom ? "NO_TURNING_ROOM" : null);
+                        if (stuck is null || _routeBlocked?.TaskRevision != taskSnapshot.Revision)
+                            _routeBlocked = stuck is null ? null : (taskSnapshot.Revision, nowUtc);
                         if (_routeBlocked is { } blocked && !taskSnapshot.Task!.IsExternallyCompleted &&
                             (nowUtc - blocked.SinceUtc).TotalSeconds > (taskSnapshot.Task.Timing.MaxObstacleHoldSeconds ??
                                 ReadDouble(_config, "Planning:UnreachableAfterSeconds", 10.0)) &&
-                            _tasks.TryAbort(taskSnapshot.Revision, $"TARGET_UNREACHABLE:{routeBlocked}", AutonomyState))
+                            _tasks.TryAbort(taskSnapshot.Revision, $"TARGET_UNREACHABLE:{stuck}", AutonomyState))
                         {
                             _routeBlocked = null;
-                            _lastDecisionReport = AdvancedDecisionReport.Empty with { Reason = $"TARGET_UNREACHABLE:{routeBlocked}" };
+                            _lastDecisionReport = AdvancedDecisionReport.Empty with { Reason = $"TARGET_UNREACHABLE:{stuck}" };
                             _intentCache.Update(ControlIntent.Idle, _lastDecisionReport, nowUtc);
                             return RuntimeModuleTickResult.Warn(_lastDecisionReport.Reason);
                         }
@@ -749,9 +757,6 @@ partial class Program
                         }
                         _lastDecisionStateProvenance = stateProvenance;
 
-                        // The route already goes around every obstacle of the world. Only an obstacle that the world does not hold may overrule it.
-                        bool unmappedObstacle = insights.HasObstacleAhead &&
-                            (_latestPerception.Frame?.Obstacles.Count ?? 0) > _loopWorld.ActiveObjects.Count(o => o.BlocksWay);
                         var decisionInsights = unmappedObstacle ? insights : insights with { HasObstacleAhead = false };
                         var intent = advancedDecision.DecideIntent(decisionInsights, taskForDecision, decisionState, _currentDtSeconds, approach);
 
@@ -824,12 +829,10 @@ partial class Program
                         intent = ApplySailGuidance(intent, decisionState, nowUtc);
                         if (taskSnapshot.Task is { } route)
                             intent = intent with { DistanceToStopM = ArrivalRule.DistanceToStopM(route, taskSnapshot.WaypointIndex, decisionState.Position) };
-                        if (_activeVehicleContext.Profile is { } hull && ObstacleStopRule.DistanceToContactM(
-                                decisionState, hull.Physical.CollisionRadiusM, _loopWorld.ActiveObjects, nowUtc) is { } contact)
-                            intent = intent with { DistanceToStopM = Math.Min(contact, intent.DistanceToStopM ?? contact) };
+                        intent = KeepClearOfObstacles(intent, decisionState, routeKeepsClear, nowUtc);
 
                         if (!hardBlocked && !geometryHardBlocked && taskForDecision != null)
-                            intent = EvaluateSilReserve(intent, decisionState, stateProvenance);
+                            intent = AdviseFromTwin(intent, decisionState, stateProvenance);
                         var report = advancedDecision.LastDecisionReport;
                         if (!PerceptionValidation.ValidIntent(intent) ||
                             !analysisSnapshot.CanSupport(_latestPerception, NowUtc(), NowMonotonicTicks()) ||
@@ -1315,20 +1318,16 @@ partial class Program
             _loopState.NextLoopTicks += _loopState.PeriodTicks;
 
             // HYD-ADT-01: Feed Live Digital Twin strictly post-decision in isolated bounded mode (zero classic loop impact).
-            if (_digitalTwinSession is { Mode: not TwinModeV1.Disabled } twinSession)
+            // It learns from the estimate only. Without an accepted one it gets nothing: the simulated truth would make it better than it can be on a vehicle.
+            if (_digitalTwinSession is { Mode: not TwinModeV1.Disabled } twinSession &&
+                _runtimeTelemetryRuntime?.Pipeline is { StateStore.AcceptedUpdateCount: > 0 } p)
             {
                 try
                 {
-                    Vec3 estPos = _state.Position;
-                    Vec3 estVel = _state.LinearVelocity;
-                    Orientation estOri = _state.Orientation;
-                    if (_runtimeTelemetryRuntime?.Pipeline is { StateStore.AcceptedUpdateCount: > 0 } p)
-                    {
-                        var op = p.StateStore.Current;
-                        estPos = new Vec3(op.Pose.X, op.Pose.Y, op.Pose.Z);
-                        estVel = new Vec3(op.Twist.Vx, op.Twist.Vy, op.Twist.Vz);
-                        estOri = new Orientation(op.Attitude.RollDeg, op.Attitude.PitchDeg, op.Attitude.YawDeg);
-                    }
+                    var op = p.StateStore.Current;
+                    var estPos = new Vec3(op.Pose.X, op.Pose.Y, op.Pose.Z);
+                    var estVel = new Vec3(op.Twist.Vx, op.Twist.Vy, op.Twist.Vz);
+                    var estOri = new Orientation(op.Attitude.RollDeg, op.Attitude.PitchDeg, op.Attitude.YawDeg);
 
                     var sourceDomain = twinSession.Mode == TwinModeV1.ReplayReadOnly
                         ? DataSourceDomainV1.Replay

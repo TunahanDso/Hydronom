@@ -60,13 +60,20 @@ namespace Hydronom.Core.Modules
             int index = Math.Max(0, waypointIndex), count = task.Waypoints.Count;
             if ((index < count ? task.Waypoints[index] : task.Target) is not { } point || task.WaitSecondsPerPoint > 0.0)
                 return ArrivalProfileKind.PrecisionStop;
-            var next = index + 1 < count ? task.Waypoints[index + 1] : task.Loop && count > 1 ? task.Waypoints[0] : task.NextTarget;
-            if (next is not { } then) return task.Completion.PassThroughFinalPoint ? ArrivalProfileKind.FlyThrough : ArrivalProfileKind.PrecisionStop;
+            if (NextPoint(task, index) is not { } then) return task.Completion.PassThroughFinalPoint ? ArrivalProfileKind.FlyThrough : ArrivalProfileKind.PrecisionStop;
             double x = point.X - state.Position.X, y = point.Y - state.Position.Y, leg = Math.Sqrt(x * x + y * y), nextLeg = Flat(point, then);
             // Near the point its direction means nothing any more. The heading shows where the vehicle comes from.
             if (leg < 1.0) (x, y, leg) = (Math.Cos(state.Orientation.YawDeg * Math.PI / 180), Math.Sin(state.Orientation.YawDeg * Math.PI / 180), 1.0);
             return nextLeg > 1e-3 && (x * (then.X - point.X) + y * (then.Y - point.Y)) / (leg * nextLeg) < SharpTurnCosine
                 ? ArrivalProfileKind.TurnCritical : ArrivalProfileKind.FlyThrough;
+        }
+
+        /// <summary>Where the mission goes on after a point. Null when it ends there. A scenario gives one target at a time and names the next one.</summary>
+        public static Vec3? NextPoint(TaskDefinition task, int waypointIndex)
+        {
+            ArgumentNullException.ThrowIfNull(task);
+            int next = Math.Max(0, waypointIndex) + 1;
+            return next < task.Waypoints.Count ? task.Waypoints[next] : task.Loop && task.Waypoints.Count > 1 ? task.Waypoints[0] : task.NextTarget;
         }
 
         /// <summary>Way along the route to the next point where the vehicle must be slow: a sharp turn or an end that is not passed. Null when there is none.</summary>

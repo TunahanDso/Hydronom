@@ -64,7 +64,7 @@ public sealed record SilDetailV1(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilProposalV1? Proposal { get; init; }
     /// <summary>Why this tick has no <see cref="Proposal"/>.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? ProposalSkipped { get; init; }
-    /// <summary>Forecasts that the Runtime made in this tick. No Runtime mode reports them today.</summary>
+    /// <summary>Forecasts that the Runtime made in this tick. Empty members were not computed: no Runtime mode has an uncertainty or a confidence today.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilForecastV1[]? Forecasts { get; init; }
     /// <summary>Quantities that this producer does not report although their members cannot be empty (true roll and pitch, for example).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string[]? Unreported { get; init; }

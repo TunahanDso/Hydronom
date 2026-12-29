@@ -26,7 +26,7 @@ namespace Hydronom.Autonomy.AcceptanceTests;
 /// and the 5-Family × 3-Arm × 3-ADT-Mode (45-Cell) V2.2 Software Acceptance Matrix over real multi-process SIL!
 /// </summary>
 [Collection("RuntimeAutonomyHost")]
-public sealed class AutonomousCommissioningAc15To20AcceptanceTests
+public sealed partial class AutonomousCommissioningAc15To20AcceptanceTests
 {
     private readonly ITestOutputHelper _output;
 
@@ -253,6 +253,10 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
         double MeanAbsForceN,
         double MeanAbsTorqueNm,
         double MeanPredictedTrackEnergyWh,
+        double MaxPredictedTrackEnergyWh,
+        double ForecastPositionRmseM,
+        double ForecastEnergyWh,
+        double RealEnergyOverForecastWh,
         string[] UnmeasuredEnergyComponents);
 
     private sealed record MatrixCellResult(
@@ -377,7 +381,9 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
         double hiddenRudderEfficiencyScale = 1.0,
         bool expectFailureExit = false,
         double currentEastMps = 0.0,
-        double currentNorthMps = 0.0)
+        double currentNorthMps = 0.0,
+        Action<Dictionary<string, object?>, Dictionary<string, object?>>? configure = null,
+        Action<string>? readRaw = null)
     {
         string cfgPath = Path.Combine(Path.GetTempPath(), $"hyd_ac20_real_{profile.Identity.ProfileId}_{adtMode}_{Guid.NewGuid():N}.json");
         var adtSection = new Dictionary<string, object?>
@@ -490,6 +496,7 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
             }
         };
 
+        configure?.Invoke(cfg, adtSection);
         File.WriteAllText(cfgPath, JsonSerializer.Serialize(cfg), Encoding.UTF8);
         try
         {
@@ -523,9 +530,10 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
                 return new RealSilRunOutcome(
                     Array.Empty<SystemIdObservationSample>(), 0, 0, "REJECTED", "REJECTED", "REJECTED", stderr,
                     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    new ClosedLoopMissionMetrics(false, 0, 0, double.NaN, double.NaN, 0, 0, 0, 0, 0, 0, null, 0, 0, 0, 0, 0, Array.Empty<string>()));
+                    new ClosedLoopMissionMetrics(false, 0, 0, double.NaN, double.NaN, 0, 0, 0, 0, 0, 0, null, 0, 0, 0, 0, 0, 0, double.NaN, 0, 0, Array.Empty<string>()));
             }
             Assert.True(proc.ExitCode == 0, $"--sil-session failed for {profile.Identity.ProfileId}/{adtMode}: {stderr}");
+            readRaw?.Invoke(stdout);
 
             var obs = new List<SystemIdObservationSample>(ticks);
             var stepMsList = new List<double>(ticks);
@@ -536,7 +544,9 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
             double prevPosX = 0, prevPosY = 0, prevPosZ = 0, distanceTraveledM = 0;
             bool hasPrevPos = false;
             double totalEnergy = 0, propEnergy = 0, servoEnergy = 0, avionicsEnergy = 0;
-            double sumAbsForce = 0, sumAbsTorque = 0, sumPredEnergy = 0, sumCrossTrack = 0;
+            double sumAbsForce = 0, sumAbsTorque = 0, sumPredEnergy = 0, maxPredEnergy = 0, sumCrossTrack = 0;
+            var forecasts = new List<(long Tick, double X, double Y, double EnergyWh, double EnergyBeforeWh)>();
+            var at = new Dictionary<long, (double X, double Y, double EnergyWh)>();
             int predEnergyCount = 0, decisionChangeTicks = 0, holdPositionTicks = 0;
             string[] unmeasuredComponents = Array.Empty<string>();
             double targetHeadingDeg = Math.Atan2(ty, tx) * (180.0 / Math.PI);
@@ -549,6 +559,7 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
             {
                 using var doc = JsonDocument.Parse(line);
                 var r = doc.RootElement;
+                if (!r.TryGetProperty("tick", out _)) continue;
                 runtimePid = r.GetProperty("runtimePid").GetInt32();
                 if (r.TryGetProperty("hydRustPid", out var hrp) && hrp.ValueKind == JsonValueKind.Number)
                     hydRustPid = hrp.GetInt32();
@@ -590,11 +601,18 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
                 double sailRud = r.TryGetProperty("sailRudderDeg", out var srd) ? srd.GetDouble() : 0.0;
                 double windN = r.TryGetProperty("windNorthMps", out var wnp) ? wnp.GetDouble() : 0.0;
                 double predE = r.TryGetProperty("predictedTrackEnergyWh", out var pew) ? pew.GetDouble() : 0.0;
-                if (predE > 0.0) { sumPredEnergy += predE; predEnergyCount++; }
+                if (predE > 0.0) { sumPredEnergy += predE; predEnergyCount++; maxPredEnergy = Math.Max(maxPredEnergy, predE); }
+                long tickNow = r.GetProperty("tick").GetInt64();
+                double energyBefore = totalEnergy;
+                if (r.TryGetProperty("forecasts", out var made) && made.ValueKind == JsonValueKind.Array)
+                    foreach (var f in made.EnumerateArray())
+                        forecasts.Add((tickNow + (long)Math.Round((f.GetProperty("TargetSeconds").GetDouble() - simT) / 0.05),
+                            f.GetProperty("Position").GetProperty("X").GetDouble(), f.GetProperty("Position").GetProperty("Y").GetDouble(), predE, energyBefore));
 
                 bool proposalChanged = r.GetProperty("silProposalChanged").GetBoolean();
                 string consumedKind = r.GetProperty("consumedIntentKind").GetString() ?? "None";
-                if (consumedKind == "HoldPosition")
+                // Holding the target after it was reached is the end of the mission, not a hold instead of the mission.
+                if (consumedKind == "HoldPosition" && timeToTargetSec is null)
                     holdPositionTicks++;
                 if (proposalChanged && consumedKind == "HoldPosition")
                     decisionChangeTicks++;
@@ -618,6 +636,7 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
                 finalPosX = r.GetProperty("posX").GetDouble();
                 finalPosY = r.GetProperty("posY").GetDouble();
                 finalPosZ = r.GetProperty("posZ").GetDouble();
+                at[tickNow] = (finalPosX, finalPosY, energyBefore);
                 if (hasPrevPos)
                 {
                     distanceTraveledM += Math.Sqrt(
@@ -643,6 +662,8 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
                 if (targetHeadingDeg < 0 && -signedErr > maxOvershootDeg) maxOvershootDeg = -signedErr;
             }
 
+            // Forecasts whose time was reached, each beside what really happened then.
+            var ended = forecasts.Where(f => at.ContainsKey(f.Tick)).ToArray();
             stepMsList.Sort();
             double p99 = stepMsList.Count > 0 ? stepMsList[(int)(stepMsList.Count * 0.99)] : 0.0;
             int n = Math.Max(1, obs.Count);
@@ -673,6 +694,10 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
                 MeanAbsForceN: sumAbsForce / n,
                 MeanAbsTorqueNm: sumAbsTorque / n,
                 MeanPredictedTrackEnergyWh: predEnergyCount > 0 ? sumPredEnergy / predEnergyCount : 0.0,
+                MaxPredictedTrackEnergyWh: maxPredEnergy,
+                ForecastPositionRmseM: ended.Length > 0 ? Math.Sqrt(ended.Average(f => Math.Pow(f.X - at[f.Tick].X, 2) + Math.Pow(f.Y - at[f.Tick].Y, 2))) : double.NaN,
+                ForecastEnergyWh: ended.Sum(f => f.EnergyWh),
+                RealEnergyOverForecastWh: ended.Sum(f => at[f.Tick].EnergyWh - f.EnergyBeforeWh),
                 UnmeasuredEnergyComponents: unmeasuredComponents);
 
             return new RealSilRunOutcome(
@@ -1019,10 +1044,28 @@ public sealed class AutonomousCommissioningAc15To20AcceptanceTests
             hiddenMassScale: 1.40, hiddenInertiaScale: 1.45, hiddenLinearDragScale: 1.60, hiddenAngularDragScale: 1.50,
             learnedTwinModel: activeTwin);
 
-        double nomPredWh = fixedShadowProbe.MissionPerf.MeanPredictedTrackEnergyWh;
-        double learnedPredWh = activeShadowProbe.MissionPerf.MeanPredictedTrackEnergyWh;
-        Assert.True(learnedPredWh > nomPredWh * 1.15,
-            $"Learned heavier/draggier model must predict strictly higher track energy than nominal (nom={nomPredWh:F5} Wh, learned={learnedPredWh:F5} Wh).");
+        Task<RealSilRunOutcome> LongProbe(TwinDynamicsOverride twin) => ExecuteRealHiddenPlantSilSessionAsync(
+            runtimeBin, runtimeDll, profilesRoot, hydRustExe, mavera,
+            adtMode: "Shadow", silEnergyWh: 200.0,
+            taskName: "GoToPoint", tx: 15.0, ty: 12.0, tz: 0.0,
+            ticks: 300, seed: 1837, windNorthMps: null,
+            hiddenMassScale: 1.40, hiddenInertiaScale: 1.45, hiddenLinearDragScale: 1.60, hiddenAngularDragScale: 1.50,
+            learnedTwinModel: twin);
+        var (fixedLongProbe, activeLongProbe) = (await LongProbe(fixedTwin), await LongProbe(activeTwin));
+
+        // Each arm is judged by what the vehicle then did. The test used to ask that the learned model predicts 15 % more energy than the nominal
+        // one. That came from a formula that multiplied the force by the mass ratio: it predicted 83 mWh where 60 mWh were used (docs/autonomy/ACTIVE_TWIN_CAUSALITY.md).
+        var (nominal, learned) = (fixedLongProbe.MissionPerf, activeLongProbe.MissionPerf);
+        _output.WriteLine($"FORECAST OVER 4 s AGAINST REALITY: Fixed pos={nominal.ForecastPositionRmseM:F3} m, energy={nominal.ForecastEnergyWh:F4} of {nominal.RealEnergyOverForecastWh:F4} Wh | " +
+            $"Active pos={learned.ForecastPositionRmseM:F3} m, energy={learned.ForecastEnergyWh:F4} of {learned.RealEnergyOverForecastWh:F4} Wh");
+        Assert.True(learned.ForecastPositionRmseM < nominal.ForecastPositionRmseM * 0.8, "The learned model must predict the place clearly better than the nominal one.");
+        foreach (var arm in new[] { nominal, learned })
+            Assert.InRange(arm.ForecastEnergyWh / arm.RealEnergyOverForecastWh, 0.85, 1.15);
+
+        // The largest need that a decision sees is what decides about the reserve.
+        double nomPredWh = fixedShadowProbe.MissionPerf.MaxPredictedTrackEnergyWh;
+        double learnedPredWh = activeShadowProbe.MissionPerf.MaxPredictedTrackEnergyWh;
+        Assert.True(learnedPredWh > nomPredWh, $"The heavier model must need more energy (nominal {nomPredWh:F5} Wh, learned {learnedPredWh:F5} Wh).");
 
         // 3. Place battery reserve right at the physical decision boundary:
         //    10.0 + midpoint(nomPredWh, learnedPredWh) -> Nominal under-estimates consumption & keeps Navigating;

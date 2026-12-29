@@ -330,7 +330,7 @@ partial class Program
                 double servoPowerW = hasSailOrRudder
                     ? 3.0 + 0.35 * Math.Abs(rudderDegNow) + 0.25 * rudderRateDegPerSec
                     : 0.0;
-                double avionicsPowerW = 8.0 + 1.5 * activeSensorCount;
+                double avionicsPowerW = AvionicsPowerW(activeSensorCount);
                 double propulsionEnergyStepWh = propulsionPowerW * step.DtSeconds / 3600.0;
                 double servoEnergyStepWh = servoPowerW * step.DtSeconds / 3600.0;
                 double avionicsEnergyStepWh = avionicsPowerW * step.DtSeconds / 3600.0;
@@ -476,6 +476,7 @@ partial class Program
                         silProposalObservationAgeMs = proposal?.ObservationAgeSeconds * 1000,
                         silProposalObservationAgeLimitMs = proposal?.MaxObservationAgeSeconds * 1000,
                         silProposal = DescribeProposal(proposal),
+                        forecasts = DescribeForecasts(host),
                         decisionChain = DescribeChain(step),
                         consumedIntentKind = intent?.Kind.ToString() ?? "None",
                         consumedIntentReason = intent?.Reason ?? "NONE",

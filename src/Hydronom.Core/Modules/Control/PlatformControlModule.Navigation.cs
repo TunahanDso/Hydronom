@@ -226,12 +226,18 @@ namespace Hydronom.Core.Modules.Control
                     yawLimit);
             }
 
-            var tz = StopTurnInTimeNm(yawCommandNorm * MaxTzNm, headingErrorDeg, yawRateDeg, capability);
+            var tz = StopTurnInTimeNm(TurnMomentNm(headingErrorDeg, yawRateDeg, capability) ?? yawCommandNorm * MaxTzNm, headingErrorDeg, yawRateDeg, capability);
+
+            // Slowing down does not tighten a turn that comes from the push itself; it only starts the turn later.
+            if (intent.TurnKeepsClear == true && (intent.DistanceToStopM is not { } way || forwardSpeed <= SpeedToStopWithinMps(Math.Max(0.0, way), brakingMps2)))
+                fx = Math.Max(fx, Math.Min(Math.Abs(tz) * capability.SurgeNPerYawNm, MaxFxN));
 
             // Without reverse thrust there is no turn without a push. Refusing the push would leave the vehicle where it is.
             // The push is the one of a slow turn: more of it does not make the turn tighter, only faster.
-            if (turnAlign && !braking && forwardSpeed < TurningSpeedMps)
+            if (turnAlign && !braking && forwardSpeed < TurningSpeedMps && intent.TurnKeepsClear != false)
                 fx = Math.Max(fx, Math.Min(Math.Abs(tz) * capability.SurgeNPerYawNm, ComputeSpeedFeedForwardFx(TurningSpeedMps, dyn)));
+
+            if (intent.TurnKeepsClear == false && capability.SurgeNPerYawNm > 0.0) (fx, tz) = (Math.Min(fx, 0.0), 0.0);
 
             /*
              * Lateral path correction:
@@ -280,7 +286,7 @@ namespace Hydronom.Core.Modules.Control
                         ? "AVOID_TRAJECTORY_CONTROL"
                         : "TRAJECTORY_CONTROL";
 
-            var reason =
+            var reason = !Explains ? string.Empty :
                 $"{mode} intent={intent.Kind} " +
                 $"dist={distance:F2}m " +
                 $"targetHead={targetHeadingDeg:F1}deg " +
@@ -321,8 +327,11 @@ namespace Hydronom.Core.Modules.Control
             var targetWorld = new Vec3(dx, dy, 0.0);
             var targetBody = state.Orientation.WorldToBody(targetWorld);
 
-            var fx = targetBody.X * 8.0 - velocityBody.X * 4.0;
-            var fy = targetBody.Y * 8.0 - velocityBody.Y * 4.0;
+            var fx = targetBody.X * HoldNPerM() - velocityBody.X * HoldDampingNsPerM(DynamicsModel.SurgeDragLinear);
+            // Damping alone still passes the point when the vehicle comes in fast.
+            double brakeForceN = BrakeInTimeN(velocityBody.X, Math.Max(0.0, targetBody.X), BrakingMps2(capability), MaxBrakeForceN(capability));
+            if (brakeForceN < 0.0) fx = Math.Min(fx, brakeForceN);
+            var fy = targetBody.Y * HoldNPerM() - velocityBody.Y * HoldDampingNsPerM(DynamicsModel.SurgeDragLinear);
 
             var headingErrorDeg = NormalizeDeg(intent.TargetHeadingDeg - state.Orientation.YawDeg);
             var yawRateDeg = Safe(state.AngularVelocity.Z);
@@ -333,7 +342,7 @@ namespace Hydronom.Core.Modules.Control
 
             yawCommandNorm = Math.Clamp(yawCommandNorm, -1.0, 1.0);
 
-            var tz = StopTurnInTimeNm(yawCommandNorm * MaxTzNm, headingErrorDeg, yawRateDeg, capability);
+            var tz = StopTurnInTimeNm(TurnMomentNm(headingErrorDeg, yawRateDeg, capability) ?? yawCommandNorm * MaxTzNm, headingErrorDeg, yawRateDeg, capability);
 
             var secondary = StabilizeSecondaryAxes(intent, state, dt);
 
@@ -350,17 +359,29 @@ namespace Hydronom.Core.Modules.Control
                 rawCommand,
                 capability,
                 avoidanceMode: false,
-                allowReverse: intent.AllowReverse);
+                allowReverse: intent.AllowReverse || brakeForceN < 0.0);
+            if (brakeForceN < 0.0)
+                command = command with { Fx = Math.Max(fx, -MaxBrakeForceN(capability)) };
             command = MoveInAir(command, state, headingErrorDeg, Math.Max(0.0, targetBody.X), Math.Max(0.0, targetBody.X), intent.AllowReverse, capability);
 
             return new ControlOutput(
                 command,
                 "HOLD_CONTROL",
-                $"HOLD posErr=({dx:F2},{dy:F2}) " +
+                !Explains ? string.Empty : $"HOLD posErr=({dx:F2},{dy:F2}) " +
                 $"headErr={headingErrorDeg:F1} " +
                 $"cap={capability.Summary} " +
                 $"src={intent.Reason}");
         }
+
+        // Pull toward the held point: 8 N/m as before, and as much acceleration for a vehicle that is heavier than 40 kg.
+        private double HoldNPerM() => Math.Max(8.0, 0.2 * DynamicsModel.SurgeMassKg);
+
+        /// <summary>
+        /// Damping with which the vehicle comes to the held point without passing it. A fixed one of 4 Ns/m relied on the water: a wheeled vehicle
+        /// of 40 kg rolled past its target and had to turn around.
+        /// </summary>
+        private double HoldDampingNsPerM(double dragLinear) =>
+            Math.Max(4.0, 2.0 * Math.Sqrt(HoldNPerM() * Math.Max(0.0, DynamicsModel.SurgeMassKg)) - Math.Max(0.0, dragLinear));
 
         // Speed of a vehicle that can only turn while it moves.
         private const double TurningSpeedMps = 0.4;
@@ -383,9 +404,7 @@ namespace Hydronom.Core.Modules.Control
         private double SpeedToStopWithinMps(double wayM, double brakingMps2)
         {
             if (brakingMps2 > 0.0) return Math.Sqrt(2.0 * brakingMps2 * wayM);
-            double mass = DynamicsModel.SurgeMassKg, linear = DynamicsModel.SurgeDragLinear, quadratic = DynamicsModel.SurgeDragQuadratic;
-            if (mass <= 0.0 || linear <= 0.0) return double.PositiveInfinity;
-            return quadratic <= 1e-6 ? wayM * linear / mass : linear / quadratic * (Math.Exp(Math.Min(20.0, wayM * quadratic / mass)) - 1.0);
+            return Hydronom.Core.Planning.Planners.ObstacleStopRule.CoastingSpeedMps(wayM, DynamicsModel.SurgeMassKg, DynamicsModel.SurgeDragLinear, DynamicsModel.SurgeDragQuadratic);
         }
 
         /// <summary>
@@ -397,6 +416,18 @@ namespace Hydronom.Core.Modules.Control
             if (brakingMps2 <= 0.0 || distanceToStopM is not { } distance || forwardSpeedMps <= 0.2) return 0.0;
             double needed = forwardSpeedMps * forwardSpeedMps / (2.0 * Math.Max(distance, 0.1));
             return needed < brakingMps2 ? 0.0 : -Math.Min(DynamicsModel.SurgeMassKg * needed, maxForceN);
+        }
+
+        /// <summary>
+        /// Moment of a damped turn from the inertia of the vehicle. Null when its inertia or its moment is unknown, such as for a rudder.
+        /// The fixed gains were scaled by moment divided by thrust, Nm by N, and left a boat with 0.7 Nm of the 4 Nm that it has.
+        /// </summary>
+        private double? TurnMomentNm(double headingErrorDeg, double yawRateDeg, VehicleCapabilityProfile capability)
+        {
+            double authority = Math.Min(MaxTzNm, Math.Min(capability.PositiveYawAuthority, capability.NegativeYawAuthority));
+            if (DynamicsModel.YawInertiaKgM2 <= 0.0 || authority <= 0.0) return null;
+            return TurnModel.MomentNm(headingErrorDeg * Math.PI / 180.0, yawRateDeg * Math.PI / 180.0, DynamicsModel.YawInertiaKgM2, authority,
+                DynamicsModel.YawDragLinear, DynamicsModel.YawDragQuadratic);
         }
 
         /// <summary>
@@ -548,6 +579,10 @@ namespace Hydronom.Core.Modules.Control
                     d.LinearDragX * desiredSpeedMps +
                     d.QuadraticDragX * desiredSpeedMps * Math.Abs(desiredSpeedMps);
             }
+
+            // The drag of the vehicle itself holds in every twin mode. The constants below fit one hull only and are left for an unknown drag.
+            if (dynamics is { SurgeDragLinear: > 1e-6 } or { SurgeDragQuadratic: > 1e-6 })
+                return dynamics.SurgeDragLinear * desiredSpeedMps + dynamics.SurgeDragQuadratic * desiredSpeedMps * Math.Abs(desiredSpeedMps);
 
             return
                 SpeedLinearFeedForwardNPerMps * desiredSpeedMps +

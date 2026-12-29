@@ -15,12 +15,14 @@ namespace Hydronom.Core.Planning.Planners
     /// </summary>
     public sealed class ObstacleAwareGlobalPlanner : IGlobalPlanner
     {
-        private const double MovingMps = 0.05, EncounterHorizonS = 12.0, SweepS = 6.0, SweepStepS = 1.0;
+        private const double MovingMps = 0.05, EncounterHorizonS = 12.0, SweepS = 12.0, SweepStepS = 1.0, PaceMemoryS = 10.0;
 
         private readonly DirectGlobalPlanner _direct = new();
         private IReadOnlyList<(double X, double Y)>? _route;
         private RouteStatus _status;
         private int _revision;
+        private double? _paceMps;
+        private DateTime? _pacedUtc;
 
         public PlannedPath PlanGlobal(PlanningContext context)
         {
@@ -116,15 +118,27 @@ namespace Hydronom.Core.Planning.Planners
             }.Sanitized();
         }
 
-        private static List<RouteObstacle> Obstacles(PlanningContext context, Vec3 start, Vec3 goal, out List<RouteObstacle> ahead)
+        /// <summary>
+        /// Speed that the vehicle keeps on its way. It follows a higher speed at once and a lower one slowly: a vehicle that only slows down for a corner
+        /// would otherwise expect to meet a moving obstacle later, plan a longer way around it, and slow down again.
+        /// </summary>
+        private double Pace(PlanningContext context)
+        {
+            var motion = context.VehicleState.LinearVelocity;
+            double speed = Math.Sqrt(motion.X * motion.X + motion.Y * motion.Y), planned = Math.Min(context.MaxPlanSpeedMps, context.Goal.DesiredCruiseSpeedMps);
+            double seconds = _pacedUtc is { } then ? (context.TimestampUtc - then).TotalSeconds : 0.0;
+            _pacedUtc = context.TimestampUtc;
+            if (_paceMps is not { } pace || seconds is < 0.0 or > PaceMemoryS) _paceMps = planned;
+            else _paceMps = speed >= pace ? speed : pace - (pace - speed) * Math.Min(1.0, seconds / PaceMemoryS);
+            return Math.Min(planned, Math.Max(_paceMps.Value, 0.3));
+        }
+
+        private List<RouteObstacle> Obstacles(PlanningContext context, Vec3 start, Vec3 goal, out List<RouteObstacle> ahead)
         {
             var list = new List<RouteObstacle>();
             ahead = [];
             double gx = goal.X - start.X, gy = goal.Y - start.Y, distance = Math.Max(1e-6, Math.Sqrt(gx * gx + gy * gy));
-            // The speed that the vehicle really has tells best when it meets the obstacle.
-            var motion = context.VehicleState.LinearVelocity;
-            double speed = Math.Sqrt(motion.X * motion.X + motion.Y * motion.Y), planned = Math.Min(context.MaxPlanSpeedMps, context.Goal.DesiredCruiseSpeedMps);
-            double cruise = speed > 0.3 ? Math.Min(speed, planned) : planned;
+            double cruise = Pace(context);
             foreach (var o in context.WorldObjects)
             {
                 double radius = o.FootprintRadiusM;

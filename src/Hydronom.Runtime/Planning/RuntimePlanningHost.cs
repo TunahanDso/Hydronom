@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using Hydronom.Core.Control;
 using Hydronom.Core.Domain;
 using Hydronom.Core.Modules;
 using Hydronom.Core.Interfaces;
@@ -32,6 +33,10 @@ public sealed class RuntimePlanningHost
     private readonly ITrajectoryGenerator _trajectoryGenerator;
     private readonly double? _hullRadiusM;
     private Vec3? _waitingAt;
+    private (Vec3 Waypoint, int Obstacles, Vec3? Entry)? _approach;
+
+    /// <summary>How the vehicle turns. Set only for one that needs forward thrust to turn; others turn in place at a waypoint.</summary>
+    public Func<TurnModel?>? TurnsByPushing { get; init; }
 
     public RuntimePlanningHost(
         IConfiguration config,
@@ -90,6 +95,12 @@ public sealed class RuntimePlanningHost
             };
         }
 
+        if (EntryPoint(task, context) is { } entry)
+            context = context with
+            {
+                Goal = context.Goal with { TargetPosition = entry, AcceptanceRadiusMeters = WaypointApproach.EntryToleranceM, PassThrough = true, Reason = "WAYPOINT_APPROACH" }
+            };
+
         var globalPath = _globalPlanner.PlanGlobal(context).Sanitized();
         if (globalPath.Route is { Found: false } missing)
             return StayWithoutRoute(context, globalPath, missing, world.Revision);
@@ -117,6 +128,26 @@ public sealed class RuntimePlanningHost
                 $"risk={trajectory.Risk.RiskScore:F2} " +
                 $"lookahead={trajectory.LookAheadPoint?.Id ?? "none"}"
         }.Sanitized();
+    }
+
+    // Point to come from when the direct way leaves no room to turn at the waypoint. It stays until it is reached or an obstacle changes.
+    private Vec3? EntryPoint(TaskDefinition task, PlanningContext context)
+    {
+        var (waypoint, at) = (context.Goal.TargetPosition, context.VehicleState.Position);
+        if (TurnsByPushing?.Invoke() is not { } turn || ArrivalRule.NextPoint(task, task.Waypoints.FindIndex(p => p == waypoint)) is not { } next) return null;
+        double Flat(Vec3 p) => Math.Sqrt((p.X - at.X) * (p.X - at.X) + (p.Y - at.Y) * (p.Y - at.Y));
+        // The revision of the world also counts refreshed observations of the same obstacle.
+        var set = new HashCode();
+        foreach (var o in context.WorldObjects.Where(o => o.BlocksWay)) set.Add((o.Id, Math.Round(o.X, 1), Math.Round(o.Y, 1), Math.Round(o.FootprintRadiusM, 1)));
+        int obstacles = set.ToHashCode();
+        bool same = _approach is { } known && known.Waypoint == waypoint;
+        // Close to the waypoint the vehicle is already in the manoeuvre.
+        if (!same || (_approach!.Value.Obstacles != obstacles && Flat(waypoint) > 5.0))
+            _approach = (waypoint, obstacles, WaypointApproach.EntryPoint(context.VehicleState, waypoint, next, context.Goal.AcceptanceRadiusMeters,
+                turn, ArrivalRule.SpeedLimitMps(context.Goal.AcceptanceRadiusMeters), context.VehicleRadiusMeters, context.SafetyMarginMeters, context.WorldObjects, context.TimestampUtc));
+        if (_approach!.Value.Entry is { } entry && Flat(entry) <= WaypointApproach.EntryToleranceM)
+            _approach = _approach.Value with { Entry = null };
+        return _approach.Value.Entry;
     }
 
     // No way leads to the target now. The plan is then to stay where this began, and it names the reason. The task authority decides how long.

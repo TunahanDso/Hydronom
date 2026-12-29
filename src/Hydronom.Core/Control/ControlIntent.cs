@@ -37,6 +37,12 @@ namespace Hydronom.Core.Control
         /// <summary>Way left in the plane to the next point where the vehicle must be slow: a sharp turn or the end. Null when there is none.</summary>
         public double? DistanceToStopM { get; init; }
 
+        /// <summary>
+        /// Prediction of the turn to the heading. True: it keeps clear of every obstacle, so the vehicle may push for it at its present speed.
+        /// False: it would touch one, so a vehicle that turns only while it pushes must not push. Null: nothing is near, or it is not known.
+        /// </summary>
+        public bool? TurnKeepsClear { get; init; }
+
         public static ControlIntent Idle { get; } =
             new(
                 Kind: ControlIntentKind.Idle,

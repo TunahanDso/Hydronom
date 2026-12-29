@@ -33,6 +33,9 @@ public sealed record ControlDynamicsAdaptation(
     public double SurgeDragQuadratic { get; init; }
     /// <summary>Yaw inertia that the vehicle must stop, from its profile in every twin mode. 0 = unknown.</summary>
     public double YawInertiaKgM2 { get; init; }
+    /// <summary>Drag of a turn in the water, Nm per rad/s and Nm per (rad/s)², from the profile in every twin mode. 0 = unknown.</summary>
+    public double YawDragLinear { get; init; }
+    public double YawDragQuadratic { get; init; }
     /// <summary>Yaw inertia of a flying vehicle: the air hardly damps its turn. 0 = unknown.</summary>
     public double AirYawInertiaKgM2 { get; init; }
 
@@ -67,7 +70,9 @@ public sealed record ControlDynamicsAdaptation(
                 SurgeMassKg = NonNeg(SurgeMassKg),
                 SurgeDragLinear = NonNeg(SurgeDragLinear),
                 SurgeDragQuadratic = NonNeg(SurgeDragQuadratic),
-                YawInertiaKgM2 = NonNeg(YawInertiaKgM2)
+                YawInertiaKgM2 = NonNeg(YawInertiaKgM2),
+                YawDragLinear = NonNeg(YawDragLinear),
+                YawDragQuadratic = NonNeg(YawDragQuadratic)
             };
 
         return new ControlDynamicsAdaptation(
@@ -91,7 +96,9 @@ public sealed record ControlDynamicsAdaptation(
             SurgeMassKg = NonNeg(SurgeMassKg),
             SurgeDragLinear = NonNeg(SurgeDragLinear),
             SurgeDragQuadratic = NonNeg(SurgeDragQuadratic),
-            YawInertiaKgM2 = NonNeg(YawInertiaKgM2)
+            YawInertiaKgM2 = NonNeg(YawInertiaKgM2),
+            YawDragLinear = NonNeg(YawDragLinear),
+            YawDragQuadratic = NonNeg(YawDragQuadratic)
         };
     }
 

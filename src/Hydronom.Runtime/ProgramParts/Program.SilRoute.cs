@@ -141,7 +141,7 @@ partial class Program
             Intent = intent is null ? null : new(V(intent.TargetPosition), Real(intent.TargetHeadingDeg), Real(intent.DesiredForwardSpeedMps), Real(intent.DesiredDepthMeters),
                 Real(intent.DesiredAltitudeMeters), intent.HoldHeading, intent.HoldDepth, intent.AllowReverse, Real(intent.RiskLevel)),
             Chain = DescribeChain(result),
-            Proposal = DescribeProposal(host.LastSilProposal), ProposalSkipped = host.SilProposalSkipped
+            Proposal = DescribeProposal(host.LastSilProposal), ProposalSkipped = host.SilProposalSkipped, Forecasts = DescribeForecasts(host)
         };
     }
 
@@ -212,6 +212,21 @@ partial class Program
             Considered = [.. p.Considered.Select(c => new SilCandidateV1(c.CandidateId, c.IsReferencePlan, c.CandidateId == p.SelectedCandidateId, c.Status.ToString(), c.Reason,
                 Finite(c.PredictedEnergyWh), Finite(c.RemainingEnergyWh), Finite(c.MinObstacleClearanceM)))]
         };
+
+    /// <summary>
+    /// Where the twin expects the vehicle at the end of its forecast, if the vehicle does what the twin compared: the reference in Shadow mode, the
+    /// selected candidate when it may act. The runtime has no measured uncertainty for it, so none is reported.
+    /// </summary>
+    private static SilForecastV1[]? DescribeForecasts(RuntimeAutonomyHost host)
+    {
+        if (host.LastSilProposal is not { ObservationUtc: { } made } p || SimSeconds(made) is not { } from) return null;
+        var follows = p.Considered.FirstOrDefault(c => p.CanEmitLiveCommand ? c.CandidateId == p.SelectedCandidateId : c.IsReferencePlan);
+        if (follows is not { HorizonSeconds: { } horizon } || !follows.FinalState.IsFinite) return null;
+        var end = follows.FinalState;
+        Vector3SiV1 V(Vec3 v) => new(v.X, v.Y, v.Z);
+        return [new(from, from + horizon, V(end.PositionWorldM), end.Orientation.YawDeg, V(end.LinearVelocityWorldMps), null,
+            host.ActiveTwinDynamicsModel?.LearningArm ?? "Fixed", host.ActiveTwinDynamicsModel?.ModelVersion, null)];
+    }
 
     private static SilMissionV2 ReadMission(JsonElement request, string line)
     {

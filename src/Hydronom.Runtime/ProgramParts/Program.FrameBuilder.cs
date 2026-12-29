@@ -120,6 +120,15 @@ partial class Program
     }
 
     /// <summary>
+    /// The vehicle sees an obstacle that no object of the world covers, so the planned route does not know it. Comparing only the numbers of
+    /// obstacles hid a new one behind an old one that was out of sight.
+    /// </summary>
+    internal static bool HasUnmappedObstacle(FusedFrame? frame, IReadOnlyList<Hydronom.Core.World.Models.HydronomWorldObject> known) =>
+        frame?.Obstacles.Any(seen => !known.Any(o => (o.IsBlocking || o.IsObstacleLike) &&
+            Vec2.Distance(seen.Position, new Vec2(o.X, o.Y)) + seen.RadiusM <=
+            ResolveRuntimeWorldObstacleRadius(o.Radius, o.Width, o.Height) + RuntimeWorldObstacleMergeDistanceMeters)) ?? false;
+
+    /// <summary>
     /// RuntimeWorldModel içindeki aktif engelleri analiz frame'ine aktarır.
     /// Bu metot fiziksel collision çözmez; sadece analiz/karar modülünün engeli görmesini sağlar.
     /// </summary>

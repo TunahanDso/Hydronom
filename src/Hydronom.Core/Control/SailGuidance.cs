@@ -47,7 +47,9 @@ namespace Hydronom.Core.Control
         private double _leewayDeg;
         private bool _tacking;
 
-        public SailGuidanceDecision Resolve(VehicleState state, Vec3 target, WindObservation wind, double noGoHalfAngleDeg)
+        /// <param name="freeWayM">Way that a course over ground leaves free, m. Null when no obstacle is known.</param>
+        /// <param name="tackRoomM">Way that the vehicle needs to change to the other tack.</param>
+        public SailGuidanceDecision Resolve(VehicleState state, Vec3 target, WindObservation wind, double noGoHalfAngleDeg, Func<double, double>? freeWayM = null, double tackRoomM = 0.0)
         {
             ArgumentNullException.ThrowIfNull(wind);
             if (!wind.IsUsable) throw new ArgumentException("The wind measurement is not usable.", nameof(wind));
@@ -70,6 +72,13 @@ namespace Hydronom.Core.Control
             if (_side == 0) _side = SideOf(Math.Abs(yawToWind) >= noGoHalfAngleDeg ? yawToWind : bearingToWind);
             bool direct = Math.Abs(bearingToWind) >= reachable + (SideOf(bearingToWind) == _side ? 0.0 : OverstandDeg);
             if (direct) _side = SideOf(bearingToWind);
+            // Close-hauled the vehicle does not follow the route, only its tack. It must leave that while there is still room to turn.
+            else if (freeWayM is not null)
+            {
+                double Free(int side) => freeWayM(wind.FromDeg + side * reachable);
+                double ahead = Free(_side);
+                if (ahead < tackRoomM && Free(-_side) > ahead) _side = -_side;
+            }
 
             double wanted = _side * closest;
             if (direct)

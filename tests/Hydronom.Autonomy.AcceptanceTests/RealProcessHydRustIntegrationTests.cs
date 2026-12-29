@@ -1203,17 +1203,17 @@ public sealed class RealProcessHydRustIntegrationTests
         var offLow = await RunDeterministicRealMultiProcessSilSessionAsync(
             repoRoot, hydRustExe, mavera, "Disabled", silEnergyWh: 10.03);
 
-        // Condition 3: Increasing environmental disturbance (0.0 m/s vs -2.5 m/s opposing current at 10.15 Wh)
-        // Calm (0.0 m/s) consumes ~0.10 Wh -> remaining ~10.05 Wh > 10.0 Wh (FEASIBLE, matches OFF).
-        // Storm (-2.5 m/s) adds drag burden (~0.22 Wh) -> remaining ~9.93 Wh < 10.0 Wh (CAUSAL SIL_ENERGY_RESERVE).
+        // Condition 3: Increasing environmental disturbance (0.0 m/s vs -2.5 m/s opposing current at 10.13 Wh)
+        // The forecast needs at most 0.119 Wh in calm water (FEASIBLE, matches OFF) and up to 0.145 Wh in the current (CAUSAL SIL_ENERGY_RESERVE).
+        // The test used 10.15 Wh because the old formula added 12 N per m/s of current, more force than the thrusters of this boat have.
         var offCalm = await RunDeterministicRealMultiProcessSilSessionAsync(
-            repoRoot, hydRustExe, mavera, "Disabled", silEnergyWh: 10.15, currentEastMps: 0.0);
+            repoRoot, hydRustExe, mavera, "Disabled", silEnergyWh: 10.13, currentEastMps: 0.0);
         var predCalm = await RunDeterministicRealMultiProcessSilSessionAsync(
-            repoRoot, hydRustExe, mavera, "PredictiveAdvisory", silEnergyWh: 10.15, currentEastMps: 0.0);
+            repoRoot, hydRustExe, mavera, "PredictiveAdvisory", silEnergyWh: 10.13, currentEastMps: 0.0);
         var offStorm = await RunDeterministicRealMultiProcessSilSessionAsync(
-            repoRoot, hydRustExe, mavera, "Disabled", silEnergyWh: 10.15, currentEastMps: -2.5);
+            repoRoot, hydRustExe, mavera, "Disabled", silEnergyWh: 10.13, currentEastMps: -2.5);
         var predStorm = await RunDeterministicRealMultiProcessSilSessionAsync(
-            repoRoot, hydRustExe, mavera, "PredictiveAdvisory", silEnergyWh: 10.15, currentEastMps: -2.5);
+            repoRoot, hydRustExe, mavera, "PredictiveAdvisory", silEnergyWh: 10.13, currentEastMps: -2.5);
 
         Assert.Equal(offCalm.Select(CanonicalMotionSnapshot), predCalm.Select(CanonicalMotionSnapshot));
         Assert.DoesNotContain(predCalm, t => t.SilProposalChanged);
