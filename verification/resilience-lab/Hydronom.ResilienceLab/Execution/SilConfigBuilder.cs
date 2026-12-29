@@ -270,6 +270,13 @@ public static class SilConfigBuilder
                 File.WriteAllText(shShim,
                     $"#!/bin/sh\nexport HYDRONOM_RL_PROXY_CONFIG=\"{proxyCfgPath}\"\nexec dotnet \"{paths.LinkProxyDllPath}\" \"$@\"\n",
                     new UTF8Encoding(false));
+                if (!OperatingSystem.IsWindows())
+                {
+                    File.SetUnixFileMode(shShim,
+                        UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                        UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+                        UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+                }
                 hydRustExecutable = shShim;
                 wrapperPath = proxyCfgPath;
             }
