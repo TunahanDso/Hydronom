@@ -118,12 +118,12 @@ public sealed class RealProcessResilienceTests
     [Fact]
     public async Task ProductionBug02_DefectProbe_SeparatesMainObservabilityBugFromFixedAutonomyBranch()
     {
-        // HYD-RL-14: Reports DEFECT_REPRODUCED on main (503438b6) and DEFECT_FIXED once Yelkin observability lands.
+        // HYD-RL-14: Now merged into main (44c66353); permanently protect Yelkin observability against regression.
         var paths = RepoLocator.Resolve();
         var scenario = LoadScenario(paths, "yelkin/yelkin_reduced_and_oscillating_wind.json");
         var probe = await DefectProbeRunner.ProbeBug02YelkinObservabilityAsync(paths, scenario, seed: 1337);
         _output.WriteLine($"[BUG-02 Probe] {probe.Summary}");
-        Assert.NotEqual(DefectProbeStatus.INCONCLUSIVE, probe.Status);
+        Assert.Equal(DefectProbeStatus.DEFECT_FIXED, probe.Status);
     }
 
     [Fact]

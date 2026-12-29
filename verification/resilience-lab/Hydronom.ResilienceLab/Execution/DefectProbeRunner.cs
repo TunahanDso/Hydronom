@@ -38,10 +38,19 @@ public static class DefectProbeRunner
              res.FaultRun.RuntimeStderrRedacted.Contains("JsonSerializer", StringComparison.OrdinalIgnoreCase) ||
              res.FaultRun.RuntimeStderrRedacted.Contains("infinity", StringComparison.OrdinalIgnoreCase));
 
+        bool explicitNullAndAvailability =
+            res.FaultRun is { Trace.Count: > 0 } &&
+            res.FaultRun.Trace.All(t =>
+                t.EstFieldsExplicitJsonNull &&
+                t.EstimateAvailable == false &&
+                !string.IsNullOrWhiteSpace(t.EstimateStatus) &&
+                t.EstimateAcceptedUpdateCount == 0);
+
         bool fixedCleanly =
             res.FaultRun is { RealRuntimeOutputObserved: true, ProcessExitCode: 0 } &&
+            explicitNullAndAvailability &&
             res.FaultRun.Trace.Any(t => t.ControlMode is "ESTIMATE_UNAVAILABLE" or "OBSERVABILITY_BLOCKED") &&
-            res.FaultRun.Trace.All(t => Math.Abs(t.AchievedFx) < 1e-6);
+            res.FaultRun.Trace.All(t => Math.Abs(t.AchievedFx) < 1e-6 && Math.Abs(t.AchievedTz) < 1e-6);
 
         var status = nanCrashReproduced
             ? DefectProbeStatus.DEFECT_REPRODUCED
@@ -54,10 +63,10 @@ public static class DefectProbeRunner
             Status: status,
             ObservedClassification: res.Classification,
             ObservedMissionOutcome: res.MissionOutcome,
-            ExpectedFixedBehavior: "SIL session serializes unavailable estimate fields as JSON null (not double.NaN), stays in ESTIMATE_UNAVAILABLE/OBSERVABILITY_BLOCKED with 0.0 N thrust, and exits cleanly with code 0.",
-            ObservedBehavior: res.SummaryReason,
+            ExpectedFixedBehavior: "SIL session serializes unavailable estimate fields as explicit JSON null with estimateAvailable=false & estimateStatus metadata (never double.NaN or fabricated 0.0), stays fail-closed with 0.0 N/Nm wrench, and exits cleanly with code 0.",
+            ObservedBehavior: $"{res.SummaryReason} | nullAndAvailMeta={explicitNullAndAvailability}, terminalReason={res.FaultRun?.TerminalReason ?? "n/a"}, estUnavailTicks={res.FaultRun?.EstimateUnavailableTicks?.ToString() ?? "n/a"}, zeroWrenchTicks={res.FaultRun?.ZeroWrenchFailClosedTicks?.ToString() ?? "n/a"}",
             FirstDivergenceTick: 0,
-            Summary: $"BUG-01 on {paths.GitCommitSha[..Math.Min(8, paths.GitCommitSha.Length)]}: {status} (class={res.Classification}, exit={res.FaultRun?.ProcessExitCode}).");
+            Summary: $"BUG-01 on {paths.GitCommitSha[..Math.Min(8, paths.GitCommitSha.Length)]}: {status} (class={res.Classification}, exit={res.FaultRun?.ProcessExitCode}, nullMeta={explicitNullAndAvailability}, terminalReason={res.FaultRun?.TerminalReason ?? "n/a"}).");
     }
 
     public static async Task<DefectProbeReport> ProbeBug02YelkinObservabilityAsync(

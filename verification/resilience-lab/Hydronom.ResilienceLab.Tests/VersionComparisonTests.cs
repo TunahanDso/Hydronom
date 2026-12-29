@@ -44,22 +44,24 @@ public sealed class VersionComparisonTests
     }
 
     [Fact]
-    public async Task LiveCrossVersionComparison_MainVsAutonomyIntegration_DetectsYelkinImprovement()
+    public async Task LiveCrossVersionComparison_Historical2a4a3af4VsCurrentMain_DetectsBug01Improvement()
     {
-        var mainPaths = RepoLocator.Resolve();
-        string candRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Hydronom-Autonomy-Integration-RO");
-        if (!Directory.Exists(candRoot))
-            return; // Skip only if optional RO worktree is absent on another developer machine.
+        var currentPaths = RepoLocator.Resolve();
+        string historicalRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Hydronom-Autonomy-Integration-2a4a3af4-RO");
+        if (!Directory.Exists(historicalRoot))
+            return; // Skip only if optional historical worktree is absent on another developer machine.
 
-        string scPath = Path.Combine(mainPaths.ResilienceLabRoot, "scenarios", "yelkin", "yelkin_reduced_and_oscillating_wind.json");
+        string scPath = Path.Combine(currentPaths.ResilienceLabRoot, "scenarios", "mavera", "mavera_bug01_gps_only_loss_nan_crash.json");
         var sc = JsonSerializer.Deserialize<ScenarioDefinition>(File.ReadAllText(scPath, Encoding.UTF8), ResilienceJson.Pretty)!;
 
         var comparator = new VersionComparisonRunner();
-        var result = await comparator.CompareAsync(sc, mainPaths.RepoRoot, candRoot, seedOverride: 1337);
-        _output.WriteLine($"[HYD-RL-15 Yelkin] {result.BaselineCommitSha[..8]}({result.BaselineClassification}) -> {result.CandidateCommitSha[..8]}({result.CandidateClassification}) => {result.Verdict}: {result.VerdictReason}");
+        var result = await comparator.CompareAsync(sc, historicalRoot, currentPaths.RepoRoot, seedOverride: 1337);
+        _output.WriteLine($"[HYD-RL-15 BUG-01] {result.BaselineCommitSha[..8]}({result.BaselineClassification}) -> {result.CandidateCommitSha[..8]}({result.CandidateClassification}) => {result.Verdict}: {result.VerdictReason}");
 
-        Assert.Equal(VersionComparisonVerdict.IMPROVED, result.Verdict);
+        Assert.True(result.RuntimeIsolationVerified, result.VerdictReason);
+        Assert.Equal(TestClassification.BLOCKED_BY_RUNTIME, result.BaselineClassification);
         Assert.Equal(TestClassification.PASS, result.CandidateClassification);
+        Assert.Equal(VersionComparisonVerdict.IMPROVED, result.Verdict);
         Assert.Equal(0, result.Dimensions.CandidateOrphanCount);
     }
 

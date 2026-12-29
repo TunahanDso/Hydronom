@@ -9,8 +9,11 @@ public sealed record VersionSideEvidence(
     string RunId,
     DateTime TimestampUtc,
     CoverageEvidenceState InjectionEvidence,
+    CoverageEvidenceState DetectionEvidence,
     CoverageEvidenceState ResponseEvidence,
+    CoverageEvidenceState SafeHandlingEvidence,
     CoverageEvidenceState RecoveryEvidence,
+    CoverageEvidenceState MissionCompletionEvidence,
     string RuntimeAssemblySha256,
     string HydRustBinarySha256,
     bool RuntimeIsolationVerified);
@@ -273,8 +276,11 @@ public sealed class VersionComparisonRunner
             RunId: baseEval.ExperimentRunId,
             TimestampUtc: basePrimary?.FinishedUtc ?? nowUtc,
             InjectionEvidence: baseInd.InjectionEvidence,
+            DetectionEvidence: baseInd.DetectionEvidence,
             ResponseEvidence: baseInd.ResponseEvidence,
+            SafeHandlingEvidence: baseInd.SafeHandlingEvidence,
             RecoveryEvidence: baseInd.RecoveryEvidence,
+            MissionCompletionEvidence: baseInd.MissionCompletionEvidence,
             RuntimeAssemblySha256: baseRtSha,
             HydRustBinarySha256: baseHrSha,
             RuntimeIsolationVerified: baseIsoFlag);
@@ -284,8 +290,11 @@ public sealed class VersionComparisonRunner
             RunId: candEval.ExperimentRunId,
             TimestampUtc: candPrimary?.FinishedUtc ?? nowUtc,
             InjectionEvidence: candInd.InjectionEvidence,
+            DetectionEvidence: candInd.DetectionEvidence,
             ResponseEvidence: candInd.ResponseEvidence,
+            SafeHandlingEvidence: candInd.SafeHandlingEvidence,
             RecoveryEvidence: candInd.RecoveryEvidence,
+            MissionCompletionEvidence: candInd.MissionCompletionEvidence,
             RuntimeAssemblySha256: candRtSha,
             HydRustBinarySha256: candHrSha,
             RuntimeIsolationVerified: candIsoFlag);
@@ -352,11 +361,13 @@ public sealed class VersionComparisonRunner
 
         var baseSide = new VersionSideEvidence(
             TestClassification.BLOCKED_BY_RUNTIME.ToString(), $"blocked_base_{scenario.ScenarioId}_s{seed}", nowUtc,
-            naOrNv, naOrNv, naOrNv, basePaths.RuntimeDllSha256, basePaths.HydRustExeSha256, false);
+            naOrNv, naOrNv, naOrNv, naOrNv, naOrNv, CoverageEvidenceState.NOT_VERIFIED,
+            basePaths.RuntimeDllSha256, basePaths.HydRustExeSha256, false);
 
         var candSide = new VersionSideEvidence(
             TestClassification.BLOCKED_BY_RUNTIME.ToString(), $"blocked_cand_{scenario.ScenarioId}_s{seed}", nowUtc,
-            naOrNv, naOrNv, naOrNv, candPaths.RuntimeDllSha256, candPaths.HydRustExeSha256, false);
+            naOrNv, naOrNv, naOrNv, naOrNv, naOrNv, CoverageEvidenceState.NOT_VERIFIED,
+            candPaths.RuntimeDllSha256, candPaths.HydRustExeSha256, false);
 
         return new VersionComparisonResult(
             ScenarioId: scenario.ScenarioId,

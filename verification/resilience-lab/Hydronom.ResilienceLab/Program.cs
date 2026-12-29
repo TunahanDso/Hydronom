@@ -162,6 +162,12 @@ public static class Program
         }
 
         var paths = RepoLocator.Resolve(repoRoot);
+        if (!File.Exists(paths.LinkProxyDllPath))
+        {
+            var labPaths = RepoLocator.Resolve();
+            if (File.Exists(labPaths.LinkProxyDllPath))
+                paths = paths with { LinkProxyDllPath = labPaths.LinkProxyDllPath };
+        }
         var scenario = LoadScenarioFile(scenarioFile);
         var runner = new BaselineAndFaultRunner(paths);
         var result = await runner.ExecuteScenarioAsync(scenario, evidenceRootDir: outDir, seedOverride: seedOverride);
@@ -214,6 +220,12 @@ public static class Program
         }
 
         var paths = RepoLocator.Resolve(repoRoot);
+        if (!File.Exists(paths.LinkProxyDllPath))
+        {
+            var labPaths = RepoLocator.Resolve();
+            if (File.Exists(labPaths.LinkProxyDllPath))
+                paths = paths with { LinkProxyDllPath = labPaths.LinkProxyDllPath };
+        }
         var orchestrator = new CampaignOrchestrator(paths);
         var cp = await orchestrator.RunCampaignAsync(campaignFile, outDir, resume, msg => Console.WriteLine(msg));
 
@@ -588,8 +600,11 @@ public static class Program
             report.UnsupportedRows,
             report.ExecutedRows,
             report.InjectionVerifiedRows,
+            report.DetectionVerifiedRows,
             report.ResponseVerifiedRows,
+            report.SafeHandlingVerifiedRows,
             report.RecoveryVerifiedRows,
+            report.MissionCompletionVerifiedRows,
             report.NotApplicableEvidenceRows,
             report.InconclusiveOrConflictingRows,
             report.RegressionProtectedRows,
@@ -672,7 +687,7 @@ public static class Program
             Console.WriteLine($"[Stage B] executions={sumB.CompletedScenarioExecutions}/{sumB.PlannedScenarioExecutions} baseSub={sumB.TotalBaselineSubRuns} faultSub={sumB.TotalFaultSubRuns} osProcs={sumB.TotalOsProcessLaunches} verdicts={JsonSerializer.Serialize(sumB.VerdictCounts)}");
             foreach (var f in sumB.FamilySummaries)
             {
-                Console.WriteLine($"  [Family:{f.VehicleFamily}] seeds=[{string.Join(",", f.Seeds)}] executions={f.ScenarioExecutions} baseSub={f.BaselineSubRuns} faultSub={f.FaultSubRuns} osProcs={f.OsProcessLaunches} verdicts={JsonSerializer.Serialize(f.VerdictCounts)}");
+                Console.WriteLine($"  [Family:{f.VehicleFamily}] seeds=[{string.Join(",", f.Seeds)}] exec={f.ScenarioExecutions} procs={f.OsProcessLaunches} msnComp={f.BaselineMissionCompleted}->{f.CandidateMissionCompleted} timeout={f.BaselineMissionTimeout}->{f.CandidateMissionTimeout} failClosed={f.BaselineSafeFailClosed}->{f.CandidateSafeFailClosed} recov={f.BaselineRecovered}->{f.CandidateRecovered} regressed={f.RegressedCount} verdicts={JsonSerializer.Serialize(f.VerdictCounts)}");
             }
             if (sumB.VerdictCounts.TryGetValue("REGRESSED", out int regB) && regB > 0) exitCode = 1;
             if (sumB.VerdictCounts.TryGetValue("INVALID_COMPARISON", out int invB) && invB > 0) exitCode = 1;
@@ -707,6 +722,12 @@ public static class Program
         }
 
         var paths = RepoLocator.Resolve(repoRoot);
+        if (!File.Exists(paths.LinkProxyDllPath))
+        {
+            var labPaths = RepoLocator.Resolve();
+            if (File.Exists(labPaths.LinkProxyDllPath))
+                paths = paths with { LinkProxyDllPath = labPaths.LinkProxyDllPath };
+        }
         var scenario = LoadScenarioFile(scenarioFile);
         var profile = RepoLocator.LoadVehicleProfile(paths.ProfilesRoot, scenario.VehicleProfile);
         var runner = new RuntimeHostHydRustRunner(paths);
