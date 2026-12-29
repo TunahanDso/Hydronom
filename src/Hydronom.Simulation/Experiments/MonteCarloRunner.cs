@@ -8,7 +8,19 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 
+using Hydronom.Core.Domain;
+using Hydronom.Simulation.Environment;
+
 namespace Hydronom.Simulation.Experiments;
+
+public sealed record MonteCarloResourceEstimate(
+    int TrialCount,
+    double SimulatedSecondsPerTrial,
+    double TimeStepSec,
+    long TotalSimulationSteps,
+    double EstimatedWallSeconds,
+    double EstimatedDiskMegabytes,
+    string BasisNote);
 
 public sealed record MonteCarloExperimentConfig(
     string ExperimentId,
@@ -18,7 +30,17 @@ public sealed record MonteCarloExperimentConfig(
     double MaxCurrentSpeedMps = 1.5,
     double MinSensorNoiseScale = 0.5,
     double MaxSensorNoiseScale = 2.0,
-    int MaxDegreeOfParallelism = 4)
+    int MaxDegreeOfParallelism = 4,
+    double MaxWaveSignificantHeightM = 0.0,
+    double MinWavePeakPeriodSec = 4.0,
+    double MaxWavePeakPeriodSec = 8.0,
+    double MinTerrainFrictionScale = 1.0,
+    double MaxTerrainFrictionScale = 1.0,
+    double MinMassScale = 1.0,
+    double MaxMassScale = 1.0,
+    double MinActuatorEfficiencyScale = 1.0,
+    double MaxActuatorEfficiencyScale = 1.0,
+    double MaxTurbulenceIntensityMps = 0.0)
 {
     public void Validate()
     {
@@ -35,6 +57,18 @@ public sealed record MonteCarloExperimentConfig(
             throw new ArgumentOutOfRangeException(nameof(MinSensorNoiseScale), "Sensor noise scale bounds are invalid.");
         if (MaxDegreeOfParallelism <= 0)
             throw new ArgumentOutOfRangeException(nameof(MaxDegreeOfParallelism), "MaxDegreeOfParallelism must be positive.");
+        if (!double.IsFinite(MaxWaveSignificantHeightM) || MaxWaveSignificantHeightM < 0.0)
+            throw new ArgumentOutOfRangeException(nameof(MaxWaveSignificantHeightM));
+        if (!double.IsFinite(MinWavePeakPeriodSec) || !double.IsFinite(MaxWavePeakPeriodSec) || MinWavePeakPeriodSec <= 0.0 || MaxWavePeakPeriodSec < MinWavePeakPeriodSec)
+            throw new ArgumentOutOfRangeException(nameof(MinWavePeakPeriodSec));
+        if (!double.IsFinite(MinTerrainFrictionScale) || !double.IsFinite(MaxTerrainFrictionScale) || MinTerrainFrictionScale <= 0.0 || MaxTerrainFrictionScale < MinTerrainFrictionScale)
+            throw new ArgumentOutOfRangeException(nameof(MinTerrainFrictionScale));
+        if (!double.IsFinite(MinMassScale) || !double.IsFinite(MaxMassScale) || MinMassScale <= 0.0 || MaxMassScale < MinMassScale)
+            throw new ArgumentOutOfRangeException(nameof(MinMassScale));
+        if (!double.IsFinite(MinActuatorEfficiencyScale) || !double.IsFinite(MaxActuatorEfficiencyScale) || MinActuatorEfficiencyScale <= 0.0 || MaxActuatorEfficiencyScale < MinActuatorEfficiencyScale)
+            throw new ArgumentOutOfRangeException(nameof(MinActuatorEfficiencyScale));
+        if (!double.IsFinite(MaxTurbulenceIntensityMps) || MaxTurbulenceIntensityMps < 0.0)
+            throw new ArgumentOutOfRangeException(nameof(MaxTurbulenceIntensityMps));
     }
 }
 
@@ -45,7 +79,20 @@ public sealed record MonteCarloTrialSpec(
     double WindDirectionRad,
     double CurrentSpeedMps,
     double CurrentDirectionRad,
-    double SensorNoiseScale);
+    double SensorNoiseScale,
+    double WaveSignificantHeightM = 0.0,
+    double WavePeakPeriodSec = 5.0,
+    double WaveDirectionRad = 0.0,
+    double TerrainFrictionScale = 1.0,
+    double MassScale = 1.0,
+    double ActuatorEfficiencyScale = 1.0,
+    double TurbulenceIntensityMps = 0.0);
+
+public sealed record MonteCarloEnvironmentVariation(
+    MonteCarloTrialSpec Spec,
+    OceanEnvironmentField Ocean,
+    DynamicAtmosphereField Atmosphere,
+    ITerrainHeightField Terrain);
 
 public sealed record MonteCarloTrialOutcome(
     int TrialIndex,
@@ -132,6 +179,13 @@ public static class MonteCarloRunner
         double uCurr = HashToUnitInterval(config.BaseSeed, trialIndex, 3);
         double uCurrDir = HashToUnitInterval(config.BaseSeed, trialIndex, 4);
         double uNoise = HashToUnitInterval(config.BaseSeed, trialIndex, 5);
+        double uWaveH = HashToUnitInterval(config.BaseSeed, trialIndex, 6);
+        double uWaveTp = HashToUnitInterval(config.BaseSeed, trialIndex, 7);
+        double uWaveDir = HashToUnitInterval(config.BaseSeed, trialIndex, 8);
+        double uFric = HashToUnitInterval(config.BaseSeed, trialIndex, 9);
+        double uMass = HashToUnitInterval(config.BaseSeed, trialIndex, 10);
+        double uAct = HashToUnitInterval(config.BaseSeed, trialIndex, 11);
+        double uTurb = HashToUnitInterval(config.BaseSeed, trialIndex, 12);
 
         return new MonteCarloTrialSpec(
             TrialIndex: trialIndex,
@@ -140,7 +194,94 @@ public static class MonteCarloRunner
             WindDirectionRad: uWindDir * 2.0 * Math.PI,
             CurrentSpeedMps: uCurr * config.MaxCurrentSpeedMps,
             CurrentDirectionRad: uCurrDir * 2.0 * Math.PI,
-            SensorNoiseScale: config.MinSensorNoiseScale + uNoise * (config.MaxSensorNoiseScale - config.MinSensorNoiseScale));
+            SensorNoiseScale: config.MinSensorNoiseScale + uNoise * (config.MaxSensorNoiseScale - config.MinSensorNoiseScale),
+            WaveSignificantHeightM: uWaveH * config.MaxWaveSignificantHeightM,
+            WavePeakPeriodSec: config.MinWavePeakPeriodSec + uWaveTp * (config.MaxWavePeakPeriodSec - config.MinWavePeakPeriodSec),
+            WaveDirectionRad: uWaveDir * 2.0 * Math.PI,
+            TerrainFrictionScale: config.MinTerrainFrictionScale + uFric * (config.MaxTerrainFrictionScale - config.MinTerrainFrictionScale),
+            MassScale: config.MinMassScale + uMass * (config.MaxMassScale - config.MinMassScale),
+            ActuatorEfficiencyScale: config.MinActuatorEfficiencyScale + uAct * (config.MaxActuatorEfficiencyScale - config.MinActuatorEfficiencyScale),
+            TurbulenceIntensityMps: uTurb * config.MaxTurbulenceIntensityMps);
+    }
+
+    /// <summary>
+    /// Materializes concrete deterministic marine, atmospheric, and terrain environment models
+    /// from a <see cref="MonteCarloTrialSpec"/> while storing every perturbation parameter and seed.
+    /// </summary>
+    public static MonteCarloEnvironmentVariation MaterializeEnvironmentVariation(
+        MonteCarloTrialSpec spec,
+        double baseTerrainFriction = 0.80,
+        double baseTerrainRollingCoeff = 0.02,
+        int waveComponents = 8)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        var windWorld = new Vec3(
+            spec.WindSpeedMps * Math.Cos(spec.WindDirectionRad),
+            spec.WindSpeedMps * Math.Sin(spec.WindDirectionRad),
+            0.0);
+        var currentWorld = new Vec3(
+            spec.CurrentSpeedMps * Math.Cos(spec.CurrentDirectionRad),
+            spec.CurrentSpeedMps * Math.Sin(spec.CurrentDirectionRad),
+            0.0);
+        var waves = spec.WaveSignificantHeightM > 1e-6
+            ? WaveSpectrumFactory.CreateIrregularPiersonMoskowitz(
+                spec.WaveSignificantHeightM,
+                spec.WavePeakPeriodSec,
+                spec.WaveDirectionRad,
+                componentCount: waveComponents,
+                seed: spec.TrialSeed)
+            : Array.Empty<WaveComponent>();
+
+        var ocean = new OceanEnvironmentField(
+            uniformCurrentWorldMps: currentWorld,
+            surfaceWindWorldMps: windWorld,
+            waveComponents: waves);
+
+        var atmosphere = new DynamicAtmosphereField(
+            baseWindWorldMps: windWorld,
+            turbulenceIntensityMps: spec.TurbulenceIntensityMps,
+            turbulenceSeed: spec.TrialSeed);
+
+        var terrain = new FlatTerrainHeightField(
+            heightM: 0.0,
+            frictionCoefficient: Math.Clamp(baseTerrainFriction * spec.TerrainFrictionScale, 0.05, 1.5),
+            rollingResistanceCoefficient: baseTerrainRollingCoeff);
+
+        return new MonteCarloEnvironmentVariation(spec, ocean, atmosphere, terrain);
+    }
+
+    /// <summary>
+    /// Estimates wall-clock execution time and disk footprint for a planned Monte Carlo campaign
+    /// from pilot trial measurements before launching expensive multi-hundred-trial runs.
+    /// </summary>
+    public static MonteCarloResourceEstimate EstimateCampaignResources(
+        int targetTrialCount,
+        double simulatedSecondsPerTrial,
+        double timeStepSec,
+        double measuredWallMsPerTrial,
+        long measuredBytesPerTrial,
+        int maxDegreeOfParallelism = 4)
+    {
+        if (targetTrialCount <= 0) throw new ArgumentOutOfRangeException(nameof(targetTrialCount));
+        if (!double.IsFinite(simulatedSecondsPerTrial) || simulatedSecondsPerTrial <= 0.0) throw new ArgumentOutOfRangeException(nameof(simulatedSecondsPerTrial));
+        if (!double.IsFinite(timeStepSec) || timeStepSec <= 0.0) throw new ArgumentOutOfRangeException(nameof(timeStepSec));
+        if (!double.IsFinite(measuredWallMsPerTrial) || measuredWallMsPerTrial < 0.0) throw new ArgumentOutOfRangeException(nameof(measuredWallMsPerTrial));
+        if (measuredBytesPerTrial < 0) throw new ArgumentOutOfRangeException(nameof(measuredBytesPerTrial));
+        if (maxDegreeOfParallelism <= 0) throw new ArgumentOutOfRangeException(nameof(maxDegreeOfParallelism));
+
+        long stepsPerTrial = (long)Math.Ceiling(simulatedSecondsPerTrial / timeStepSec);
+        long totalSteps = stepsPerTrial * targetTrialCount;
+        double estWallSec = (measuredWallMsPerTrial * targetTrialCount) / (1000.0 * Math.Min(maxDegreeOfParallelism, targetTrialCount));
+        double estDiskMb = (measuredBytesPerTrial * (double)targetTrialCount) / (1024.0 * 1024.0);
+
+        return new MonteCarloResourceEstimate(
+            TrialCount: targetTrialCount,
+            SimulatedSecondsPerTrial: simulatedSecondsPerTrial,
+            TimeStepSec: timeStepSec,
+            TotalSimulationSteps: totalSteps,
+            EstimatedWallSeconds: estWallSec,
+            EstimatedDiskMegabytes: estDiskMb,
+            BasisNote: $"Extrapolated from pilot measurement ({measuredWallMsPerTrial:F2} ms/trial, {measuredBytesPerTrial} B/trial, parallelism={maxDegreeOfParallelism}).");
     }
 
     public static MonteCarloSummaryReport Run(
