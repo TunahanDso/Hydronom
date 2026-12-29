@@ -1,8 +1,6 @@
 # 12 — Önerilen geliştirme paketleri
 
-> **ARA / TASLAK:** HYDRA son raporu henüz yok.
-
-> **Durum: ARA.** Bağımsız denetimlerin tümü teslim edilmedi (HYDRA taslak aşamasında). Bekleyen çapraz denetimler: HYDRA+NEPTUNE, ARGUS+HYDRA, ATLAS+HYDRA, PROMETHEUS+tümü. Bu dosya o çapraz denetimler geldikçe güncellenecektir.
+> **Durum: ARA.** Bağımsız denetimlerin tümü teslim edildi. Bekleyen çapraz denetimler: HYDRA+NEPTUNE, ARGUS+HYDRA, ATLAS+HYDRA, PROMETHEUS+tümü. Bu dosya o çapraz denetimler geldikçe güncellenecektir.
 
 > **Herkese açık depo:** TunahanDso/Hydronom herkese açıktır. Güvenlik bulguları ATLAS-004, ATLAS-007, ATLAS-008, ATLAS-009, ATLAS-016, ATLAS-020 bu paketten çıkarılmıştır; kimlik ve önem korunur, ayrıntı koordinatörden özel olarak alınabilir.
 
@@ -10,7 +8,7 @@ Bu liste koordinatörün konsolidasyon önerisidir. Şap Şup bulguları bağım
 
 ## Paket 1 — Görev başarısı ve durum kaynağı doğruluğu (P0)
 
-- Bulgular: ORION-002 (P0), ARGUS-001 / HYDRA-001 (P0), HYDRA-002 (P0), HYDRA-005 / ARGUS-002 / ORION-014 (P0/P1), HYDRA-013, ARGUS-010 / HYDRA-010, ARGUS-022, XO-002.
+- Bulgular: ORION-002 (P0), ARGUS-001 / HYDRA-001 (P0), HYDRA-002 (P0), HYDRA-005 / ARGUS-002 / ORION-014 (P1), HYDRA-013, ARGUS-010 / HYDRA-010, ARGUS-022, XO-002.
 - İş: `MissionCompleted` kararını bağımsız saha doğruluğuna bağla; varış kuralına hız ve yerleşme şartı ekle ve derinlik görevlerini kapsa; EstimatedOnly kipinde plan, görev, geometri ve senaryoyu tek kestirim durumuna bağla; varsayılan host karar politikasını gözden geçir.
 - Dal durumu: PR #37 (`7e52a5b8`, uç `97fb922d`) EstimatedOnly yalıtımını ve SilSession varışını düzeltiyor; derinlik görevi PR #37'de de erken bitiyor (HYDRA-013).
 - Kabul: kestirim hedef dışındayken gerçek hedefe giren koşuda görev tamamlanmamalı; hareketliyken varış bildirilmemeli; Blue Horizon başarısı `Sites.Correct` ile tutarlı olmalı.

@@ -1,8 +1,6 @@
 # 15 — Şap Şup için devir notu
 
-> **ARA / TASLAK:** HYDRA son raporu henüz yok.
-
-> **Durum: ARA.** Bağımsız denetimlerin tümü teslim edilmedi (HYDRA taslak aşamasında). Bekleyen çapraz denetimler: HYDRA+NEPTUNE, ARGUS+HYDRA, ATLAS+HYDRA, PROMETHEUS+tümü. Bu dosya o çapraz denetimler geldikçe güncellenecektir.
+> **Durum: ARA.** Bağımsız denetimlerin tümü teslim edildi. Bekleyen çapraz denetimler: HYDRA+NEPTUNE, ARGUS+HYDRA, ATLAS+HYDRA, PROMETHEUS+tümü. Bu dosya o çapraz denetimler geldikçe güncellenecektir.
 
 > **Herkese açık depo:** TunahanDso/Hydronom herkese açıktır. Güvenlik bulguları ATLAS-004, ATLAS-007, ATLAS-008, ATLAS-009, ATLAS-016, ATLAS-020 bu paketten çıkarılmıştır; kimlik ve önem korunur, ayrıntı koordinatörden özel olarak alınabilir.
 
@@ -14,7 +12,7 @@ Bu paket Hydronom Engineering Review Board denetimlerinin yayına hazırlanmış
 |---|---|
 | 00_BOARD_STATUS.json | Denetçi durumu, incelenen dallar ve SHA'lar, bulgu sayıları, kalan iş |
 | 01_MASTER_SUMMARY.md | Ana özet (ara) |
-| 02_HYDRA.md | HYDRA otonomi ve kontrol denetimi (taslak) |
+| 02_HYDRA.md | HYDRA otonomi ve kontrol denetimi |
 | 03_NEPTUNE.md | NEPTUNE fizik ve simülasyon denetimi |
 | 04_ARGUS.md | ARGUS sensör, algılama, kestirim, keşif ve kalibrasyon denetimi |
 | 05_ATHENA.md | ATHENA yapay zekâ, öğrenme ve dijital ikiz denetimi |
@@ -39,7 +37,7 @@ Bu paket Hydronom Engineering Review Board denetimlerinin yayına hazırlanmış
 
 | Denetçi | Bulgu | P0 | P1 | P2 | P3 | P4 | Durum |
 |---|---:|---:|---:|---:|---:|---:|---|
-| HYDRA | 16 | 3 | 6 | 6 | 1 | 0 | Taslak (son revizyon sürüyor) |
+| HYDRA | 16 | 2 | 7 | 6 | 1 | 0 | Tamamlandı |
 | NEPTUNE | 25 | 0 | 8 | 13 | 4 | 0 | Tamamlandı |
 | ARGUS | 25 | 1 | 11 | 11 | 2 | 0 | Tamamlandı |
 | ATHENA | 26 | 0 | 9 | 11 | 5 | 1 | Tamamlandı |
@@ -47,9 +45,9 @@ Bu paket Hydronom Engineering Review Board denetimlerinin yayına hazırlanmış
 | ORION | 28 | 1 | 8 | 17 | 2 | 0 | Tamamlandı |
 | PROMETHEUS | 10 | 0 | 0 | 5 | 3 | 2 | Tamamlandı (koordinatör hazırladı) |
 | Çapraz denetimler | 21 | 0 | 7 | 12 | 2 | 0 | 4 çapraz denetim |
-| **Toplam** | **175** | **5** | **51** | **88** | **28** | **3** | |
+| **Toplam** | **175** | **4** | **52** | **88** | **28** | **3** | |
 
-- HYDRA: taslak rapor dahil edildi; son rapor bekleniyor.
+- HYDRA: son rapor dahil edildi.
 - PROMETHEUS: ayrı bir PROMETHEUS botu olmadığı için koordinatör tarafından hazırlandı.
 - Tamamlanan çapraz denetimler: ARGUS + ATHENA, NEPTUNE + ATHENA, ORION + ATHENA, ORION + ATLAS.
 - Bekleyen çapraz denetimler: HYDRA+NEPTUNE, ARGUS+HYDRA, ATLAS+HYDRA, PROMETHEUS+all.
@@ -76,7 +74,7 @@ TunahanDso/Hydronom herkese açıktır. Şu güvenlik bulguları ve bunları anl
 
 ## 6. Şap Şup için önerilen doğrulama sırası
 
-1. P0 bulguları: ORION-002, ARGUS-001 / HYDRA-001, HYDRA-002, HYDRA-005.
+1. P0 bulguları: ORION-002, ARGUS-001 / HYDRA-001, HYDRA-002.
 2. P1 bulguları ve dal düzeltmelerinin gerçekten kapattığı maddeler (Fixed In Branch).
 3. PR birleştirme sırası ve çakışmalar (`14_INTEGRATION_RISKS.md`).
 4. Önerilen paketler (`12_RECOMMENDED_PACKAGES.md`).

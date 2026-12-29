@@ -1,8 +1,6 @@
 # 13 — Donanım hazırlığı
 
-> **ARA / TASLAK:** HYDRA son raporu henüz yok.
-
-> **Durum: ARA.** Bağımsız denetimlerin tümü teslim edilmedi (HYDRA taslak aşamasında). Bekleyen çapraz denetimler: HYDRA+NEPTUNE, ARGUS+HYDRA, ATLAS+HYDRA, PROMETHEUS+tümü. Bu dosya o çapraz denetimler geldikçe güncellenecektir.
+> **Durum: ARA.** Bağımsız denetimlerin tümü teslim edildi. Bekleyen çapraz denetimler: HYDRA+NEPTUNE, ARGUS+HYDRA, ATLAS+HYDRA, PROMETHEUS+tümü. Bu dosya o çapraz denetimler geldikçe güncellenecektir.
 
 > **Herkese açık depo:** TunahanDso/Hydronom herkese açıktır. Güvenlik bulguları ATLAS-004, ATLAS-007, ATLAS-008, ATLAS-009, ATLAS-016, ATLAS-020 bu paketten çıkarılmıştır; kimlik ve önem korunur, ayrıntı koordinatörden özel olarak alınabilir.
 
@@ -16,14 +14,14 @@ Güvenlik bulguları ATLAS-004, ATLAS-007, ATLAS-008, ATLAS-009, ATLAS-016, ATLA
 
 | Denetçi | Alt sistem | Seviye | Dal | Commit | Gerekçe |
 |---|---|---|---|---|---|
-| HYDRA | Otonomi | R4 | main | `44c66353` | Üretim host u analiz, görev, karar, kontrol ve aktüasyonu aynı StepOnceAsync zincirinde çalıştırır. Mavera ve MK1 nokta görevleri sil-route üzerinde bitti. EstimatedOnly yolunda görev ve plan hâlâ gerçeği kullanır. |
-| HYDRA | Navigasyon | R3 | main | `44c66353` | Yerel koridor planlayıcı üretimde. Global plan düz yoldur. Bir engel koşusu bitti fakat gövde açıklığı 0.228 m. Hareketli engel haritası plana bağlı değil. |
-| HYDRA | Kontrol | R3 | main | `44c66353` | PlatformControlModule PD ve hız ileri beslemesi, SafetyLimiter slew ve deadband üretimde. Üretim kontrolcüsünün aşım ve yerleşme bütçesi bu turda ölçülmedi. HydF05_04 ayrı PI döngüsüdür. |
-| HYDRA | Görev yönetimi | R3 | main | `44c66353` | RuntimeTaskAuthority üretimde. Varış hız şartı yok. ARAZİ ve Demirağ görevleri hareketliyken tamamlandı. Derun yatay nokta sil-route üzerinde kapı ile kesildi. |
-| HYDRA | Otonomi | R4 | development/autonomy-core-p04 | `7e52a5b8` | PR #37 AutonomyState ile EstimatedOnly tüketicilerini kestirime bağlar. Yerel kabul paketi geçti. Windows CI kırmızı. Tekrarlı kampanya bu turda yeniden ölçülmedi. |
-| HYDRA | Navigasyon | R4 | development/autonomy-core-p04 | `7e52a5b8` | ObstacleAwareGlobalPlanner üretim varsayılanı. Aynı Mavera engel koşusunda gövde açıklığı 1.064 m. Hareketli engel tahmini kodda var; bu turda hareketli engel koşusu yapılmadı. |
-| HYDRA | Kontrol | R4 | development/autonomy-core-p04 | `7e52a5b8` | TurnModel ve yaw yetkisi koda eklenmiş. Demirağ kalkışında tamamlanma hızı 0.487 m/s ve sonra z 5.061 de 0.019 m/s ölçüldü. Üretim kontrol bütçesi hâlâ HydF05_04 ile aynı şey değildir. |
-| HYDRA | Görev yönetimi | R4 | development/autonomy-core-p04 | `7e52a5b8` | ArrivalRule hız şartı ekler. ARAZİ tamamlanma hızı 0.436 m/s, main de 0.872 m/s. Derun derinlik görevi hâlâ hedefe inmeden ve 0.508 m/s ile tamamlandı. |
+| HYDRA | Otonomi | R4 | main | `44c66353` | Üretim host zinciri çalışır. Mavera nokta görevi yerleşir. EstimatedOnly Derun oturumunda kestirim x=0 iken görev gerçek konuma göre tamamlandı. |
+| HYDRA | Navigasyon | R3 | main | `44c66353` | Duvar açıklığı 0.228 m, iki engelli koşu bitmedi, çıkmaz iptal etmedi. U dönüş ve akıntı bitti. |
+| HYDRA | Kontrol | R3 | main | `44c66353` | Mavera yerleşti. ARAZİ ve Demirağ yerleşmedi. Derun derinlik hedefe inmedi. |
+| HYDRA | Görev yönetimi | R3 | main | `44c66353` | ARAZİ 0.872 m/s ve Demirağ 4.316 m/s ile tamamlandı. Derun derinlik erken bitti. |
+| HYDRA | Otonomi | R4 | development/autonomy-core-p04 | `7e52a5b8` | AutonomyState ile EstimatedOnly Derun oturumu kestirim x=0 iken görevi tamamlamadı. Varsayılan gözlenebilirlik hâlâ kapalı. Windows CI kırmızı. |
+| HYDRA | Navigasyon | R4 | development/autonomy-core-p04 | `7e52a5b8` | Duvar 1.064 m, iki engelli koşuda dıştan dolaşarak 1.241 m, çıkmaz TARGET_UNREACHABLE. Hareketli engel yolu kesmedi. |
+| HYDRA | Kontrol | R4 | development/autonomy-core-p04 | `7e52a5b8` | Demirağ yerleşti, kalıcı hata 0.070 m. ARAZİ yerleşmedi. Quadrotor kalkışı yerleşti. |
+| HYDRA | Görev yönetimi | R4 | development/autonomy-core-p04 | `7e52a5b8` | ARAZİ varış hızı 0.436 m/s. Sonra durmadı. Derun derinlik kestirim hızı 0.483 m/s ile erken bitti. |
 | NEPTUNE | Canlı fizik bitkisi (IntegrateMarine) | R3 | main | `44c66353` | Runtime SIL hareket üretir. Hidrostatik yok. dt kırpması yalnız sürüklemesi kapalı profilde ve dt>0,05 iken görüldü. Tekrarlı fiziksel SIL zarfı yok. |
 | NEPTUNE | Kütüphane 6-DoF SimulationEngine | R3 | main | `44c66353` | RK4 analitik testleri ve determinizm bu denetimde geçti. Canlı Runtime bu motoru bitki olarak kullanmaz. |
 | NEPTUNE | Deniz hidrodinamiği kütüphanesi | R3 | main | `44c66353` | MarineHydrodynamicsModel yüzdürme ve bağıl sürükleme içerir; birim testleri geçer. Canlı adıma bağlı değildir. |

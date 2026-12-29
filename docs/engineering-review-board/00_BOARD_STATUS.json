@@ -7,9 +7,9 @@
   "BaselineCommit": {
     "main": "44c663533402305c7f611c56434aad2d34491bf5"
   },
-  "PackageStatus": "Interim - pending cross reviews: HYDRA+NEPTUNE, ARGUS+HYDRA, ATLAS+HYDRA, PROMETHEUS+all; HYDRA final report pending",
-  "HydraFinalReportIncluded": false,
-  "GeneratedUtc": "2026-12-29T14:39:49Z",
+  "PackageStatus": "Interim - pending cross reviews: HYDRA+NEPTUNE, ARGUS+HYDRA, ATLAS+HYDRA, PROMETHEUS+all",
+  "HydraFinalReportIncluded": true,
+  "GeneratedUtc": "2026-12-29T14:42:16Z",
   "PublicRepoRedaction": {
     "WithheldFindingIDs": [
       "ATLAS-004",
@@ -36,37 +36,36 @@
   "Agents": [
     {
       "AgentName": "HYDRA — Autonomy Auditor",
-      "CurrentStatus": "In progress - draft report included; final revision underway",
+      "CurrentStatus": "Independent review complete; cross reviews pending",
       "InspectedBranches": [
         "main",
         "development/autonomy-core-p04 (PR #37)",
         "development/autonomy-integration",
-        "development/operation-blue-horizon (assigned)",
-        "development/operation-blue-horizon (remote tip, not reviewed line by line)",
-        "development/system-integrity-p07"
+        "development/operation-blue-horizon (brief look)",
+        "development/system-integrity-p07 (brief look)"
       ],
       "InspectedCommitSHA": {
         "main": "44c663533402305c7f611c56434aad2d34491bf5",
         "development/autonomy-core-p04 (PR #37)": "7e52a5b8b8960a4d0ddbc41bbdd74ca2f9157454",
         "development/autonomy-integration": "9b0e57db9d7653e96489bd9ff6fd4b9e1b5599a0",
-        "development/operation-blue-horizon (assigned)": "439a5b5152a110cc6767ee3f1caf8e8c30c697ab",
-        "development/operation-blue-horizon (remote tip, not reviewed line by line)": "1aed6b47ef261f3bfda26caeaf45e3a90f2ce0ee",
-        "development/system-integrity-p07": "b34d100593a2a4426144cb5c77c9fac0241d3734"
+        "development/operation-blue-horizon (brief look)": "439a5b5152a110cc6767ee3f1caf8e8c30c697ab",
+        "development/system-integrity-p07 (brief look)": "b34d100593a2a4426144cb5c77c9fac0241d3734"
       },
-      "CompletedReviews": [],
+      "CompletedReviews": [
+        "HYDRA independent review"
+      ],
       "FindingsCount": 16,
-      "P0Count": 3,
-      "P1Count": 6,
+      "P0Count": 2,
+      "P1Count": 7,
       "P2Count": 6,
       "RemainingWork": [
-        "Final HYDRA report",
         "HYDRA+NEPTUNE",
         "ARGUS+HYDRA",
         "ATLAS+HYDRA",
         "PROMETHEUS+all"
       ],
       "ReportPath": "docs/engineering-review-board/02_HYDRA.md",
-      "LastUpdatedUtc": "2026-12-29T14:29:07Z"
+      "LastUpdatedUtc": "2026-12-29T14:42:02Z"
     },
     {
       "AgentName": "NEPTUNE — Physics Auditor",
@@ -76,14 +75,14 @@
         "development/simulation-engine-p04 (PR #36)",
         "development/environment-engine-p06 (PR #38)",
         "development/operation-blue-horizon (pin; remote tip 1aed6b47 not reviewed separately)",
-        "development/system-integrity-p07"
+        "development/system-integrity-p07 (brief look)"
       ],
       "InspectedCommitSHA": {
         "main": "44c663533402305c7f611c56434aad2d34491bf5",
         "development/simulation-engine-p04 (PR #36)": "bb94d40caeb6d7ea8325bbf64940d77176e6023b",
         "development/environment-engine-p06 (PR #38)": "ba5f3f65a4e2b669a4fbbd0239f3ca01e28236b0",
         "development/operation-blue-horizon (pin; remote tip 1aed6b47 not reviewed separately)": "439a5b5152a110cc6767ee3f1caf8e8c30c697ab",
-        "development/system-integrity-p07": "b34d100593a2a4426144cb5c77c9fac0241d3734"
+        "development/system-integrity-p07 (brief look)": "b34d100593a2a4426144cb5c77c9fac0241d3734"
       },
       "CompletedReviews": [
         "NEPTUNE independent review",

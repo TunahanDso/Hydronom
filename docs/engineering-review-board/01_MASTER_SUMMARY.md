@@ -1,8 +1,6 @@
 # 01 — Hydronom Engineering Review Board: ana özet
 
-> **ARA / TASLAK:** HYDRA son raporu henüz yok.
-
-> **Durum: ARA.** Bağımsız denetimlerin tümü teslim edilmedi (HYDRA taslak aşamasında). Bekleyen çapraz denetimler: HYDRA+NEPTUNE, ARGUS+HYDRA, ATLAS+HYDRA, PROMETHEUS+tümü. Bu dosya o çapraz denetimler geldikçe güncellenecektir.
+> **Durum: ARA.** Bağımsız denetimlerin tümü teslim edildi. Bekleyen çapraz denetimler: HYDRA+NEPTUNE, ARGUS+HYDRA, ATLAS+HYDRA, PROMETHEUS+tümü. Bu dosya o çapraz denetimler geldikçe güncellenecektir.
 
 > **Herkese açık depo:** TunahanDso/Hydronom herkese açıktır. Güvenlik bulguları ATLAS-004, ATLAS-007, ATLAS-008, ATLAS-009, ATLAS-016, ATLAS-020 bu paketten çıkarılmıştır; kimlik ve önem korunur, ayrıntı koordinatörden özel olarak alınabilir.
 
@@ -12,7 +10,7 @@ Hazırlayan: koordinatör (Grok Bot). Ana inceleme tabanı: `main` @ `44c6635334
 
 | Denetçi | Bulgu | P0 | P1 | P2 | P3 | P4 | Durum |
 |---|---:|---:|---:|---:|---:|---:|---|
-| HYDRA | 16 | 3 | 6 | 6 | 1 | 0 | Taslak (son revizyon sürüyor) |
+| HYDRA | 16 | 2 | 7 | 6 | 1 | 0 | Tamamlandı |
 | NEPTUNE | 25 | 0 | 8 | 13 | 4 | 0 | Tamamlandı |
 | ARGUS | 25 | 1 | 11 | 11 | 2 | 0 | Tamamlandı |
 | ATHENA | 26 | 0 | 9 | 11 | 5 | 1 | Tamamlandı |
@@ -20,10 +18,10 @@ Hazırlayan: koordinatör (Grok Bot). Ana inceleme tabanı: `main` @ `44c6635334
 | ORION | 28 | 1 | 8 | 17 | 2 | 0 | Tamamlandı |
 | PROMETHEUS | 10 | 0 | 0 | 5 | 3 | 2 | Tamamlandı (koordinatör hazırladı) |
 | Çapraz denetimler | 21 | 0 | 7 | 12 | 2 | 0 | 4 çapraz denetim |
-| **Toplam** | **175** | **5** | **51** | **88** | **28** | **3** | |
+| **Toplam** | **175** | **4** | **52** | **88** | **28** | **3** | |
 
 Notlar:
-- HYDRA: taslak rapor dahil edildi; son revizyon sürüyor, HYDRA bulguları geçicidir.
+- HYDRA: son rapor dahil edildi.
 - PROMETHEUS araştırma incelemesi, ayrı bir PROMETHEUS botu olmadığı için koordinatör tarafından hazırlanmıştır.
 - "Fixed In Branch" durumundaki bulgular `main` üzerinde hâlâ açıktır; düzeltme yalnız adı geçen dalda vardır.
 - Çapraz denetim bulguları: XA (ARGUS+ATHENA), NA-001 (NEPTUNE+ATHENA; çapraz denetim ayrı P1 önerdi, kimlik konsolidasyonda verildi), OA (ORION+ATLAS), XO (ORION+ATHENA).
@@ -45,8 +43,8 @@ Notlar:
 
 - **ORION-002 (P0, Open)** — Blue Horizon MissionCompleted bağımsız saha doğruluğuna bağlı değil. `development/operation-blue-horizon` @ `439a5b51`
 - **ARGUS-001 (P0, Fixed In Branch)** — EstimatedOnly kipinde algı planlama ve görev varışı fizik gerçeğini kullanıyor. `main` @ `44c66353`
-- **HYDRA-002 (P0, Fixed In Branch)** — Görev yöneticisi varışı hız şartı olmadan tamamlıyor. `main` @ `44c66353`
-- **HYDRA-005 (P0, Fixed In Branch)** — --sil-session ara noktayı gerçek konum ve yarıçapla, hız bakmadan tamamlıyor (DuplicateOf: ARGUS-002). `main` @ `44c66353`
+- **HYDRA-002 (P0, Partially Fixed)** — Görev yöneticisi varışı hız şartı olmadan tamamlıyor. `main` @ `44c66353`
+- **HYDRA-005 (P1, Fixed In Branch)** — --sil-session son noktayı gerçek konum ve yarıçapla, hız bakmadan tamamlıyor (DuplicateOf: ARGUS-002). `main` @ `44c66353`
 - **NEPTUNE-001 (P1, Open)** — Canlı SIL bitkisi aile 6-DoF modellerini çalıştırmıyor. `main` @ `44c66353`
 - **NEPTUNE-002 (P1, Open)** — Derun canlı adımında yerçekimi ve yüzdürme yok. `main` @ `44c66353`
 - **NEPTUNE-006 (P1, Open)** — Dijital ikiz rollout canlı bitkiden farklı kuvvet kullanıyor. `main` @ `44c66353`
