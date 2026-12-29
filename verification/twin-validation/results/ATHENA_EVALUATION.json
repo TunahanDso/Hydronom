@@ -605,7 +605,9 @@
         30.0
       ],
       "n_requests": 35953,
-      "generated_utc": "2026-12-29T23:20:55.642876+00:00"
+      "generated_utc": "2026-12-29T23:20:55.642876+00:00",
+      "evaluation_base_sha": "44c663533402305c7f611c56434aad2d34491bf5",
+      "evaluation_commit_note": "Evaluation ran on the package working tree based on 44c663533402305c7f611c56434aad2d34491bf5. The package commit that contains this code and these tables is recorded in the delivery report."
     },
     "decision_observability": {
       "telemetry_samples": 7395,
@@ -1207,7 +1209,9 @@
         30.0
       ],
       "n_requests": 67783,
-      "generated_utc": "2026-12-29T23:22:43.378468+00:00"
+      "generated_utc": "2026-12-29T23:22:43.378468+00:00",
+      "evaluation_base_sha": "44c663533402305c7f611c56434aad2d34491bf5",
+      "evaluation_commit_note": "Evaluation ran on the package working tree based on 44c663533402305c7f611c56434aad2d34491bf5. The package commit that contains this code and these tables is recorded in the delivery report."
     }
   },
   "legacy_inventory": {
@@ -1332,5 +1336,7 @@
     "pr": 39,
     "head": "937188a8841b11be74faf2e54079f44f4dc54056",
     "note": "P05 validates paired mission energy and held-out RMSE. It does not publish horizon forecasts. Intelligence Lab source was not modified."
-  }
+  },
+  "evaluation_base_sha": "44c663533402305c7f611c56434aad2d34491bf5",
+  "evaluation_commit_note": "Evaluation ran on the package working tree based on 44c663533402305c7f611c56434aad2d34491bf5. The package commit that contains this code and these tables is recorded in the delivery report."
 }

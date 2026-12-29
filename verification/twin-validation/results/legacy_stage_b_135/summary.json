@@ -591,6 +591,8 @@
       30.0
     ],
     "n_requests": 67783,
-    "generated_utc": "2026-12-29T23:22:43.378468+00:00"
+    "generated_utc": "2026-12-29T23:22:43.378468+00:00",
+    "evaluation_base_sha": "44c663533402305c7f611c56434aad2d34491bf5",
+    "evaluation_commit_note": "Evaluation ran on the package working tree based on 44c663533402305c7f611c56434aad2d34491bf5. The package commit that contains this code and these tables is recorded in the delivery report."
   }
 }
