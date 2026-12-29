@@ -43,6 +43,7 @@ public sealed record CommandServerOptions
     public int SessionIdleTimeoutMs { get; init; } = 60_000;
     public int MaxSeenCommandIds { get; init; } = 50_000;
     public int MaxClockSkewSeconds { get; init; } = 5;
+    public int MaxConcurrentClients { get; init; } = 16;
     public IReadOnlySet<string>? RevokedOperatorIds { get; init; }
 
     public byte[]? ResolveHmacKey()
@@ -431,6 +432,15 @@ public class CommandServer
             {
                 var client = await listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
                 client.NoDelay = true;
+
+                int maxClients = Math.Max(1, _options.MaxConcurrentClients);
+                if (_clients.Count >= maxClients)
+                {
+                    Interlocked.Increment(ref _transportErrorCount);
+                    LogRateLimitedError("CLIENT_LIMIT", $"Rejected CommandServer client; active={_clients.Count} max={maxClients}.");
+                    try { client.Close(); } catch { /* ignore */ }
+                    continue;
+                }
 
                 var id = Interlocked.Increment(ref _clientIdSeq);
                 _clients[id] = client;

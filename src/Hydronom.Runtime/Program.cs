@@ -379,7 +379,8 @@ partial class Program
                 ExpectedVehicleId = _controlState.Current.VehicleId,
                 SharedHmacKeyEnvironmentVariable = _config["Control:CommandServer:HmacKeyEnvVar"] ?? CommandServerOptions.DefaultHmacKeyEnvVar,
                 CommandLeaseSeconds = Math.Max(1, ReadInt(_config, "Control:CommandServer:CommandLeaseSeconds", 15)),
-                SessionIdleTimeoutMs = Math.Max(1000, ReadInt(_config, "Control:CommandServer:SessionIdleTimeoutMs", 60_000))
+                SessionIdleTimeoutMs = Math.Max(1000, ReadInt(_config, "Control:CommandServer:SessionIdleTimeoutMs", 60_000)),
+                MaxConcurrentClients = Math.Max(1, ReadInt(_config, "Control:CommandServer:MaxConcurrentClients", 16))
             };
 
             _cmdSrv = new CommandServer(
