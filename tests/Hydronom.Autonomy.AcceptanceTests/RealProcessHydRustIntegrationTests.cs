@@ -110,6 +110,8 @@ public sealed class RealProcessHydRustIntegrationTests
         public int CommandPort { get; }
         public int TelemetryPort { get; }
         public string TempWorkDir { get; }
+        public string VehicleId { get; }
+        public byte[] CommandHmacKey { get; }
         private readonly StringBuilder _stdout = new();
         private readonly StringBuilder _stderr = new();
         private readonly object _logLock = new();
@@ -117,12 +119,14 @@ public sealed class RealProcessHydRustIntegrationTests
         public string StdoutLog { get { lock (_logLock) return _stdout.ToString(); } }
         public string StderrLog { get { lock (_logLock) return _stderr.ToString(); } }
 
-        private LiveRuntimeProcessHarness(Process proc, int cmdPort, int telPort, string tempDir)
+        private LiveRuntimeProcessHarness(Process proc, int cmdPort, int telPort, string tempDir, string vehicleId, byte[] commandHmacKey)
         {
             RuntimeProcess = proc;
             CommandPort = cmdPort;
             TelemetryPort = telPort;
             TempWorkDir = tempDir;
+            VehicleId = vehicleId;
+            CommandHmacKey = commandHmacKey;
         }
 
         public static async Task<LiveRuntimeProcessHarness> LaunchAsync(
@@ -229,9 +233,17 @@ public sealed class RealProcessHydRustIntegrationTests
             };
             psi.ArgumentList.Add("Hydronom.Runtime.dll");
             psi.Environment["HYDRONOM_STOP_ON_STDIN_EOF"] = "1";
+            string commandKey = CommandServerAuthenticatedEnvelope.CreateEphemeralTestKey();
+            psi.Environment[CommandServerOptions.DefaultHmacKeyEnvVar] = commandKey;
 
             var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start Hydronom.Runtime.dll.");
-            var harness = new LiveRuntimeProcessHarness(proc, cmdPort, telPort, tempWork);
+            var harness = new LiveRuntimeProcessHarness(
+                proc,
+                cmdPort,
+                telPort,
+                tempWork,
+                profile.Identity.VehicleId,
+                CommandServerAuthenticatedEnvelope.ResolveKeyBytes(commandKey));
             proc.OutputDataReceived += (_, e) => { if (e.Data is not null) lock (harness._logLock) harness._stdout.AppendLine(e.Data); };
             proc.ErrorDataReceived += (_, e) => { if (e.Data is not null) lock (harness._logLock) harness._stderr.AppendLine(e.Data); };
             proc.BeginOutputReadLine();
@@ -258,7 +270,7 @@ public sealed class RealProcessHydRustIntegrationTests
             return harness;
         }
 
-        public async Task<string> SendCommandAsync(string jsonLine)
+        public async Task<string> SendCommandAsync(string jsonLine, bool authenticate = true)
         {
             using var client = new TcpClient();
             await client.ConnectAsync("127.0.0.1", CommandPort);
@@ -270,7 +282,10 @@ public sealed class RealProcessHydRustIntegrationTests
             string? hello = await reader.ReadLineAsync(cts.Token);
             Assert.NotNull(hello);
 
-            await writer.WriteLineAsync(jsonLine);
+            string payload = authenticate
+                ? CommandServerAuthenticatedEnvelope.SignJson(jsonLine, VehicleId, CommandHmacKey)
+                : jsonLine;
+            await writer.WriteLineAsync(payload);
             string? ack = await reader.ReadLineAsync(cts.Token);
             return ack ?? string.Empty;
         }
@@ -576,7 +591,7 @@ public sealed class RealProcessHydRustIntegrationTests
             Assert.Equal(0.0, faultFrame.TorqueZ, 9);
 
             // --- PART B1: Invalid JSON & unknown/non-finite TCP commands rejected cleanly across process boundary ---
-            string badJsonAck = await rt.SendCommandAsync("{not-valid-json");
+            string badJsonAck = await rt.SendCommandAsync("{not-valid-json", authenticate: false);
             Assert.Contains("\"ok\":false", badJsonAck, StringComparison.OrdinalIgnoreCase);
 
             string unknownCmdAck = await rt.SendCommandAsync("{\"type\":\"DirectPwmOverride\",\"pwm\":2000}");

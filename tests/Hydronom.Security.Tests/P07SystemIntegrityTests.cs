@@ -560,4 +560,62 @@ public sealed class P07SystemIntegrityTests
         valid.Validate();
         Assert.DoesNotContain("ephemeral-unit-test-key", valid.ToRedactedSummary());
     }
+
+    [Fact]
+    public async Task P07_02_CommandServer_RejectsExcessConcurrentClients()
+    {
+        int port;
+        using (var probe = new TcpListener(IPAddress.Loopback, 0))
+        {
+            probe.Start();
+            port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        }
+
+        byte[] key = Encoding.UTF8.GetBytes(TestCmdSrvKey);
+        var tasks = new RuntimeTaskAuthority(new AdvancedTaskManager());
+        var server = new CommandServer(
+            "127.0.0.1",
+            port,
+            tasks,
+            options: new CommandServerOptions
+            {
+                RequireAuthenticatedCommands = true,
+                AllowUnsafeLegacyDevProtocol = false,
+                ExpectedVehicleId = "mavera-usv",
+                SharedHmacKey = key,
+                MaxConcurrentClients = 2,
+                SessionIdleTimeoutMs = 15_000
+            });
+
+        using var cts = new CancellationTokenSource();
+        var serverTask = server.StartAsync(cts.Token);
+        var held = new List<TcpClient>();
+        try
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                var client = new TcpClient();
+                await client.ConnectAsync(IPAddress.Loopback, port);
+                using var reader = new StreamReader(client.GetStream(), Encoding.UTF8, leaveOpen: true);
+                Assert.NotNull(await reader.ReadLineAsync());
+                held.Add(client);
+            }
+
+            using var excess = new TcpClient();
+            await excess.ConnectAsync(IPAddress.Loopback, port);
+            using var excessReader = new StreamReader(excess.GetStream(), Encoding.UTF8);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            string? hello = null;
+            try { hello = await excessReader.ReadLineAsync(timeout.Token); }
+            catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException) { }
+            Assert.True(string.IsNullOrEmpty(hello), "Excess CommandServer clients must be rejected without a session greeting.");
+        }
+        finally
+        {
+            foreach (var client in held)
+                client.Dispose();
+            cts.Cancel();
+            try { await serverTask.WaitAsync(TimeSpan.FromSeconds(5)); } catch { }
+        }
+    }
 }

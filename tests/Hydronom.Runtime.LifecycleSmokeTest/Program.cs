@@ -448,7 +448,20 @@ static async Task CommandAuthorityTransitions()
 {
     int port = ReserveLocalPort();
     var tasks = new RuntimeTaskAuthority(new AdvancedTaskManager());
-    var server = new CommandServer("127.0.0.1", port, tasks, options: CommandServerOptions.CreateIsolatedLegacySilDevOptions());
+    const string vehicleId = "lifecycle-smoke";
+    string commandKey = CommandServerAuthenticatedEnvelope.CreateEphemeralTestKey();
+    byte[] commandKeyBytes = CommandServerAuthenticatedEnvelope.ResolveKeyBytes(commandKey);
+    var server = new CommandServer(
+        "127.0.0.1",
+        port,
+        tasks,
+        options: new CommandServerOptions
+        {
+            RequireAuthenticatedCommands = true,
+            AllowUnsafeLegacyDevProtocol = false,
+            ExpectedVehicleId = vehicleId,
+            SharedHmacKey = commandKeyBytes
+        });
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
     using var shutdown = new CancellationTokenSource();
     var running = server.StartAsync(shutdown.Token);
@@ -456,16 +469,22 @@ static async Task CommandAuthorityTransitions()
     {
         using var client = new TcpClient();
         await client.ConnectAsync(IPAddress.Loopback, port, timeout.Token);
-        using var reader = new StreamReader(client.GetStream());
-        using var writer = new StreamWriter(client.GetStream()) { AutoFlush = true };
+        using var reader = new StreamReader(client.GetStream(), Encoding.UTF8);
+        using var writer = new StreamWriter(client.GetStream(), new UTF8Encoding(false)) { AutoFlush = true };
         Check(await reader.ReadLineAsync(timeout.Token) is not null, "Command greeting.");
-        async Task<bool> Send(object payload)
+        async Task<bool> Send(object payload, string role = "Operator")
         {
-            await writer.WriteLineAsync(JsonSerializer.Serialize(payload).AsMemory(), timeout.Token);
+            string json = JsonSerializer.Serialize(payload);
+            string signed = CommandServerAuthenticatedEnvelope.SignJson(json, vehicleId, commandKeyBytes, role: role);
+            await writer.WriteLineAsync(signed.AsMemory(), timeout.Token);
             string? line = await reader.ReadLineAsync(timeout.Token);
             using var response = JsonDocument.Parse(line ?? throw new IOException("Missing command ACK."));
             return response.RootElement.GetProperty("ok").GetBoolean();
         }
+        // Unauthenticated legacy Arm must still be rejected on the production path.
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new { Type = "Ping" }).AsMemory(), timeout.Token);
+        using (var rejected = JsonDocument.Parse(await reader.ReadLineAsync(timeout.Token) ?? throw new IOException("Missing unauthenticated ACK.")))
+            Check(!rejected.RootElement.GetProperty("ok").GetBoolean(), "Unauthenticated command rejected.");
         Check(await Send(new { Type = "Arm" }), "Arm accepted from disarmed state.");
         var armed = server.GetControlAuthority();
         Check(armed.Armed && armed.HeartbeatTick == 0, "Startup does not invent a manual heartbeat.");
@@ -486,7 +505,7 @@ static async Task CommandAuthorityTransitions()
         Check(tasks.CurrentTask is null, "EStop atomically revokes task.");
         Check(!await Send(new { Type = "GoToPoint", Target = new { X = 4.0, Y = 2.0 } }), "EStop rejects mission replacement.");
         Check(!await Send(new { Type = "Arm" }), "Arm cannot implicitly clear EStop.");
-        Check(await Send(new { Type = "ClearEmergencyStop" }), "Explicit EStop clear accepted.");
+        Check(await Send(new { Type = "ClearEmergencyStop" }, role: "SafetyOfficer"), "Explicit EStop clear accepted.");
         Check(!server.GetControlAuthority().Armed, "Clearing EStop alone does not arm.");
         Check(await Send(new { Type = "Arm" }) && server.GetControlAuthority().Epoch > stopped.Epoch, "Rearm creates new epoch.");
         Check(await Send(new { Type = "SetManualMode", Enabled = true }), "Manual mode accepted.");
@@ -609,7 +628,7 @@ static async Task IdleConnectionShutdown(bool command)
     using var client = new TcpClient();
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
     await client.ConnectAsync(IPAddress.Loopback, port, timeout.Token);
-    using var reader = new StreamReader(client.GetStream());
+    using var reader = new StreamReader(client.GetStream(), Encoding.UTF8);
     string? greeting = await reader.ReadLineAsync(timeout.Token);
     Check(!string.IsNullOrWhiteSpace(greeting), "Real local connection reaches the server handler.");
 
@@ -640,8 +659,8 @@ static async Task TcpFrameTransport()
     using var second = new TcpClient();
     await first.ConnectAsync(IPAddress.Loopback, port, token);
     await second.ConnectAsync(IPAddress.Loopback, port, token);
-    using var firstReader = new StreamReader(first.GetStream(), leaveOpen: true);
-    using var secondReader = new StreamReader(second.GetStream(), leaveOpen: true);
+    using var firstReader = new StreamReader(first.GetStream(), Encoding.UTF8, leaveOpen: true);
+    using var secondReader = new StreamReader(second.GetStream(), Encoding.UTF8, leaveOpen: true);
     Check((await firstReader.ReadLineAsync(token))?.Contains("StreamSubscribe") == true &&
           (await secondReader.ReadLineAsync(token))?.Contains("StreamSubscribe") == true,
         "Each peer receives the greeting before broadcast frames.");
@@ -736,7 +755,7 @@ static async Task TcpSlowPeerIsolation()
     using var healthy = new TcpClient();
     await healthy.ConnectAsync(IPAddress.Loopback, port, token);
     await Until(() => server.TransportSnapshot.RegisteredPeers == 1, token);
-    using var reader = new StreamReader(healthy.GetStream());
+    using var reader = new StreamReader(healthy.GetStream(), Encoding.UTF8);
     await server.BroadcastAsync("{\"healthy\":true}");
     Check(await reader.ReadLineAsync(token) == "{\"healthy\":true}", "Listener accepts a healthy peer after overload.");
     lifetime.RequestStop();
