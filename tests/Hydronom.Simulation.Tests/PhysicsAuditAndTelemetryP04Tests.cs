@@ -69,6 +69,23 @@ public sealed class PhysicsAuditAndTelemetryP04Tests
                     $"{audit.ProfileId}: hover TWR {audit.AerialHoverThrustToWeightRatio:F2} must exceed 1.20.");
             }
 
+            // P05-P1.1: Zero legacy left-handed coordinate frame tags or inverted thruster Y-geometry across all 8 profiles!
+            Assert.DoesNotContain(audit.Findings, f => f.StartsWith("LEGACY_LEFT_HANDED_TAG", StringComparison.Ordinal));
+            Assert.DoesNotContain(audit.Findings, f => f.StartsWith("LEFT_HANDED_THRUSTER_GEOMETRY", StringComparison.Ordinal));
+
+            // Structured per-parameter provenance metadata must be populated and honest.
+            Assert.NotNull(audit.Parameters);
+            Assert.NotEmpty(audit.Parameters!);
+            Assert.All(audit.Parameters!, p =>
+            {
+                Assert.False(string.IsNullOrWhiteSpace(p.Name));
+                Assert.False(string.IsNullOrWhiteSpace(p.Unit));
+                Assert.False(string.IsNullOrWhiteSpace(p.Source));
+                Assert.InRange(p.Confidence, 0.0, 1.0);
+                Assert.True(p.RelativeUncertainty >= 0.0);
+                Assert.NotEqual(PhysicalParameterProvenance.ExperimentallyVerifiedWithCitation, p.ValidationStatus);
+            });
+
             _output.WriteLine(
                 $"[AUDIT] {audit.ProfileId,-28} | {audit.Medium,-12} | m={audit.MassKg,5:F1}kg | " +
                 $"buoy/W={(audit.BuoyancyToWeightRatio?.ToString("F3") ?? "n/a"),5} | " +
@@ -76,6 +93,54 @@ public sealed class PhysicsAuditAndTelemetryP04Tests
                 $"TWR={(audit.AerialHoverThrustToWeightRatio?.ToString("F2") ?? "n/a"),4} | " +
                 $"prov={audit.ParameterProvenance} | findings={audit.Findings.Count}");
         }
+    }
+
+    [Fact]
+    public void P05_P1_RightHandedFluGeometryAndUuvSidecarConsistency_PreservePhysicalTorqueAndBuoyancy()
+    {
+        string root = FindProfilesRoot();
+        var loader = new VehicleProfileJsonLoader();
+
+        // 1. Verify left/port forward thrust produces clockwise (negative Z) yaw torque and right/starboard produces CCW (positive Z)
+        // under right-handed FLU (+X fwd, +Y left, +Z up) across all 4 differential-thrust profiles!
+        string[] diffProfiles = { "hydronom_uuv_main_2026", "hydronom_mini_rov_2026", "hydronom_surface_mk1", "hydronom_usv_mavera_2026" };
+        foreach (string id in diffProfiles)
+        {
+            var profile = loader.LoadProfile(Path.Combine(root, id));
+            var com = profile.Physical.Mass.CenterOfMassM;
+
+            var left = profile.Actuation.ActiveThrusters.Single(t => t.Tags.TryGetValue("side", out var s) && s is "left" or "port");
+            var right = profile.Actuation.ActiveThrusters.Single(t => t.Tags.TryGetValue("side", out var s) && s is "right" or "starboard");
+
+            Assert.True(left.PositionM.Y > 0.0, $"{id}: left thruster must have Y > 0 in right-handed FLU.");
+            Assert.True(right.PositionM.Y < 0.0, $"{id}: right thruster must have Y < 0 in right-handed FLU.");
+
+            var tauLeft = Vec3.Cross(left.PositionM - com, left.NormalizedDirection * left.MaxForwardThrustN);
+            var tauRight = Vec3.Cross(right.PositionM - com, right.NormalizedDirection * right.MaxForwardThrustN);
+
+            Assert.True(tauLeft.Z < 0.0, $"{id}: firing left thruster forward must yield CW (Tz < 0), got {tauLeft.Z:F4}.");
+            Assert.True(tauRight.Z > 0.0, $"{id}: firing right thruster forward must yield CCW (Tz > 0), got {tauRight.Z:F4}.");
+            Assert.Equal(-tauLeft.Z, tauRight.Z, 6);
+        }
+
+        // 2. Verify hydronom_uuv_main_2026 physical.json matches its sidecar buoyancy.json & hydrodynamics.json with zero drift!
+        string uuvDir = Path.Combine(root, "hydronom_uuv_main_2026");
+        using var physDoc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(uuvDir, "physical.json")));
+        using var buoyDoc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(uuvDir, "buoyancy.json")));
+        using var hydroDoc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(uuvDir, "hydrodynamics.json")));
+
+        Assert.Equal(
+            buoyDoc.RootElement.GetProperty("displacedVolumeM3").GetDouble(),
+            physDoc.RootElement.GetProperty("buoyancy").GetProperty("displacedVolumeM3").GetDouble(),
+            9);
+        Assert.Equal(
+            hydroDoc.RootElement.GetProperty("linearDrag").GetProperty("x").GetDouble(),
+            physDoc.RootElement.GetProperty("hydrodynamics").GetProperty("linearDrag").GetProperty("x").GetDouble(),
+            9);
+        Assert.Equal(
+            hydroDoc.RootElement.GetProperty("addedMassSurgeKg").GetDouble(),
+            physDoc.RootElement.GetProperty("hydrodynamics").GetProperty("addedMassSurgeKg").GetDouble(),
+            9);
     }
 
     [Fact]

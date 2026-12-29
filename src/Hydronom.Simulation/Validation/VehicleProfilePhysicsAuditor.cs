@@ -13,6 +13,16 @@ public enum PhysicalParameterProvenance
     ExperimentallyVerifiedWithCitation = 2
 }
 
+public sealed record PhysicalParameterMetadata(
+    string Name,
+    double Value,
+    string Unit,
+    string Source,
+    string? EvidenceReference,
+    double Confidence,
+    double RelativeUncertainty,
+    PhysicalParameterProvenance ValidationStatus);
+
 public sealed record VehicleProfilePhysicsAuditItem(
     string ProfileId,
     string VehicleId,
@@ -26,7 +36,8 @@ public sealed record VehicleProfilePhysicsAuditItem(
     double? AerialHoverThrustToWeightRatio,
     PhysicalParameterProvenance ParameterProvenance,
     bool ExperimentallyValidated,
-    IReadOnlyList<string> Findings);
+    IReadOnlyList<string> Findings,
+    IReadOnlyList<PhysicalParameterMetadata>? Parameters = null);
 
 /// <summary>
 /// Independent physics &amp; parameter provenance auditor for shipped Hydronom vehicle profiles (P1).
@@ -96,7 +107,7 @@ public static class VehicleProfilePhysicsAuditor
                 findings.Add($"LOW_HOVER_THRUST_TO_WEIGHT: TWR={hoverTwr:F2} < 1.20.");
         }
 
-        // Coordinate convention audit: flag any legacy left-handed tag
+        // Coordinate convention audit: flag any legacy left-handed tag in physical or control frame
         if (profile.Physical.Tags.TryGetValue("coordinateFrame", out var legacyFrame) &&
             legacyFrame.Contains("y_right", StringComparison.OrdinalIgnoreCase) &&
             legacyFrame.Contains("z_up", StringComparison.OrdinalIgnoreCase))
@@ -104,8 +115,22 @@ public static class VehicleProfilePhysicsAuditor
             findings.Add($"LEGACY_LEFT_HANDED_TAG: physical.tags.coordinateFrame='{legacyFrame}' (Hydronom runtime uses right-handed FLU +X fwd, +Y left, +Z up).");
         }
 
+        // Physical geometry consistency check under right-handed FLU (+X fwd, +Y left, +Z up):
+        // Port/left thrusters MUST have y > 0; starboard/right thrusters MUST have y < 0.
+        foreach (var t in profile.Actuation.ActiveThrusters)
+        {
+            if (!t.Tags.TryGetValue("side", out var side) || string.IsNullOrWhiteSpace(side))
+                continue;
+            string s = side.Trim().ToLowerInvariant();
+            if (s is "left" or "port" && t.PositionM.Y <= 0.0)
+                findings.Add($"LEFT_HANDED_THRUSTER_GEOMETRY: '{t.Id}' tagged side='{side}' has Y={t.PositionM.Y:F3}m <= 0 (expected Y > 0 in right-handed FLU).");
+            if (s is "right" or "starboard" && t.PositionM.Y >= 0.0)
+                findings.Add($"LEFT_HANDED_THRUSTER_GEOMETRY: '{t.Id}' tagged side='{side}' has Y={t.PositionM.Y:F3}m >= 0 (expected Y < 0 in right-handed FLU).");
+        }
+
         // Strict provenance evaluation: NEVER treat unreferenced, representative, or assumed parameters as experimentally validated!
         var provenance = EvaluateProvenance(profile, findings);
+        var parameterMetadata = BuildParameterMetadata(profile, provenance);
 
         return new VehicleProfilePhysicsAuditItem(
             ProfileId: profile.Identity.ProfileId,
@@ -120,7 +145,71 @@ public static class VehicleProfilePhysicsAuditor
             AerialHoverThrustToWeightRatio: hoverTwr,
             ParameterProvenance: provenance,
             ExperimentallyValidated: provenance == PhysicalParameterProvenance.ExperimentallyVerifiedWithCitation,
-            Findings: findings);
+            Findings: findings,
+            Parameters: parameterMetadata);
+    }
+
+    private static IReadOnlyList<PhysicalParameterMetadata> BuildParameterMetadata(
+        VehicleProfile profile,
+        PhysicalParameterProvenance overallProvenance)
+    {
+        var tags = profile.Physical.Tags;
+        tags.TryGetValue("massSource", out var massSource);
+        tags.TryGetValue("dragSource", out var dragSource);
+        tags.TryGetValue("experimentalEvidenceRef", out var expRef);
+        string? evidence = string.IsNullOrWhiteSpace(expRef) ? null : expRef.Trim();
+
+        var massStatus = evidence is not null
+            ? PhysicalParameterProvenance.ExperimentallyVerifiedWithCitation
+            : (string.Equals(massSource, "Cad", StringComparison.OrdinalIgnoreCase)
+                ? PhysicalParameterProvenance.CadOrDesignDerived
+                : PhysicalParameterProvenance.UnverifiedRepresentativeOrAssumed);
+        double massConf = massStatus switch
+        {
+            PhysicalParameterProvenance.ExperimentallyVerifiedWithCitation => 0.95,
+            PhysicalParameterProvenance.CadOrDesignDerived => 0.65,
+            _ => 0.30
+        };
+        double massUnc = massStatus switch
+        {
+            PhysicalParameterProvenance.ExperimentallyVerifiedWithCitation => 0.02,
+            PhysicalParameterProvenance.CadOrDesignDerived => 0.10,
+            _ => 0.25
+        };
+
+        var dragStatus = evidence is not null
+            ? PhysicalParameterProvenance.ExperimentallyVerifiedWithCitation
+            : PhysicalParameterProvenance.UnverifiedRepresentativeOrAssumed;
+        double dragConf = evidence is not null ? 0.90 : 0.25;
+        double dragUnc = evidence is not null ? 0.05 : 0.40;
+
+        string mSrc = string.IsNullOrWhiteSpace(massSource) ? "representative_unspecified" : massSource.Trim();
+        string dSrc = string.IsNullOrWhiteSpace(dragSource) ? "representative_unspecified" : dragSource.Trim();
+
+        var list = new List<PhysicalParameterMetadata>
+        {
+            new("mass.massKg", profile.Physical.Mass.MassKg, "kg", mSrc, evidence, massConf, massUnc, massStatus),
+            new("mass.centerOfMassM.z", profile.Physical.Mass.CenterOfMassM.Z, "m", mSrc, evidence, massConf, massUnc, massStatus),
+            new("mass.inertiaKgM2.x", profile.Physical.Mass.InertiaKgM2.X, "kg*m^2", mSrc, evidence, massConf, massUnc * 1.5, massStatus),
+            new("mass.inertiaKgM2.y", profile.Physical.Mass.InertiaKgM2.Y, "kg*m^2", mSrc, evidence, massConf, massUnc * 1.5, massStatus),
+            new("mass.inertiaKgM2.z", profile.Physical.Mass.InertiaKgM2.Z, "kg*m^2", mSrc, evidence, massConf, massUnc * 1.5, massStatus)
+        };
+
+        if (profile.Physical.Buoyancy.Enabled)
+        {
+            list.Add(new("buoyancy.displacedVolumeM3", profile.Physical.Buoyancy.DisplacedVolumeM3, "m^3", mSrc, evidence, massConf, massUnc, massStatus));
+            list.Add(new("buoyancy.centerOfBuoyancyM.z", profile.Physical.Buoyancy.CenterOfBuoyancyM.Z, "m", mSrc, evidence, massConf, massUnc, massStatus));
+            list.Add(new("buoyancy.fluidDensityKgM3", profile.Physical.Buoyancy.FluidDensityKgM3, "kg/m^3", "standard_water_reference", evidence, 0.90, 0.01, overallProvenance));
+        }
+
+        if (profile.Physical.Hydrodynamics.Enabled)
+        {
+            list.Add(new("hydrodynamics.linearDrag.x", profile.Physical.Hydrodynamics.LinearDrag.X, "N/(m/s)", dSrc, evidence, dragConf, dragUnc, dragStatus));
+            list.Add(new("hydrodynamics.quadraticDrag.x", profile.Physical.Hydrodynamics.QuadraticDrag.X, "N/(m/s)^2", dSrc, evidence, dragConf, dragUnc, dragStatus));
+            list.Add(new("hydrodynamics.addedMassSurgeKg", profile.Physical.Hydrodynamics.AddedMassSurgeKg, "kg", dSrc, evidence, dragConf, dragUnc, dragStatus));
+        }
+
+        return list;
     }
 
     private static PhysicalParameterProvenance EvaluateProvenance(VehicleProfile profile, List<string> findings)
