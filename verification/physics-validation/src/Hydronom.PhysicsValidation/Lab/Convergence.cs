@@ -12,7 +12,7 @@ public static class Convergence
     {
         var rows = new List<ConvergenceSample>();
         rows.AddRange(LiveConstantForce(ctx));
-        rows.AddRange(LibraryFreeFall(ctx));
+        rows.AddRange(LibraryLinearDragConvergence(ctx));
         rows.AddRange(LiveLinearDrag(ctx));
         rows.AddRange(LibraryLinearDrag(ctx));
         return rows;
@@ -30,27 +30,28 @@ public static class Convergence
             for (int i = 0; i < n; i++)
                 state = PlantAdapters.IntegrateMarine(state, ctx.Derun, new Vec3(F, 0, 0), Vec3.Zero, dt, zeroDrag: true, maxSpeed: 50);
             double err = Math.Abs(state.Position.X - xRef);
-            double? order = prev is double p ? AnalyticReferences.ObservedOrder(p, err) : null;
+            double? order = OrderOrUndefined(prev, err);
             yield return new ConvergenceSample("E14-LIVE-CF", ExperimentFactory.Label(PlantKind.LiveCoreIntegrator), dt, err, order, ctx.Commit);
             prev = err;
         }
     }
 
-    private static IEnumerable<ConvergenceSample> LibraryFreeFall(LabContext ctx)
+    private static IEnumerable<ConvergenceSample> LibraryLinearDragConvergence(LabContext ctx)
     {
-        const double T = 1.0, z0 = 10.0;
-        double zRef = AnalyticReferences.FreeFallPosition(T, z0);
+        const double m = 13.5, c = 8.0, v0 = 1.0, T = 2.0;
+        double vRef = AnalyticReferences.LinearDragVelocity(T, m, c, 0.0, v0);
         double? prev = null;
+        var damp = new LinearDampingDynamicsModel(new Vec3(c, 0, 0));
         foreach (double dt in TimeSteps)
         {
-            var engine = PlantAdapters.CreateLibraryEngine(ctx.Quad, new GravityDynamicsModel(), dt,
-                new RigidBody6DofState(new Vec3(0, 0, z0), Orientation.Zero, Vec3.Zero, Vec3.Zero));
+            var engine = PlantAdapters.CreateLibraryEngine(ctx.Derun, damp, dt,
+                new RigidBody6DofState(new Vec3(0, 0, -1), Orientation.Zero, new Vec3(v0, 0, 0), Vec3.Zero));
             int n = (int)Math.Round(T / dt);
             for (int i = 0; i < n; i++)
                 engine.StepStateOnly();
-            double err = Math.Abs(engine.CurrentState.PositionWorldM.Z - zRef);
-            double? order = prev is double p && err > 0 && p > 0 ? AnalyticReferences.ObservedOrder(p, err) : null;
-            yield return new ConvergenceSample("E03-LIB-FF", ExperimentFactory.Label(PlantKind.SimulationLibrary), dt, err, order, ctx.Commit);
+            double err = Math.Abs(engine.CurrentState.LinearVelocityWorldMps.X - vRef);
+            double? order = OrderOrUndefined(prev, err);
+            yield return new ConvergenceSample("E14-LIB-LD", ExperimentFactory.Label(PlantKind.SimulationLibrary), dt, err, order, ctx.Commit);
             prev = err;
         }
     }
@@ -70,7 +71,7 @@ public static class Convergence
                 state = loaded.IntegrateMarine(dt, m, new Vec3(1, 1, 1), new Vec3(c, 0, 0), Vec3.Zero, Vec3.Zero, Vec3.Zero, 50, 720);
             }
             double err = Math.Abs(state.LinearVelocity.X - vRef);
-            double? order = prev is double p && err > 0 && p > 0 ? AnalyticReferences.ObservedOrder(p, err) : null;
+            double? order = OrderOrUndefined(prev, err);
             yield return new ConvergenceSample("E05-LIVE-LD", ExperimentFactory.Label(PlantKind.LiveCoreIntegrator), dt, err, order, ctx.Commit);
             prev = err;
         }
@@ -90,9 +91,19 @@ public static class Convergence
             for (int i = 0; i < n; i++)
                 engine.StepStateOnly();
             double err = Math.Abs(engine.CurrentState.LinearVelocityWorldMps.X - vRef);
-            double? order = prev is double p && err > 0 && p > 0 ? AnalyticReferences.ObservedOrder(p, err) : null;
+            double? order = OrderOrUndefined(prev, err);
             yield return new ConvergenceSample("E05-LIB-LD", ExperimentFactory.Label(PlantKind.SimulationLibrary), dt, err, order, ctx.Commit);
             prev = err;
         }
+    }
+
+    private static double? OrderOrUndefined(double? previousError, double error)
+    {
+        if (previousError is not double prev)
+            return null;
+        if (prev <= 1e-12 || error <= 1e-12)
+            return null;
+        double order = AnalyticReferences.ObservedOrder(prev, error);
+        return double.IsFinite(order) ? order : null;
     }
 }

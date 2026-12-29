@@ -8,7 +8,7 @@ Laboratuvar `main` @ `44c663533402305c7f611c56434aad2d34491bf5` tabanlıdır. P0
 
 - **LIVE Runtime plant:** `VehicleState.IntegrateMarine` / `IntegrateAdvanced`
 - **LIVE family physics:** `GroundTirePhysics`, `AerialFlightPhysics`, `SailboatDynamicsModel`
-- **LIVE Runtime sequence:** Runtime `Program.SyntheticPhysics`, `Program.SilReserve`, `Program.EnvironmentAwarePhysics` sırasının kamuya açık API ile yeniden kurulmuş hali. `Program` üyeleri private olduğu için süreç içi Runtime tikinin kendisi değildir; etiket bunu açık yazar.
+- **LIVE Runtime sequence:** Yüzey kelepçesi `Program.ApplyEnvironmentAwareSyntheticPhysicsPostStep` yansıma ile çağrılır. Yelken birimi, `ApplySailEnvironment` örnek metodu kurulamadığı için ağaçtaki `Program.SilReserve.cs` kaynağından türetilir ve öyle etiketlenir.
 - **Hydronom.Simulation library:** `SimulationEngine` RK4 ve `IDynamicsModel` aile modelleri
 
 İki yol aynı denklem değildir. Sonuçlar ayrı etiketlenir.
@@ -41,6 +41,7 @@ P06 için aynı komutta SHA ve yolu değiştirin. Bu dallar bu laboratuvar dalı
 
 ## Çıktılar
 
+- `results/experiments.json` ve `results/experiments.md` (tüm zorunlu deney alanları)
 - `results/error_table.csv` ve `results/error_table.md`
 - `results/convergence.csv`
 - `results/family_results.md`
@@ -51,11 +52,11 @@ P06 için aynı komutta SHA ve yolu değiştirin. Bu dallar bu laboratuvar dalı
 - `docs/FIX_RECOMMENDATIONS.md`
 - `docs/FAMILY_RESULTS.md`
 
-Ölçülmeyen değer `unmeasured` yazılır. Profil katsayıları ölçüm değildir.
+Ölçülmeyen değer `unmeasured` yazılır. Beklenen değer 0 ise bağıl hata `n/a`dır. Yuvarlama tabanındaki yakınsama mertebesi `undefined`dır. Profil katsayıları ölçüm değildir. Seed, çerçeve ve quaternion örneklerini sürer.
 
 ## Bağımlılık ve lisans
 
-Yeni NuGet paketi yoktur. Laboratuvar yalnızca depodaki `Hydronom.Core` ve `Hydronom.Simulation` projelerine bağlanır. .NET SDK MIT lisanslıdır.
+Yeni NuGet paketi yoktur. Laboratuvar depodaki `Hydronom.Core`, `Hydronom.Simulation` ve yansıma için `Hydronom.Runtime` projelerine bağlanır. .NET SDK MIT lisanslıdır.
 
 ## CI
 

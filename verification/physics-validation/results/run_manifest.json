@@ -1,13 +1,18 @@
 {
-  "commitUnderTest": "44c663533402305c7f611c56434aad2d34491bf5",
-  "hydronomRoot": "/agent/repos/Hydronom",
+  "commitUnderTest": "53dab558650dbd9c124265b972b7092124d34356",
+  "testedSourceCommit": "53dab558650dbd9c124265b972b7092124d34356",
+  "labHeadCommit": "53dab558650dbd9c124265b972b7092124d34356",
+  "productionBaseCommit": "44c663533402305c7f611c56434aad2d34491bf5",
+  "productionSourcesIdenticalToBase": true,
+  "tree": "repository-under-test",
   "seed": 20261230,
-  "experimentCount": 48,
-  "pass": 32,
-  "fail": 15,
-  "absent": 1,
-  "selfCheckPass": 11,
+  "seedUsage": "Seed drives randomized frame round-trip and quaternion samples. Other experiments are deterministic given the seed.",
+  "experimentCount": 57,
+  "pass": 42,
+  "fail": 12,
+  "absent": 3,
+  "selfCheckPass": 12,
   "selfCheckFail": 0,
-  "plantPass": 32,
-  "plantFail": 16
+  "plantPass": 42,
+  "plantFail": 15
 }

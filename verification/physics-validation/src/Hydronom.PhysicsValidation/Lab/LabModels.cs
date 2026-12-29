@@ -71,8 +71,13 @@ public sealed record TestCaseResult(
 public sealed record LabRunResult
 {
     public required string CommitUnderTest { get; init; }
-    public required string HydronomRoot { get; init; }
+    public required string TestedSourceCommit { get; init; }
+    public required string ProductionBaseCommit { get; init; }
+    public required bool ProductionSourcesIdenticalToBase { get; init; }
+    public required string LabHeadCommit { get; init; }
+    public required string HydronomRootLabel { get; init; }
     public required int Seed { get; init; }
+    public required string SeedUsage { get; init; }
     public required IReadOnlyList<ExperimentRecord> Experiments { get; init; }
     public required IReadOnlyList<ConvergenceSample> Convergence { get; init; }
     public required IReadOnlyList<TestCaseResult> Tests { get; init; }
@@ -96,6 +101,24 @@ public static class ErrorMath
         if (value is null || !double.IsFinite(value.Value))
             return "unmeasured";
         return value.Value.ToString("G9", CultureInfo.InvariantCulture);
+    }
+
+    public static string FmtRel(double? expected, double? relative)
+    {
+        if (expected is double e && double.IsFinite(e) && Math.Abs(e) < 1e-12)
+            return "n/a";
+        if (relative is null || !double.IsFinite(relative.Value))
+            return "unmeasured";
+        return relative.Value.ToString("G9", CultureInfo.InvariantCulture);
+    }
+
+    public static string FmtOrder(double? order, double absError)
+    {
+        if (order is double o && double.IsFinite(o) && absError > 1e-12)
+            return o.ToString("G9", CultureInfo.InvariantCulture);
+        if (order is null && absError > 1e-12)
+            return "n/a";
+        return "undefined";
     }
 
     public static Outcome Compare(double measured, double expected, double absTol, double relTol)

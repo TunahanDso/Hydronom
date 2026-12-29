@@ -16,9 +16,9 @@ Bu laboratuvar üretim kodunu değiştirmez. Aşağıdaki maddeler doğrulanmı�
 | NEPTUNE-010 | source-confirmed | main UUV `physical.json` linear X=4.8, sidecar 8.0. Laboratuvar sidecar kullanır. | ProfileCatalog |
 | NEPTUNE-011 | source-confirmed | Ek kütle canlı `IntegrateMarine` imzasında yok. | canlı sabit kuvvet ivmesi m ile, m+ma ile değil |
 | NEPTUNE-012 | reproduced on main; P04/P06 library pass | VTOL gövde sürüklemesini gövde hızına al. P04/P06 kütüphane koşusunda dF=0. Canlı Demirağ hâlâ bu modeli çağırmaz. | E16-LIB-VTOL |
-| NEPTUNE-013 | reproduced | Canlı lastik yasası kayma oranı/eğim içermiyor. | E18-LIVE, E19-SLIPRATIO |
+| NEPTUNE-013 | reproduced / absent on live path | Canlı lastik yasası kayma oranı/eğim içermiyor. E18-LIVE Absent, değerler unmeasured. | E18-LIVE, E19-SLIPRATIO, E19-LIB |
 | NEPTUNE-014 | reproduced | Yelken yatması kelepçeyle siliniyor. | E17-HEEL |
-| NEPTUNE-015 | reproduced | Canlı hava sürüklemesi yer hızına göre. | E16-LIVE-GROUNDSPD |
+| NEPTUNE-015 | absent on live aerial helper | `AerialFlightPhysics` imzasında rüzgâr yok; bağıl rüzgâr kuvveti unmeasured. | E16-LIVE-GROUNDSPD |
 | NEPTUNE-016 | reproduced | 1 kg kütle tabanını kaldır. | E15-MASS-FLOOR |
 | NEPTUNE-017 | reproduced | Hız tavanını dinamik denge diye sunma. | E04-LIVE-CAP |
 | NEPTUNE-018 | source-confirmed | `WorldPhysicsEngine` canlı adıma bağlı değil. | çağrı zinciri |

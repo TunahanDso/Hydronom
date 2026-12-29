@@ -6,7 +6,7 @@ Tüm referanslar SI birimindedir. g = 9.80665 m/s². Bu ifadeler üretim kodunda
 
 Sürükleme yokken `v = v0 + (F/m) t`, `x = x0 + v0 t + (F/(2m)) t²`.
 
-Yarı-örtük Euler hızı bu rejimde tamdır. Konum `0.5 (F/m) dt T` kadar analitiğin önündedir.
+Yarı-örtük Euler hızı bu rejimde tamdır. Konum `0.5 (F/m) dt T` kadar analitiğin önündedir. Bu sapma birinci mertebe yöntem sınırıdır; `dt` kırpması değildir. E01-LIVE-X beklenen değeri Euler kapalı biçimidir.
 
 Geçerlilik: sabit F, sabit m, dt ≤ 0.05 s (canlı `MaxTimeStep`).
 
@@ -56,7 +56,7 @@ Dış kuvvet yokken `p = m v` sabittir. Torksuz rijit cisimde dönme kinetik ene
 
 ## 14–15. Yakınsama ve zaman adımı
 
-Gözlenen mertebe `p = log(e(dt)/e(dt/2)) / log(2)`. En az dört adım: 0.04, 0.02, 0.01, 0.005 s.
+Gözlenen mertebe `p = log(e(dt)/e(dt/2)) / log(2)`. En az dört adım: 0.04, 0.02, 0.01, 0.005 s. RK4 mertebesi polinom olmayan doğrusal sönümde ölçülür. Hata `1e-12` altındaysa mertebe `undefined` yazılır.
 
 Canlı `IntegrateAdvanced` `dt > 0.05` ise adımı 0.05 s'ye kırpar. Sürüklemesi kapalı profilde alt adım açılmaz.
 

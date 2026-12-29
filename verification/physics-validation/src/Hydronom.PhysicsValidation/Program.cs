@@ -40,7 +40,9 @@ if (cmd is "run" or "tests")
     int plantPass = result.Tests.Count(t => t.Kind != CheckKind.SelfCheck && t.Passed);
     int selfPass = result.Tests.Count(t => t.Kind == CheckKind.SelfCheck && t.Passed);
     Console.WriteLine($"commit={result.CommitUnderTest}");
-    Console.WriteLine($"root={result.HydronomRoot}");
+    Console.WriteLine($"testedSource={result.TestedSourceCommit}");
+    Console.WriteLine($"productionIdenticalToBase={result.ProductionSourcesIdenticalToBase}");
+    Console.WriteLine($"root={result.HydronomRootLabel}");
     Console.WriteLine($"seed={result.Seed}");
     Console.WriteLine($"experiments={result.Experiments.Count} pass={result.Experiments.Count(e => e.Outcome == Outcome.Pass)} fail={result.Experiments.Count(e => e.Outcome == Outcome.Fail)} absent={result.Experiments.Count(e => e.Outcome == Outcome.Absent)}");
     Console.WriteLine($"self-check pass={selfPass} fail={selfFail}");

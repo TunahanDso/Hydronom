@@ -15,6 +15,8 @@ public static class Reporting
 
         WriteErrorCsv(Path.Combine(results, "error_table.csv"), run);
         WriteErrorMarkdown(Path.Combine(results, "error_table.md"), run);
+        WriteExperimentsJson(Path.Combine(results, "experiments.json"), run);
+        WriteExperimentsMarkdown(Path.Combine(results, "experiments.md"), run);
         WriteConvergenceCsv(Path.Combine(results, "convergence.csv"), run);
         WriteFamilyMarkdown(Path.Combine(results, "family_results.md"), run);
         WriteManifest(Path.Combine(results, "run_manifest.json"), run);
@@ -45,7 +47,7 @@ public static class Reporting
             sb.AppendLine(string.Join(',',
                 Csv(e.ExperimentId), Csv(e.TitleTr), Csv(e.PlantLabel), e.Check, Csv(e.VehicleFamily),
                 ErrorMath.Fmt(e.ExpectedValue), ErrorMath.Fmt(e.MeasuredValue), ErrorMath.Fmt(e.AbsoluteError),
-                ErrorMath.Fmt(e.RelativeError), ErrorMath.Fmt(e.Tolerance), e.Outcome, e.CommitUnderTest, e.Seed,
+                ErrorMath.FmtRel(e.ExpectedValue, e.RelativeError), ErrorMath.Fmt(e.Tolerance), e.Outcome, e.CommitUnderTest, e.Seed,
                 Csv(e.Configuration), Csv(e.FindingIds ?? "")));
         }
         File.WriteAllText(path, sb.ToString());
@@ -56,18 +58,22 @@ public static class Reporting
         var sb = new StringBuilder();
         sb.AppendLine("# Hata tablosu");
         sb.AppendLine();
-        sb.AppendLine($"Commit: `{run.CommitUnderTest}`  ");
+        sb.AppendLine($"Tested source commit: `{run.TestedSourceCommit}`  ");
+        sb.AppendLine($"Lab head commit: `{run.LabHeadCommit}`  ");
+        sb.AppendLine($"Production base: `{run.ProductionBaseCommit}`  ");
+        sb.AppendLine($"Production sources identical to base: `{run.ProductionSourcesIdenticalToBase}`  ");
         sb.AppendLine($"Seed: `{run.Seed}`  ");
-        sb.AppendLine($"HydronomRoot: `{run.HydronomRoot}`");
+        sb.AppendLine($"Seed usage: {run.SeedUsage}  ");
+        sb.AppendLine($"Tree: `{run.HydronomRootLabel}`");
         sb.AppendLine();
         sb.AppendLine("| ID | Bitki | Sonuç | Beklenen | Ölçülen | Mutlak | Bağıl | Tolerans |");
         sb.AppendLine("|---|---|---|---:|---:|---:|---:|---:|");
         foreach (var e in run.Experiments)
         {
-            sb.AppendLine($"| {e.ExperimentId} | {e.Plant} | {e.Outcome} | {ErrorMath.Fmt(e.ExpectedValue)} | {ErrorMath.Fmt(e.MeasuredValue)} | {ErrorMath.Fmt(e.AbsoluteError)} | {ErrorMath.Fmt(e.RelativeError)} | {ErrorMath.Fmt(e.Tolerance)} |");
+            sb.AppendLine($"| {e.ExperimentId} | {e.Plant} | {e.Outcome} | {ErrorMath.Fmt(e.ExpectedValue)} | {ErrorMath.Fmt(e.MeasuredValue)} | {ErrorMath.Fmt(e.AbsoluteError)} | {ErrorMath.FmtRel(e.ExpectedValue, e.RelativeError)} | {ErrorMath.Fmt(e.Tolerance)} |");
         }
         sb.AppendLine();
-        sb.AppendLine("Ölçülmeyen değerler `unmeasured` olarak yazılır; sıfır ile doldurulmaz.");
+        sb.AppendLine("Ölçülmeyen değerler `unmeasured` yazılır. Beklenen değer 0 ise bağıl hata `n/a`dır.");
         File.WriteAllText(path, sb.ToString());
     }
 
@@ -79,7 +85,7 @@ public static class Reporting
         {
             sb.AppendLine(string.Join(',',
                 Csv(c.ExperimentId), Csv(c.PlantLabel), ErrorMath.Fmt(c.DtSeconds), ErrorMath.Fmt(c.AbsoluteError),
-                ErrorMath.Fmt(c.ObservedOrder), c.CommitUnderTest));
+                ErrorMath.FmtOrder(c.ObservedOrder, c.AbsoluteError), c.CommitUnderTest));
         }
         File.WriteAllText(path, sb.ToString());
     }
@@ -100,7 +106,19 @@ public static class Reporting
         var sb = new StringBuilder();
         sb.AppendLine("# Araç ailesi doğrulama sonuçları");
         sb.AppendLine();
-        sb.AppendLine($"Commit `{run.CommitUnderTest}`, seed `{run.Seed}`.");
+        sb.AppendLine($"Tested source `{run.TestedSourceCommit}`, lab head `{run.LabHeadCommit}`, seed `{run.Seed}`.");
+        sb.AppendLine($"Production sources identical to `{run.ProductionBaseCommit}`: `{run.ProductionSourcesIdenticalToBase}`.");
+        sb.AppendLine();
+        string[] requiredFamilies =
+        {
+            "Mavera USV", "Surface MK1", "Derun UUV", "Mini ROV",
+            "ARAZI UGV", "Quad UAV", "Demirag VTOL", "Yelkin sailboat"
+        };
+        foreach (var family in requiredFamilies)
+        {
+            if (!run.Experiments.Any(e => e.VehicleFamily == family))
+                sb.AppendLine($"- Missing family coverage: {family}");
+        }
         sb.AppendLine();
         foreach (var group in run.Experiments.GroupBy(e => e.VehicleFamily))
         {
@@ -123,8 +141,13 @@ public static class Reporting
         var payload = new
         {
             commitUnderTest = run.CommitUnderTest,
-            hydronomRoot = run.HydronomRoot,
+            testedSourceCommit = run.TestedSourceCommit,
+            labHeadCommit = run.LabHeadCommit,
+            productionBaseCommit = run.ProductionBaseCommit,
+            productionSourcesIdenticalToBase = run.ProductionSourcesIdenticalToBase,
+            tree = run.HydronomRootLabel,
             seed = run.Seed,
+            seedUsage = run.SeedUsage,
             experimentCount = run.Experiments.Count,
             pass = run.Experiments.Count(e => e.Outcome == Outcome.Pass),
             fail = run.Experiments.Count(e => e.Outcome == Outcome.Fail),
@@ -178,11 +201,78 @@ public static class Reporting
         foreach (var s in samples)
         {
             sb.AppendLine($"<circle cx='{X(s.DtSeconds).ToString("0.##", CultureInfo.InvariantCulture)}' cy='{Y(s.AbsoluteError).ToString("0.##", CultureInfo.InvariantCulture)}' r='4' fill='#0b57d0'/>");
-            string order = s.ObservedOrder is double o && double.IsFinite(o) ? o.ToString("0.00", CultureInfo.InvariantCulture) : "n/a";
+            string order = ErrorMath.FmtOrder(s.ObservedOrder, s.AbsoluteError);
             sb.AppendLine($"<text x='{X(s.DtSeconds).ToString("0.##", CultureInfo.InvariantCulture)}' y='{(Y(s.AbsoluteError) - 8).ToString("0.##", CultureInfo.InvariantCulture)}' font-size='10'>dt={s.DtSeconds} p={order}</text>");
         }
         sb.AppendLine("</svg>");
         return sb.ToString();
+    }
+
+    private static void WriteExperimentsJson(string path, LabRunResult run)
+    {
+        var payload = run.Experiments.Select(e => new
+        {
+            e.ExperimentId,
+            e.TitleTr,
+            e.PlantLabel,
+            plant = e.Plant.ToString(),
+            check = e.Check.ToString(),
+            e.VehicleFamily,
+            e.AnalyticReference,
+            e.Assumptions,
+            e.Units,
+            e.ExpectedBehavior,
+            e.MeasuredResult,
+            expectedValue = ErrorMath.Fmt(e.ExpectedValue),
+            measuredValue = ErrorMath.Fmt(e.MeasuredValue),
+            absoluteError = ErrorMath.Fmt(e.AbsoluteError),
+            relativeError = ErrorMath.FmtRel(e.ExpectedValue, e.RelativeError),
+            e.Tolerance,
+            e.ToleranceJustification,
+            e.ValidityRange,
+            outcome = e.Outcome.ToString(),
+            e.CommitUnderTest,
+            testedSourceCommit = run.TestedSourceCommit,
+            e.Seed,
+            e.Configuration,
+            e.FindingIds,
+            e.Notes
+        });
+        File.WriteAllText(path, JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    private static void WriteExperimentsMarkdown(string path, LabRunResult run)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("# Deney kayıtları");
+        sb.AppendLine();
+        sb.AppendLine($"Tested source `{run.TestedSourceCommit}`. Production sources identical to `{run.ProductionBaseCommit}`: `{run.ProductionSourcesIdenticalToBase}`.");
+        sb.AppendLine();
+        foreach (var e in run.Experiments)
+        {
+            sb.AppendLine($"## {e.ExperimentId} — {e.TitleTr}");
+            sb.AppendLine();
+            sb.AppendLine($"- Bitki: {e.PlantLabel}");
+            sb.AppendLine($"- Aile: {e.VehicleFamily}");
+            sb.AppendLine($"- Analitik referans: {e.AnalyticReference}");
+            sb.AppendLine($"- Varsayımlar: {e.Assumptions}");
+            sb.AppendLine($"- Birimler: {e.Units}");
+            sb.AppendLine($"- Beklenen davranış: {e.ExpectedBehavior}");
+            sb.AppendLine($"- Ölçülen sonuç: {e.MeasuredResult}");
+            sb.AppendLine($"- Beklenen / ölçülen: {ErrorMath.Fmt(e.ExpectedValue)} / {ErrorMath.Fmt(e.MeasuredValue)}");
+            sb.AppendLine($"- Mutlak / bağıl hata: {ErrorMath.Fmt(e.AbsoluteError)} / {ErrorMath.FmtRel(e.ExpectedValue, e.RelativeError)}");
+            sb.AppendLine($"- Tolerans: {ErrorMath.Fmt(e.Tolerance)}. {e.ToleranceJustification}");
+            sb.AppendLine($"- Geçerlilik aralığı: {e.ValidityRange}");
+            sb.AppendLine($"- Sonuç: {e.Outcome}");
+            sb.AppendLine($"- Commit / seed: `{e.CommitUnderTest}` / `{e.Seed}`");
+            sb.AppendLine($"- Yapılandırma: {e.Configuration}");
+            if (!string.IsNullOrWhiteSpace(e.FindingIds))
+                sb.AppendLine($"- FindingIds: {e.FindingIds}");
+            if (!string.IsNullOrWhiteSpace(e.Notes))
+                sb.AppendLine($"- Not: {e.Notes}");
+            sb.AppendLine();
+        }
+        File.WriteAllText(path, sb.ToString());
     }
 
     private static string Csv(string value)

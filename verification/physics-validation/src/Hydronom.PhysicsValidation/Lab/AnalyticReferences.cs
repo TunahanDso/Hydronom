@@ -133,6 +133,47 @@ public static class AnalyticReferences
     public static double SemiImplicitEulerPositionLead(double accel, double dt, double duration)
         => 0.5 * accel * dt * duration;
 
+    public static double IntegrateVerticalDisplacement(
+        double durationSec,
+        double massKg,
+        double netForceN,
+        double linearDrag,
+        double quadraticDrag,
+        double dtSec = 0.0005)
+    {
+        double z = 0.0;
+        double v = 0.0;
+        int n = Math.Max(1, (int)Math.Round(durationSec / dtSec));
+        double dt = durationSec / n;
+        for (int i = 0; i < n; i++)
+        {
+            double Acc(double speed)
+            {
+                double drag = linearDrag * speed + quadraticDrag * speed * Math.Abs(speed);
+                return (netForceN - drag) / massKg;
+            }
+
+            double k1v = Acc(v);
+            double k1z = v;
+            double k2v = Acc(v + 0.5 * dt * k1v);
+            double k2z = v + 0.5 * dt * k1v;
+            double k3v = Acc(v + 0.5 * dt * k2v);
+            double k3z = v + 0.5 * dt * k2v;
+            double k4v = Acc(v + dt * k3v);
+            double k4z = v + dt * k3v;
+            v += dt * (k1v + 2 * k2v + 2 * k3v + k4v) / 6.0;
+            z += dt * (k1z + 2 * k2z + 2 * k3z + k4z) / 6.0;
+        }
+        return z;
+    }
+
+    public static double SemiImplicitEulerPosition(double forceN, double massKg, double dt, double duration)
+    {
+        int n = Math.Max(1, (int)Math.Round(duration / dt));
+        double a = forceN / massKg;
+        return a * dt * dt * n * (n + 1) / 2.0;
+    }
+
     public static double ObservedOrder(double errorCoarse, double errorFine)
     {
         if (errorCoarse <= 0.0 || errorFine <= 0.0)

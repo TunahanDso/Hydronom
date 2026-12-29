@@ -33,8 +33,10 @@ public static class SelfChecks
         results.Add(Check("slope-hold", () =>
             AnalyticReferences.HoldsOnSlope(10 * Math.PI / 180, 0.55) &&
             !AnalyticReferences.HoldsOnSlope(40 * Math.PI / 180, 0.55)));
-        results.Add(Check("relative-error-unmeasured", () =>
-            ErrorMath.Rel(double.NaN, 1.0) is null));
+        results.Add(Check("relative-error-undefined-at-zero", () =>
+            ErrorMath.Rel(0.1, 0.0) is null && ErrorMath.FmtRel(0.0, null) == "n/a"));
+        results.Add(Check("semi-implicit-euler-position", () =>
+            Nearly(AnalyticReferences.SemiImplicitEulerPosition(18, 13.5, 0.02, 1.0), 0.68, 1e-12)));
         return results;
     }
 

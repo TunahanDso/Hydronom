@@ -7,9 +7,9 @@
 <circle cx='590' cy='75.2' r='4' fill='#0b57d0'/>
 <text x='590' y='67.2' font-size='10'>dt=0.04 p=n/a</text>
 <circle cx='410' cy='153.46' r='4' fill='#0b57d0'/>
-<text x='410' y='145.46' font-size='10'>dt=0.02 p=1.00</text>
+<text x='410' y='145.46' font-size='10'>dt=0.02 p=1</text>
 <circle cx='230' cy='231.73' r='4' fill='#0b57d0'/>
-<text x='230' y='223.73' font-size='10'>dt=0.01 p=1.00</text>
+<text x='230' y='223.73' font-size='10'>dt=0.01 p=1</text>
 <circle cx='50' cy='310' r='4' fill='#0b57d0'/>
-<text x='50' y='302' font-size='10'>dt=0.005 p=1.00</text>
+<text x='50' y='302' font-size='10'>dt=0.005 p=1</text>
 </svg>
