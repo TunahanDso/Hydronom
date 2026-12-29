@@ -123,6 +123,27 @@ def audit(root,rows,summary):
         exporter_missing=['estimatedState.surge_mps','estimatedState.yaw_rad_s'],
         archive_sha256=spec['sha256'],archive_verified=False,usable_for_fit=False,
         declared_ticks=spec['total_tick_rows'],observed_ticks=None)
+    telemetry=root/'telemetry_runs_v1.json'
+    checks['telemetry_verified']=False
+    if telemetry.is_file():
+        raw=telemetry.read_bytes()
+        # Git blob identity for this exact producer snapshot.
+        oid=hashlib.sha1(b'blob %d\0'%len(raw)+raw).hexdigest()
+        if oid!='727a5ae36638ccd5c250ea464edccf234d4a5378':
+            raise ValueError('telemetry identity')
+        runs=json.loads(raw)
+        if Counter(r['run_id'] for r in runs)!=Counter(r['run_id'] for r in rows):
+            raise ValueError('telemetry coverage')
+        fields=Counter()
+        for r in runs:
+            for sample in r.get('samples') or []:
+                fields.update(k for k in checks['required_tick_fields'] if sample.get(k) is None)
+                for k in ('surge_mps','yaw_rad_s'):
+                    if (sample.get('estimatedState') or {}).get(k) is None:
+                        fields['estimatedState.'+k]+=1
+        checks.update(telemetry_verified=True,telemetry_sample_gaps=dict(fields),
+                      splits=dict(Counter(r.get('split') for r in runs)),
+                      telemetry_missing={k:sum(k not in r for r in runs) for k in schema['required']})
     if not path.is_file():
         return checks
     if hashlib.sha256(path.read_bytes()).hexdigest()!=spec['sha256']:

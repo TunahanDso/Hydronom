@@ -27,3 +27,19 @@ class Stress(unittest.TestCase):
         self.assertEqual(t['provenance'],'SYNTHETIC')
         self.assertEqual(len(t['detectors']),200)
         self.assertEqual(t['metrics']['integral']['valid'],20)
+
+    def test_report_reproducible(self):
+        from hydronom_intelligence.p05 import main
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        import json
+        with TemporaryDirectory() as tmp:
+            args=['--output',tmp]
+            main(args)
+            first=(Path(tmp)/'validation.json').read_bytes()
+            main(args)
+            self.assertEqual(first,(Path(tmp)/'validation.json').read_bytes())
+            data=json.loads(first)
+            self.assertEqual(data['provenance'],'HYDRONOM_SIL')
+            self.assertEqual(data['synthetic']['provenance'],'SYNTHETIC')
+            self.assertTrue(all(x['exact_p']>=.25 for x in data['contrasts']))

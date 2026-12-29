@@ -98,3 +98,16 @@ Install the optional learning extra with Python 3.11+ in a separate environment
 [Commands and results](docs/learning/BENCHMARK.md) |
 [Gemini handoff](docs/learning/GEMINI.md) |
 [Turkish learning guide](docs/learning/REHBER.md)
+
+## Package 05 • paired SIL validation
+
+With the learning extra installed, run from research/intelligence-lab:
+
+```sh
+python -m hydronom_intelligence validate-missions --output reports/p05
+python -m unittest discover -s tests
+node tests/p05_smoke.cjs reports/p05/Hydronom_P05.html
+```
+
+Open Hydronom_P05.html offline. See [the protocol and limits](docs/P05.md).
+The P04 fit CLI also accepts --method integral. Never use summary rows as training observations.
