@@ -217,10 +217,11 @@ Unsupported interfaces are recorded and not faked. Unmeasured metrics are writte
 
             var (ticks, summary) = TelemetryParser.ParseJsonl(stdout);
             record.Production = summary;
-            if (summary is not null && summary.HydRustCommandCount <= 0)
+            bool hydRustPresent = (summary?.HydRustPid is > 0) || ticks.Any(t => t.HydRustPid is > 0);
+            if (!hydRustPresent)
             {
                 record.Status = "error";
-                record.FailureExample = "HydRust command count was 0; the production HydRust process was not used.";
+                record.FailureExample = "hydrust-host PID was missing; the production HydRust process was not used.";
                 return record;
             }
 

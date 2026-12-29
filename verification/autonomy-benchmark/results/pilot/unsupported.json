@@ -1,0 +1,42 @@
+[
+  {
+    "RunId": "f05_moving_civilian_craft__hydronom_usv_mavera_2026__unsupported",
+    "ScenarioId": "f05_moving_civilian_craft",
+    "Family": 5,
+    "ProfileId": "hydronom_usv_mavera_2026",
+    "VehicleFamily": "Mavera",
+    "Seed": 1337,
+    "CommitSha": "189d1042535bff116cd2ed35d5e2278187c632ae",
+    "CheckoutRoot": "/agent/repos/Hydronom",
+    "Status": "unsupported",
+    "UnsupportedReason": "Program.SilSession.ReadSilObstacles does not read VelocityXMps/VelocityYMps, so moving obstacles stay static.",
+    "MissingInterface": "Program.SilSession.ReadSilObstacles does not read VelocityXMps/VelocityYMps, so moving obstacles stay static.",
+    "ConfigDigest": "",
+    "Configuration": {},
+    "Production": null,
+    "Evaluation": null,
+    "FailureExample": null,
+    "WallSeconds": 0,
+    "ExitCode": 0
+  },
+  {
+    "RunId": "f10_delayed_position__hydronom_usv_mavera_2026__unsupported",
+    "ScenarioId": "f10_delayed_position",
+    "Family": 10,
+    "ProfileId": "hydronom_usv_mavera_2026",
+    "VehicleFamily": "Mavera",
+    "Seed": 1337,
+    "CommitSha": "189d1042535bff116cd2ed35d5e2278187c632ae",
+    "CheckoutRoot": "/agent/repos/Hydronom",
+    "Status": "unsupported",
+    "UnsupportedReason": "SimGpsSensor latency / delayed position is not wired into --sil-session.",
+    "MissingInterface": "SimGpsSensor latency / delayed position is not wired into --sil-session.",
+    "ConfigDigest": "",
+    "Configuration": {},
+    "Production": null,
+    "Evaluation": null,
+    "FailureExample": null,
+    "WallSeconds": 0,
+    "ExitCode": 0
+  }
+]

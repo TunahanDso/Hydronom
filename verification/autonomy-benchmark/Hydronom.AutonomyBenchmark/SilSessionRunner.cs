@@ -117,11 +117,15 @@ public static class SilSessionRunner
             telemetry["EnableLidar"] = vehicle.HasLidar;
         }
 
+        string taskName = scenario.Mission.TaskName;
+        if (scenario.Family == 17 && vehicle.HasVertical)
+            taskName = "StudioDepth";
+
         var sil = new Dictionary<string, object?>
         {
             ["LongMission"] = true,
             ["MaxSimSeconds"] = scenario.Mission.MaxSimSeconds,
-            ["TaskName"] = scenario.Mission.TaskName,
+            ["TaskName"] = taskName,
             ["Arm"] = true,
             ["EmitPerTick"] = true,
             ["ArrivalRadiusM"] = scenario.Mission.ArrivalRadiusM,

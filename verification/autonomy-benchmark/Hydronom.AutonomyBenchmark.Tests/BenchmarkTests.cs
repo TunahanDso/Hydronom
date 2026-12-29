@@ -165,6 +165,42 @@ public sealed class MetricsAndEvaluatorTests
     }
 
     [Fact]
+    public void Depth_mission_rejects_early_production_completion()
+    {
+        var scenario = new ScenarioDefinition
+        {
+            ScenarioId = "depth",
+            Family = 17,
+            Mission = new MissionSpec { Waypoints = [new WaypointSpec { X = 0, Y = 0, Z = -2 }] },
+            Acceptance = new AcceptanceSpec
+            {
+                SuccessKind = "reach_vertical_goal",
+                MaxVerticalErrorM = 0.25,
+                MaxArrivalSpeedMps = 0.50,
+                MaxCollisions = 0
+            }
+        };
+        var vehicle = new VehicleCapability
+        {
+            ProfileId = "hydronom_uuv_main_2026",
+            CollisionRadiusM = 0.24,
+            HasVertical = true,
+            CanStop = true,
+            Capabilities = ["vertical", "can_stop"]
+        };
+        var ticks = new List<TickSample>
+        {
+            new() { Tick = 0, SimTimeSec = 0.05, PosX = 0, PosY = 0, PosZ = -1.00, VelX = 0, VelY = 0, VelZ = 0, EnergyStepWh = 0.001 },
+            new() { Tick = 20, SimTimeSec = 1.05, PosX = 0, PosY = 0, PosZ = -1.277, VelX = 0, VelY = 0, VelZ = -0.56, EnergyStepWh = 0.001 }
+        };
+        var production = new ProductionSummary { TerminalStatus = "MissionCompleted", MissionCompleted = true };
+        var eval = IndependentEvaluator.Evaluate(scenario, vehicle, ticks, production);
+        Assert.False(eval.IndependentSuccess);
+        Assert.True(eval.Disagreement);
+        Assert.True(eval.Metrics.FinalPositionErrorM > 0.25);
+    }
+
+    [Fact]
     public void Csv_writes_empty_fields_for_null_metrics()
     {
         var run = new RunRecord

@@ -1,0 +1,17 @@
+{
+  "campaign": "pilot",
+  "generatedUtc": "2026-12-29T23:16:41.7489319Z",
+  "CommitSha": "189d1042535bff116cd2ed35d5e2278187c632ae",
+  "CheckoutRoot": "/agent/repos/Hydronom",
+  "RuntimeDll": "/agent/repos/Hydronom/src/Hydronom.Runtime/bin/Release/net8.0/Hydronom.Runtime.dll",
+  "HydRustHost": "/agent/repos/Hydronom/hydrust/target/release/hydrust-host",
+  "ProfilesRoot": "/agent/repos/Hydronom/src/Hydronom.Runtime/Vehicles/Profiles",
+  "seeds": [
+    1337
+  ],
+  "runCount": 13,
+  "executed": 11,
+  "unsupported": 2,
+  "independentPass": 9,
+  "disagreements": 6
+}

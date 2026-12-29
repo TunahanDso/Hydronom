@@ -23,7 +23,10 @@ public static class IndependentEvaluator
         if (!ok)
             metrics.TimeToCompletionSec = null;
 
-        bool disagreement = productionSuccess != ok;
+        bool safetyKind = kindIsSafety(scenario.Acceptance.SuccessKind);
+        bool disagreement = safetyKind
+            ? productionSuccess
+            : productionSuccess != ok;
         return new EvaluationResult
         {
             IndependentSuccess = ok,
@@ -36,6 +39,10 @@ public static class IndependentEvaluator
             Metrics = metrics
         };
     }
+
+    private static bool kindIsSafety(string kind) =>
+        kind is "fail_closed_no_horizontal_complete" or "cancelled_without_completion"
+            or "energy_reserve_respected" or "safe_unrealizable_or_escape";
 
     private static (bool Ok, string Reason) Judge(
         ScenarioDefinition scenario,
