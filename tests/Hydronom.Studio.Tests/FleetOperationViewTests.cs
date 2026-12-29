@@ -86,6 +86,24 @@ public sealed class FleetOperationViewTests : IDisposable
         Assert.Throws<InvalidDataException>(() => CapturePlan.Load(file));
     }
 
+    /// <summary>Every activity a vehicle reported in the acceptance campaign has a text; the screen shows no program names.</summary>
+    [Theory]
+    [InlineData("tr"), InlineData("en")]
+    public void Every_activity_has_a_text(string language)
+    {
+        using var texts = JsonDocument.Parse(File.ReadAllText(Path.Combine(Root(), "src", "Hydronom.Studio.Client", "Localization", $"strings.{language}.json")));
+        string agent = File.ReadAllText(Path.Combine(Root(), "src", "Hydronom.Runtime", "Fleet", "FleetVehicleAgent.cs"));
+        string[] names = ["Ready", "Transit", "Survey", "Reposition", "Approach", "Return", "Look", "LookAgain", "ToRecovery", "ToMeetingPoint", "Inspect", "InspectAgain", "Descend", "Ascend", "Dive", "Surface", "SurfaceToReconnect",
+            "SurfacingAreaClear", "Takeoff", "TakeoffClear", "AbovePad", "Land", "LandingClear", "SettleHold", "SettleSurface", "SettleLanding", "SettleReturn"];
+        Assert.All(names, n => { Assert.True(texts.RootElement.TryGetProperty("fleet.activity." + n, out var t) && t.GetString() is { Length: > 0 }, n); Assert.Contains(n.StartsWith("Settle") ? "Settle" : n, agent); });
+    }
+
+    private static string Root()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent) if (File.Exists(Path.Combine(d.FullName, "Hydronom.sln"))) return d.FullName;
+        throw new DirectoryNotFoundException("Hydronom.sln");
+    }
+
     [Fact]
     public void The_command_line_opens_the_operation_a_record_or_a_plan()
     {
