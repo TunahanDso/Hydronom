@@ -1,5 +1,5 @@
 <#
-  Builds a stand-alone Studio for Windows x64: Studio, Runtime, hydrust-host, renderer, video worker, vehicle packages, sample projects and licences.
+  Builds a stand-alone Studio for Windows x64: Studio, Runtime, hydrust-host, fleet simulator with the Blue Horizon operation, renderer, video worker, vehicle packages, sample projects and licences.
   The result needs no .NET, no Rust and no source checkout. FFmpeg is not included; Studio asks for it before an MP4 export.
 #>
 param([string]$Output = (Join-Path $PSScriptRoot '..\publish\HydronomStudio-win-x64'), [switch]$Zip)
@@ -22,8 +22,10 @@ try { $env:RUSTFLAGS = '-C target-feature=+crt-static'; Invoke-Tool cargo @('bui
 $publish = @('-c', 'Release', '-r', 'win-x64', '--self-contained', 'true', '-p:DebugType=none', '-p:DebugSymbols=false', '-p:SatelliteResourceLanguages=en', '--nologo', '-v', 'quiet')
 Invoke-Tool dotnet (@('publish', 'src/Hydronom.Studio', '-o', $Output) + $publish)
 Invoke-Tool dotnet (@('publish', 'src/Hydronom.Runtime', '-o', (Join-Path $Output 'sil')) + $publish)
+Invoke-Tool dotnet (@('publish', 'src/Hydronom.FleetSim', '-o', (Join-Path $Output 'fleet')) + $publish)
 foreach ($file in 'hydronom_viz_ffi.dll', 'hydronom-viz-worker.exe') { Copy-Item -LiteralPath (Join-Path $repo "visualization\target\release\$file") $Output }
 Copy-Item -LiteralPath (Join-Path $repo 'hydrust\target\release\hydrust-host.exe') (Join-Path $Output 'sil')
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'blue-horizon') (Join-Path $Output 'Tools') -Recurse
 
 # ---- Licences of everything that is redistributed ----------------------------------------------------------------
 $licences = (New-Item -ItemType Directory (Join-Path $Output 'Licenses')).FullName
@@ -45,7 +47,7 @@ function Add-Notice([string]$Name, [string]$Version, [string]$Licence, [string]$
     $texts | Copy-Item -Destination $target.FullName
 }
 $packages = @{}
-foreach ($project in 'Hydronom.Studio', 'Hydronom.Runtime') {
+foreach ($project in 'Hydronom.Studio', 'Hydronom.Runtime', 'Hydronom.FleetSim') {
     $assets = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $repo "src\$project\obj\project.assets.json") | ConvertFrom-Json
     $cache = @($assets.packageFolders.PSObject.Properties.Name)
     foreach ($entry in $assets.libraries.PSObject.Properties | Where-Object { $_.Value.type -eq 'package' -and $_.Name -cnotmatch '^runtime\.(?!win)(?!native)|NativeAssets\.(Linux|macOS|WebAssembly)' }) {
@@ -81,16 +83,18 @@ Source: commit $commit$(if ($changed) { ' with local changes' })
 
 Start Hydronom.Studio.exe. Nothing has to be installed. A graphics driver with Vulkan or Direct3D 12 is needed for the 3D view.
 Projects, recordings, vehicles and videos are kept in Documents\Hydronom Studio, never in this folder.
+Operation Blue Horizon (three vehicles) is on the start page, or start Hydronom.Studio.exe --blue-horizon. Its films need no other program.
 Every run is a local simulation. This package does not connect to a vehicle.
-MP4 export needs ffmpeg.exe, which is not part of this package. Choose it in the Video panel. PNG export works without it.
+MP4 export of a single vehicle needs ffmpeg.exe, which is not part of this package. Choose it in the Video panel. PNG export works without it.
 Third-party licences: Licenses\THIRD-PARTY.txt. The Hydronom repository does not state a licence of its own.
 
 Hydronom.Studio.exe dosyasini calistirin. Kurulum gerekmez. Dosyalariniz Belgeler\Hydronom Studio klasorunde tutulur.
-MP4 icin ffmpeg.exe gerekir ve bu pakette yoktur; Video panelinden secin. PNG kareler onsuz da calisir.
+Uc aracli Operation Blue Horizon baslangic sayfasindadir; filmleri baska program gerektirmez.
+Tek arac MP4 icin ffmpeg.exe gerekir ve bu pakette yoktur; Video panelinden secin. PNG kareler onsuz da calisir.
 "@, $utf8)
 
 # ---- Check -------------------------------------------------------------------------------------------------------
-$required = 'Hydronom.Studio.exe', 'coreclr.dll', 'hydronom_viz_ffi.dll', 'hydronom-viz-worker.exe', 'sil\Hydronom.Runtime.exe', 'sil\hydrust-host.exe', 'sil\coreclr.dll', 'sil\appsettings.json', 'Licenses\THIRD-PARTY.txt'
+$required = 'Hydronom.Studio.exe', 'coreclr.dll', 'hydronom_viz_ffi.dll', 'hydronom-viz-worker.exe', 'sil\Hydronom.Runtime.exe', 'sil\hydrust-host.exe', 'sil\coreclr.dll', 'sil\appsettings.json', 'fleet\Hydronom.FleetSim.exe', 'fleet\Scenarios\operation_blue_horizon_v1.json', 'fleet\Profiles', 'Tools\Start-BlueHorizon.ps1', 'Licenses\THIRD-PARTY.txt'
 foreach ($file in $required) { if (-not (Test-Path -LiteralPath (Join-Path $Output $file))) { throw "The package has no $file" } }
 $profiles = @(Get-ChildItem -LiteralPath (Join-Path $Output 'sil\Vehicles\Profiles') -Directory)
 $samples = @(Get-ChildItem -LiteralPath (Join-Path $Output 'Samples') -Filter *.hydronom.json)
