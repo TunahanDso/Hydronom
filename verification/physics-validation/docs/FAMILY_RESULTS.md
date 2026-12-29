@@ -1,6 +1,6 @@
 # Araç ailesi doğrulama sonuçları
 
-Tested source `53dab558650dbd9c124265b972b7092124d34356`, lab head `53dab558650dbd9c124265b972b7092124d34356`, seed `20261230`.
+Tested source `6e3b8efc47963fc4c2b8b06fa82b1f1529866084`, lab head `6e3b8efc47963fc4c2b8b06fa82b1f1529866084`, seed `20261230`.
 Production sources identical to `44c663533402305c7f611c56434aad2d34491bf5`: `True`.
 
 

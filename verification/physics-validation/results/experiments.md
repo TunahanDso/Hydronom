@@ -1,6 +1,6 @@
 # Deney kayıtları
 
-Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources identical to `44c663533402305c7f611c56434aad2d34491bf5`: `True`.
+Tested source `6e3b8efc47963fc4c2b8b06fa82b1f1529866084`. Production sources identical to `44c663533402305c7f611c56434aad2d34491bf5`: `True`.
 
 ## E01-LIVE-V — Sabit kuvvet altında hız
 
@@ -16,7 +16,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-09. Sıfır sürüklemede yarı-örtük Euler hızı analitik ile aynıdır; 1e-9 sayısal yuvarlama payıdır.
 - Geçerlilik aralığı: dt<=0.05 s, |F|/m sonlu, hız tavanı kapalı.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: F=18 N; m=13.5 kg; T=1 s; dt=0.02 s; drag=0
 
 ## E01-LIVE-X — Sabit kuvvet altında konum
@@ -33,7 +33,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-09. Beklenen değer yöntem kapalı biçimidir. 1e-9 m yuvarlama payıdır. Sürekli analitiğe göre 0.0133 m sapma birinci mertebe yöntem sınırıdır, NEPTUNE-003 dt kırpması değildir ve tek başına kusur sayılmaz.
 - Geçerlilik aralığı: dt=0.02 s, T=1 s, sürükleme 0, dt<=0.05 s.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: F=18 N; m=13.5 kg; T=1 s; dt=0.02 s; drag=0
 - Not: Yöntem sınırlaması: semi-implicit Euler. NEPTUNE-003 ayrı E15 satırındadır.
 
@@ -51,7 +51,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-10. RK4 polinom yörüngede yuvarlama düzeyinde kalır; 1e-10 m yeterlidir.
 - Geçerlilik aralığı: dt=0.02 s, T=1 s.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: F=18 N; m=13.5 kg; dt=0.02 s; RK4
 
 ## E02-LIVE-W — Sabit moment altında açısal hız
@@ -68,7 +68,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-09. Tek eksen sabit momentte yarı-örtük Euler hızı tamdır.
 - Geçerlilik aralığı: dt<=0.05 s.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: tau=0.4 N·m; Izz=1.8; T=1; dt=0.02
 
 ## E02-LIB-W — Sabit moment, kütüphane RK4
@@ -85,7 +85,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-10. RK4 sabit açısal ivmede yuvarlama düzeyindedir.
 - Geçerlilik aralığı: dt=0.02 s.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: tau=0.4; Izz=0.146; dt=0.02
 
 ## E03-LIVE-Z — Serbest düşüş, canlı hava bitkisi
@@ -102,7 +102,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 0.08. RK2/Euler + doğrusal sürükleme için 8 cm, 1 s düşüşte yöntem payıdır. Vakum referansı ayrıca raporlanır.
 - Geçerlilik aralığı: T=1 s, z0=10 m, dt=0.01 s, z>0.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: z0=10; T=1; dt=0.01; thrust=0; cz=4
 
 ## E03-LIVE-UUV — Serbest düşüş, canlı Derun
@@ -119,7 +119,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 0.02. 1 s yükselişte 2 cm, bağımsız RK4 ve canlı yöntem farkı için paydır. Canlı konum referanstan saparsa hidrostatik yoktur.
 - Geçerlilik aralığı: T=5 s, z0=-2 m, itki 0, tam batık varsayımı.
 - Sonuç: Fail
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: Derun live IntegrateMarine, F=0, T=5 s
 - FindingIds: NEPTUNE-002
 
@@ -137,7 +137,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-10. RK4 sabit ivmede yuvarlama düzeyindedir.
 - Geçerlilik aralığı: dt=0.01 s, T=1 s.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: z0=10; dt=0.01; GravityDynamicsModel
 
 ## E04-LIVE — Karışık sürüklemede uç hız, canlı Derun
@@ -154,7 +154,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 0.02. 30 s sonra karışık sürükleme dengesi 2 cm/s içinde olmalıdır. Tavan keserse hata büyür.
 - Geçerlilik aralığı: F=18 N, Derun canlı sürükleme, dt=0.02 s, 30 s.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: F=18; c1=8; c2=18; sidecar=True
 - FindingIds: NEPTUNE-019
 
@@ -172,7 +172,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 0.02. Tavan etkinse ölçülen hız v_term olamaz.
 - Geçerlilik aralığı: F=40 N, profil tavanı açık.
 - Sonuç: Fail
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: F=40; maxSpeed=1.2
 - FindingIds: NEPTUNE-017
 
@@ -190,7 +190,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 0.0005. RK2 doğrusal sönümde dt=0.02 için bağıl hata 5e-4 mertebesinin altında beklenir; Phase 1 2.8e-5 bildirdi.
 - Geçerlilik aralığı: v0=1 m/s, T=2 s, c=8 N·s/m.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: m=13.5; c=8; v0=1; T=2; dt=0.02
 
 ## E05-LIB — Doğrusal sönüm, kütüphane RK4
@@ -207,7 +207,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-06. RK4 dt=0.02 üstel sönümde 1e-6 m/s yeterlidir.
 - Geçerlilik aralığı: T=2 s.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: c=8; dt=0.02
 
 ## E06-LIVE — Karesel sürükleme + sabit kuvvet
@@ -224,7 +224,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 0.002. RK2 karesel sürüklemede 8 s sonra 2 mm/s mertebesi beklenir.
 - Geçerlilik aralığı: F=18 N, c2=18, T=8 s.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: m=13.5; c2=18; F=18; T=8; dt=0.02
 
 ## E07-LIVE — Yüzdürme dengesi, canlı Derun
@@ -241,7 +241,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 0.03. 2 s yükselişte 3 cm yöntem payıdır. Beklenen değer bağımsız hidrostatik+sürükleme yörüngesidir.
 - Geçerlilik aralığı: z=-1.5 m, itki 0, 2 s.
 - Sonuç: Fail
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: m=13.5; V=0.0137; rho=997; sidecarBuoy=True
 - FindingIds: NEPTUNE-002
 
@@ -259,7 +259,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-06. Cebirsel hidrostatik 1e-6 N içinde kalmalıdır.
 - Geçerlilik aralığı: Tam batık, dalga yok.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: V=0.0137; rho=997
 
 ## E08-LIVE — Hidrostatik doğrultma, canlı Derun
@@ -276,7 +276,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 0.05. İlk adım sonlu farkı 0.05 N·m içinde referansa oturmalıdır. Sıfır moment, doğrultmanın yokluğudur.
 - Geçerlilik aralığı: roll0=12 deg, itki/moment 0, dt=0.02.
 - Sonuç: Fail
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: roll0=12 deg; dt=0.02
 - FindingIds: NEPTUNE-002
 
@@ -294,7 +294,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 0.15. 12 deg'de sin yaklaşımı ile tam çapraz çarpım 0.15 N·m içinde kalmalıdır.
 - Geçerlilik aralığı: Tam batık, yaw=pitch=0.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: GM_profile=0.05; heel=12 deg
 
 ## E09-LIVE — Bağıl akıntı, canlı Runtime kuvveti
@@ -311,7 +311,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 0.001. Bağıl yasa 1e-3 m/s^2 içinde sıfır ivme ister. Canlı model karesel terimi kaçırır; v=U doğrusal durumda tesadüfen yakın olabilir.
 - Geçerlilik aralığı: U=0.4 m/s doğu, yaw=0.
 - Sonuç: Fail
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: U=0.4; DlinX=6.2; DquadX=11.8
 - FindingIds: NEPTUNE-007
 
@@ -329,7 +329,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 0.05. Karesel terim Mavera için c2 U^2 = 11.8*0.16 ≈ 1.89 N'dur; 0.05 N tolerans bunu gizlemez.
 - Geçerlilik aralığı: v=0, U=0.4 m/s.
 - Sonuç: Fail
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: U=0.4
 - FindingIds: NEPTUNE-007
 
@@ -347,7 +347,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-06. Bağıl hız sıfırken yatay kuvvet yuvarlama düzeyinde kalmalıdır.
 - Geçerlilik aralığı: U=0.4 m/s, z=-1.5 m.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: U=0.4
 
 ## E10-LIVE — Enerji korunumu, canlı IntegrateAdvanced
@@ -364,7 +364,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 0.0001. Korunum için 1e-4 bağıl sapma üst sınırıdır. Phase 1 ~7.9e-3 bildirdi.
 - Geçerlilik aralığı: dt=0.02, 20 s, omega=(30,-10,40) deg/s.
 - Sonuç: Fail
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: I=(1.2,1.5,1.8); m=10
 - FindingIds: NEPTUNE-001
 
@@ -382,7 +382,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 0.005. 20 s RK4 için 5e-3 bağıl sapma kabul; daha sıkı sınır yöntem hatasını gizlemeden raporlanır.
 - Geçerlilik aralığı: dt=0.01 s, 20 s.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: RK4 dt=0.01
 
 ## E11-LIVE — Momentum korunumu, canlı IntegrateAdvanced
@@ -399,7 +399,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-12. Kuvvetsiz adım hızı bit düzeyine yakın korur.
 - Geçerlilik aralığı: 2 s, dt=0.02.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: v0=(0.7,-0.2,0.1)
 
 ## E11-LIB — Momentum korunumu, kütüphane RK4
@@ -416,7 +416,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-12. Kuvvetsiz RK4 yuvarlama düzeyindedir.
 - Geçerlilik aralığı: 2 s.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: RK4
 
 ## E12-LIVE — Quaternion normalizasyonu, canlı Orientation
@@ -433,7 +433,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-12. IEEE-754 normalize sonrası 1e-12 yeterlidir.
 - Geçerlilik aralığı: 10 s, dt=0.02.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: seed=20261230; omegaDeg=(15.2455467,16.5839843,21.3098039); 500 steps
 
 ## E12-LIB — Quaternion normalizasyonu, kütüphane RK4
@@ -450,7 +450,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-12. Aynı sayısal gerekçe.
 - Geçerlilik aralığı: 10 s.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: RK4 500 steps
 
 ## E13-CORE — Çerçeve dönüşümü gidiş-dönüş
@@ -467,7 +467,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-12. Birim quaternion dönüşümü 1e-12 içinde kimliktir.
 - Geçerlilik aralığı: seed=20261230; 16 random orientations.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: seed=20261230; Orientation.BodyToWorld/WorldToBody
 - FindingIds: NEPTUNE-004
 
@@ -485,7 +485,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-12. Analitik dönüş 1e-12.
 - Geçerlilik aralığı: roll=pitch=0.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: yaw=90
 
 ## E14-LIVE — Sayısal integrasyon yakınsaması, canlı konum
@@ -502,7 +502,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 0.15. Birinci mertebe yöntem için 0.85-1.15 beklenir; 0.15 mutlak mertebe payı.
 - Geçerlilik aralığı: T=1 s, F=18 N.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: dt=0.04/0.02/0.01/0.005
 
 ## E14-LIB — Sayısal integrasyon yakınsaması, kütüphane RK4
@@ -519,7 +519,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 0.4. RK4 için 3.6-4.4 beklenir; 0.4 mutlak mertebe payıdır.
 - Geçerlilik aralığı: T=2 s, c=8, v0=1.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: RK4 linear drag four dts
 
 ## E15-LIVE-ARAZI — Zaman adımı duyarlılığı, ARAZI dt=0.10
@@ -536,7 +536,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-06. Kırpma yoksa hızlar 1e-6 içinde çakışır. Sapma NEPTUNE-003'tür.
 - Geçerlilik aralığı: dt=0.10 vs 10*0.01, F=10 N, v0=0.3.
 - Sonuç: Fail
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: ARAZI enableHydrodynamicDrag=false
 - FindingIds: NEPTUNE-003
 
@@ -554,7 +554,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 0.005. Alt adım farkı 5 mm/s içinde kalabilir; 0.05 s kırpması çok daha büyük sapma üretir.
 - Geçerlilik aralığı: dt=0.10.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: Derun live drag on
 
 ## E15-MASS-FLOOR — Kütle tabanı 1 kg
@@ -571,7 +571,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-12. Kütle tabanı yoksa hız tam 0.04 olur.
 - Geçerlilik aralığı: Mevcut profiller 2.4 kg üzerindedir; kusur yine de durur.
 - Sonuç: Fail
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: m=0.5 kg; F=1 N; dt=0.02
 - FindingIds: NEPTUNE-016
 
@@ -589,7 +589,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-09. Cebirsel hover 1e-9 N.
 - Geçerlilik aralığı: Duruş, seviye.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: m=3.2
 
 ## E16-LIVE-GROUNDSPD — Canlı hava sürüklemesi rüzgâra göre
@@ -606,7 +606,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 0. Özellik yoksa değer uydurulmaz.
 - Geçerlilik aralığı: Quad canlı hava yardımcısı.
 - Sonuç: Absent
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: source inspection of AerialFlightPhysics.cs
 - FindingIds: NEPTUNE-015
 
@@ -624,7 +624,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-06. İzotrop olmayan gövde için bile aynı gövde-ileri uçuşta |F| aynı kalmalıdır.
 - Geçerlilik aralığı: 8 m/s, hover.
 - Sonuç: Fail
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: VtolAerialDynamicsModel; not on live Runtime path
 - FindingIds: NEPTUNE-012
 
@@ -642,7 +642,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-12. Model sözleşmesi kesin sıfırdır.
 - Geçerlilik aralığı: Duruş.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: true wind 0
 
 ## E17-APP — Görünür rüzgâr hızı
@@ -659,7 +659,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-12. Vektör farkı 1e-12.
 - Geçerlilik aralığı: Rüzgâr (0,-6), tekne (1.5,0).
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: SailboatDynamicsModel.ComputeWrench
 
 ## E17-UNITS — Yelken yaw sönümü birimi
@@ -676,7 +676,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 0.2. Kaynak FromVehicleState kullanıyorsa momentler 0.2 N·m içinde çakışır ve test geçer.
 - Geçerlilik aralığı: wz=20 deg/s.
 - Sonuç: Fail
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: source-derived ApplySailEnvironment state construction
 - FindingIds: NA-001,HN-005
 
@@ -694,7 +694,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 0.01. Üretim kelepçeyi kaldırırsa roll 8 deg kalır ve test geçer.
 - Geçerlilik aralığı: Yüzey aracı Runtime post-step.
 - Sonuç: Fail
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: reflection: Program.ApplyEnvironmentAwareSyntheticPhysicsPostStep
 - FindingIds: NEPTUNE-005,NEPTUNE-014
 
@@ -712,7 +712,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 0. Özellik yoksa beklenen ve ölçülen değer yazılmaz.
 - Geçerlilik aralığı: Canlı ARAZI.
 - Sonuç: Absent
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: source inspection of Hydronom.Runtime
 - FindingIds: NEPTUNE-013,NEPTUNE-005
 
@@ -730,7 +730,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 0.15. Yay teması oturması 0.15 m/s artık hıza izin verir. Canlı bitkide bu model yoktur.
 - Geçerlilik aralığı: 10 deg, mu=0.55, 2 s, dt=0.01.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: slope=10 deg; mu=0.55; T=2 s
 
 ## E19-LIVE — Lastik yanal kayma, uygulama tutarlılığı
@@ -747,7 +747,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-12. Uygulama tutarlılığı 1e-12 N. Fiziksel lastik kabulü E19-LIB satırındadır.
 - Geçerlilik aralığı: vy=0.8 m/s, slip=0.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: implementation consistency: GroundTirePhysics.ApplyLateralGripAndSlip
 - FindingIds: NEPTUNE-013
 
@@ -765,7 +765,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-12. Uygulama tutarlılığı. Fiziksel sürtünme konisi E19-LIB'dedir.
 - Geçerlilik aralığı: vy=5 m/s.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: implementation consistency: saturation
 
 ## E19-LIB — Lastik sürtünme konisi, kütüphane GroundVehicleDynamicsModel
@@ -782,7 +782,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1. Koni aşımı 1 N içinde tutulur. Ölçülen |Ftan| beklenen mu N tavanının altında olmalıdır; eşitlik beklenmez.
 - Geçerlilik aralığı: düz zemin, vy=0.6 m/s, vx=0.4 m/s.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: GroundVehicleDynamicsModel flat contact
 
 ## E19-SLIPRATIO — Boyuna kayma oranı
@@ -799,7 +799,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 0. Ölçülmeyen değer sıfır yazılmaz.
 - Geçerlilik aralığı: Canlı ARAZI.
 - Sonuç: Absent
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: source inspection of GroundTirePhysics.cs
 - FindingIds: NEPTUNE-013
 
@@ -817,7 +817,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 0.02. 2 s hover'da 2 cm sapma sayısal/kelepçe payıdır.
 - Geçerlilik aralığı: z0=2 m, dt=0.02, 2 s.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: T=mg=31.38128; m=3.2
 
 ## E20-LIB — Rotor itki dengesi, kütüphane multirotor
@@ -834,7 +834,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-09. Eşit dağıtım cebirseldir.
 - Geçerlilik aralığı: Seviye hover.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: ComputeWrenchFromRotorThrusts
 
 ## E20-LIVE-VTOL — Rotor itki dengesi, canlı Demirag
@@ -851,7 +851,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 0.03. 1 s hover 3 cm.
 - Geçerlilik aralığı: z0=3 m.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: m=8.5; T=83.35652499999999
 - FindingIds: NEPTUNE-001,NEPTUNE-009
 
@@ -869,7 +869,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-09. Sıfır sürüklemede yarı-örtük Euler hızı tamdır.
 - Geçerlilik aralığı: dt=0.02 s, T=0.5 s.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: profile=hydronom_usv_mavera_2026; F=10; T=0.5
 
 ## E01-hydronom_surface_mk1 — Aile sabit kuvvet hızı
@@ -886,7 +886,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-09. Sıfır sürüklemede yarı-örtük Euler hızı tamdır.
 - Geçerlilik aralığı: dt=0.02 s, T=0.5 s.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: profile=hydronom_surface_mk1; F=10; T=0.5
 
 ## E01-hydronom_uuv_main_2026 — Aile sabit kuvvet hızı
@@ -903,7 +903,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-09. Sıfır sürüklemede yarı-örtük Euler hızı tamdır.
 - Geçerlilik aralığı: dt=0.02 s, T=0.5 s.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: profile=hydronom_uuv_main_2026; F=10; T=0.5
 
 ## E01-hydronom_mini_rov_2026 — Aile sabit kuvvet hızı
@@ -920,7 +920,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-09. Sıfır sürüklemede yarı-örtük Euler hızı tamdır.
 - Geçerlilik aralığı: dt=0.02 s, T=0.5 s.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: profile=hydronom_mini_rov_2026; F=10; T=0.5
 
 ## E01-hydronom_ugv_arazi_ref — Aile sabit kuvvet hızı
@@ -937,7 +937,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-09. Sıfır sürüklemede yarı-örtük Euler hızı tamdır.
 - Geçerlilik aralığı: dt=0.02 s, T=0.5 s.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: profile=hydronom_ugv_arazi_ref; F=10; T=0.5
 
 ## E01-hydronom_uav_quad_ref — Aile sabit kuvvet hızı
@@ -954,7 +954,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-09. Sıfır sürüklemede yarı-örtük Euler hızı tamdır.
 - Geçerlilik aralığı: dt=0.02 s, T=0.5 s.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: profile=hydronom_uav_quad_ref; F=10; T=0.5
 
 ## E01-hydronom_vtol_demirag_2026 — Aile sabit kuvvet hızı
@@ -971,7 +971,7 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-09. Sıfır sürüklemede yarı-örtük Euler hızı tamdır.
 - Geçerlilik aralığı: dt=0.02 s, T=0.5 s.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: profile=hydronom_vtol_demirag_2026; F=10; T=0.5
 
 ## E01-hydronom_sailboat_yelkin_2026 — Aile sabit kuvvet hızı
@@ -988,6 +988,6 @@ Tested source `53dab558650dbd9c124265b972b7092124d34356`. Production sources ide
 - Tolerans: 1E-09. Sıfır sürüklemede yarı-örtük Euler hızı tamdır.
 - Geçerlilik aralığı: dt=0.02 s, T=0.5 s.
 - Sonuç: Pass
-- Commit / seed: `53dab558650dbd9c124265b972b7092124d34356` / `20261230`
+- Commit / seed: `6e3b8efc47963fc4c2b8b06fa82b1f1529866084` / `20261230`
 - Yapılandırma: profile=hydronom_sailboat_yelkin_2026; F=10; T=0.5
 
