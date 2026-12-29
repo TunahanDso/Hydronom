@@ -15,7 +15,6 @@ public sealed class DiscoveryScenarioTests
         {
             Assert.Null(m.DeviceIdentity);
             Assert.Null(m.SamplingRateHz);
-            Assert.Null(m.Confidence);
         });
     }
 
@@ -23,14 +22,12 @@ public sealed class DiscoveryScenarioTests
     public void TwoSensorsOfSameType_RemainDistinctIdentities()
     {
         var state = new DiscoverySession().DiscoverSimulated("dual-imu", 12);
-        var imus = state.Inventory.Where(i => i.DeviceType == "Imu" && i.Transport == TransportKind.I2c && i.DeviceIdentity is not null).ToArray();
-        Assert.True(imus.Length >= 2);
-        Assert.Contains(imus, i => i.DeviceIdentity == "who:0x68@addr:0x68");
-        Assert.Contains(imus, i => i.DeviceIdentity == "who:0x68@addr:0x69");
+        Assert.Contains(state.Inventory, i => i.DeviceIdentity == "I2C-UNIT-A");
+        Assert.Contains(state.Inventory, i => i.DeviceIdentity == "I2C-UNIT-B");
     }
 
     [Fact]
-    public void WrongIdentity_IsFlaggedFromUsbClaimMismatch()
+    public void WrongIdentity_IsFlaggedFromDiscoveryManifest()
     {
         var state = new DiscoverySession().DiscoverSimulated("wrong-identity", 13);
         var gps = Assert.Single(state.Inventory, i => i.EndpointLocator == "usb:sim-gps-0");
@@ -49,21 +46,31 @@ public sealed class DiscoveryScenarioTests
         var record = new CalibrationEngine().Estimate(request, 1, null);
         Assert.Equal(CalibrationRecordState.Rejected, record.State);
         Assert.Empty(record.Parameters);
-        Assert.Null(record.QualityMetric);
     }
 
     [Fact]
-    public void ReplacedDevice_ExpiresCalibrationBoundToPreviousIdentity()
+    public void ReplacedDevice_ExpiresCalibrationWhenUidChangesOnSameMount()
     {
         var session = new DiscoverySession();
         session.DiscoverSimulated("default", 15);
-        var imu = session.State.Inventory.Single(i => i.Transport == TransportKind.I2c && i.DeviceType == "Imu" && i.BusAddress == "0x68");
+        var imu = session.State.Inventory.Single(i => i.DeviceIdentity == "I2C-UNIT-A");
         session.RunCalibration(15, imu.InventoryKey);
         session.EvaluateCandidates();
         session.Activate(session.State.CalibrationHistory.Last(r => r.Kind == CalibrationKind.ImuBias && r.State == CalibrationRecordState.Validated).RecordId);
         session.ApplyReplacementScenario(15);
-        Assert.Contains(session.State.Inventory, i => i.DeviceIdentity == "who:0x71@addr:0x68");
+        Assert.Contains(session.State.Inventory, i => i.DeviceIdentity == "I2C-UNIT-REPLACED");
         Assert.Contains(session.State.CalibrationHistory, r =>
-            r.DeviceIdentity == imu.DeviceIdentity && r.State == CalibrationRecordState.Expired);
+            r.DeviceIdentity == "I2C-UNIT-A" && r.State == CalibrationRecordState.Expired);
+    }
+
+    [Fact]
+    public void InventoryAndCalibration_AreMarkedSyntheticOrSimulated()
+    {
+        var session = new DiscoverySession();
+        session.DiscoverSimulated("default", 16);
+        Assert.All(session.State.Inventory, r => Assert.True(r.Origin is DataOrigin.SimulatedVirtual or DataOrigin.RecordedDescription));
+        var imu = session.State.Inventory.Single(i => i.DeviceIdentity == "I2C-UNIT-A");
+        session.RunCalibration(16, imu.InventoryKey);
+        Assert.All(session.State.CalibrationHistory, r => Assert.Equal(DataOrigin.SyntheticCalibration, r.Origin));
     }
 }

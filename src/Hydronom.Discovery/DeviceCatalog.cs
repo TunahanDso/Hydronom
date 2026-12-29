@@ -1,11 +1,9 @@
-using Hydronom.Contracts;
-
 namespace Hydronom.Discovery;
 
 public sealed record CatalogDeviceProfile(
     string DeviceType,
-    string Vendor,
-    string Product,
+    string? Vendor,
+    string? Product,
     IReadOnlyList<string> Capabilities,
     IReadOnlyList<string> Units,
     double? NominalRateHz);
@@ -51,36 +49,9 @@ public static class DeviceCatalog
         _ => null
     };
 
-    public static string? UnitFromHydroLink(byte unitCode) => unitCode switch
-    {
-        1 => "m",
-        2 => "rad/s",
-        3 => "m/s^2",
-        4 => "N",
-        5 => "Pa",
-        6 => "V",
-        _ => null
-    };
+    public static string? UnitFromHydroLink(byte unitCode) => HydroLinkCapabilityCodes.UnitName(unitCode);
 
-    public static string HydroLinkKindName(byte kindCode) => kindCode switch
-    {
-        1 => "Sensor",
-        2 => "ActuatorChannel",
-        3 => "BusController",
-        4 => "PowerMonitor",
-        _ => "Unknown"
-    };
+    public static string HydroLinkKindName(byte kindCode) => HydroLinkCapabilityCodes.KindName(kindCode);
 
-    public static string? HydroLinkBusName(byte busCode) => busCode switch
-    {
-        1 => "I2C",
-        2 => "SPI",
-        3 => "CAN",
-        4 => "UART",
-        5 => "PWM",
-        6 => "Virtual",
-        _ => null
-    };
-
-    public static EvidenceProvenanceKind ProvenanceFrom(EvidenceProvenanceKind value) => value;
+    public static string? HydroLinkBusName(byte busCode) => HydroLinkCapabilityCodes.BusName(busCode);
 }

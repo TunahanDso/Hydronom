@@ -10,7 +10,7 @@ public sealed class LifecycleAndCliTests
     {
         var session = new DiscoverySession();
         session.DiscoverSimulated("default", 20);
-        var imu = session.State.Inventory.First(i => i.DeviceType == "Imu" && i.DeviceIdentity is not null);
+        var imu = session.State.Inventory.Single(i => i.DeviceIdentity == "I2C-UNIT-A");
         session.RunCalibration(20, imu.InventoryKey);
         session.EvaluateCandidates();
         Assert.DoesNotContain(session.State.CalibrationHistory, r => r.State == CalibrationRecordState.Active);
@@ -42,7 +42,7 @@ public sealed class LifecycleAndCliTests
     {
         var session = new DiscoverySession();
         session.DiscoverSimulated("default", 21);
-        var imu = session.State.Inventory.First(i => i.Transport == TransportKind.I2c && i.DeviceType == "Imu");
+        var imu = session.State.Inventory.Single(i => i.DeviceIdentity == "I2C-UNIT-A");
         session.RunCalibration(21, imu.InventoryKey);
         session.EvaluateCandidates();
         var v1 = session.State.CalibrationHistory.Last(r => r.Kind == CalibrationKind.ImuBias);
@@ -57,6 +57,35 @@ public sealed class LifecycleAndCliTests
 
         session.ExpireNow(DateTimeOffset.UnixEpoch.AddYears(60));
         Assert.Contains(session.State.CalibrationHistory, r => r.RecordId == restored.RecordId && r.State == CalibrationRecordState.Expired);
+    }
+
+    [Fact]
+    public void InvalidCalibration_CannotBeActivated()
+    {
+        var session = new DiscoverySession();
+        session.DiscoverSimulated("default", 23);
+        var imu = session.State.Inventory.Single(i => i.DeviceIdentity == "I2C-UNIT-A");
+        session.RunCalibration(23, imu.InventoryKey);
+        var candidate = session.State.CalibrationHistory.First();
+        var rejected = candidate with { State = CalibrationRecordState.Rejected, Reason = "HOLDOUT_QUALITY_FAILED" };
+        var storeField = session.State.CalibrationHistory;
+        Assert.Contains(storeField, r => r.RecordId == candidate.RecordId);
+        var isolated = new CalibrationStore();
+        isolated.Add(rejected);
+        var ex = Assert.Throws<InvalidOperationException>(() => isolated.Activate(rejected.RecordId, DateTimeOffset.UnixEpoch.AddYears(56)));
+        Assert.Equal("ONLY_VALIDATED_CALIBRATION_CAN_BE_ACTIVATED", ex.Message);
+    }
+
+    [Fact]
+    public void TypeIdentifiedDevice_CanBeCalibratedAgainstLocator()
+    {
+        var session = new DiscoverySession();
+        session.DiscoverSimulated("default", 24);
+        var mag = session.State.Inventory.Single(i => i.BusAddress == "0x1E");
+        Assert.Equal(IdentityStatus.TypeIdentified, mag.IdentityStatus);
+        var produced = session.RunCalibration(24, mag.InventoryKey);
+        Assert.NotEmpty(produced);
+        Assert.All(produced, r => Assert.True(r.BoundToLocatorOnly));
     }
 
     [Fact]
@@ -76,7 +105,7 @@ public sealed class LifecycleAndCliTests
             var session = new DiscoverySession();
             session.Load(dir);
             Assert.DoesNotContain(session.State.CalibrationHistory, r => r.State == CalibrationRecordState.Active);
-            var imu = session.State.Inventory.First(i => i.Transport == TransportKind.I2c && i.DeviceType == "Imu");
+            var imu = session.State.Inventory.Single(i => i.DeviceIdentity == "I2C-UNIT-A");
             Assert.Equal(0, CliApp.Run(new[] { "--activate-calibration", "--device", imu.InventoryKey, "--kind", "ImuBias", "--state-dir", dir }, TextWriter.Null, TextWriter.Null));
             Assert.Equal(0, CliApp.Run(new[] { "--run-calibration", "--seed", "20261230", "--state-dir", dir }, TextWriter.Null, TextWriter.Null));
             Assert.Equal(0, CliApp.Run(new[] { "--evaluate-calibration", "--state-dir", dir }, TextWriter.Null, TextWriter.Null));

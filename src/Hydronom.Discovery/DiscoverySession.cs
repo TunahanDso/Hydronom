@@ -12,12 +12,16 @@ public sealed class DiscoverySession
     private readonly Dictionary<string, CalibrationRequest> _requests = new(StringComparer.Ordinal);
     private DiscoverySessionState _state = new();
 
-    public DiscoverySessionState State => _state with { CalibrationHistory = _store.History.ToArray() };
+    public DiscoverySessionState State => _state with
+    {
+        CalibrationHistory = _store.History.ToArray(),
+        CalibrationBundles = _requests.Select(kv => new PersistedCalibrationBundle(kv.Key, kv.Value, kv.Value.Holdout)).ToArray()
+    };
 
     public DiscoverySessionState DiscoverSimulated(string scenario, int seed)
     {
         var fabric = SimulatedCatalog.CreateFabric(scenario);
-        var result = _discovery.Discover(fabric, SimulatedCatalog.ExpectedDefaultSensors);
+        var result = _discovery.Discover(fabric, DiscoveryManifest.Default(scenario), SimulatedCatalog.ExpectedDefaultSensors);
         _store.Load(Array.Empty<CalibrationRecord>());
         _requests.Clear();
         _state = new DiscoverySessionState
@@ -47,7 +51,8 @@ public sealed class DiscoverySession
 
         var truth = SyntheticMeasurements.DefaultTruth(seed);
         var targets = _state.Inventory
-            .Where(r => r.DeviceIdentity is not null && r.IdentityStatus == IdentityStatus.Identified)
+            .Where(r => r.IdentityStatus is IdentityStatus.Identified or IdentityStatus.TypeIdentified)
+            .Where(r => r.DeviceType is not null)
             .Where(r => inventoryKey is null || r.InventoryKey == inventoryKey)
             .ToArray();
 
@@ -56,7 +61,8 @@ public sealed class DiscoverySession
         {
             foreach (var kind in KindsFor(device))
             {
-                var request = SyntheticMeasurements.BuildRequest(kind, device.DeviceIdentity!, device.InventoryKey, truth, includeHoldout: true);
+                string binding = device.DeviceIdentity ?? device.InventoryKey;
+                var request = SyntheticMeasurements.BuildRequest(kind, binding, device.InventoryKey, truth, includeHoldout: true);
                 int version = _store.NextVersion(device.InventoryKey, kind);
                 string? previous = _store.LatestRecordId(device.InventoryKey, kind);
                 var candidate = _calibration.Estimate(request, version, previous);
@@ -78,8 +84,15 @@ public sealed class DiscoverySession
         {
             if (!_requests.TryGetValue(record.RecordId, out var request))
             {
-                int seed = record.Seed ?? _state.Seed;
-                request = SyntheticMeasurements.BuildRequest(record.Kind, record.DeviceIdentity, record.InventoryKey, SyntheticMeasurements.DefaultTruth(seed), includeHoldout: true);
+                var persisted = _state.CalibrationBundles.FirstOrDefault(b => b.RecordId == record.RecordId);
+                if (persisted is null)
+                {
+                    var rejected = record with { State = CalibrationRecordState.Rejected, Reason = "HOLDOUT_REQUIRED" };
+                    Replace(record.RecordId, rejected);
+                    updated.Add(rejected);
+                    continue;
+                }
+                request = persisted.Training with { Holdout = persisted.Holdout };
                 _requests[record.RecordId] = request;
             }
             var holdout = request.Holdout;
@@ -127,7 +140,7 @@ public sealed class DiscoverySession
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         var history = _store.History.ToArray();
         var fabric = SimulatedCatalog.CreateFabric("replaced-device");
-        var result = _discovery.Discover(fabric, SimulatedCatalog.ExpectedDefaultSensors);
+        var result = _discovery.Discover(fabric, DiscoveryManifest.Default("replaced-device"), SimulatedCatalog.ExpectedDefaultSensors);
         _store.Load(history);
         _state = new DiscoverySessionState
         {
@@ -142,9 +155,18 @@ public sealed class DiscoverySession
 
         foreach (var old in previous.Values)
         {
-            var current = _state.Inventory.FirstOrDefault(r => r.BusAddress == old.BusAddress && r.Transport == old.Transport);
-            if (current is not null &&
-                !string.Equals(old.DeviceIdentity, current.DeviceIdentity, StringComparison.Ordinal))
+            var current = _state.Inventory.FirstOrDefault(r =>
+                string.Equals(r.MountId, old.MountId, StringComparison.Ordinal) && r.Transport == old.Transport);
+            if (current is null)
+                continue;
+            if (old.IdentityStatus == IdentityStatus.TypeIdentified || current.IdentityStatus == IdentityStatus.TypeIdentified)
+            {
+                foreach (var rec in _store.History.Where(r => r.InventoryKey == old.InventoryKey).ToArray())
+                {
+                    Replace(rec.RecordId, rec with { RequiresOperatorReconfirm = true, Reason = "OPERATOR_RECONFIRM_REQUIRED" });
+                }
+            }
+            else if (!string.Equals(old.DeviceIdentity, current.DeviceIdentity, StringComparison.Ordinal))
             {
                 _store.InvalidateForIdentityChange(old.InventoryKey, current.DeviceIdentity);
             }
@@ -169,6 +191,9 @@ public sealed class DiscoverySession
                      ?? throw new InvalidOperationException("SESSION_CORRUPT");
         _state = loaded;
         _store.Load(loaded.CalibrationHistory);
+        _requests.Clear();
+        foreach (var bundle in loaded.CalibrationBundles)
+            _requests[bundle.RecordId] = bundle.Training with { Holdout = bundle.Holdout };
     }
 
     public string ExportJson() => JsonSerializer.Serialize(State, DiscoveryJson.Options);
@@ -229,10 +254,10 @@ public sealed class DiscoverySession
         CalibrationKind.AccelerometerOffset => 0.15,
         CalibrationKind.MagnetometerCalibration => 2.0,
         CalibrationKind.PressureOffset => 8.0,
-        CalibrationKind.SensorTimeOffset => 0.01,
+        CalibrationKind.SensorTimeOffset => 0.02,
         CalibrationKind.CoordinateAlignment => 0.25,
-        CalibrationKind.NoiseEstimation => 0.003,
-        CalibrationKind.DriftEstimation => 0.002,
+        CalibrationKind.NoiseEstimation => 0.50,
+        CalibrationKind.DriftEstimation => 0.08,
         _ => 1.0
     };
 }

@@ -29,8 +29,11 @@ public static class IdentityRules
     public static string SessionLocatorKey(TransportKind transport, string endpointLocator) =>
         $"unidentified:{transport}:{endpointLocator}";
 
-    public static string IdentifiedKey(string identity, TransportKind transport, string? busAddress) =>
-        string.IsNullOrWhiteSpace(busAddress)
+    public static string IdentifiedKey(string identity, TransportKind transport, string? mountOrPort) =>
+        string.IsNullOrWhiteSpace(mountOrPort)
             ? $"id:{identity}|{transport}"
-            : $"id:{identity}|{transport}|{busAddress}";
+            : $"id:{identity}|{transport}|{mountOrPort}";
+
+    public static string TypeIdentifiedKey(TransportKind transport, string locator) =>
+        $"type:{transport}:{locator}";
 }

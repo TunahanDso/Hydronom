@@ -25,7 +25,7 @@ public sealed record CalibrationRequest
     public DateTimeOffset NowUtc { get; init; } = DateTimeOffset.UnixEpoch.AddYears(56);
 }
 
-public sealed record AccelPoseSample(string Face, Vector3 MeanSpecificForce, int SampleCount);
+public sealed record AccelPoseSample(string Face, Vector3 MeanSpecificForce, int SampleCount, Vector3 SampleVariance);
 
 public sealed class CalibrationEngine
 {
@@ -37,8 +37,10 @@ public sealed class CalibrationEngine
     public CalibrationRecord Estimate(CalibrationRequest request, int version, string? previousRecordId)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (string.IsNullOrWhiteSpace(request.DeviceIdentity))
+        if (string.IsNullOrWhiteSpace(request.DeviceIdentity) && string.IsNullOrWhiteSpace(request.InventoryKey))
             return Reject(request, version, previousRecordId, "DEVICE_IDENTITY_REQUIRED", false, false);
+        if (string.IsNullOrWhiteSpace(request.DeviceIdentity))
+            request = request with { DeviceIdentity = request.InventoryKey };
 
         return request.Kind switch
         {
@@ -66,6 +68,26 @@ public sealed class CalibrationEngine
             {
                 State = CalibrationRecordState.Rejected,
                 Reason = "HOLDOUT_REQUIRED"
+            };
+        }
+
+        if (holdout.Kind != candidate.Kind ||
+            !string.Equals(holdout.InventoryKey, candidate.InventoryKey, StringComparison.Ordinal))
+        {
+            return candidate with
+            {
+                State = CalibrationRecordState.Rejected,
+                Reason = "HOLDOUT_DEVICE_OR_KIND_MISMATCH"
+            };
+        }
+
+        if (!string.IsNullOrWhiteSpace(candidate.TrainingFingerprint) &&
+            string.Equals(candidate.TrainingFingerprint, Fingerprint(holdout), StringComparison.Ordinal))
+        {
+            return candidate with
+            {
+                State = CalibrationRecordState.Rejected,
+                Reason = "HOLDOUT_IDENTICAL_TO_TRAINING"
             };
         }
 
@@ -158,12 +180,14 @@ public sealed class CalibrationEngine
                 if (holdout.NoiseSamples is null || holdout.NoiseSamples.Count < MinStaticSamples) return null;
                 double expected = candidate.Parameters["noiseStd"]!.Value;
                 double observed = DetrendedStd(holdout.NoiseSamples);
-                return Math.Abs(observed - expected);
+                double noiseScale = Math.Max(Math.Abs(expected), SignalScale(holdout.NoiseSamples));
+                return Math.Abs(observed - expected) / Math.Max(noiseScale, 1e-12);
             case CalibrationKind.DriftEstimation:
                 if (holdout.DriftSamples is null || holdout.DriftSamples.Count < 20) return null;
                 double slope = candidate.Parameters["driftPerSecond"]!.Value;
                 double intercept = candidate.Parameters["intercept"]!.Value;
-                return Rms(holdout.DriftSamples.Select(s => s.Value - (intercept + slope * s.TimeSeconds)));
+                double driftScale = SignalScale(holdout.DriftSamples);
+                return Rms(holdout.DriftSamples.Select(s => s.Value - (intercept + slope * s.TimeSeconds))) / Math.Max(driftScale, 1e-12);
             default:
                 return null;
         }
@@ -232,7 +256,14 @@ public sealed class CalibrationEngine
         if (Math.Abs(sx) < 0.5 || Math.Abs(sy) < 0.5 || Math.Abs(sz) < 0.5)
             return Reject(request, version, previous, "ACCEL_SCALE_UNIDENTIFIABLE", true, false);
 
-        double residual = (Math.Abs(Math.Abs(sx) - 1) + Math.Abs(Math.Abs(sy) - 1) + Math.Abs(Math.Abs(sz) - 1)) / 3.0;
+        double residual = poses.Average(p =>
+        {
+            var c = new Vector3(
+                (p.MeanSpecificForce.X - ox) / sx,
+                (p.MeanSpecificForce.Y - oy) / sy,
+                (p.MeanSpecificForce.Z - oz) / sz);
+            return Math.Abs(c.Length - GravityMps2);
+        });
         double seX = FaceStd(px, nx, 0);
         double seY = FaceStd(py, ny, 1);
         double seZ = FaceStd(pz, nz, 2);
@@ -265,11 +296,14 @@ public sealed class CalibrationEngine
         if (!SphereObservable(samples))
             return Reject(request, version, previous, "LOW_OBSERVABILITY_MAG_COVERAGE", true, false);
 
-        if (!TryFitSphere(samples, out var center, out double radius, out double rms))
+        if (!TryFitSphere(samples, out var center, out double radius, out double rms, out var covDiag))
             return Reject(request, version, previous, "MAG_SPHERE_FIT_FAILED", true, false);
 
         int n = samples.Count;
-        double se = rms / Math.Sqrt(n);
+        double seX = Math.Sqrt(Math.Max(covDiag[0], 0));
+        double seY = Math.Sqrt(Math.Max(covDiag[1], 0));
+        double seZ = Math.Sqrt(Math.Max(covDiag[2], 0));
+        double seR = Math.Sqrt(Math.Max(covDiag[3], 0));
         return Candidate(request, version, previous, new Dictionary<string, double?>
         {
             ["hardIronX"] = center.X,
@@ -278,10 +312,10 @@ public sealed class CalibrationEngine
             ["fieldRadius"] = radius
         }, rms, n - 4, new Dictionary<string, double?>
         {
-            ["hardIronX"] = se,
-            ["hardIronY"] = se,
-            ["hardIronZ"] = se,
-            ["fieldRadius"] = se
+            ["hardIronX"] = seX,
+            ["hardIronY"] = seY,
+            ["hardIronZ"] = seZ,
+            ["fieldRadius"] = seR
         });
     }
 
@@ -349,18 +383,21 @@ public sealed class CalibrationEngine
 
         var mean = Numerics.Mean(window.Select(s => s.Value).ToArray());
         var bodyGravity = new Vector3(0, 0, GravityMps2);
-        var rotation = Numerics.RotationAligning(mean, bodyGravity);
-        var (roll, pitch) = RollPitchFromRotation(rotation);
-        double residual = Rms(window.Select(s => (Numerics.Apply(rotation, s.Value) - bodyGravity).Length));
-        double se = residual / Math.Sqrt(window.Count);
+        var (roll, pitch) = Numerics.RollPitchFromGravity(mean);
+        var storedRotation = RotationFromRollPitch(roll, pitch);
+        double residual = Rms(window.Select(s => (Numerics.Apply(storedRotation, s.Value) - bodyGravity).Length));
+        double seMps2 = residual / Math.Sqrt(window.Count);
+        double seRad = seMps2 / GravityMps2;
 
         double? yaw = null;
+        double? yawSe = null;
         if (request.AlignmentMagSensor is not null && request.AlignmentMagBody is not null)
         {
             var magSensor = request.AlignmentMagSensor;
             var magRef = request.AlignmentMagBody;
-            var magBody = Numerics.Apply(rotation, magSensor);
+            var magBody = Numerics.Apply(storedRotation, magSensor);
             yaw = Math.Atan2(magBody.Y, magBody.X) - Math.Atan2(magRef.Y, magRef.X);
+            yawSe = null;
         }
 
         return Candidate(request, version, previous, new Dictionary<string, double?>
@@ -370,9 +407,9 @@ public sealed class CalibrationEngine
             ["yawRad"] = yaw
         }, residual, window.Count - 2, new Dictionary<string, double?>
         {
-            ["rollRad"] = se,
-            ["pitchRad"] = se,
-            ["yawRad"] = yaw is null ? null : se
+            ["rollRad"] = seRad,
+            ["pitchRad"] = seRad,
+            ["yawRad"] = yawSe
         }, identifiable: true, reason: yaw is null ? "YAW_UNOBSERVABLE_WITHOUT_HEADING_REFERENCE" : "CANDIDATE_ESTIMATED");
     }
 
@@ -449,16 +486,45 @@ public sealed class CalibrationEngine
 
     private static List<double> MatchEvents(IReadOnlyList<TimedEvent> sensor, IReadOnlyList<TimedEvent> reference)
     {
+        double period = 0.5;
+        if (reference.Count >= 2)
+        {
+            var gaps = new List<double>();
+            for (int i = 1; i < reference.Count; i++)
+                gaps.Add(reference[i].TimeSeconds - reference[i - 1].TimeSeconds);
+            period = Math.Max(0.05, Numerics.Median(gaps));
+        }
+
+        var coarseOffsets = new List<double>();
+        foreach (var s in sensor)
+        {
+            double best = double.PositiveInfinity;
+            double bestOff = 0;
+            foreach (var r in reference)
+            {
+                double d = Math.Abs(s.TimeSeconds - r.TimeSeconds);
+                if (d < best)
+                {
+                    best = d;
+                    bestOff = s.TimeSeconds - r.TimeSeconds;
+                }
+            }
+            if (best < period)
+                coarseOffsets.Add(bestOff);
+        }
+        double coarse = coarseOffsets.Count == 0 ? 0 : Numerics.Median(coarseOffsets);
+        double gate = 0.45 * period;
         var offsets = new List<double>();
         var used = new HashSet<int>();
         foreach (var s in sensor)
         {
             int best = -1;
-            double bestAbs = 0.25;
+            double bestAbs = gate;
             for (int i = 0; i < reference.Count; i++)
             {
                 if (used.Contains(i)) continue;
-                double d = Math.Abs(s.TimeSeconds - reference[i].TimeSeconds);
+                double predicted = reference[i].TimeSeconds + coarse;
+                double d = Math.Abs(s.TimeSeconds - predicted);
                 if (d < bestAbs)
                 {
                     bestAbs = d;
@@ -472,6 +538,26 @@ public sealed class CalibrationEngine
             }
         }
         return offsets;
+    }
+
+    private static double SignalScale(IReadOnlyList<ScalarSample> samples)
+    {
+        var values = samples.Select(s => s.Value).ToArray();
+        double rms = Math.Sqrt(values.Average(v => v * v));
+        double std = Numerics.SampleStd(values);
+        return Math.Max(rms, std);
+    }
+
+    public static string Fingerprint(CalibrationRequest request)
+    {
+        var parts = new List<string> { request.Kind.ToString(), request.InventoryKey, request.Seed.ToString() };
+        if (request.GyroSamples is not null)
+            parts.Add(string.Join(',', request.GyroSamples.Take(3).Select(s => s.Value.Z.ToString("G9"))));
+        if (request.NoiseSamples is not null)
+            parts.Add(string.Join(',', request.NoiseSamples.Take(3).Select(s => s.Value.ToString("G9"))));
+        if (request.SensorEvents is not null)
+            parts.Add(string.Join(',', request.SensorEvents.Take(3).Select(s => s.TimeSeconds.ToString("G9"))));
+        return string.Join('|', parts);
     }
 
     private static bool FaceLooksLike(Vector3 mean, int axis, int sign)
@@ -489,32 +575,38 @@ public sealed class CalibrationEngine
 
     private static double FaceStd(AccelPoseSample plus, AccelPoseSample minus, int axis)
     {
-        double n = Math.Max(1, plus.SampleCount + minus.SampleCount);
-        return 0.02 / Math.Sqrt(n) + 0.25 * Math.Abs(Axis(plus.MeanSpecificForce, axis) + Axis(minus.MeanSpecificForce, axis)) / Math.Sqrt(n);
+        double vPlus = Axis(plus.SampleVariance, axis);
+        double vMinus = Axis(minus.SampleVariance, axis);
+        double nPlus = Math.Max(1, plus.SampleCount);
+        double nMinus = Math.Max(1, minus.SampleCount);
+        return 0.5 * Math.Sqrt(vPlus / nPlus + vMinus / nMinus);
     }
 
     private static double Axis(Vector3 v, int axis) => axis == 0 ? v.X : axis == 1 ? v.Y : v.Z;
 
     private static bool SphereObservable(IReadOnlyList<VectorSample> samples)
     {
-        var mean = Numerics.Mean(samples.Select(s => s.Value).ToArray());
+        var dirs = samples.Select(s => s.Value.Normalized()).Where(u => u.Length > 0.5).ToArray();
+        if (dirs.Length < 20)
+            return false;
+        var mean = Numerics.Mean(dirs);
         double cxx = 0, cyy = 0, czz = 0;
-        foreach (var s in samples)
+        foreach (var u in dirs)
         {
-            var d = s.Value - mean;
+            var d = u - mean;
             cxx += d.X * d.X;
             cyy += d.Y * d.Y;
             czz += d.Z * d.Z;
         }
-        double min = Math.Min(cxx, Math.Min(cyy, czz)) / samples.Count;
-        double max = Math.Max(cxx, Math.Max(cyy, czz)) / samples.Count;
-        return min > 20.0 && min / Math.Max(max, 1e-9) > 0.05;
+        double min = Math.Min(cxx, Math.Min(cyy, czz)) / dirs.Length;
+        double max = Math.Max(cxx, Math.Max(cyy, czz)) / dirs.Length;
+        return min > 0.02 && min / Math.Max(max, 1e-18) > 0.08;
     }
 
-    private static bool TryFitSphere(IReadOnlyList<VectorSample> samples, out Vector3 center, out double radius, out double rms)
+    private static bool TryFitSphere(IReadOnlyList<VectorSample> samples, out Vector3 center, out double radius, out double rms, out double[] covDiag)
     {
+        covDiag = new double[4];
         // Linear LS: x^2+y^2+z^2 = 2 cx x + 2 cy y + 2 cz z + (r^2-c·c)
-        int n = samples.Count;
         var ata = new double[4, 4];
         var atb = new double[4];
         foreach (var s in samples)
@@ -535,6 +627,7 @@ public sealed class CalibrationEngine
             center = new Vector3(0, 0, 0);
             radius = 0;
             rms = double.NaN;
+            covDiag = new double[4];
             return false;
         }
 
@@ -544,12 +637,21 @@ public sealed class CalibrationEngine
         {
             radius = 0;
             rms = double.NaN;
+            covDiag = new double[4];
             return false;
         }
         radius = Math.Sqrt(r2);
         var fittedCenter = center;
         double fittedRadius = radius;
         rms = Math.Sqrt(samples.Average(s => Math.Pow((s.Value - fittedCenter).Length - fittedRadius, 2)));
+        double sigma2 = rms * rms;
+        for (int i = 0; i < 4; i++)
+        {
+            var e = new double[4];
+            e[i] = 1;
+            if (Solve4(ata, e, out var col))
+                covDiag[i] = Math.Abs(col[i]) * sigma2;
+        }
         return double.IsFinite(rms);
     }
 
@@ -645,7 +747,11 @@ public sealed class CalibrationEngine
             Seed = request.Seed,
             ConfigurationJson = JsonSerializer.Serialize(new { Kind = request.Kind.ToString(), request.Seed, request.DeviceIdentity }),
             Reason = reason,
-            PreviousRecordId = previous
+            PreviousRecordId = previous,
+            Origin = DataOrigin.SyntheticCalibration,
+            BoundToLocatorOnly = request.DeviceIdentity == request.InventoryKey,
+            TrainingFingerprint = Fingerprint(request),
+            HoldoutFingerprint = request.Holdout is null ? null : Fingerprint(request.Holdout)
         };
     }
 
@@ -670,7 +776,9 @@ public sealed class CalibrationEngine
             Seed = request.Seed,
             ConfigurationJson = JsonSerializer.Serialize(new { Kind = request.Kind.ToString(), request.Seed, request.DeviceIdentity }),
             Reason = reason,
-            PreviousRecordId = previous
+            PreviousRecordId = previous,
+            Origin = DataOrigin.SyntheticCalibration,
+            BoundToLocatorOnly = request.DeviceIdentity == request.InventoryKey
         };
     }
 }

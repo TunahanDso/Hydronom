@@ -67,19 +67,31 @@ public static class SyntheticMeasurements
     public static IReadOnlyList<AccelPoseSample> SixFace(SyntheticCalibrationTruth truth, bool incomplete = false)
     {
         var rng = new Random(truth.Seed + 22);
-        Vector3 Face(double x, double y, double z) => new(
-            x + truth.AccelOffsetX + 0.01 * Numerics.Gaussian(rng),
-            y + truth.AccelOffsetY + 0.01 * Numerics.Gaussian(rng),
-            z + truth.AccelOffsetZ + 0.01 * Numerics.Gaussian(rng));
+        AccelPoseSample Face(string name, double x, double y, double z)
+        {
+            var samples = new List<Vector3>();
+            for (int i = 0; i < 20; i++)
+            {
+                samples.Add(new Vector3(
+                    x + truth.AccelOffsetX + 0.01 * Numerics.Gaussian(rng),
+                    y + truth.AccelOffsetY + 0.01 * Numerics.Gaussian(rng),
+                    z + truth.AccelOffsetZ + 0.01 * Numerics.Gaussian(rng)));
+            }
+            var mean = Numerics.Mean(samples);
+            double vx = Math.Pow(Numerics.SampleStd(samples.Select(s => s.X).ToArray()), 2);
+            double vy = Math.Pow(Numerics.SampleStd(samples.Select(s => s.Y).ToArray()), 2);
+            double vz = Math.Pow(Numerics.SampleStd(samples.Select(s => s.Z).ToArray()), 2);
+            return new AccelPoseSample(name, mean, samples.Count, new Vector3(vx, vy, vz));
+        }
 
         var poses = new List<AccelPoseSample>
         {
-            new("+X", Face(CalibrationEngine.GravityMps2, 0, 0), 20),
-            new("-X", Face(-CalibrationEngine.GravityMps2, 0, 0), 20),
-            new("+Y", Face(0, CalibrationEngine.GravityMps2, 0), 20),
-            new("-Y", Face(0, -CalibrationEngine.GravityMps2, 0), 20),
-            new("+Z", Face(0, 0, CalibrationEngine.GravityMps2), 20),
-            new("-Z", Face(0, 0, -CalibrationEngine.GravityMps2), 20)
+            Face("+X", CalibrationEngine.GravityMps2, 0, 0),
+            Face("-X", -CalibrationEngine.GravityMps2, 0, 0),
+            Face("+Y", 0, CalibrationEngine.GravityMps2, 0),
+            Face("-Y", 0, -CalibrationEngine.GravityMps2, 0),
+            Face("+Z", 0, 0, CalibrationEngine.GravityMps2),
+            Face("-Z", 0, 0, -CalibrationEngine.GravityMps2)
         };
         if (incomplete)
             poses.RemoveAt(poses.Count - 1);
@@ -130,13 +142,17 @@ public static class SyntheticMeasurements
         SyntheticCalibrationTruth truth,
         bool delayedUnstable = false)
     {
+        var rng = new Random(truth.Seed + 88);
         var sensor = new List<TimedEvent>();
         var reference = new List<TimedEvent>();
-        for (int i = 0; i < 8; i++)
+        for (int i = 0; i < 10; i++)
         {
             double t = 1.0 + i * 0.5;
             reference.Add(new TimedEvent("ref", t));
-            double offset = truth.TimeOffsetSeconds + (delayedUnstable ? 0.05 * i : 0.0);
+            if (i == 4)
+                continue; // dropped sensor event
+            double jitter = 0.0015 * Numerics.Gaussian(rng);
+            double offset = truth.TimeOffsetSeconds + jitter + (delayedUnstable ? 0.05 * i : 0.0);
             sensor.Add(new TimedEvent("sensor", t + offset));
         }
         return (sensor, reference);

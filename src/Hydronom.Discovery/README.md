@@ -27,7 +27,11 @@ dotnet run --project src/Hydronom.Discovery/Hydronom.Discovery.csproj -c Release
 
 ## Design
 
-- USB: GET_DESCRIPTOR VID/PID/serial. USB-serial bridges identify the bridge, not the hidden sensor.
+- USB: device and string descriptors on the wire. Port is the bus address. USB-serial bridges identify the bridge, not the hidden sensor.
+- WHO_AM_I plus I2C address or SPI chip-select is type identification only. A per-unit UID must be read over the protocol.
+- HydroLink capability pages have no UID; identity stays null. Kind/bus/unit/flags follow the verified HR/2 code table.
+- Recorded HydroLink pages load from `Fixtures/recorded-hydrolink-pages.json`.
+- Inventory and calibration records carry `SimulatedVirtual`, `RecordedDescription`, or `SyntheticCalibration` origin.
 - UART: passive listen, NMEA checksum parse, UBX unique-ID parse, baud mismatch stays unidentified.
 - I2C: address scan, WHO_AM_I register read, address conflict.
 - SPI: chip-select plus WHO_AM_I.

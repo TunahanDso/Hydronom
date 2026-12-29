@@ -25,7 +25,8 @@ public enum IdentityStatus
     IdentityMismatch,
     AddressConflict,
     DeclaredChannelOnly,
-    MissingExpected
+    MissingExpected,
+    TypeIdentified
 }
 
 public enum InventoryEvidenceState
@@ -37,7 +38,23 @@ public enum InventoryEvidenceState
     AddressConflict,
     SwappedIdentity,
     RecordedDescription,
-    MissingExpected
+    MissingExpected,
+    TypeIdentified,
+    RespondingUnidentified
+}
+
+public enum DataOrigin
+{
+    SimulatedVirtual,
+    SyntheticCalibration,
+    RecordedDescription
+}
+
+public enum SamplingRateSource
+{
+    Unmeasured,
+    ProtocolReported,
+    CatalogNominal
 }
 
 public enum CalibrationKind
@@ -82,7 +99,10 @@ public sealed record HardwareInventoryRecord
     public IReadOnlyList<string> SupportedCapabilities { get; init; } = Array.Empty<string>();
     public IReadOnlyList<string> MeasurementUnits { get; init; } = Array.Empty<string>();
     public double? SamplingRateHz { get; init; }
+    public SamplingRateSource SamplingRateSource { get; init; } = SamplingRateSource.Unmeasured;
+    public double? CatalogNominalRateHz { get; init; }
     public double? SensorQuality { get; init; }
+    public DataOrigin Origin { get; init; } = DataOrigin.SimulatedVirtual;
     public string? CalibrationStatus { get; init; }
     public double? Confidence { get; init; }
     public required DiscoveryEvidence DiscoveryEvidence { get; init; }
@@ -145,6 +165,11 @@ public sealed record CalibrationRecord
     public string ConfigurationJson { get; init; } = "{}";
     public string Reason { get; init; } = string.Empty;
     public string? PreviousRecordId { get; init; }
+    public DataOrigin Origin { get; init; } = DataOrigin.SyntheticCalibration;
+    public bool BoundToLocatorOnly { get; init; }
+    public bool RequiresOperatorReconfirm { get; init; }
+    public string? TrainingFingerprint { get; init; }
+    public string? HoldoutFingerprint { get; init; }
 }
 
 public sealed record DiscoverySessionState
@@ -156,7 +181,13 @@ public sealed record DiscoverySessionState
     public IReadOnlyList<string> MissingExpectedSensors { get; init; } = Array.Empty<string>();
     public IReadOnlyList<CalibrationRecord> CalibrationHistory { get; init; } = Array.Empty<CalibrationRecord>();
     public IReadOnlyList<string> Notes { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<PersistedCalibrationBundle> CalibrationBundles { get; init; } = Array.Empty<PersistedCalibrationBundle>();
 }
+
+public sealed record PersistedCalibrationBundle(
+    string RecordId,
+    CalibrationRequest Training,
+    CalibrationRequest? Holdout);
 
 [JsonSerializable(typeof(DiscoverySessionState))]
 [JsonSerializable(typeof(HardwareInventoryRecord))]

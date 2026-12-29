@@ -22,12 +22,13 @@ public sealed class DiscoveryEngine
         new DeclaredChannelAdapter(TransportKind.Analog)
     ];
 
-    public DiscoveryResult Discover(VirtualHardwareFabric fabric, IReadOnlyList<string>? expectedSensorTypes = null)
+    public DiscoveryResult Discover(VirtualHardwareFabric fabric, DiscoveryManifest manifest, IReadOnlyList<string>? expectedSensorTypes = null)
     {
         ArgumentNullException.ThrowIfNull(fabric);
+        ArgumentNullException.ThrowIfNull(manifest);
         var inventory = new List<HardwareInventoryRecord>();
         foreach (var adapter in _adapters)
-            inventory.AddRange(adapter.Discover(fabric));
+            inventory.AddRange(adapter.Discover(fabric, manifest));
 
         var presentTypes = inventory
             .Where(r => r.IdentityStatus != IdentityStatus.MissingExpected && !string.IsNullOrWhiteSpace(r.DeviceType))
@@ -59,7 +60,8 @@ public sealed class DiscoveryEngine
                             false),
                         IdentityStatus = IdentityStatus.MissingExpected,
                         EvidenceState = InventoryEvidenceState.MissingExpected,
-                        DiagnosticNote = "Missing sensor reported as absent observation; values stay null."
+                        DiagnosticNote = "Missing sensor reported as absent observation; values stay null.",
+                        Origin = DataOrigin.SimulatedVirtual
                     });
                 }
             }
