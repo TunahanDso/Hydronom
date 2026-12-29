@@ -1,7 +1,7 @@
 {
   "Board": "Hydronom Engineering Development Board",
   "Phase": "02",
-  "GeneratedUtc": "2026-12-29T23:17:16Z",
+  "GeneratedUtc": "2026-12-29T23:23:58Z",
   "BaselineReviewCommit": "1cd39ccfe332757e4e4c8c0b4962f6f49f6721f9",
   "Agents": [
     {
@@ -73,28 +73,51 @@
       "Package": "Physics Validation Lab",
       "Branch": "development/grok-neptune-physics-validation",
       "BaseSHA": "44c663533402305c7f611c56434aad2d34491bf5",
-      "HeadSHA": "53dab558650dbd9c124265b972b7092124d34356",
-      "Status": "InProgress",
+      "HeadSHA": "8bd7f9f1e0c5080eda81e3d8f073b0907226870e",
+      "Status": "DraftPR",
       "CompletedTasks": [
-        "Dal ve depo yazma yetkisi doğrulandı"
+        "Standalone Physics Validation Lab under verification/physics-validation with all 20 analytic experiments",
+        "Four-timestep convergence analysis and SVG plots",
+        "Per-vehicle-family results and fix recommendations",
+        "Draft PR from the assigned branch to main",
+        "Exported full experiment records to results/experiments.json and results/experiments.md",
+        "Runtime post-step invoked by reflection; sail units derived from tree source",
+        "Hardcoded defect outcomes removed",
+        "Independent expected values for live buoyancy and restoring torque",
+        "RK4 convergence order measured on linear drag",
+        "Library tire friction-cone check added",
+        "All eight vehicle profiles covered",
+        "Main, P04, and P06 rerun"
       ],
       "RemainingTasks": [
-        "Physics Validation Lab",
-        "Otomatik testler",
-        "Matematiksel referanslar",
-        "Hata tabloları",
-        "Yakınsama grafikleri",
-        "Araç ailesi bazlı doğrulama sonuçları",
-        "Fizik motoru düzeltme önerileri",
-        "Draft PR"
+        "Production physics engine is unchanged; reproduced findings remain open",
+        "ApplySailEnvironment is an instance method; sail units are source-derived rather than executed on a live Runtime host",
+        "NEPTUNE-006 twin rollout and NEPTUNE-008 actuator lag were not re-run",
+        "E09 live current force and some Runtime-sequence checks use a lab reconstruction of Runtime code"
       ],
-      "TestsPassed": null,
-      "TestsFailed": null,
-      "Evidence": [],
-      "PullRequest": null,
-      "Dependencies": [],
-      "IntegrationRisks": [],
-      "LastUpdateUtc": "2026-12-29T23:17:16Z"
+      "TestsPassed": 54,
+      "TestsFailed": 15,
+      "Evidence": [
+        "Same suite on main tree: self-check 12 passed / 0 failed; plant and known-defect checks 42 passed / 15 failed; total 54 passed / 15 failed.",
+        "Experiments: 57 records, 42 pass, 12 fail, 3 absent. Absent checks count as suite failures.",
+        "P04 and P06: self-check 12/12; experiments 43 pass, 11 fail, 3 absent; E16-LIB-VTOL passes.",
+        "verification/physics-validation/results/experiments.json",
+        "verification/physics-validation/results/run_manifest.json records tested source 6e3b8efc and production sources identical to 44c66353."
+      ],
+      "PullRequest": "https://github.com/TunahanDso/Hydronom/pull/42",
+      "Dependencies": [
+        "Lab branch production sources match main 44c663533402305c7f611c56434aad2d34491bf5",
+        "P04 bb94d40caeb6d7ea8325bbf64940d77176e6023b read-only",
+        "P06 ba5f3f65a4e2b669a4fbbd0239f3ca01e28236b0 read-only"
+      ],
+      "IntegrationRisks": [
+        "Lab is not in Hydronom.sln",
+        "Sail unit check depends on source inspection of ApplySailEnvironment",
+        "Merging P04/P06 requires rerunning the lab",
+        "Existing CI does not run the lab",
+        "E17-HEEL depends on reflection into private Runtime members"
+      ],
+      "LastUpdateUtc": "2026-12-29T23:22:40Z"
     },
     {
       "Agent": "HYDRA",
@@ -119,7 +142,7 @@
       "PullRequest": null,
       "Dependencies": [],
       "IntegrationRisks": [],
-      "LastUpdateUtc": "2026-12-29T23:17:16Z"
+      "LastUpdateUtc": "2026-12-29T23:23:58Z"
     },
     {
       "Agent": "ORION",
@@ -157,7 +180,7 @@
       "Package": "Digital Twin Validation and Uncertainty",
       "Branch": "development/grok-athena-twin-validation",
       "BaseSHA": "44c663533402305c7f611c56434aad2d34491bf5",
-      "HeadSHA": "44c663533402305c7f611c56434aad2d34491bf5",
+      "HeadSHA": "650d22dfc33ff1b3eebbe12067d066069f70b2b3",
       "Status": "InProgress",
       "CompletedTasks": [],
       "RemainingTasks": [
@@ -173,8 +196,10 @@
       "Evidence": [],
       "PullRequest": null,
       "Dependencies": [],
-      "IntegrationRisks": [],
-      "LastUpdateUtc": "2026-12-29T23:08:56Z"
+      "IntegrationRisks": [
+        "Coordinator observation: verification/twin-validation contains tracked .py files, which scripts/check-repository.ps1 rejects"
+      ],
+      "LastUpdateUtc": "2026-12-29T23:23:58Z"
     },
     {
       "Agent": "PROMETHEUS",
@@ -228,5 +253,83 @@
       "LastUpdateUtc": "2026-12-29T23:15:18Z"
     }
   ],
-  "FindingResolutions": []
+  "FindingResolutions": [
+    {
+      "FindingId": "NEPTUNE-002",
+      "Status": "reproduced-not-fixed",
+      "Commit": "8bd7f9f1e0c5080eda81e3d8f073b0907226870e",
+      "Evidence": "E03-LIVE-UUV expected z=-1.602 m after 5 s buoyancy+drag; measured z=-2. E08-LIVE inferred torque 0 vs reference -1.392 N.m.",
+      "Agent": "NEPTUNE"
+    },
+    {
+      "FindingId": "NEPTUNE-003",
+      "Status": "reproduced-not-fixed",
+      "Commit": "8bd7f9f1e0c5080eda81e3d8f073b0907226870e",
+      "Evidence": "E15-LIVE-ARAZI dt clipping. E01-LIVE-X is now classified as a semi-implicit Euler method limitation, not this finding.",
+      "Agent": "NEPTUNE"
+    },
+    {
+      "FindingId": "NEPTUNE-005",
+      "Status": "reproduced-not-fixed",
+      "Commit": "8bd7f9f1e0c5080eda81e3d8f073b0907226870e",
+      "Evidence": "E17-HEEL invokes Runtime post-step; 8 deg roll becomes 0.",
+      "Agent": "NEPTUNE"
+    },
+    {
+      "FindingId": "NEPTUNE-007",
+      "Status": "reproduced-not-fixed",
+      "Commit": "8bd7f9f1e0c5080eda81e3d8f073b0907226870e",
+      "Evidence": "E09-LIVE-QUAD live 2.48 N vs relative 4.368 N.",
+      "Agent": "NEPTUNE"
+    },
+    {
+      "FindingId": "NEPTUNE-012",
+      "Status": "reproduced-on-main-not-fixed",
+      "Commit": "8bd7f9f1e0c5080eda81e3d8f073b0907226870e",
+      "Evidence": "Main E16-LIB-VTOL fails; P04 and P06 pass.",
+      "Agent": "NEPTUNE"
+    },
+    {
+      "FindingId": "NEPTUNE-013",
+      "Status": "absent-on-live-path",
+      "Commit": "8bd7f9f1e0c5080eda81e3d8f073b0907226870e",
+      "Evidence": "E18-LIVE and E19-SLIPRATIO Absent with unmeasured values. E19-LIB friction cone check passed.",
+      "Agent": "NEPTUNE"
+    },
+    {
+      "FindingId": "NEPTUNE-015",
+      "Status": "absent-on-live-path",
+      "Commit": "8bd7f9f1e0c5080eda81e3d8f073b0907226870e",
+      "Evidence": "E16-LIVE-GROUNDSPD Absent; AerialFlightPhysics signature has no wind argument.",
+      "Agent": "NEPTUNE"
+    },
+    {
+      "FindingId": "NEPTUNE-016",
+      "Status": "reproduced-not-fixed",
+      "Commit": "8bd7f9f1e0c5080eda81e3d8f073b0907226870e",
+      "Evidence": "E15-MASS-FLOOR 0.020 vs 0.040 m/s.",
+      "Agent": "NEPTUNE"
+    },
+    {
+      "FindingId": "NEPTUNE-017",
+      "Status": "reproduced-not-fixed",
+      "Commit": "8bd7f9f1e0c5080eda81e3d8f073b0907226870e",
+      "Evidence": "E04-LIVE-CAP 1.2 vs terminal 1.285 m/s.",
+      "Agent": "NEPTUNE"
+    },
+    {
+      "FindingId": "NA-001",
+      "Status": "reproduced-not-fixed",
+      "Commit": "8bd7f9f1e0c5080eda81e3d8f073b0907226870e",
+      "Evidence": "E17-UNITS source-derived: ApplySailEnvironment does not use FromVehicleState; torque -216 vs -19.6 N.m.",
+      "Agent": "NEPTUNE"
+    },
+    {
+      "FindingId": "HN-005",
+      "Status": "reproduced-not-fixed",
+      "Commit": "8bd7f9f1e0c5080eda81e3d8f073b0907226870e",
+      "Evidence": "Same sail unit result as NA-001.",
+      "Agent": "NEPTUNE"
+    }
+  ]
 }
