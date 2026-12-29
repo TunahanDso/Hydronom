@@ -249,6 +249,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
     public async Task PrepareAsync(bool startAtOnce)
     {
         if (_program is null || IsLive) return;
+        Condition ??= Conditions[0];
         CloseRecording();
         State = FleetState.Starting;
         Message = "";
@@ -378,6 +379,24 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log(LogLevel.Warning, e.Message); }
     }
 
+    /// <summary>The condition a record was flown in, told by its extra events. Nothing when the record does not say it or was flown with other events.</summary>
+    private FleetChoice? ConditionOf(string folder)
+    {
+        try
+        {
+            using var manifest = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "manifest.json")));
+            var flown = manifest.RootElement.GetProperty("Events").EnumerateArray().Select(e => e.GetProperty("Id").GetString()!).Where(id => id.StartsWith("x-", StringComparison.Ordinal)).ToHashSet();
+            if (flown.Count == 0) return Conditions[0];
+            foreach (var c in Conditions.Skip(1))
+            {
+                using var events = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(_program)!, "Scenarios", "campaign", c.Value + ".json")));
+                if (flown.SetEquals(events.RootElement.EnumerateArray().Select(e => e.GetProperty("Id").GetString()!))) return c;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException or UnauthorizedAccessException) { }
+        return null;
+    }
+
     public async Task OpenAsync(string folder, bool atEnd = false)
     {
         if (IsLive || _state == FleetState.Loading) return;
@@ -396,6 +415,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
             Seed = recording.Scene.Seed;
             Twin = TwinModes.FirstOrDefault(c => c.Value == recording.Scene.TwinMode) ?? Twin;
             Learning = LearningModes.FirstOrDefault(c => c.Value == recording.Scene.LearningMode) ?? Learning;
+            Condition = ConditionOf(folder);
             State = FleetState.Replay;
             ReadResult();
             Message = ReplayMessage();

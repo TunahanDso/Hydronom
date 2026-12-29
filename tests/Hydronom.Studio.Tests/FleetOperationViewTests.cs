@@ -86,6 +86,22 @@ public sealed class FleetOperationViewTests : IDisposable
         Assert.Throws<InvalidDataException>(() => CapturePlan.Load(file));
     }
 
+    [Theory]
+    [InlineData("""{"Events":[{"Id":"wind-rise"},{"Id":"x-a"},{"Id":"x-b"}]}""", "sensor-faults")]
+    [InlineData("""{"Events":[{"Id":"wind-rise"}]}""", "nominal")]
+    [InlineData("""{"Events":[{"Id":"x-a"}]}""", null)]
+    [InlineData("""{}""", null)]
+    public async Task A_replay_names_the_condition_it_was_flown_in(string manifest, string? condition)
+    {
+        string campaign = Directory.CreateDirectory(Path.Combine(_folder, "Scenarios", "campaign")).FullName;
+        File.WriteAllText(Path.Combine(campaign, "sensor-faults.json"), """[{"Id":"x-a"},{"Id":"x-b"}]""");
+        File.WriteAllText(Path.Combine(Record(Frame(0, 1), Frame(1, 2)), "manifest.json"), manifest);
+        await using var fleet = new FleetViewModel(new Localizer(), _folder, a => a(), Path.Combine(_folder, "sim.exe"));
+        await fleet.OpenAsync(_folder);
+        Assert.Equal(FleetState.Replay, fleet.State);
+        Assert.Equal(condition, fleet.Condition?.Value);
+    }
+
     /// <summary>Every activity a vehicle reported in the acceptance campaign has a text; the screen shows no program names.</summary>
     [Theory]
     [InlineData("tr"), InlineData("en")]
