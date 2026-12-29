@@ -291,7 +291,7 @@ partial class Program
         }
 
         /// <summary>
-        /// After the mission: identifies the dynamics from the first 70 % of the samples and tests the result on the rest, in windows of ten seconds. The model is
+        /// After the mission: identifies the dynamics from the first 70 % of the motion and tests the result on the rest, in windows of ten seconds. The model is
         /// accepted only when it predicts the unseen part better than the profile does. It never changes the run it was learned in.
         /// </summary>
         public string? Learn()
@@ -301,8 +301,11 @@ partial class Program
             bool air = Agent.Ability.PoweredLift, planar = !air && !Agent.Ability.ControlsHeight;
             var nominal = DynamicsModelParameters.FromNominalProfile(_profile);
             var identifier = new DynamicsSystemIdentifier();
-            int split = (int)(_samples.Count * 0.7);
             const int window = 200;
+            // Seven tenths of the samples in which the vehicle moves are for learning. A vehicle that ends its work early still keeps motion for the test.
+            static bool Moves(SystemIdObservationSample q) => Math.Abs(q.EstVxWorld) + Math.Abs(q.EstVyWorld) >= 0.2;
+            int moving = (int)(_samples.Count(Moves) * 0.7), split = _samples.FindIndex(q => Moves(q) && --moving <= 0);
+            if (split < 0) split = _samples.Count;
             string? problem = _samples.Count < 4 * window ? "TOO_FEW_SAMPLES" : null;
             var learned = nominal;
             double Error(DynamicsModelParameters model)
