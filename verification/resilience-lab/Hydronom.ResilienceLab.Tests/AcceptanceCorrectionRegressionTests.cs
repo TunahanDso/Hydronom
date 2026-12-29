@@ -393,6 +393,38 @@ public sealed class AcceptanceCorrectionRegressionTests
         _output.WriteLine($"[PINNED 2a4a3af4] BUG-01={bug01Probe.Status} ({bug01Probe.Summary}) | GAP-05={gap05Eval.Classification} ({gap05Eval.SummaryReason})");
     }
 
+    [Fact]
+    public async Task Negative04c_ConcurrentIsolatedWorkersWithIdenticalLongRunId_NeverCollideOrFailIsolation()
+    {
+        // Regression test for P07-04 (CI Run 52412481433):
+        // Previously, IsolatedRuntimeHostWorker sliced $"hydronom_rl_iso_{runId}_{Guid}"[..44],
+        // truncating off the GUID for long scenario IDs like mavera_pilot_03_delayed_sensor and causing
+        // concurrent xUnit collections to delete each other's temp directories mid-run.
+        const string longRunId = "mavera_pilot_03_delayed_sensor_s1337_20261229T120000000_baseline";
+        var dirs = Enumerable.Range(0, 64)
+            .Select(_ => IsolatedRuntimeHostWorker.BuildUniqueWorkerTempDir(longRunId))
+            .ToArray();
+        Assert.Equal(64, dirs.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.All(dirs, d => Assert.True(Path.GetFileName(d).Length >= 48, $"Expected un-truncated GUID suffix in '{d}'."));
+
+        // Live parallel worker stress test with identical long runId on real Hydronom.Runtime + hydrust-host:
+        var paths = RepoLocator.Resolve();
+        string scFile = Path.Combine(paths.ResilienceLabRoot, "scenarios", "mavera", "mavera_pilot_03_delayed_sensor.json");
+        var sc = JsonSerializer.Deserialize<ScenarioDefinition>(File.ReadAllText(scFile, Encoding.UTF8), ResilienceJson.Pretty)!;
+        var profile = RepoLocator.LoadVehicleProfile(paths.ProfilesRoot, sc.VehicleProfile);
+
+        var t1 = IsolatedRuntimeHostWorker.RunWithIsolationAsync(paths, sc, profile, applyFaults: false, role: "baseline", runId: longRunId);
+        var t2 = IsolatedRuntimeHostWorker.RunWithIsolationAsync(paths, sc, profile, applyFaults: false, role: "baseline", runId: longRunId);
+        var results = await Task.WhenAll(t1, t2);
+
+        Assert.All(results, r =>
+        {
+            Assert.True(r.RuntimeIsolationVerified, $"Concurrent isolated worker failed isolation: {r.RuntimeStderrRedacted}");
+            Assert.True(r.RealRuntimeOutputObserved, $"Concurrent isolated worker produced no output: {r.RuntimeStderrRedacted}");
+            Assert.Equal(0, r.ProcessExitCode);
+        });
+    }
+
     private static EvidenceManifestV1 MakeSyntheticManifest(
         string scenarioId,
         string commitSha,

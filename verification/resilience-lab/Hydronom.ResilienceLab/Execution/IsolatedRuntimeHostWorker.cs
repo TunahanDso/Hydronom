@@ -68,7 +68,7 @@ public static class IsolatedRuntimeHostWorker
         // Target commit has a DIFFERENT Hydronom.Runtime.dll -> spawn an isolated child OS worker process
         // backed strictly by the target commit's compiled Hydronom.* assemblies!
         string workerDll = PrepareIsolatedWorkerDirectory(targetPaths, expectedRuntimeSha);
-        string tempDir = Path.Combine(Path.GetTempPath(), $"hydronom_rl_iso_{runId}_{Guid.NewGuid():N}"[..44]);
+        string tempDir = BuildUniqueWorkerTempDir(runId);
         Directory.CreateDirectory(tempDir);
 
         string scFile = Path.Combine(tempDir, "scenario.json");
@@ -208,24 +208,44 @@ public static class IsolatedRuntimeHostWorker
         return workerDll;
     }
 
+    /// <summary>
+    /// Builds a collision-free per-invocation temporary directory path for isolated worker staging.
+    /// Truncates only the diagnostic runId prefix (never the unique GUID suffix) so concurrent
+    /// xUnit workers executing the same long scenario ID never share or delete each other's files.
+    /// </summary>
+    public static string BuildUniqueWorkerTempDir(string runId)
+    {
+        string safeRun = string.IsNullOrWhiteSpace(runId)
+            ? "run"
+            : new string(runId.Where(c => char.IsLetterOrDigit(c) || c == '_' || c == '-').Take(20).ToArray());
+        if (string.IsNullOrEmpty(safeRun))
+            safeRun = "run";
+        return Path.Combine(Path.GetTempPath(), $"hydronom_rl_iso_{safeRun}_{Guid.NewGuid():N}");
+    }
+
     private static string ResolveCliBinDirectory()
     {
         string baseDir = AppContext.BaseDirectory;
-        if (File.Exists(Path.Combine(baseDir, "hydronom-resilience.dll")))
+        if (HasCompleteCliHost(baseDir))
             return baseDir;
 
         // When invoked from xUnit test host, locate built CLI output directory
         string repoRoot = RepoLocator.FindRepoRoot();
         string releaseCli = Path.Combine(repoRoot, "verification", "resilience-lab", "Hydronom.ResilienceLab", "bin", "Release", "net8.0");
-        if (File.Exists(Path.Combine(releaseCli, "hydronom-resilience.dll")))
+        if (HasCompleteCliHost(releaseCli))
             return releaseCli;
 
         string debugCli = Path.Combine(repoRoot, "verification", "resilience-lab", "Hydronom.ResilienceLab", "bin", "Debug", "net8.0");
-        if (File.Exists(Path.Combine(debugCli, "hydronom-resilience.dll")))
+        if (HasCompleteCliHost(debugCli))
             return debugCli;
 
-        throw new FileNotFoundException("Could not locate hydronom-resilience.dll to stage isolated per-commit runtime worker.");
+        throw new FileNotFoundException("Could not locate hydronom-resilience.dll + runtimeconfig.json to stage isolated per-commit runtime worker.");
     }
+
+    private static bool HasCompleteCliHost(string dir) =>
+        File.Exists(Path.Combine(dir, "hydronom-resilience.dll")) &&
+        File.Exists(Path.Combine(dir, "hydronom-resilience.runtimeconfig.json")) &&
+        File.Exists(Path.Combine(dir, "hydronom-resilience.deps.json"));
 
     private static RunExecutionRecord BuildIsolationFailedRecord(
         ResolvedRepoPaths paths,
