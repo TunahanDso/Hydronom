@@ -137,7 +137,11 @@ public sealed record VtolDynamicsEvaluation(
     double LiftRotorThrustN,
     double PusherThrustN,
     double TransitionBlendFactor,
-    double ElectricalPowerW);
+    double ElectricalPowerW,
+    Vec3 FuselageDragWorldN = default,
+    Vec3 WingLiftWorldN = default,
+    Vec3 WingDragWorldN = default,
+    double AeroDragPowerLossW = 0.0);
 
 /// <summary>
 /// Physics model separating hover rotor lift, fixed-wing aerodynamic cruise, and transition blending
@@ -237,17 +241,32 @@ public sealed class VtolAerialDynamicsModel
 
         // Angle of attack from pitch minus flight-path climb angle.
         double gamma = airspeedHorizontal > 0.5 ? Math.Atan2(airVelWorld.Z, airspeedHorizontal) : 0.0;
-        double alpha = Math.Clamp(commandedPitchRad - gamma, -0.25, 0.28);
+        double rawAlpha = commandedPitchRad - gamma;
+        double alpha = Math.Clamp(rawAlpha, -0.35, 0.45);
 
         double wingLiftN = 0.0;
         double wingDragN = 0.0;
         if (Spec.HasFixedWingSurfaces && airspeed > 0.2)
         {
             double q = 0.5 * Spec.AirDensityKgM3 * airspeed * airspeed;
-            double cl = Math.Clamp(Spec.ZeroLiftCl + Spec.ClAlphaPerRad * alpha, -0.6, Spec.MaxCl);
+            // Linear lift curve up to stall (~0.28 rad ≈ 16 deg), with smooth post-stall drop above stall angle
+            double cl;
+            const double stallAlphaRad = 0.28;
+            if (alpha <= stallAlphaRad)
+            {
+                cl = Math.Clamp(Spec.ZeroLiftCl + Spec.ClAlphaPerRad * alpha, -0.6, Spec.MaxCl);
+            }
+            else
+            {
+                double peakCl = Math.Clamp(Spec.ZeroLiftCl + Spec.ClAlphaPerRad * stallAlphaRad, -0.6, Spec.MaxCl);
+                double stallExcess = alpha - stallAlphaRad;
+                cl = Math.Max(0.25 * peakCl, peakCl * Math.Exp(-3.5 * stallExcess));
+            }
+
             double ar = Math.Max(1.0, Spec.AspectRatio);
             double cdInduced = (cl * cl) / (Math.PI * ar * Math.Max(0.3, Spec.OswaldEfficiency));
-            double cd = Spec.ParasiticCd0 + cdInduced;
+            double cdStall = alpha > stallAlphaRad ? 1.2 * Math.Pow(Math.Sin(alpha - stallAlphaRad), 2) : 0.0;
+            double cd = Spec.ParasiticCd0 + cdInduced + cdStall;
 
             wingLiftN = q * Spec.WingAreaM2 * cl;
             wingDragN = q * Spec.WingAreaM2 * cd;
@@ -258,10 +277,13 @@ public sealed class VtolAerialDynamicsModel
         double hx = Math.Cos(yawRad);
         double hy = Math.Sin(yawRad);
 
-        // Air-relative drag opposes air velocity smoothly.
-        double bodyParasiticDragX = -0.18 * airVelWorld.X - 0.06 * Math.Abs(airVelWorld.X) * airVelWorld.X;
-        double bodyParasiticDragY = -0.35 * airVelWorld.Y - 0.14 * Math.Abs(airVelWorld.Y) * airVelWorld.Y;
-        double bodyParasiticDragZ = -0.55 * airVelWorld.Z - 0.22 * Math.Abs(airVelWorld.Z) * airVelWorld.Z;
+        // SO(3) frame-invariant body-frame fuselage parasitic drag transformed back to world ENU.
+        var airVelBody = state.Orientation.WorldToBody(airVelWorld);
+        var fuselageDragBody = new Vec3(
+            -0.18 * airVelBody.X - 0.06 * Math.Abs(airVelBody.X) * airVelBody.X,
+            -0.35 * airVelBody.Y - 0.14 * Math.Abs(airVelBody.Y) * airVelBody.Y,
+            -0.55 * airVelBody.Z - 0.22 * Math.Abs(airVelBody.Z) * airVelBody.Z);
+        var fuselageDragWorld = state.Orientation.BodyToWorld(fuselageDragBody);
 
         Vec3 wingDragWorld = airspeed > 1e-3
             ? new Vec3(
@@ -270,18 +292,44 @@ public sealed class VtolAerialDynamicsModel
                 -wingDragN * (airVelWorld.Z / airspeed))
             : Vec3.Zero;
 
-        // Forward pusher thrust along body heading + hover lift rotors along +Z + wing lift along +Z - gravity.
-        double fx = pusherCmd * hx + wingDragWorld.X + bodyParasiticDragX;
-        double fy = pusherCmd * hy + wingDragWorld.Y + bodyParasiticDragY;
-        double fz = liftCmd + wingLiftN + wingDragWorld.Z + bodyParasiticDragZ - (Spec.MassKg * GravityMps2);
+        // Aerodynamic lift is strictly orthogonal to the airspeed vector in the vertical flight plane (L · v_air = 0).
+        Vec3 wingLiftWorld;
+        if (airspeed > 1e-3 && airspeedHorizontal > 1e-3)
+        {
+            double ux = airVelWorld.X / airspeedHorizontal;
+            double uy = airVelWorld.Y / airspeedHorizontal;
+            // Unit vector orthogonal to airVelWorld in the vertical plane containing airVelWorld and +Z:
+            // e_lift = (-sin(gamma) * u_horiz, cos(gamma))
+            double sinGamma = airVelWorld.Z / airspeed;
+            double cosGamma = airspeedHorizontal / airspeed;
+            wingLiftWorld = new Vec3(
+                -wingLiftN * sinGamma * ux,
+                -wingLiftN * sinGamma * uy,
+                wingLiftN * cosGamma);
+        }
+        else
+        {
+            wingLiftWorld = new Vec3(0.0, 0.0, wingLiftN);
+        }
 
-        // Simple aerodynamic rotational damping.
+        // Forward pusher thrust along body heading + hover lift rotors along +Z + orthogonal wing lift + drag - gravity.
+        double fx = pusherCmd * hx + wingLiftWorld.X + wingDragWorld.X + fuselageDragWorld.X;
+        double fy = pusherCmd * hy + wingLiftWorld.Y + wingDragWorld.Y + fuselageDragWorld.Y;
+        double fz = liftCmd + wingLiftWorld.Z + wingDragWorld.Z + fuselageDragWorld.Z - (Spec.MassKg * GravityMps2);
+
+        // Aerodynamic rotational damping.
+        var wb = state.AngularVelocityBodyRadPerSec;
+        var aeroDampTorque = new Vec3(-0.22 * wb.X, -0.28 * wb.Y, -0.24 * wb.Z);
         Vec3 dampedTorque = new(
-            bodyControlTorqueNm.X - 0.22 * state.AngularVelocityBodyRadPerSec.X,
-            bodyControlTorqueNm.Y - 0.28 * state.AngularVelocityBodyRadPerSec.Y,
-            bodyControlTorqueNm.Z - 0.24 * state.AngularVelocityBodyRadPerSec.Z);
+            bodyControlTorqueNm.X + aeroDampTorque.X,
+            bodyControlTorqueNm.Y + aeroDampTorque.Y,
+            bodyControlTorqueNm.Z + aeroDampTorque.Z);
 
-        // Electrical power estimate: hover rotors use induced power (~12 W/N), cruise pusher is much more efficient (~4.5 W/N).
+        // True aerodynamic drag power dissipation: P_loss = -(F_drag · v_air) - (tau_damp · omega) >= 0
+        double dragPowerLossW = Math.Max(0.0,
+            -Vec3.Dot(wingDragWorld + fuselageDragWorld, airVelWorld) - Vec3.Dot(aeroDampTorque, wb));
+
+        // Electrical power estimate: hover rotors use induced power (~11.5 W/N), cruise pusher is much more efficient (~4.8 W/N).
         double powerW = 35.0 + liftCmd * 11.5 + pusherCmd * 4.8;
 
         VtolAerodynamicRegime effectiveRegime = requestedRegime switch
@@ -302,6 +350,10 @@ public sealed class VtolAerialDynamicsModel
             LiftRotorThrustN: liftCmd,
             PusherThrustN: pusherCmd,
             TransitionBlendFactor: blend,
-            ElectricalPowerW: powerW);
+            ElectricalPowerW: powerW,
+            FuselageDragWorldN: fuselageDragWorld,
+            WingLiftWorldN: wingLiftWorld,
+            WingDragWorldN: wingDragWorld,
+            AeroDragPowerLossW: dragPowerLossW);
     }
 }
