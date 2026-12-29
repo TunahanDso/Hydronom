@@ -141,7 +141,8 @@ public sealed record VtolDynamicsEvaluation(
     Vec3 FuselageDragWorldN = default,
     Vec3 WingLiftWorldN = default,
     Vec3 WingDragWorldN = default,
-    double AeroDragPowerLossW = 0.0);
+    double AeroDragPowerLossW = 0.0,
+    double GroundEffectMultiplier = 1.0);
 
 /// <summary>
 /// Physics model separating hover rotor lift, fixed-wing aerodynamic cruise, and transition blending
@@ -185,6 +186,41 @@ public sealed class VtolAerialDynamicsModel
     }
 
     /// <summary>
+    /// Cheeseman-Bennett in-ground-effect (IGE) rotor thrust augmentation factor:
+    /// <c>T_IGE / T_OGE = 1 / (1 - (R / (4 * z))^2)</c> for altitude above ground <c>z &gt;= 0.6 * R</c>.
+    /// Approaches 1.0 smoothly as <c>z &gt;&gt; R</c> and stays bounded (&lt;= 1.25) near touchdown.
+    /// </summary>
+    public static double ComputeGroundEffectMultiplier(double heightAboveGroundM, double rotorRadiusM)
+    {
+        if (!double.IsFinite(heightAboveGroundM) || !double.IsFinite(rotorRadiusM) || rotorRadiusM <= 1e-6)
+            return 1.0;
+
+        double zEff = Math.Max(0.6 * rotorRadiusM, heightAboveGroundM);
+        double ratio = rotorRadiusM / (4.0 * zEff);
+        double denom = 1.0 - (ratio * ratio);
+        return denom > 0.80 ? 1.0 / denom : 1.25;
+    }
+
+    /// <summary>
+    /// Exact discrete 1st-order exponential rotor/ESC thrust response:
+    /// <c>T(t + dt) = T_prev + (T_cmd - T_prev) * (1 - exp(-dt / tau))</c>.
+    /// </summary>
+    public static double StepFirstOrderRotorResponse(
+        double commandedThrustN,
+        double previousThrustN,
+        double dtSec,
+        double timeConstantSec)
+    {
+        if (!double.IsFinite(commandedThrustN) || !double.IsFinite(previousThrustN) || !double.IsFinite(dtSec) || dtSec <= 0.0)
+            throw new ArgumentOutOfRangeException(nameof(dtSec));
+        if (!double.IsFinite(timeConstantSec) || timeConstantSec <= 1e-9)
+            return commandedThrustN;
+
+        double alpha = 1.0 - Math.Exp(-dtSec / timeConstantSec);
+        return previousThrustN + (commandedThrustN - previousThrustN) * alpha;
+    }
+
+    /// <summary>
     /// Computes continuous 6-DOF aerodynamic + propulsion wrench in ENU world frame.
     /// No position or momentum discontinuity occurs when <paramref name="requestedRegime"/> changes:
     /// rotor lift and wing lift are blended smoothly by actual airspeed and commanded thrust.
@@ -197,7 +233,10 @@ public sealed class VtolAerialDynamicsModel
         double commandedPitchRad,
         Vec3 bodyControlTorqueNm,
         VtolAerodynamicRegime requestedRegime,
-        bool allowResearchOnly = false)
+        bool allowResearchOnly = false,
+        bool enableGroundEffect = false,
+        double rotorRadiusM = 0.25,
+        double groundElevationZM = 0.0)
     {
         if (Maturity == VtolModelMaturity.UnqualifiedQuadrotorOnly &&
             requestedRegime != VtolAerodynamicRegime.Hover)
@@ -312,10 +351,15 @@ public sealed class VtolAerialDynamicsModel
             wingLiftWorld = new Vec3(0.0, 0.0, wingLiftN);
         }
 
-        // Forward pusher thrust along body heading + hover lift rotors along +Z + orthogonal wing lift + drag - gravity.
+        double groundEffectMultiplier = enableGroundEffect
+            ? ComputeGroundEffectMultiplier(state.PositionWorldM.Z - groundElevationZM, rotorRadiusM)
+            : 1.0;
+        double effectiveLiftRotorThrustN = liftCmd * groundEffectMultiplier;
+
+        // Forward pusher thrust along body heading + hover lift rotors (with optional IGE) along +Z + orthogonal wing lift + drag - gravity.
         double fx = pusherCmd * hx + wingLiftWorld.X + wingDragWorld.X + fuselageDragWorld.X;
         double fy = pusherCmd * hy + wingLiftWorld.Y + wingDragWorld.Y + fuselageDragWorld.Y;
-        double fz = liftCmd + wingLiftWorld.Z + wingDragWorld.Z + fuselageDragWorld.Z - (Spec.MassKg * GravityMps2);
+        double fz = effectiveLiftRotorThrustN + wingLiftWorld.Z + wingDragWorld.Z + fuselageDragWorld.Z - (Spec.MassKg * GravityMps2);
 
         // Aerodynamic rotational damping.
         var wb = state.AngularVelocityBodyRadPerSec;
@@ -347,13 +391,14 @@ public sealed class VtolAerialDynamicsModel
             AngleOfAttackRad: alpha,
             WingLiftN: wingLiftN,
             WingDragN: wingDragN,
-            LiftRotorThrustN: liftCmd,
+            LiftRotorThrustN: effectiveLiftRotorThrustN,
             PusherThrustN: pusherCmd,
             TransitionBlendFactor: blend,
             ElectricalPowerW: powerW,
             FuselageDragWorldN: fuselageDragWorld,
             WingLiftWorldN: wingLiftWorld,
             WingDragWorldN: wingDragWorld,
-            AeroDragPowerLossW: dragPowerLossW);
+            AeroDragPowerLossW: dragPowerLossW,
+            GroundEffectMultiplier: groundEffectMultiplier);
     }
 }

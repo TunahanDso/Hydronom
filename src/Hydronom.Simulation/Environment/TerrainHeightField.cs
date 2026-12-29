@@ -45,7 +45,11 @@ public sealed class FlatTerrainHeightField : ITerrainHeightField
     }
 
     public static FlatTerrainHeightField Asphalt { get; } = new(0.0, frictionCoefficient: 0.85, rollingResistanceCoefficient: 0.015);
+    public static FlatTerrainHeightField WetAsphalt { get; } = new(0.0, frictionCoefficient: 0.55, rollingResistanceCoefficient: 0.018);
     public static FlatTerrainHeightField CompactedDirt { get; } = new(0.0, frictionCoefficient: 0.55, rollingResistanceCoefficient: 0.045);
+    public static FlatTerrainHeightField Gravel { get; } = new(0.0, frictionCoefficient: 0.45, rollingResistanceCoefficient: 0.060);
+    public static FlatTerrainHeightField Mud { get; } = new(0.0, frictionCoefficient: 0.30, rollingResistanceCoefficient: 0.110);
+    public static FlatTerrainHeightField Ice { get; } = new(0.0, frictionCoefficient: 0.12, rollingResistanceCoefficient: 0.010);
 
     public string Name => "FlatTerrain";
     public double HeightM { get; }

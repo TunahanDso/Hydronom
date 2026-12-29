@@ -71,7 +71,8 @@ public sealed record SailboatDynamicsEvaluation(
     double PolarTargetSpeedMps,
     double HullSurgeDragBodyN = 0.0,
     double HydroDragPowerLossW = 0.0,
-    double RollTorqueBodyNm = 0.0);
+    double RollTorqueBodyNm = 0.0,
+    double LeewayAngleDeg = 0.0);
 
 /// <summary>
 /// Wind-propelled sailboat dynamics model coupling apparent wind, polar performance table,
@@ -261,6 +262,10 @@ public sealed class SailboatDynamicsModel
             ForceWorldN: new Vec3(fxWorld, fyWorld, 0.0),
             TorqueBodyNm: new Vec3(includeRollHeelTorque ? rollTorqueNm : 0.0, 0.0, rudderYawTorqueNm + yawDampingNm));
 
+        double leewayDeg = (Math.Abs(vSurge) > 1e-4 || Math.Abs(vSway) > 1e-4)
+            ? Math.Atan2(vSway, Math.Max(1e-4, Math.Abs(vSurge))) * (180.0 / Math.PI)
+            : 0.0;
+
         return new SailboatDynamicsEvaluation(
             WrenchWorld: wrench,
             ApparentWindWorldMps: apparentWindWorld,
@@ -276,6 +281,7 @@ public sealed class SailboatDynamicsModel
             PolarTargetSpeedMps: polarTargetSpeed,
             HullSurgeDragBodyN: hullSurgeDragBodyN,
             HydroDragPowerLossW: hydroDragPowerLossW,
-            RollTorqueBodyNm: rollTorqueNm);
+            RollTorqueBodyNm: rollTorqueNm,
+            LeewayAngleDeg: leewayDeg);
     }
 }
