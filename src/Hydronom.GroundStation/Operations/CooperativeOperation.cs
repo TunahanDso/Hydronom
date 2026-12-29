@@ -166,13 +166,14 @@ public sealed class CooperativeOperation
         double sent = Value(h, "t");
         if (_ground.FleetRegistry.TryGet(id, out var before) && before is not null && Meta(before, "t") > sent) return; // Overtaken by a newer one.
         _ground.HandleEnvelope(envelope with { Payload = h });
-        bool fresh = !_heard.ContainsKey(id);
+        bool fresh = !_heard.ContainsKey(id), back = false;
         _heard[id] = _now;
         if (fresh) { _sessions[id] = 1; Tell("registered", id, $"{h.Identity.DisplayName} joins with {string.Join(", ", h.Capabilities.Select(c => c.Name))}, {N(h.BatteryPercent ?? 0)} %"); }
-        else if (_lost.Remove(id)) { _sessions[id]++; Tell("reconnected", id, $"{h.Identity.DisplayName} is heard again"); Reconcile(id, h); }
+        else if (_lost.Remove(id)) { _sessions[id]++; Tell("reconnected", id, $"{h.Identity.DisplayName} is heard again"); back = true; }
         var domains = (h.Metadata.GetValueOrDefault("domains") ?? "").Split(',');
         _fleet.RegisterOrUpdateVehicle(new(id, h.Identity.HardwareProfile, VehiclePlatformKind.Unknown, domains.Contains("underwater"), domains.Contains("surface_water"), domains.Contains("ground"),
             domains.Contains("air"), false, h.BatteryPercent ?? 0, 4000, new(Value(h, "x"), Value(h, "y"), Value(h, "z")), _sessions[id], _now, h.Health is "Critical" or "Fault" || h.MissionState == "ENERGY_RETURN"));
+        if (back) Reconcile(id, h); // Only a registered vehicle can keep its task.
     }
 
     private static double Value(FleetHeartbeat h, string key) => double.TryParse(h.Metadata.GetValueOrDefault(key), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : 0;

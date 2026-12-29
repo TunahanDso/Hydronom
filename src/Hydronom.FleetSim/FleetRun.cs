@@ -65,7 +65,9 @@ internal sealed class FleetRun : IAsyncDisposable
         public string[] Swept = [];
         public double ComputeMax, ComputeSum;
         public Dictionary<string, double> ActivityS = [];
-        public List<double> SpeedSamples = [];
+        /// <summary>Set when the Runtime of the vehicle is gone. The others go on without it; its hull stays where it was.</summary>
+        public string? Gone;
+        public bool GoneOnPurpose;
     }
 
     public FleetRun(RunOptions options)
@@ -156,14 +158,33 @@ internal sealed class FleetRun : IAsyncDisposable
         _world.Advance(t, _members.ToDictionary(m => m.Spec.Id, m => new VehicleTruth(V3(m.Report.TruePosition), V3(m.Report.TrueVelocity), m.Report.YawDeg, m.Profile.Physical.CollisionRadiusM, m.Spec.HalfHeightM, m.Medium == "air")));
         ApplyDisturbances();
         Exchange(t);
-        foreach (var m in _members) m.Process.Send(StepFor(m, t));
-        await Task.WhenAll(_members.Select(async m =>
+        foreach (var e in _world.Active)
+            if (e.Event.Kind == "RuntimeCrash" && _members.Find(m => m.Spec.Id == e.Event.Target) is { Gone: null } victim)
+            {
+                victim.GoneOnPurpose = true;
+                victim.Process.Process.Kill();
+            }
+        await Task.WhenAll(_members.Where(m => m.Gone is null).Select(async m =>
         {
-            var r = await m.Process.ReadAsync(TimeSpan.FromSeconds(60));
-            if (r.Tick != _tick) throw new InvalidDataException($"{m.Spec.Id} answered step {r.Tick} instead of {_tick}");
-            m.Report = r;
+            try
+            {
+                m.Process.Send(StepFor(m, t));
+                var r = await m.Process.ReadAsync(TimeSpan.FromSeconds(60));
+                if (r.Tick != _tick) throw new InvalidDataException($"{m.Spec.Id} answered step {r.Tick} instead of {_tick}");
+                m.Report = r;
+            }
+            catch (Exception e) when (e is IOException or InvalidOperationException or InvalidDataException or JsonException) { m.Gone = e.Message; }
         }));
-        foreach (var m in _members) Account(m, t);
+        foreach (var m in _members)
+        {
+            if (m.Gone is null) { Account(m, t); continue; }
+            if (m.Report.Outbox is null && m.Report.TrueVelocity is { X: 0, Y: 0, Z: 0 }) continue;
+            // Without a Runtime there are no commands. A hull stops in the water, an aircraft lies where it came down.
+            m.Report = m.Report with { Outbox = null, Log = null, Detail = null, TrueVelocity = new(0, 0, 0), TruePosition = m.Medium == "air" ? m.Report.TruePosition with { Z = _scenario.GroundZ(m.Report.TruePosition.X, m.Report.TruePosition.Y) } : m.Report.TruePosition };
+            Log(new(Math.Round(t, 2), "world", "runtime-lost", m.Spec.Id, m.GoneOnPurpose ? "the process was ended by the scenario" : m.Gone));
+            if (!m.GoneOnPurpose) Failure ??= m.Gone;
+        }
+        if (_members.All(m => m.Gone is not null)) Finish("RuntimeFailure");
         WatchWorld(t);
         double ms = Stopwatch.GetElapsedTime(began).TotalMilliseconds;
         _stepMs.Add(ms);
@@ -409,6 +430,7 @@ internal sealed class FleetRun : IAsyncDisposable
     /// <summary>The station's own verdict is not enough: a contact of the true bodies outweighs it, and a stopped test is no mission.</summary>
     private string Classify()
     {
+        if (_members.Any(m => m is { Gone: not null, GoneOnPurpose: false })) return "RuntimeFailure";
         if (_world.Contacts.Any(c => c.Kind is "Collision" or "Grounding")) return "Collision";
         if (_operation.Finished) return _operation.Outcome;
         if (Time >= _scenario.MaxSeconds) return "TimedOut";
@@ -446,6 +468,8 @@ internal sealed class FleetRun : IAsyncDisposable
             }).ToArray(),
             Tasks = _operation.Tasks.Select(q => new { q.Id, State = q.State.ToString(), q.Owner, q.Revision, q.Reason, q.CreatedS, q.StartedS, q.EndedS, q.Handovers, q.Result }).ToArray(),
             Sites = sites, PhantomCandidates = phantom,
+            // The station cannot know what it missed. So this stands beside the result of the mission and does not change it.
+            Findings = new { Present = sites.Count(q => q.Present), Correct = sites.Count(q => q.Present && q.Correct), Missed = sites.Count(q => q.Present && q.Candidate is null), Wrong = sites.Count(q => q.Present && !q.Correct && q.Candidate is not null), Phantom = phantom.Length },
             Fleet = new
             {
                 _operation.Reassignments, _operation.Refusals, _operation.DuplicateOwnershipCount, StationDuplicates = _operation.Knowledge.DuplicateCount, StationExpired = _operation.Knowledge.ExpiredCount,

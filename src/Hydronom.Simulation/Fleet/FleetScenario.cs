@@ -26,7 +26,7 @@ public sealed record FleetBump(double X, double Y, double HeightM, double SigmaM
 /// Something that changes during the mission. It starts at a time, or when the operation reaches a state, whichever its trigger names.
 /// </summary>
 /// <param name="Trigger">"time", "phase:Name", "task-completed:prefix", "task-active:prefix" or "progress:0.4".</param>
-/// <param name="Kind">Wind, Current, Waves, Visibility, RfOutage, AcousticNoise, GnssDegraded, GnssLost, DelayedSensor, ActuatorLoss, EnergyDrop, SensorLost, Site.</param>
+/// <param name="Kind">Wind, Current, Waves, Visibility, RfOutage, AcousticNoise, GnssDegraded, GnssLost, DelayedSensor, ActuatorLoss, EnergyDrop, SensorLost, RuntimeCrash, Site.</param>
 /// <param name="Target">Vehicle id, site id or link, as the kind needs it.</param>
 public sealed record FleetEvent(string Id, string Kind, string Trigger, double DelayS, double DurationS, string? Target = null, double A = 0, double B = 0, double C = 0);
 
