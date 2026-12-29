@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -150,7 +149,7 @@ namespace Hydronom.Runtime.Actuators
             };
             _logThread.Start();
 
-            _lastApplyTicks = Stopwatch.GetTimestamp();
+            _lastApplyTicks = _timeSource.MonotonicTicks;
             _watchdogTimer = new Timer(WatchdogTick, null, WatchdogTickMs, WatchdogTickMs);
 
             EnqueueLog($"[ActuatorManager] Control authority profile: {AuthorityProfile}");
@@ -179,7 +178,7 @@ namespace Hydronom.Runtime.Actuators
                 ActuatorAllocationReport noThrusterReport;
                 lock (_stateLock)
                 {
-                    Interlocked.Exchange(ref _lastApplyTicks, Stopwatch.GetTimestamp());
+                    Interlocked.Exchange(ref _lastApplyTicks, _timeSource.MonotonicTicks);
                     _watchdogNeutralized = 0;
 
                     VehicleState = VehicleState with
@@ -226,7 +225,7 @@ namespace Hydronom.Runtime.Actuators
 
             lock (_stateLock)
             {
-                Interlocked.Exchange(ref _lastApplyTicks, Stopwatch.GetTimestamp());
+                Interlocked.Exchange(ref _lastApplyTicks, _timeSource.MonotonicTicks);
                 _watchdogNeutralized = 0;
                 DateTime now = _timeSource.UtcNow;
                 double dt = ComputeThrusterSlewDt(now);

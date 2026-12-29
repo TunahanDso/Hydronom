@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -53,6 +52,10 @@ namespace Hydronom.Runtime.Actuators
             return changed;
         }
 
+        /// <summary>
+        /// The clock that moves the vehicle also ages its command. A simulated vehicle stands still while the computer stalls, so a stall must not
+        /// cut its thrust: that would make the result of a simulation depend on the load of the computer.
+        /// </summary>
         private void WatchdogTick(object? _)
         {
             if (_disposed)
@@ -61,7 +64,7 @@ namespace Hydronom.Runtime.Actuators
             lock (_stateLock)
             {
                 long last = Interlocked.Read(ref _lastApplyTicks);
-                double elapsedMs = StopwatchTicksToMs(Stopwatch.GetTimestamp() - last);
+                double elapsedMs = (_timeSource.MonotonicTicks - last) * 1000.0 / _timeSource.MonotonicFrequency;
                 if (elapsedMs <= WatchdogTimeoutMs || _watchdogNeutralized != 0)
                     return;
 
@@ -256,9 +259,6 @@ namespace Hydronom.Runtime.Actuators
             _logQueue.Enqueue(message);
             _logSignal.Set();
         }
-
-        private static double StopwatchTicksToMs(long ticks)
-            => ticks * 1000.0 / Stopwatch.Frequency;
 
         private static string Fmt(Vec3 v)
             => $"({v.X:F2},{v.Y:F2},{v.Z:F2})";
