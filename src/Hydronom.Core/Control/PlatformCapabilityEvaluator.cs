@@ -80,8 +80,14 @@ namespace Hydronom.Core.Control
     /// </summary>
     public static class PlatformCapabilityEvaluator
     {
-        public static PlatformCapabilityReport EvaluateStatic(VehicleProfile profile) =>
-            Evaluate(profile, liveState: null, evaluationUtc: null);
+        // A profile never changes, so its report is made once. The mission gate asks for it in every decision.
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<VehicleProfile, PlatformCapabilityReport> Reports = new();
+
+        public static PlatformCapabilityReport EvaluateStatic(VehicleProfile profile)
+        {
+            ArgumentNullException.ThrowIfNull(profile);
+            return Reports.GetValue(profile, static p => Evaluate(p, liveState: null, evaluationUtc: null));
+        }
 
         public static PlatformCapabilityReport Evaluate(
             VehicleProfile profile,

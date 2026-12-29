@@ -51,3 +51,5 @@ An obstacle that appears late can be too close to miss. Measured with a wall acr
 ## Tests
 
 `TurnAndHoldTests`, `SpeedControlTests`, `SailGuidanceTests` (Core) and `MovingObstacleSessionTests` (real Runtime and hydrust-host).
+
+All eight vehicles before and after: `EIGHT_VEHICLE_CAMPAIGN.md`.
