@@ -118,6 +118,8 @@ public sealed class RuntimeAutonomyHost : IAsyncDisposable
     public double LastSailRudderDeflectionDeg => _engine.LastSailRudderDeflectionDeg;
     public double LastWindNorthMps => _engine.LastWindNorthMps;
     public bool AdaptiveControlActive => _engine.AdaptiveControlActive;
+    /// <summary>Result of the last route search of the planner. Null before the first plan.</summary>
+    public Hydronom.Core.Planning.Planners.ObstacleRoute? PlannedRoute => _engine.PlannedRoute;
     public double? CurrentBatteryWhOverride { get => _engine.CurrentBatteryWhOverride; set => _engine.CurrentBatteryWhOverride = value; }
     public double? DynamicCurrentEastOverride { get => _engine.DynamicCurrentEastOverride; set => _engine.DynamicCurrentEastOverride = value; }
     public double? DynamicCurrentNorthOverride { get => _engine.DynamicCurrentNorthOverride; set => _engine.DynamicCurrentNorthOverride = value; }

@@ -24,6 +24,9 @@ partial class Program
         public double? DynamicCurrentNorthOverride { get; set; }
         public double? DynamicWindNorthOverride { get; set; }
         public double DynamicGroundSlipFactor { get; set; }
+
+        /// <summary>Result of the last route search of the planner. Null before the first plan.</summary>
+        public Hydronom.Core.Planning.Planners.ObstacleRoute? PlannedRoute => _planningCache.Snapshot(NowUtc()).GlobalPath.Route;
         public bool AdaptiveControlActive { get; private set; }
 
         private ControlDynamicsAdaptation BuildControlDynamicsAdaptation()
@@ -49,15 +52,17 @@ partial class Program
             if (!enabled || _digitalTwinSession?.Mode != TwinModeV1.PredictiveAdvisory)
             {
                 AdaptiveControlActive = false;
-                return aerialGravity
-                    ? ControlDynamicsAdaptation.Disabled with
-                    {
-                        HoverGravityTrimN = AerialFlightPhysics.ComputeHoverThrustN(profile.Physical.Mass.MassKg),
-                        MaxPositiveHeaveN = profileMaxPosHeaveN,
-                        AirSurgeDragNPerMps = airDrag,
-                        AirYawInertiaKgM2 = profile.Physical.Mass.InertiaKgM2.Z
-                    }
-                    : ControlDynamicsAdaptation.Disabled;
+                return ControlDynamicsAdaptation.Disabled with
+                {
+                    HoverGravityTrimN = aerialGravity ? AerialFlightPhysics.ComputeHoverThrustN(profile.Physical.Mass.MassKg) : 0.0,
+                    MaxPositiveHeaveN = aerialGravity ? profileMaxPosHeaveN : 0.0,
+                    AirSurgeDragNPerMps = airDrag,
+                    AirYawInertiaKgM2 = aerialGravity ? profile.Physical.Mass.InertiaKgM2.Z : 0.0,
+                    SurgeMassKg = profile.Physical.Mass.MassKg,
+                    YawInertiaKgM2 = profile.Physical.Mass.InertiaKgM2.Z,
+                    SurgeDragLinear = aerialGravity ? 0.0 : profile.Physical.Hydrodynamics?.LinearDrag.X ?? 0.0,
+                    SurgeDragQuadratic = aerialGravity ? 0.0 : profile.Physical.Hydrodynamics?.QuadraticDrag.X ?? 0.0
+                };
             }
 
             var model = ResolveActiveTwinDynamicsModel(profile);
@@ -79,7 +84,11 @@ partial class Program
                 MaxPositiveHeaveN: aerialGravity ? profileMaxPosHeaveN : 0.0)
             {
                 AirSurgeDragNPerMps = airDrag,
-                AirYawInertiaKgM2 = aerialGravity ? model.InertiaKgM2.Z : 0.0
+                AirYawInertiaKgM2 = aerialGravity ? model.InertiaKgM2.Z : 0.0,
+                SurgeMassKg = model.MassKg,
+                SurgeDragLinear = aerialGravity ? 0.0 : model.LinearDragBody.X,
+                SurgeDragQuadratic = aerialGravity ? 0.0 : model.QuadraticDragBody.X,
+                YawInertiaKgM2 = model.InertiaKgM2.Z
             };
         }
 

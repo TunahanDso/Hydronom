@@ -3,6 +3,7 @@ using Hydronom.Core.Interfaces;
 using Hydronom.Runtime.Tuning;
 using Hydronom.Runtime.Lifecycle;
 using Hydronom.Runtime.AI;
+using Hydronom.Runtime.Tasks;
 using Hydronom.Runtime.Scenarios.Runtime;
 using Hydronom.Core.Domain.AI;
 
@@ -146,6 +147,28 @@ public class CommandServer
         _emergencyStop = false;
         ResetManual();
     });
+
+    /// <summary>HoldMission, ResumeMission or ReturnHome, with the reason when it is refused.</summary>
+    public (bool Ok, string Reason) ControlMissionDirect(string command)
+    {
+        if (_taskManager is not RuntimeTaskAuthority tasks) return (false, "MISSION_CONTROL_UNAVAILABLE");
+        (bool Ok, string Reason) result = (false, "EmergencyStop active");
+        TryMissionCommand(() =>
+        {
+            if (command.Equals("HoldMission", StringComparison.OrdinalIgnoreCase))
+                result = (tasks.TryHoldMission(out var reason), reason);
+            else if (command.Equals("ResumeMission", StringComparison.OrdinalIgnoreCase))
+                result = tasks.TryResumeMission() ? (true, "MISSION_RESUMED") : (false, "NO_HELD_MISSION");
+            else if (command.Equals("ReturnHome", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!tasks.CanReturnHome) { result = (false, "HOME_OR_POSITION_UNKNOWN"); return; }
+                _scenarioController?.StopScenario("ReturnHome overrides scenario");
+                result = tasks.TryReturnHome() ? (true, "RETURNING_HOME") : (false, "HOME_OR_POSITION_UNKNOWN");
+            }
+            else result = (false, "UNKNOWN_MISSION_COMMAND");
+        });
+        return result;
+    }
 
     private string? TrySetManualDrive(ManualDriveState drive)
     {
@@ -458,6 +481,14 @@ public class CommandServer
                                 ok: true,
                                 msg: $"Task=HeadingHold X={target3d.X:F1} Y={target3d.Y:F1} Z={target3d.Z:F1}"
                             ).ConfigureAwait(false);
+                        }
+                        else if (type.Equals("HoldMission", StringComparison.OrdinalIgnoreCase)
+                              || type.Equals("ResumeMission", StringComparison.OrdinalIgnoreCase)
+                              || type.Equals("ReturnHome", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var (ok, reason) = ControlMissionDirect(type);
+                            Console.WriteLine($"[CMD] {type} → {reason}");
+                            await SendAckAsync(writer, ok, reason).ConfigureAwait(false);
                         }
                         else if (type.Equals("StartScenario", StringComparison.OrdinalIgnoreCase)
                               || type.Equals("RunScenario", StringComparison.OrdinalIgnoreCase))

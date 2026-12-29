@@ -247,7 +247,7 @@ namespace Hydronom.Core.Modules
             if (advice.ForceCoast && lastResortStop)
                 throttleNorm = Math.Min(throttleNorm, 0.0);
 
-            var arrival = PlanMissionArrival(task, throttleNorm, nav, advice);
+            var arrival = PlanMissionArrival(task, throttleNorm, nav, advice, ArrivalRule.ProfileAt(task, 0, state));
 
             throttleNorm = arrival.ThrottleNorm;
             string reason = arrival.Reason;

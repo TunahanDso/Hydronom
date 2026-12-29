@@ -31,6 +31,9 @@ namespace Hydronom.Core.Planning.Models
 
         public bool AllowReverse { get; init; }
 
+        /// <summary>The mission goes on after this point in nearly the same direction, so the vehicle keeps its speed.</summary>
+        public bool PassThrough { get; init; }
+
         public bool Required { get; init; } = true;
 
         public int Priority { get; init; } = 0;

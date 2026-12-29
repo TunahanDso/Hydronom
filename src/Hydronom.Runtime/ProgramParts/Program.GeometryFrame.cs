@@ -11,11 +11,13 @@ partial class Program
 {
     private static RuntimeScenarioGeometryAuthority CreateScenarioGeometryAuthority(
         IConfiguration config,
-        RuntimeWorldModel runtimeWorldModel)
+        RuntimeWorldModel runtimeWorldModel,
+        double? hullRadiusM)
     {
         return new RuntimeScenarioGeometryAuthority(
             config,
-            runtimeWorldModel);
+            runtimeWorldModel,
+            hullRadiusM);
     }
 
     private static RuntimeScenarioGeometrySnapshot UpdateScenarioGeometrySnapshot(
@@ -24,13 +26,14 @@ partial class Program
         RuntimeTaskSnapshot taskSnapshot,
         RuntimeWorldSnapshot worldSnapshot,
         VehicleState state,
-        long tickIndex)
+        long tickIndex,
+        DateTime nowUtc)
     {
         var referenceTarget = ResolveGeometryReferenceTarget(
             planningSnapshot, taskSnapshot.Task, state);
 
         return geometryAuthority
-            .Update(state, referenceTarget, tickIndex, DateTime.UtcNow, worldSnapshot)
+            .Update(state, referenceTarget, tickIndex, DateTime.UtcNow, worldSnapshot, nowUtc)
             .Sanitized() with
             {
                 TaskRevision = taskSnapshot.Revision,

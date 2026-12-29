@@ -53,6 +53,22 @@ namespace Hydronom.Core.Modules
         // A turn that takes more than this share of the speed sideways needs a slow vehicle.
         private const double SharpTurnCosine = 0.87;
 
+        /// <summary>How to approach a route point. It follows only from where the mission goes on, never from the name or the place of the point.</summary>
+        public static ArrivalProfileKind ProfileAt(TaskDefinition task, int waypointIndex, VehicleState state)
+        {
+            ArgumentNullException.ThrowIfNull(task);
+            int index = Math.Max(0, waypointIndex), count = task.Waypoints.Count;
+            if ((index < count ? task.Waypoints[index] : task.Target) is not { } point || task.WaitSecondsPerPoint > 0.0)
+                return ArrivalProfileKind.PrecisionStop;
+            var next = index + 1 < count ? task.Waypoints[index + 1] : task.Loop && count > 1 ? task.Waypoints[0] : task.NextTarget;
+            if (next is not { } then) return task.Completion.PassThroughFinalPoint ? ArrivalProfileKind.FlyThrough : ArrivalProfileKind.PrecisionStop;
+            double x = point.X - state.Position.X, y = point.Y - state.Position.Y, leg = Math.Sqrt(x * x + y * y), nextLeg = Flat(point, then);
+            // Near the point its direction means nothing any more. The heading shows where the vehicle comes from.
+            if (leg < 1.0) (x, y, leg) = (Math.Cos(state.Orientation.YawDeg * Math.PI / 180), Math.Sin(state.Orientation.YawDeg * Math.PI / 180), 1.0);
+            return nextLeg > 1e-3 && (x * (then.X - point.X) + y * (then.Y - point.Y)) / (leg * nextLeg) < SharpTurnCosine
+                ? ArrivalProfileKind.TurnCritical : ArrivalProfileKind.FlyThrough;
+        }
+
         /// <summary>Way along the route to the next point where the vehicle must be slow: a sharp turn or an end that is not passed. Null when there is none.</summary>
         public static double? DistanceToStopM(TaskDefinition task, int waypointIndex, Vec3 position)
         {

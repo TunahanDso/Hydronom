@@ -68,10 +68,8 @@ public sealed record RuntimePlanningSnapshot
         Error = null
     };
 
-    public double AgeMs =>
-        HasPlan && TimestampUtc != default && TimestampUtc != DateTime.MinValue
-            ? (DateTime.UtcNow - TimestampUtc).TotalMilliseconds
-            : double.PositiveInfinity;
+    /// <summary>Age at the moment of reading, by the clock of the Runtime. The cache sets it. The wall clock says nothing about a simulated plan.</summary>
+    public double AgeMs { get; init; } = double.PositiveInfinity;
 
     public RuntimePlanningSnapshot Sanitized()
     {

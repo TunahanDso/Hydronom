@@ -34,6 +34,13 @@ namespace Hydronom.Core.Planning.Models
 
         public DateTime CreatedUtc { get; init; } = DateTime.UtcNow;
 
+        /// <summary>Way over all points in the plane.</summary>
+        public double LengthM => Points.Zip(Points.Skip(1), (a, b) =>
+            Math.Sqrt(Math.Pow(a.Position.X - b.Position.X, 2) + Math.Pow(a.Position.Y - b.Position.Y, 2))).Sum();
+
+        /// <summary>Result of the obstacle route search. Null when the planner that made this path does none.</summary>
+        public Planners.ObstacleRoute? Route { get; init; }
+
         public string Source { get; init; } = "planner";
 
         public string Summary { get; init; } = "PLAN";

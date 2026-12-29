@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Hydronom.Core.Control;
 using Hydronom.Core.Domain;
 using Hydronom.Core.Vehicles;
@@ -162,7 +163,29 @@ namespace Hydronom.Core.Vehicles.Actuation
                     $"heave=+{positiveHeave:F1}/-{negativeHeave:F1}N " +
                     $"yaw=+{positiveYaw:F1}/-{negativeYaw:F1}Nm " +
                     $"rev={hasReverse} lat={canGenerateLateral} yaw={canGenerateYaw}")
-            ).Sanitized();
+            )
+            {
+                SurgeNPerYawNm = hasReverse || actuation.HasVectoring ? 0.0 : SurgePerYaw(thrusters)
+            }.Sanitized();
+        }
+
+        // Least forward force per Nm that the thrusters allow, for the harder of the two turning directions.
+        private static double SurgePerYaw(IReadOnlyList<VehicleThrusterProfile> thrusters)
+        {
+            double left = double.PositiveInfinity, right = double.PositiveInfinity;
+            foreach (var thruster in thrusters)
+            {
+                var direction = thruster.NormalizedDirection;
+                foreach (double sign in thruster.CanReverse && thruster.MaxReverseThrustN > 0.05 ? new[] { 1.0, -1.0 } : new[] { 1.0 })
+                {
+                    double yaw = sign * (thruster.PositionM.X * direction.Y - thruster.PositionM.Y * direction.X + direction.Z * thruster.ReactionTorquePerNewtonM);
+                    if (Math.Abs(yaw) < 1e-3) continue;
+                    double cost = Math.Max(0.0, sign * direction.X) / Math.Abs(yaw);
+                    if (yaw > 0.0) left = Math.Min(left, cost); else right = Math.Min(right, cost);
+                }
+            }
+            double worst = Math.Max(left, right);
+            return double.IsFinite(worst) ? worst : 0.0;
         }
 
         private static void AccumulateThrusterAuthority(

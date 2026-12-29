@@ -26,6 +26,13 @@ public sealed record ControlDynamicsAdaptation(
 {
     /// <summary>Forward drag in the air, N per m/s. Without reverse thrust it is all that slows a flying vehicle. 0 = unknown.</summary>
     public double AirSurgeDragNPerMps { get; init; }
+    /// <summary>Mass that the vehicle must brake, from its profile in every twin mode. 0 = unknown.</summary>
+    public double SurgeMassKg { get; init; }
+    /// <summary>Drag of the profile, N per m/s and N per (m/s)². It is all that slows a vehicle without reverse thrust. 0 = unknown.</summary>
+    public double SurgeDragLinear { get; init; }
+    public double SurgeDragQuadratic { get; init; }
+    /// <summary>Yaw inertia that the vehicle must stop, from its profile in every twin mode. 0 = unknown.</summary>
+    public double YawInertiaKgM2 { get; init; }
     /// <summary>Yaw inertia of a flying vehicle: the air hardly damps its turn. 0 = unknown.</summary>
     public double AirYawInertiaKgM2 { get; init; }
 
@@ -56,7 +63,11 @@ public sealed record ControlDynamicsAdaptation(
                 HoverGravityTrimN = NonNeg(HoverGravityTrimN),
                 MaxPositiveHeaveN = NonNeg(MaxPositiveHeaveN),
                 AirSurgeDragNPerMps = NonNeg(AirSurgeDragNPerMps),
-                AirYawInertiaKgM2 = NonNeg(AirYawInertiaKgM2)
+                AirYawInertiaKgM2 = NonNeg(AirYawInertiaKgM2),
+                SurgeMassKg = NonNeg(SurgeMassKg),
+                SurgeDragLinear = NonNeg(SurgeDragLinear),
+                SurgeDragQuadratic = NonNeg(SurgeDragQuadratic),
+                YawInertiaKgM2 = NonNeg(YawInertiaKgM2)
             };
 
         return new ControlDynamicsAdaptation(
@@ -76,7 +87,11 @@ public sealed record ControlDynamicsAdaptation(
             MaxPositiveHeaveN: NonNeg(MaxPositiveHeaveN))
         {
             AirSurgeDragNPerMps = NonNeg(AirSurgeDragNPerMps),
-            AirYawInertiaKgM2 = NonNeg(AirYawInertiaKgM2)
+            AirYawInertiaKgM2 = NonNeg(AirYawInertiaKgM2),
+            SurgeMassKg = NonNeg(SurgeMassKg),
+            SurgeDragLinear = NonNeg(SurgeDragLinear),
+            SurgeDragQuadratic = NonNeg(SurgeDragQuadratic),
+            YawInertiaKgM2 = NonNeg(YawInertiaKgM2)
         };
     }
 

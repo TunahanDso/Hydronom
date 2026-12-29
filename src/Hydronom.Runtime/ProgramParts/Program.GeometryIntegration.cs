@@ -292,66 +292,24 @@ partial class Program
 
         if (collisionOrHard)
         {
-            if (!hasLateral && hasReverse)
-            {
-                /*
-                 * Platform bağımsız kritik kural:
-                 * Yanal kuvvet yok ama reverse var ise imkânsız Fy istemiyoruz.
-                 * Araç kendi ekseni boyunca geri kaçıyor; yaw varsa güvenli heading'e dönebiliyor.
-                 */
-                var reverseDistance = geometry.CollisionCandidate ? 1.75 : 1.35;
+            // Away from the obstacle, with the end of the vehicle that already points there. Driving backwards by habit runs into what is behind.
+            double yaw = state.Orientation.YawDeg * Math.PI / 180.0;
+            double awayX = state.Position.X - geometry.NearestObstacleX, awayY = state.Position.Y - geometry.NearestObstacleY;
+            double distance = Math.Sqrt(awayX * awayX + awayY * awayY);
+            if (distance > 1e-3) (awayX, awayY) = (awayX / distance, awayY / distance);
+            else (awayX, awayY) = (-Math.Cos(yaw), -Math.Sin(yaw));
+            double along = Math.Cos(yaw) * awayX + Math.Sin(yaw) * awayY;
+            bool backwards = along < 0.0 && hasReverse;
 
-                targetPosition = BuildReverseGeometryEscapeTarget(
-                    state,
-                    reverseDistance);
-
-                kind = ControlIntentKind.AvoidObstacle;
-                allowReverse = true;
-
-                desiredSpeed = -Math.Clamp(
-                    0.12 + risk * 0.14,
-                    0.14,
-                    0.30);
-
-                targetHeadingDeg = hasYaw
-                    ? escapeHeadingDeg
-                    : state.Orientation.YawDeg;
-
-                recoveryMode = hasYaw
-                    ? "reverse_surge_yaw_depth_hold"
-                    : "reverse_surge_depth_hold";
-            }
-            else if (hasLateral)
-            {
-                /*
-                 * Omnidirectional / lateral authority olan platformlarda
-                 * güvenli escape target'a yan kuvvetle çıkmak mümkündür.
-                 */
-                targetPosition = escapeTarget;
-                kind = ControlIntentKind.AvoidObstacle;
-                desiredSpeed = 0.0;
-                allowReverse = hasReverse;
-                targetHeadingDeg = hasYaw
-                    ? escapeHeadingDeg
-                    : state.Orientation.YawDeg;
-
-                recoveryMode = hasYaw
-                    ? "lateral_yaw_depth_hold"
-                    : "lateral_depth_hold";
-            }
-            else if (hasYaw)
-            {
-                /*
-                 * Reverse ve lateral yoksa, en azından heading'i güvenli yöne çevirip
-                 * derinliği tutuyoruz. Bu hâlâ platform bağımsız güvenli davranıştır.
-                 */
-                targetPosition = state.Position;
-                kind = ControlIntentKind.HoldPosition;
-                desiredSpeed = 0.0;
-                targetHeadingDeg = escapeHeadingDeg;
-                allowReverse = false;
-                recoveryMode = "yaw_only_depth_hold";
-            }
+            targetPosition = new Vec3(state.Position.X + awayX * 1.75, state.Position.Y + awayY * 1.75, state.Position.Z);
+            kind = ControlIntentKind.AvoidObstacle;
+            allowReverse = backwards;
+            double awayHeadingDeg = Math.Atan2(awayY, awayX) * 180.0 / Math.PI;
+            targetHeadingDeg = !hasYaw ? state.Orientation.YawDeg : NormalizeAngleDegLocal(backwards ? awayHeadingDeg + 180.0 : awayHeadingDeg);
+            // Across the way out there is nothing to gain before the vehicle has turned.
+            double share = Math.Abs(along) < 0.25 || (along < 0.0 && !hasReverse) ? 0.0 : Math.Abs(along);
+            desiredSpeed = (backwards ? -share : share) * Math.Clamp(0.12 + risk * 0.14, 0.14, 0.30);
+            recoveryMode = (backwards ? "reverse" : "forward") + (hasLateral ? "_lateral" : "") + (hasYaw ? "_yaw" : "") + "_depth_hold";
         }
         else if (!hasLateral && hasReverse)
         {
@@ -416,7 +374,6 @@ partial class Program
 
         if (snapshot.HasPlan &&
             snapshot.IsValid &&
-            snapshot.AgeMs <= 750.0 &&
             snapshot.Trajectory.LookAheadPoint is not null)
         {
             return snapshot.Trajectory.LookAheadPoint.Position;
@@ -453,22 +410,6 @@ partial class Program
             state.Position.Z);
     }
 
-    private static Vec3 BuildReverseGeometryEscapeTarget(
-        VehicleState state,
-        double distanceMeters)
-    {
-        var distance = double.IsFinite(distanceMeters)
-            ? Math.Clamp(distanceMeters, 0.50, 3.00)
-            : 1.50;
-
-        var yawRad = state.Orientation.YawDeg * Math.PI / 180.0;
-
-        return new Vec3(
-            state.Position.X - Math.Cos(yawRad) * distance,
-            state.Position.Y - Math.Sin(yawRad) * distance,
-            state.Position.Z);
-    }
-
     private static double BearingDeg2D(Vec3 from, Vec3 to)
     {
         var angle = Math.Atan2(
@@ -492,81 +433,5 @@ partial class Program
             value += 360.0;
 
         return value;
-    }
-
-    private static Vec3? TryComputeObstacleBypassWaypoint(
-        Vec3 vehiclePos,
-        Vec3? goalPos,
-        IReadOnlyList<Hydronom.Core.World.Models.HydronomWorldObject> worldObjects,
-        double hullRadiusM)
-    {
-        if (goalPos is not { } goal || worldObjects.Count == 0)
-            return null;
-
-        double gx = goal.X - vehiclePos.X;
-        double gy = goal.Y - vehiclePos.Y;
-        double gLen = Math.Sqrt(gx * gx + gy * gy);
-        if (gLen < 0.5)
-            return null;
-
-        double ux = gx / gLen;
-        double uy = gy / gLen;
-        // Left/right unit normals to vehicle->goal line
-        double nx = -uy;
-        double ny = ux;
-
-        Hydronom.Core.World.Models.HydronomWorldObject? nearestBlocking = null;
-        double nearestAlong = double.PositiveInfinity;
-        foreach (var obj in worldObjects)
-        {
-            if (!obj.IsActive || !obj.IsObstacleLike) continue;
-            double ox = obj.X - vehiclePos.X;
-            double oy = obj.Y - vehiclePos.Y;
-            double along = ox * ux + oy * uy;
-            if (along < -0.5 || along > gLen + 1.0) continue;
-            double lateral = Math.Abs(ox * nx + oy * ny);
-            double safeCorridor = Math.Max(0.25, obj.Radius) + hullRadiusM + 1.0;
-            if (lateral <= safeCorridor && along < nearestAlong)
-            {
-                nearestAlong = along;
-                nearestBlocking = obj;
-            }
-        }
-
-        if (nearestBlocking is null)
-            return null;
-
-        double clearanceOffset = Math.Max(0.25, nearestBlocking.Radius) + hullRadiusM + 1.45;
-        // Prefer the clearer lateral side (the side opposite the obstacle's offset from the vehicle->goal line,
-        // or the side with greater minimum clearance when multiple obstacles exist).
-        double obsLateralSigned = (nearestBlocking.X - vehiclePos.X) * nx + (nearestBlocking.Y - vehiclePos.Y) * ny;
-        double preferredSide = obsLateralSigned >= 0.0 ? -1.0 : 1.0;
-
-        Vec3? bestCandidate = null;
-        double bestScore = double.NegativeInfinity;
-        foreach (double side in new[] { preferredSide, -preferredSide })
-        {
-            var cand = new Vec3(
-                nearestBlocking.X + ux * (nearestBlocking.Radius + 0.8) + side * nx * clearanceOffset,
-                nearestBlocking.Y + uy * (nearestBlocking.Radius + 0.8) + side * ny * clearanceOffset,
-                goal.Z);
-            double minClr = double.PositiveInfinity;
-            foreach (var obj in worldObjects)
-            {
-                if (!obj.IsActive || !obj.IsObstacleLike) continue;
-                double d = Math.Sqrt(Math.Pow(cand.X - obj.X, 2) + Math.Pow(cand.Y - obj.Y, 2)) - (obj.Radius + hullRadiusM);
-                if (d < minClr) minClr = d;
-            }
-            if (minClr > 0.45)
-            {
-                double score = minClr + (side == preferredSide ? 0.5 : 0.0);
-                if (score > bestScore)
-                {
-                    bestScore = score;
-                    bestCandidate = cand;
-                }
-            }
-        }
-        return bestCandidate;
     }
 }

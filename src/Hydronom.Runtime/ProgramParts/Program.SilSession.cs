@@ -5,6 +5,7 @@ using Hydronom.Core.Control;
 using Hydronom.Core.Domain;
 using Hydronom.Core.Interfaces;
 using Hydronom.Core.Modules;
+using Hydronom.Core.Planning.Dynamic;
 using Hydronom.Core.Time;
 using Hydronom.Core.World.Models;
 using Hydronom.Runtime.Hosting;
@@ -13,7 +14,21 @@ using Microsoft.Extensions.Configuration;
 partial class Program
 {
     private sealed record SilWaypointSpec(double X, double Y, double Z);
-    private sealed record SilObstacleSpec(string Id, double X, double Y, double Z, double RadiusM);
+    /// <param name="Seen">True for an obstacle that no chart holds: a perception track reports it from <paramref name="AppearsAtSec"/> on.</param>
+    private sealed record SilObstacleSpec(string Id, double X, double Y, double Z, double RadiusM, double VelocityX, double VelocityY, double AppearsAtSec)
+    {
+        public bool Seen => VelocityX != 0.0 || VelocityY != 0.0 || AppearsAtSec > 0.0;
+        public Vec3 At(double seconds) => new(X + VelocityX * seconds, Y + VelocityY * seconds, Z);
+    }
+
+    // A track of a moving obstacle arrives five times per second and counts for one second.
+    private static void ReportSeenObstacles(RuntimeAutonomyHost host, List<SilObstacleSpec> obstacles, double seconds, DateTime nowUtc)
+    {
+        foreach (var obs in obstacles)
+            if (obs.Seen && seconds >= obs.AppearsAtSec)
+                host.WorldModel.UpsertDynamicSensorObstacle(new DynamicObstacleEntry(obs.Id, obs.At(seconds), obs.RadiusM, 0.0,
+                    ObstacleObservationSource.ExternalTrack, nowUtc, nowUtc.AddSeconds(1), 1.0, new Vec3(obs.VelocityX, obs.VelocityY, 0.0)));
+    }
 
     /// <summary>
     /// Deterministic, tick-exact production multi-process SIL session runner (<c>--sil-session &lt;config.json&gt;</c>).
@@ -95,7 +110,7 @@ partial class Program
                 startNetworkServers: false);
             await host.InitializeAsync();
 
-            foreach (var obs in obstacles)
+            foreach (var obs in obstacles.Where(o => !o.Seen))
             {
                 host.WorldModel.Upsert(new HydronomWorldObject
                 {
@@ -129,6 +144,8 @@ partial class Program
                         : activeTaskName.Contains("depth", StringComparison.OrdinalIgnoreCase) ? TaskKind.DiveToDepth
                         : TaskKind.GoToWaypoint
                 };
+                if (longMission && wpIdx + 1 < waypoints.Count)
+                    task.NextTarget = new Vec3(waypoints[wpIdx + 1].X, waypoints[wpIdx + 1].Y, waypoints[wpIdx + 1].Z);
                 if (longMission)
                 {
                     bool vertical = task.Kind != TaskKind.GoToWaypoint, last = wpIdx == waypoints.Count - 1;
@@ -188,7 +205,7 @@ partial class Program
             int ecoCruiseTicks = 0;
             int replanCount = 0;
             int sailSide = 0;
-            bool wasReplanning = false;
+            int lastRouteRevision = 0;
             int executedTicks = 0;
             int consecutiveObsBlockedTicks = 0;
             int estimateAvailableTicks = 0;
@@ -234,6 +251,8 @@ partial class Program
 
                 if (initialBatteryWh.HasValue)
                     host.CurrentBatteryWhOverride = remainingBatteryWh;
+
+                if (executedTicks % Math.Max(1, 200 / Math.Max(1, (int)tickMs)) == 0) ReportSeenObstacles(host, obstacles, simTimeBefore, clock.UtcNow);
 
                 var step = await host.StepOnceAsync();
                 if (host.LastSailGuidance is { } sail)
@@ -370,20 +389,20 @@ partial class Program
                         unnecessaryHoldTicks++;
                 }
 
-                bool isReplanningNow = intent is not null &&
-                    (intent.Kind == ControlIntentKind.AvoidObstacle ||
-                     (intent.Reason?.Contains("detour", StringComparison.OrdinalIgnoreCase) ?? false) ||
-                     (intent.Reason?.Contains("bypass", StringComparison.OrdinalIgnoreCase) ?? false) ||
-                     (intent.Reason?.Contains("ESCAPE", StringComparison.OrdinalIgnoreCase) ?? false));
-                if (isReplanningNow && !wasReplanning)
-                    replanCount++;
-                wasReplanning = isReplanningNow;
+                // The planner itself says when it chose another way.
+                if (host.PlannedRoute is { } planned)
+                {
+                    replanCount += Math.Max(0, planned.Revision - lastRouteRevision);
+                    lastRouteRevision = planned.Revision;
+                }
 
                 // Real geometric collision detection against injected world obstacles
                 bool inCollisionNow = false;
                 foreach (var obs in obstacles)
                 {
-                    double dObs = Math.Sqrt(Math.Pow(px - obs.X, 2) + Math.Pow(py - obs.Y, 2));
+                    if (clock.Elapsed.TotalSeconds < obs.AppearsAtSec) continue;
+                    var there = obs.At(clock.Elapsed.TotalSeconds);
+                    double dObs = Math.Sqrt(Math.Pow(px - there.X, 2) + Math.Pow(py - there.Y, 2));
                     if (dObs < hullRadiusM + obs.RadiusM)
                     {
                         inCollisionNow = true;
@@ -650,7 +669,7 @@ partial class Program
             double y = ReadDoubleOrZero(child, "Y");
             double z = ReadDoubleOrZero(child, "Z");
             double r = Math.Max(0.25, ReadDoubleOrDefault(child, "RadiusM", 1.0));
-            list.Add(new SilObstacleSpec(id, x, y, z, r));
+            list.Add(new SilObstacleSpec(id, x, y, z, r, ReadDoubleOrZero(child, "VelocityXMps"), ReadDoubleOrZero(child, "VelocityYMps"), ReadDoubleOrZero(child, "AppearsAtSec")));
             idx++;
         }
         return list;

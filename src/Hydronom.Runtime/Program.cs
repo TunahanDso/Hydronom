@@ -15,6 +15,7 @@ using Hydronom.Runtime.Telemetry;
 using Hydronom.AI.Orchestration;
 using Hydronom.Core.Control;
 using Hydronom.Core.Domain;
+using Hydronom.Core.Planning.Planners;
 using Hydronom.Core.Interfaces;
 using Hydronom.Core.Modules;
 using Hydronom.Core.State;
@@ -119,6 +120,7 @@ partial class Program
         private RuntimePerceptionSnapshot _latestPerception = RuntimePerceptionSnapshot.Unavailable("NO_PERCEPTION");
         private PerceptionEvidence? _autoIntentEvidence;
         private RuntimePlanningSnapshot? _autoIntentPlan;
+        private (long TaskRevision, DateTime SinceUtc)? _routeBlocked;
         private PerceptionEvidence? _automaticEvidence;
         private DecisionStepTarget? _automaticStepTarget;
         private long _autoStepSequence;
@@ -260,7 +262,7 @@ partial class Program
                     CanStop: !arrivalCapability.WindPropulsion.ProfileSupported || arrivalProfile.Actuation.HasAnyActiveThruster,
                     ControlsVertical: arrivalCapability.ControlledVerticalMotion.ProfileSupported));
             }
-            _planningHost = new RuntimePlanningHost(_config, _tasks, _runtimeWorldModel);
+            _planningHost = new RuntimePlanningHost(_config, _tasks, _runtimeWorldModel, hullRadiusM: _activeVehicleContext.Profile?.Physical.CollisionRadiusM);
             _planningCache = new RuntimePlanningCache();
             _feedback = CreateFeedbackRecorder(_config);
             var motors = CreateMotorController(_config);
@@ -386,7 +388,7 @@ partial class Program
             await _runtimeScenarioController.AutoStartFromConfigAsync(_state, ct);
 
             _cognition = CreateRuntimeCognition(_config, _lifetime, _controlState.Current.VehicleId);
-            _geometryAuthority = CreateScenarioGeometryAuthority(_config, _runtimeWorldModel);
+            _geometryAuthority = CreateScenarioGeometryAuthority(_config, _runtimeWorldModel, _activeVehicleContext.Profile?.Physical.CollisionRadiusM);
 
             _loopWorld = _runtimeWorldModel.Capture();
             _loopTask = _tasks.Snapshot();
@@ -630,6 +632,7 @@ partial class Program
                         _latestPerception.Evidence is not { } currentEvidence)
                         return RuntimeModuleTickResult.Warn("TASK_EVIDENCE_UNAVAILABLE");
 
+                    _tasks.SetKnownPosition(AutonomyState?.Position);
                     int completedBefore = _tasks.LastReport.CompletedTaskCount;
                     var (updated, taskSnapshot) = _runtimeScenarioController.WithAuthority(() =>
                     {
@@ -691,7 +694,7 @@ partial class Program
                         }
 
                         var geometrySnapshot = UpdateScenarioGeometrySnapshot(_geometryAuthority, planningSnapshot,
-                            _loopTask, _loopWorld, AutonomyState ?? here, _loopState.TickIndex);
+                            _loopTask, _loopWorld, AutonomyState ?? here, _loopState.TickIndex, nowUtc);
 
                         var planningRiskScore = ComputePlanningRiskScore(planningSnapshot);
                         var finalRiskScore = ComputeWorldAwareRiskScore(planningSnapshot, geometrySnapshot);
@@ -705,19 +708,30 @@ partial class Program
                             geometrySnapshot);
                         advancedDecision.UpdateAdvice(worldAwareAdvice);
 
-                        if (ShouldBindPlanLookAheadToDecision(
+                        string? routeBlocked = planningSnapshot.GlobalPath.Route is { Found: false } missing ? ObstacleAwareGlobalPlanner.Reason(missing) : null;
+                        var approach = taskForDecision is null ? ArrivalProfileKind.PrecisionStop
+                            : ArrivalRule.ProfileAt(taskForDecision, taskSnapshot.WaypointIndex, AutonomyState ?? here);
+                        if (routeBlocked is null || _routeBlocked?.TaskRevision != taskSnapshot.Revision)
+                            _routeBlocked = routeBlocked is null ? null : (taskSnapshot.Revision, nowUtc);
+                        if (_routeBlocked is { } blocked && !taskSnapshot.Task!.IsExternallyCompleted &&
+                            (nowUtc - blocked.SinceUtc).TotalSeconds > (taskSnapshot.Task.Timing.MaxObstacleHoldSeconds ??
+                                ReadDouble(_config, "Planning:UnreachableAfterSeconds", 10.0)) &&
+                            _tasks.TryAbort(taskSnapshot.Revision, $"TARGET_UNREACHABLE:{routeBlocked}", AutonomyState))
+                        {
+                            _routeBlocked = null;
+                            _lastDecisionReport = AdvancedDecisionReport.Empty with { Reason = $"TARGET_UNREACHABLE:{routeBlocked}" };
+                            _intentCache.Update(ControlIntent.Idle, _lastDecisionReport, nowUtc);
+                            return RuntimeModuleTickResult.Warn(_lastDecisionReport.Reason);
+                        }
+
+                        // A depth task goes straight to its depth. A point half way down would only slow the descent.
+                        if (routeBlocked is null && taskForDecision is not null && !ArrivalRule.IsVerticalOnly(taskForDecision) && ShouldBindPlanLookAheadToDecision(
                                 taskForDecision, planningSnapshot, geometrySnapshot, finalRiskScore, hardBlocked, softBlocked))
                         {
                             var lookAhead = planningSnapshot.Trajectory.LookAheadPoint!;
-                            taskForDecision = new TaskDefinition(taskForDecision!.Name, lookAhead.Position)
-                            {
-                                HoldOnArrive = false,
-                                WaitSecondsPerPoint = taskForDecision.WaitSecondsPerPoint,
-                                Loop = taskForDecision.Loop,
-                                CompletionAuthority = taskForDecision.CompletionAuthority,
-                                ExternalOwnerId = taskForDecision.ExternalOwnerId,
-                                ExternalObjectiveId = taskForDecision.ExternalObjectiveId
-                            };
+                            // Only the point changes. The task keeps its kind, tolerance and limits.
+                            if (taskForDecision!.Target is not { } end || lookAhead.Position != end) approach = ArrivalProfileKind.FlyThrough;
+                            taskForDecision = taskForDecision with { Target = lookAhead.Position, HoldOnArrive = false };
                         }
 
                         if (!_dualStateSources.TryReadForDecision(
@@ -735,15 +749,11 @@ partial class Program
                         }
                         _lastDecisionStateProvenance = stateProvenance;
 
-                        var intent = advancedDecision.DecideIntent(insights, taskForDecision, decisionState, _currentDtSeconds);
-
-                        var proactiveBypass = !geometrySnapshot.CollisionCandidate && _loopWorld.ActiveObjects.Count > 0
-                            ? TryComputeObstacleBypassWaypoint(
-                                decisionState.Position,
-                                taskForDecision?.Target,
-                                _loopWorld.ActiveObjects,
-                                Math.Max(0.45, _activeVehicleContext.Profile?.Physical.CollisionRadiusM ?? 0.55))
-                            : null;
+                        // The route already goes around every obstacle of the world. Only an obstacle that the world does not hold may overrule it.
+                        bool unmappedObstacle = insights.HasObstacleAhead &&
+                            (_latestPerception.Frame?.Obstacles.Count ?? 0) > _loopWorld.ActiveObjects.Count(o => o.BlocksWay);
+                        var decisionInsights = unmappedObstacle ? insights : insights with { HasObstacleAhead = false };
+                        var intent = advancedDecision.DecideIntent(decisionInsights, taskForDecision, decisionState, _currentDtSeconds, approach);
 
                         if (geometrySnapshot.CollisionCandidate)
                         {
@@ -751,25 +761,20 @@ partial class Program
                                 decisionState, geometrySnapshot, finalRiskScore, planningRiskScore, planningSnapshot,
                                 _controlModule.CapabilityProfile);
                         }
-                        else if (proactiveBypass is { } detour)
+                        else if (routeBlocked is not null)
                         {
-                            // Proactive collision-free lateral bypass whenever a blocking world obstacle lies directly
-                            // across the vehicle->goal corridor (prevents last-second hard-block reverse oscillation).
-                            double detourHeading = Math.Atan2(
-                                detour.Y - decisionState.Position.Y,
-                                detour.X - decisionState.Position.X) * (180.0 / Math.PI);
                             intent = new ControlIntent(
-                                Kind: ControlIntentKind.AvoidObstacle,
-                                TargetPosition: detour,
-                                TargetHeadingDeg: detourHeading,
-                                DesiredForwardSpeedMps: 0.65,
-                                DesiredDepthMeters: detour.Z,
+                                Kind: ControlIntentKind.HoldPosition,
+                                TargetPosition: planningSnapshot.Trajectory.LookAheadPoint?.Position ?? decisionState.Position,
+                                TargetHeadingDeg: decisionState.Orientation.YawDeg,
+                                DesiredForwardSpeedMps: 0.0,
+                                DesiredDepthMeters: decisionState.Position.Z,
                                 DesiredAltitudeMeters: 0.0,
-                                HoldHeading: false,
+                                HoldHeading: true,
                                 HoldDepth: true,
-                                AllowReverse: false,
-                                RiskLevel: Math.Clamp(Math.Max(finalRiskScore, 0.55), 0.55, 0.85),
-                                Reason: $"PLAN_OBSTACLE_BYPASS_DETOUR planRisk={planningRiskScore:F2} finalRisk={finalRiskScore:F2}");
+                                AllowReverse: true,
+                                RiskLevel: 0.5,
+                                Reason: $"PLAN_{routeBlocked}");
                         }
                         else if (geometryHardBlocked)
                         {
@@ -792,7 +797,8 @@ partial class Program
                                 RiskLevel: 1.0,
                                 Reason: $"PLAN_HARD_COLLISION_GUARD planRisk={planningRiskScore:F2} finalRisk={finalRiskScore:F2}");
                         }
-                        else if (ShouldBindPlanReferenceToIntent(
+                        // A hold keeps its place and its heading. The heading of the way to a point under the hull makes it turn for ever.
+                        else if (!unmappedObstacle && intent.Kind != ControlIntentKind.HoldPosition && ShouldBindPlanReferenceToIntent(
                                      taskForDecision, planningSnapshot, geometrySnapshot, finalRiskScore, hardBlocked, softBlocked))
                         {
                             var reference = planningSnapshot.Trajectory.ToControlReference(intent.TargetPosition);
@@ -818,6 +824,9 @@ partial class Program
                         intent = ApplySailGuidance(intent, decisionState, nowUtc);
                         if (taskSnapshot.Task is { } route)
                             intent = intent with { DistanceToStopM = ArrivalRule.DistanceToStopM(route, taskSnapshot.WaypointIndex, decisionState.Position) };
+                        if (_activeVehicleContext.Profile is { } hull && ObstacleStopRule.DistanceToContactM(
+                                decisionState, hull.Physical.CollisionRadiusM, _loopWorld.ActiveObjects, nowUtc) is { } contact)
+                            intent = intent with { DistanceToStopM = Math.Min(contact, intent.DistanceToStopM ?? contact) };
 
                         if (!hardBlocked && !geometryHardBlocked && taskForDecision != null)
                             intent = EvaluateSilReserve(intent, decisionState, stateProvenance);
@@ -983,6 +992,8 @@ partial class Program
                 };
 
                 _planningCache.Update(snapshot);
+                var route = snapshot.GlobalPath.Route;
+                _tasks.SetPlannedWay(snapshot.TaskRevision ?? -1, route?.Status == RouteStatus.Around ? snapshot.GlobalPath.LengthM : null, route?.Revision ?? -1);
                 Interlocked.Increment(ref _planSequence);
 
                 if (!snapshot.HasPlan)
@@ -1182,7 +1193,7 @@ partial class Program
             var decisionReport = intentSnapshotForDiagnostics.HasValue
                 ? intentSnapshotForDiagnostics.DecisionReport
                 : _lastDecisionReport;
-            var planningTelemetry = RuntimePlanningTelemetrySnapshot.FromPlanningSnapshot(_planningCache.Snapshot());
+            var planningTelemetry = RuntimePlanningTelemetrySnapshot.FromPlanningSnapshot(_planningCache.Snapshot(NowUtc()));
 
             LogTaskChangeIfNeeded(_tasks, ref _loopState);
             var targetTelemetry = BuildTargetTelemetrySnapshot(_tasks, AutonomyState);
@@ -1231,7 +1242,7 @@ partial class Program
                 if (AutonomyState is { } scenarioState)
                 {
                     var guard = UpdateScenarioGeometrySnapshot(_geometryAuthority, RuntimePlanningSnapshot.Empty,
-                        _tasks.Snapshot(), _runtimeWorldModel.Capture(), scenarioState, _loopState.TickIndex);
+                        _tasks.Snapshot(), _runtimeWorldModel.Capture(), scenarioState, _loopState.TickIndex, NowUtc());
                     TickScenarioRuntimeWithGeometryGuard(_runtimeScenarioController, scenarioState, _loopState.TickIndex, guard);
                 }
                 if (syntheticIntegrated && _cognition is not null)
@@ -1431,7 +1442,7 @@ partial class Program
         private static MissionObservabilityRequirement RequirementFor(TaskDefinition? task, MissionObjectiveKind objective)
         {
             var requirement = MissionObservabilityRequirement.ForObjective(objective);
-            bool waits = task is not null && (task.WaitSecondsPerPoint > 0.0 || task.Completion.RequiredHoldSeconds > 0.0);
+            bool waits = task is not null && (task.Kind == TaskKind.HoldStation || task.WaitSecondsPerPoint > 0.0 || task.Completion.RequiredHoldSeconds > 0.0);
             return waits && requirement.RequiredAxes.HasFlag(RequiredMotionAxes.HorizontalPosition) ? requirement with { RequiresStationKeeping = true } : requirement;
         }
 
@@ -1470,7 +1481,6 @@ partial class Program
 
         return planningSnapshot.HasPlan &&
                planningSnapshot.IsValid &&
-               planningSnapshot.AgeMs <= 500.0 &&
                planningSnapshot.Trajectory.LookAheadPoint is not null;
     }
 
@@ -1487,31 +1497,8 @@ partial class Program
 
         return planningSnapshot.HasPlan &&
                planningSnapshot.IsValid &&
-               planningSnapshot.AgeMs <= 500.0 &&
                planningSnapshot.Trajectory.LookAheadPoint is not null;
     }
 
-    private static bool IsExternalReachWaypointTask(TaskDefinition? task)
-    {
-        if (task is null || !task.IsExternallyCompleted)
-            return false;
 
-        if (!string.IsNullOrWhiteSpace(task.ExternalObjectiveId) &&
-            task.ExternalObjectiveId.Contains("reach_wp", StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        return !string.IsNullOrWhiteSpace(task.Name) &&
-               task.Name.Contains("reach_wp", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool IsLocalDetourLookAhead(RuntimePlanningSnapshot planningSnapshot)
-    {
-        var id = planningSnapshot.Trajectory.LookAheadPoint?.Id;
-        if (string.IsNullOrWhiteSpace(id))
-            return false;
-
-        return id.Contains("local-detour", StringComparison.OrdinalIgnoreCase) ||
-               id.Contains("detour", StringComparison.OrdinalIgnoreCase) ||
-               id.Contains("avoid", StringComparison.OrdinalIgnoreCase);
-    }
 }

@@ -167,41 +167,5 @@ namespace Hydronom.Core.Planning.Planners
             }.Sanitized();
         }
 
-        private static CandidateSegmentRisk EvaluateCandidateSegment(
-            PlanningContext context,
-            Vec3 start,
-            Vec3 target,
-            IReadOnlyList<HydronomWorldObject> blocking)
-        {
-            var vehicleRadius = Math.Max(0.0, context.VehicleRadiusMeters);
-            var safetyMargin = Math.Max(0.0, context.SafetyMarginMeters);
-
-            var minPhysicalClearance = double.PositiveInfinity;
-            var minSafetyClearance = double.PositiveInfinity;
-
-            foreach (var obj in blocking)
-            {
-                var objectPosition = new Vec3(obj.X, obj.Y, obj.Z);
-                var distanceToLine = DistancePointToSegment2D(objectPosition, start, target);
-                var obstacleRadius = Math.Max(0.0, obj.Radius);
-
-                var physicalClearance = distanceToLine - obstacleRadius - vehicleRadius;
-                var safetyClearance = physicalClearance - safetyMargin;
-
-                if (double.IsFinite(physicalClearance))
-                    minPhysicalClearance = Math.Min(minPhysicalClearance, physicalClearance);
-
-                if (double.IsFinite(safetyClearance))
-                    minSafetyClearance = Math.Min(minSafetyClearance, safetyClearance);
-            }
-
-            return new CandidateSegmentRisk(
-                PhysicalClearance: minPhysicalClearance,
-                SafetyClearance: minSafetyClearance);
-        }
-
-        private sealed record CandidateSegmentRisk(
-            double PhysicalClearance,
-            double SafetyClearance);
     }
 }

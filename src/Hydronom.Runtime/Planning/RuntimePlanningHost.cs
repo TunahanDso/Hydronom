@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using Hydronom.Core.Domain;
+using Hydronom.Core.Modules;
 using Hydronom.Core.Interfaces;
 using Hydronom.Core.Planning.Abstractions;
 using Hydronom.Core.Planning.Models;
@@ -29,6 +30,8 @@ public sealed class RuntimePlanningHost
     private readonly IGlobalPlanner _globalPlanner;
     private readonly ILocalPlanner _localPlanner;
     private readonly ITrajectoryGenerator _trajectoryGenerator;
+    private readonly double? _hullRadiusM;
+    private Vec3? _waitingAt;
 
     public RuntimePlanningHost(
         IConfiguration config,
@@ -36,13 +39,15 @@ public sealed class RuntimePlanningHost
         RuntimeWorldModel worldModel,
         IGlobalPlanner? globalPlanner = null,
         ILocalPlanner? localPlanner = null,
-        ITrajectoryGenerator? trajectoryGenerator = null)
+        ITrajectoryGenerator? trajectoryGenerator = null,
+        double? hullRadiusM = null)
     {
+        _hullRadiusM = hullRadiusM is > 0 ? hullRadiusM : null;
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _taskManager = taskManager ?? throw new ArgumentNullException(nameof(taskManager));
         _worldModel = worldModel ?? throw new ArgumentNullException(nameof(worldModel));
 
-        _globalPlanner = globalPlanner ?? new DirectGlobalPlanner();
+        _globalPlanner = globalPlanner ?? new ObstacleAwareGlobalPlanner();
         _localPlanner = localPlanner ?? new CorridorLocalPlanner();
         _trajectoryGenerator = trajectoryGenerator ?? new SimpleTrajectoryGenerator();
     }
@@ -86,6 +91,9 @@ public sealed class RuntimePlanningHost
         }
 
         var globalPath = _globalPlanner.PlanGlobal(context).Sanitized();
+        if (globalPath.Route is { Found: false } missing)
+            return StayWithoutRoute(context, globalPath, missing, world.Revision);
+        _waitingAt = null;
         var localPath = _localPlanner.RefineLocal(context, globalPath).Sanitized();
         var trajectory = _trajectoryGenerator.GenerateTrajectory(context, localPath).Sanitized();
 
@@ -111,6 +119,30 @@ public sealed class RuntimePlanningHost
         }.Sanitized();
     }
 
+    // No way leads to the target now. The plan is then to stay where this began, and it names the reason. The task authority decides how long.
+    private RuntimePlanningSnapshot StayWithoutRoute(PlanningContext context, PlannedPath globalPath, ObstacleRoute missing, long worldRevision)
+    {
+        var at = _waitingAt ??= context.VehicleState.Position;
+        var stay = context with
+        {
+            Goal = context.Goal with { TargetPosition = at, PreferredMode = PlanningMode.Hold, PassThrough = false, DesiredCruiseSpeedMps = 0, DesiredArrivalSpeedMps = 0 }
+        };
+        var path = new DirectGlobalPlanner().PlanGlobal(stay);
+        var trajectory = _trajectoryGenerator.GenerateTrajectory(stay, path).Sanitized();
+        return new RuntimePlanningSnapshot
+        {
+            Context = context,
+            WorldRevision = worldRevision,
+            GlobalPath = globalPath,
+            LocalPath = path,
+            Trajectory = trajectory,
+            TimestampUtc = context.TimestampUtc,
+            HasPlan = trajectory.IsValid,
+            IsValid = trajectory.IsValid,
+            Summary = ObstacleAwareGlobalPlanner.Reason(missing)
+        }.Sanitized();
+    }
+
     private PlanningContext BuildContext(
         TaskDefinition task,
         VehicleState state,
@@ -124,19 +156,19 @@ public sealed class RuntimePlanningHost
             TimestampUtc = timestampUtc == default ? DateTime.UtcNow : timestampUtc,
             VehicleId = ReadString("Runtime:TelemetrySummary:VehicleId", "hydronom-main"),
             VehicleState = state.Sanitized(),
-            Goal = BuildGoal(task),
+            Goal = BuildGoal(task, state),
             WorldObjects = worldObjects,
             Diagnostics = diagnostics,
             LookAheadMeters = ReadDouble("Planning:LookAheadMeters", 8.0),
             SafetyMarginMeters = ReadDouble("Planning:SafetyMarginMeters", 1.25),
-            VehicleRadiusMeters = ReadDouble("Planning:VehicleRadiusMeters", 0.75),
+            VehicleRadiusMeters = _hullRadiusM ?? ReadDouble("Planning:VehicleRadiusMeters", 0.75),
             MaxPlanSpeedMps = ReadDouble("Planning:MaxPlanSpeedMps", 1.6),
             MaxTurnRateDegPerSec = ReadDouble("Planning:MaxTurnRateDegPerSec", 90.0),
             Source = "runtime"
         }.Sanitized();
     }
 
-    private PlanningGoal BuildGoal(TaskDefinition task)
+    private PlanningGoal BuildGoal(TaskDefinition task, VehicleState state)
     {
         var target = ResolveTaskTarget(task);
 
@@ -151,7 +183,9 @@ public sealed class RuntimePlanningHost
             DisplayName = string.IsNullOrWhiteSpace(task.Name) ? "Runtime Task" : task.Name.Trim(),
             PreferredMode = preferredMode,
             TargetPosition = target.Value,
-            AcceptanceRadiusMeters = ReadDouble("Planning:DefaultAcceptanceRadiusMeters", 1.0),
+            AcceptanceRadiusMeters = task.Completion.AcceptanceRadiusM > 0 ? task.Completion.AcceptanceRadiusM : ReadDouble("Planning:DefaultAcceptanceRadiusMeters", 1.0),
+            // The snapshot of a route already carries its active point as Target.
+            PassThrough = ArrivalRule.ProfileAt(task, Math.Max(0, task.Waypoints.FindIndex(p => p == target.Value)), state) == ArrivalProfileKind.FlyThrough,
             DesiredCruiseSpeedMps = ReadDouble("Planning:DesiredCruiseSpeedMps", 1.2),
             DesiredArrivalSpeedMps = ReadDouble("Planning:DesiredArrivalSpeedMps", 0.35),
             PreferredHeadingDeg = double.NaN,
@@ -188,24 +222,9 @@ public sealed class RuntimePlanningHost
         return "runtime-goal";
     }
 
-    private static PlanningMode ResolvePreferredMode(TaskDefinition task)
-    {
-        var name = task.Name ?? string.Empty;
-        var objective = task.ExternalObjectiveId ?? string.Empty;
-
-        if (name.Contains("hold", StringComparison.OrdinalIgnoreCase))
-            return PlanningMode.Hold;
-
-        if (objective.Contains("gate", StringComparison.OrdinalIgnoreCase) ||
-            objective.Contains("corridor", StringComparison.OrdinalIgnoreCase) ||
-            objective.Contains("slalom", StringComparison.OrdinalIgnoreCase))
-            return PlanningMode.Corridor;
-
-        if (objective.Contains("finish", StringComparison.OrdinalIgnoreCase))
-            return PlanningMode.Arrival;
-
-        return PlanningMode.Navigate;
-    }
+    // The task says what it wants. Its name and the name of its objective are only labels.
+    private static PlanningMode ResolvePreferredMode(TaskDefinition task) =>
+        task.IsStationKeeping ? PlanningMode.Hold : task.Kind == TaskKind.FlyThroughGate ? PlanningMode.Corridor : PlanningMode.Navigate;
 
     private string ReadString(string key, string fallback)
     {

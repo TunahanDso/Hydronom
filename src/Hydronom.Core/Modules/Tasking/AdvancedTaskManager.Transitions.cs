@@ -360,50 +360,44 @@ namespace Hydronom.Core.Modules
             VehicleState? state,
             Insights? insights)
         {
-            double safeDist = SafeNonNegative(dist3D, 0.0);
+            // On a way around something the straight distance grows although the vehicle gets on. There the way that is left counts.
+            double safeDist = SafeNonNegative(_plannedWayM ?? dist3D, 0.0);
+            bool obstacleAhead = insights?.HasObstacleAhead == true;
 
-            if (_waypointStartDistance is null)
-                _waypointStartDistance = safeDist;
+            _waypointStartDistance ??= SafeNonNegative(dist3D, 0.0);
 
-            if (_lastProgressDist is null)
+            if (_lastProgressDist is null || _lastProgressTicks is null)
             {
                 _lastProgressDist = safeDist;
                 _lastProgressTicks = nowTicks;
+                _progressRouteRevision = _plannedRouteRevision;
+                _obstacleSinceProgress = obstacleAhead;
                 return;
             }
 
-            double previous = SafeNonNegative(_lastProgressDist.Value, safeDist);
-            double delta = previous - safeDist;
+            // Another route starts another measure, but it is no progress by itself: the clock runs on.
+            if (_progressRouteRevision != _plannedRouteRevision)
+            {
+                _progressRouteRevision = _plannedRouteRevision;
+                _lastProgressDist = safeDist;
+            }
 
-            if (delta >= _minProgressDeltaM)
+            _obstacleSinceProgress |= obstacleAhead;
+            if (_lastProgressDist.Value - safeDist >= _minProgressDeltaM)
             {
                 _lastProgressDist = safeDist;
                 _lastProgressTicks = nowTicks;
+                _obstacleSinceProgress = obstacleAhead;
                 return;
             }
 
-            double maxNoProgressSeconds = CurrentTask?.Timing.MaxNoProgressSeconds ?? _maxNoProgressSeconds;
-            maxNoProgressSeconds = SafeNonNegative(maxNoProgressSeconds, _maxNoProgressSeconds);
+            // An obstacle gives more patience, not endless patience.
+            double limit = SafeNonNegative(CurrentTask?.Timing.MaxNoProgressSeconds ?? _maxNoProgressSeconds, _maxNoProgressSeconds);
+            if (_obstacleSinceProgress && limit > 0.0)
+                limit = Math.Max(limit, SafeNonNegative(CurrentTask?.Timing.MaxObstacleHoldSeconds ?? _maxObstacleHoldSeconds, _maxObstacleHoldSeconds));
 
-            if (_lastProgressTicks is long tProg &&
-                maxNoProgressSeconds > 0.0 &&
-                ElapsedSeconds(tProg, nowTicks) > maxNoProgressSeconds)
-            {
-                if (insights?.HasObstacleAhead == true)
-                {
-                    /*
-                     * Task Manager burada kaçış kararı vermez.
-                     * Sadece no-progress abort'u obstacle varken bastırır.
-                     * Planner/Recovery katmanı güvenli rota üretmelidir.
-                     */
-                    _lastProgressDist = safeDist;
-                    _lastProgressTicks = nowTicks;
-                    LastStatusReason = "Obstacle hold; no-progress abort suppressed";
-                    return;
-                }
-
-                AbortInternal("Görev ilerleme göstermiyor (takılmış olabilir).", state, insights);
-            }
+            if (limit > 0.0 && ElapsedSeconds(_lastProgressTicks.Value, nowTicks) > limit)
+                AbortInternal(_obstacleSinceProgress ? "NO_PROGRESS_OBSTACLE" : "NO_PROGRESS", state, insights);
         }
 
         private void HandleObstacleIfAny(
@@ -445,10 +439,11 @@ namespace Hydronom.Core.Modules
 
             maxObstacleHoldSeconds = SafeNonNegative(maxObstacleHoldSeconds, _maxObstacleHoldSeconds);
 
-            var elapsed = ElapsedSeconds(_obstacleSinceTicks.Value, nowTicks);
+            // A vehicle that gets on may keep an obstacle in sight for as long as it likes.
+            var elapsed = ElapsedSeconds(Math.Max(_obstacleSinceTicks.Value, _lastProgressTicks ?? 0), nowTicks);
             if (maxObstacleHoldSeconds > 0.0 && elapsed > maxObstacleHoldSeconds)
             {
-                AbortInternal("Engel uzun süre kaldı, görev iptal edildi.", state, insights);
+                AbortInternal("OBSTACLE_HOLD_TIMEOUT", state, insights);
                 return;
             }
 

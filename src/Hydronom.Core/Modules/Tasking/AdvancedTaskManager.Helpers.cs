@@ -53,6 +53,9 @@ namespace Hydronom.Core.Modules
             _lastProgressTicks = null;
             _waypointStartDistance = null;
             _previousPosition = null;
+            // The route to the last point says nothing about the next one.
+            _plannedWayM = null;
+            _plannedRouteRevision = -1;
         }
 
         private double EstimateCurrentDistance(VehicleState? state)

@@ -359,16 +359,28 @@ static void TaskAuthorityContracts()
     Check(authority.TryUpdate(first.Revision, Insights.Clear, VehicleState.Zero, out var stable) &&
         stable.Revision == first.Revision, "Ordinary progress report does not replace task authority.");
     var plan = new RuntimePlanningCache();
-    plan.Update(RuntimePlanningSnapshot.Empty with { TaskRevision = first.Revision, Summary = "FIRST" });
-    Check(plan.SnapshotForTask(first.Revision).Summary == "FIRST", "Plan bound to its task revision.");
+    var planAt = DateTime.UtcNow;
+    PerceptionEvidence EvidenceOf(long revision) => new(PerceptionSource.SimulationWorld, Hydronom.Core.State.Authority.VehicleStateSourceKind.CSharpEstimator, 1, planAt, null, 0, 1_000, revision, 0);
+    string PlanFor(long revision) => plan.SnapshotFor(EvidenceOf(revision), planAt, 1_000).Summary;
+    plan.Update(RuntimePlanningSnapshot.Empty with { TaskRevision = first.Revision, WorldRevision = 0, Evidence = new(1, Hydronom.Core.State.Authority.VehicleStateSourceKind.CSharpEstimator, planAt, 1_000), Summary = "FIRST" });
+    Check(PlanFor(first.Revision) == "FIRST", "Plan bound to its task revision.");
     var atFirst = VehicleState.Zero with { Position = new Vec3(10, 0, 0) };
-    Check(authority.TryUpdate(first.Revision, Insights.Clear, atFirst, out var arrived) &&
-        arrived.Revision > first.Revision && arrived.Task?.Target == new Vec3(10, 0, 0),
-        "Arrival phase changes authority before advancing.");
-    Check(authority.TryUpdate(arrived.Revision, Insights.Clear, atFirst, out var next) &&
-        next.Revision > arrived.Revision && next.Task?.Target == new Vec3(20, 0, 0),
+    // docs/autonomy/ARRIVAL_RULE.md: a point that the route goes on from counts at once, a point with a stop has an arrival phase first.
+    // That phase keeps task and target, so it keeps the authority too: the vehicle may go on braking with the running command.
+    Check(authority.TryUpdate(first.Revision, Insights.Clear, atFirst, out var next) &&
+        next.Revision > first.Revision && next.Task?.Target == new Vec3(20, 0, 0),
         "Waypoint progression changes authority and projects the next target.");
-    Check(plan.SnapshotForTask(next.Revision).Summary == "PLAN_TASK_REVISION_MISMATCH",
+    var stopping = new RuntimeTaskAuthority(new AdvancedTaskManager());
+    stopping.SetTask(TaskDefinition.Route("stops", new[] { new Vec3(10, 0, 0), new Vec3(20, 0, 0) }, waitSecondsPerPoint: 0.05));
+    var beforeStop = stopping.Snapshot();
+    Check(stopping.TryUpdate(beforeStop.Revision, Insights.Clear, atFirst, out var arrived) &&
+        arrived.Phase == TaskPhase.Arrived && arrived.Revision == beforeStop.Revision && arrived.Task?.Target == new Vec3(10, 0, 0),
+        "Arrival phase comes before advancing and keeps the authority of the same target.");
+    Thread.Sleep(100);
+    Check(stopping.TryUpdate(arrived.Revision, Insights.Clear, atFirst, out var afterStop) &&
+        afterStop.Revision > arrived.Revision && afterStop.Task?.Target == new Vec3(20, 0, 0),
+        "The route goes on after the stop.");
+    Check(PlanFor(next.Revision) == "PLAN_EVIDENCE_UNAVAILABLE",
         "Previous waypoint plan cannot authorize new waypoint.");
     Check(!authority.TryUpdate(first.Revision, Insights.Clear, VehicleState.Zero, out _),
         "Old analysis cannot update a replacement task.");

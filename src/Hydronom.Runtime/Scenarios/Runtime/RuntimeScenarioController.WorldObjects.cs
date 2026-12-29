@@ -474,11 +474,14 @@ public sealed partial class RuntimeScenarioController
             .ToArray();
 
         _runtimeWorld.ReplaceAll(worldObjects);
+        _ownsWorld = true;
     }
 
     private void ClearRuntimeWorldUnsafe()
     {
-        _runtimeWorld?.Clear();
+        // An operator command also comes through here without any scenario. The obstacles that others put into the world must stay.
+        if (_ownsWorld) _runtimeWorld?.Clear();
+        _ownsWorld = false;
     }
 
     private static HydronomWorldObject ToHydronomWorldObject(

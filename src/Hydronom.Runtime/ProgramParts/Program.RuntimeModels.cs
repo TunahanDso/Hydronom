@@ -337,10 +337,6 @@ partial class Program
     {
         public bool HasValue => Version > 0;
 
-        public double AgeMs =>
-            HasValue
-                ? (DateTime.UtcNow - TimestampUtc).TotalMilliseconds
-                : double.PositiveInfinity;
     }
 
 }

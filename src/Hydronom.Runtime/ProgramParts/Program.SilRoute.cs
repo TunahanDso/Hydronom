@@ -307,6 +307,7 @@ partial class Program
             // Holds run on the simulation clock of the task manager. The vehicle goes on without a stop only from one waypoint to the next.
             if (leg.HoldSeconds > 0) task.Completion = task.Completion with { Mode = TaskCompletionMode.HoldDurationSatisfied, RequiredHoldSeconds = leg.HoldSeconds };
             else if (!leg.IsVertical && _next < legs.Length && !legs[_next].IsVertical) task.Completion = task.Completion with { PassThroughFinalPoint = true };
+            if (task.Completion.PassThroughFinalPoint) task.NextTarget = new Vec3(legs[_next].X, legs[_next].Y, legs[_next].Z);
             if (leg.ToleranceM is { } tolerance) task.Completion = task.Completion with { AcceptanceRadiusM = tolerance };
             host.Tasks.SetTask(task);
         }

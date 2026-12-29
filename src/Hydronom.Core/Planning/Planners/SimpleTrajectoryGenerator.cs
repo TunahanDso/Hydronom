@@ -131,7 +131,8 @@ namespace Hydronom.Core.Planning.Planners
                 vehiclePosition,
                 points);
 
-            var lookAhead = SelectLookAheadPoint(
+            // The first corner of a route is in sight by construction. A farther point would cut across the obstacle.
+            var lookAhead = planned.Route is { Status: RouteStatus.Around } ? points[1] : SelectLookAheadPoint(
                 safe,
                 points,
                 progress);
@@ -166,22 +167,6 @@ namespace Hydronom.Core.Planning.Planners
             }.Sanitized();
         }
 
-        private static bool IsScenarioFlowGoal(PlanningGoal goal)
-        {
-            var text =
-                $"{goal.Source} {goal.Reason} {goal.GoalId} {goal.DisplayName}";
-
-            if (!text.Contains("SCENARIO", StringComparison.OrdinalIgnoreCase))
-                return false;
-
-            if (text.Contains("finish", StringComparison.OrdinalIgnoreCase) ||
-                text.Contains("hold", StringComparison.OrdinalIgnoreCase) ||
-                text.Contains("stop", StringComparison.OrdinalIgnoreCase) ||
-                text.Contains("park", StringComparison.OrdinalIgnoreCase))
-                return false;
-
-            return true;
-        }
         private static double ResolveHeading(
             PlannedPathPoint current,
             PlannedPathPoint next)
@@ -204,7 +189,7 @@ namespace Hydronom.Core.Planning.Planners
             double vehicleDistanceToGoal)
         {
             var acceptance = Math.Max(0.25, context.Goal.AcceptanceRadiusMeters);
-            var scenarioFlowGoal = IsScenarioFlowGoal(context.Goal);
+            var scenarioFlowGoal = context.Goal.PassThrough;
 
             var captureDistance = Math.Max(
                 acceptance * CaptureZoneFactor,
@@ -516,10 +501,7 @@ namespace Hydronom.Core.Planning.Planners
 
                 var riskyPath =
                     intermediate.RiskScore >= 0.35 ||
-                    final.RiskScore >= 0.35 ||
-                    context.Goal.Source.Contains("SCENARIO", StringComparison.OrdinalIgnoreCase) ||
-                    context.Goal.Reason.Contains("SCENARIO", StringComparison.OrdinalIgnoreCase) ||
-                    context.Goal.GoalId.Contains("wp", StringComparison.OrdinalIgnoreCase);
+                    final.RiskScore >= 0.35;
 
                 var stickyRadius = riskyPath
                     ? RiskyPathStickyLookAheadMeters

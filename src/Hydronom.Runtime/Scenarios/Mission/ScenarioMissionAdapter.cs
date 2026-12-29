@@ -46,6 +46,9 @@ public sealed class ScenarioMissionAdapter
                 $"Scenario mission plan üretilemedi. Scenario={scenario.Id}, objective/target eşleşmesi yok.");
         }
 
+        for (int i = 0; i + 1 < targets.Length; i++)
+            targets[i] = targets[i] with { NextTarget = targets[i + 1].Target };
+
         return new ScenarioMissionPlan
         {
             ScenarioId = Normalize(scenario.Id, "unknown_scenario"),
@@ -142,6 +145,8 @@ public sealed class ScenarioMissionAdapter
 
         task.WaitSecondsPerPoint = target.HoldOnArrive ? 1.0 : 0.0;
         task.Loop = false;
+        task.NextTarget = target.NextTarget;
+        task.Completion = task.Completion with { AcceptanceRadiusM = target.ToleranceMeters };
 
         return task;
     }

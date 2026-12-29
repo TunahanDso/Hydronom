@@ -84,6 +84,9 @@ namespace Hydronom.Core.Modules
         private long? _waypointArriveTicks;
         private long? _lastProgressTicks;
         private long? _obstacleSinceTicks;
+        private bool _obstacleSinceProgress;
+        private double? _plannedWayM;
+        private int _plannedRouteRevision = -1, _progressRouteRevision = -1;
 
         private double? _lastProgressDist;
         private double? _waypointStartDistance;
@@ -150,6 +153,16 @@ namespace Hydronom.Core.Modules
 
         /// <summary>Son arrival değerlendirmesi. Konum yoksa null.</summary>
         public ArrivalCheck? LastArrivalCheck { get; private set; }
+
+        /// <summary>Way that is left on the planned route around obstacles. Null while the way is direct.</summary>
+        public void SetPlannedWay(double? remainingM, int routeRevision)
+        {
+            _plannedWayM = remainingM is { } way && double.IsFinite(way) ? Math.Max(0.0, way) : null;
+            _plannedRouteRevision = _plannedWayM is null ? -1 : routeRevision;
+        }
+
+        /// <summary>Planner katmanı hedefe yol bulunamadığını kanıtladı. Görev bu nedenle biter.</summary>
+        public void AbortCurrent(string reason, VehicleState? state) => AbortInternal(reason, state, null);
 
         /// <summary>Aracın kabiliyet değerlendirmesinden gelen durma ve dikey kontrol bilgisi.</summary>
         public void SetArrivalVehicle(ArrivalVehicle vehicle) =>
@@ -804,6 +817,14 @@ namespace Hydronom.Core.Modules
             }
 
             return false;
+        }
+
+        /// <summary>Ends the generated task that interrupted the mission, and continues the mission at the point where it stopped.</summary>
+        public bool ResumeSuspended()
+        {
+            if (_suspendedPrimaryTasks.Count == 0) return false;
+            _generatedSubtasks.Clear();
+            return TryStartNextRunnableTask();
         }
 
         private void StartMissionTaskFromSlot(MissionTaskSlot slot, string reason)

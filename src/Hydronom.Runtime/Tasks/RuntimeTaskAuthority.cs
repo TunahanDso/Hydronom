@@ -17,6 +17,8 @@ public sealed class RuntimeTaskAuthority : ITaskManager
     private readonly AdvancedTaskManager _manager;
     private long _revision;
     private AdvancedTaskReport? _reportBeforeStandby;
+    private Vec3? _home, _here;
+    private bool _canStop = true;
 
     public RuntimeTaskAuthority(AdvancedTaskManager manager) =>
         _manager = manager ?? throw new ArgumentNullException(nameof(manager));
@@ -32,7 +34,91 @@ public sealed class RuntimeTaskAuthority : ITaskManager
     public ArrivalCheck? LastArrivalCheck { get { lock (_gate) return _manager.LastArrivalCheck; } }
 
     /// <summary>Tells the arrival rule whether the vehicle can stop and whether it controls its height.</summary>
-    public void SetArrivalVehicle(ArrivalVehicle vehicle) { lock (_gate) _manager.SetArrivalVehicle(vehicle); }
+    public void SetArrivalVehicle(ArrivalVehicle vehicle) { lock (_gate) { _canStop = vehicle.CanStop; _manager.SetArrivalVehicle(vehicle); } }
+
+    /// <summary>Tells the progress guard which way is left. Ignored when the plan belongs to an older task.</summary>
+    public void SetPlannedWay(long planRevision, double? remainingM, int routeRevision)
+    {
+        lock (_gate)
+            if (planRevision == _revision) _manager.SetPlannedWay(remainingM, routeRevision);
+    }
+
+    /// <summary>Where the vehicle was when it first knew its position. Null until then: there is no home to return to.</summary>
+    public Vec3? Home { get { lock (_gate) return _home; } }
+
+    public bool CanReturnHome { get { lock (_gate) return _home is not null && _here is not null; } }
+
+    /// <summary>Position from the accepted estimate. Null while there is none, so that no command uses an old or invented position.</summary>
+    public void SetKnownPosition(Vec3? position)
+    {
+        lock (_gate)
+        {
+            _here = position is { } p && Finite(p) ? p : null;
+            _home ??= _here;
+        }
+    }
+
+    public const string OperatorHoldTaskName = "OperatorHold", ReturnHomeTaskName = "ReturnHome";
+
+    public bool IsMissionHeld { get { lock (_gate) return _manager.SuspendedPrimaryTaskCount > 0; } }
+
+    /// <summary>Interrupts the mission and holds this position until <see cref="TryResumeMission"/>. A vehicle that cannot stop keeps its mission.</summary>
+    public bool TryHoldMission(out string reason)
+    {
+        lock (_gate)
+        {
+            reason = _reportBeforeStandby is not null || _manager.CurrentTask is null ||
+                    _manager.Phase is not (TaskPhase.Active or TaskPhase.Arrived) ? "NO_MISSION"
+                : _manager.SuspendedPrimaryTaskCount > 0 ? "ALREADY_HELD"
+                : _manager.CurrentTask.CompletionAuthority == TaskCompletionAuthority.ExternalScenario ? "SCENARIO_OWNS_MISSION"
+                : !_canStop ? "VEHICLE_CANNOT_HOLD_POSITION"
+                : _here is null ? "POSITION_UNKNOWN" : "MISSION_HELD";
+            if (reason != "MISSION_HELD" || _here is not { } position) return false;
+            Advance();
+            _manager.GenerateSubtask(new TaskDefinition(OperatorHoldTaskName, position)
+            {
+                Kind = TaskKind.HoldStation,
+                HoldOnArrive = true,
+                // Only the operator ends this hold. The usual hold task ends by itself after some seconds.
+                Completion = TaskCompletionCriteria.ForKind(TaskKind.HoldStation) with { Mode = TaskCompletionMode.ExternalConfirmation, RequiredHoldSeconds = 0, RequiresExternalAck = true }
+            }, startImmediately: true, reason: "MISSION_HELD");
+            return true;
+        }
+    }
+
+    /// <summary>Continues the interrupted mission at the waypoint it was going to.</summary>
+    public bool TryResumeMission()
+    {
+        lock (_gate)
+        {
+            if (!_manager.ResumeSuspended()) return false;
+            Advance();
+            return true;
+        }
+    }
+
+    /// <summary>Replaces the mission by the way home, at the present height. False when home or the present position is unknown.</summary>
+    public bool TryReturnHome()
+    {
+        lock (_gate)
+        {
+            if (_home is not { } home || _here is not { } here) return false;
+            SetTask(new TaskDefinition(ReturnHomeTaskName, home with { Z = here.Z }) { Kind = TaskKind.ReturnHome });
+            return true;
+        }
+    }
+
+    /// <summary>Ends the task of this revision as failed. A newer task is not touched.</summary>
+    public bool TryAbort(long expectedRevision, string reason, VehicleState? state)
+    {
+        lock (_gate)
+        {
+            if (expectedRevision != _revision || _reportBeforeStandby is not null || _manager.CurrentTask is null) return false;
+            _manager.AbortCurrent(reason, state);
+            Advance();
+            return true;
+        }
+    }
 
     public RuntimeTaskSnapshot Snapshot()
     {

@@ -672,6 +672,9 @@ namespace Hydronom.Core.Domain
 
         public string? ExternalObjectiveId { get; set; }
 
+        /// <summary>Point that the mission goes on to after this task. Null when the vehicle ends here. Only the owner of the sequence knows it.</summary>
+        public Vec3? NextTarget { get; set; }
+
         public Dictionary<string, string> Tags { get; set; } = new();
 
         public bool IsExternallyCompleted =>

@@ -49,25 +49,18 @@ public sealed class RuntimePlanningCache
         }
     }
 
-    public RuntimePlanningSnapshot SnapshotForTask(long revision)
-    {
-        lock (_gate)
-            return _snapshot.TaskRevision == revision ? _snapshot :
-                RuntimePlanningSnapshot.Empty with { Summary = "PLAN_TASK_REVISION_MISMATCH" };
-    }
-
     public RuntimePlanningSnapshot SnapshotFor(PerceptionEvidence evidence, DateTime nowUtc, long nowTick)
     {
         lock (_gate)
-            return _snapshot.CanSupport(evidence, nowUtc, nowTick) ? _snapshot :
+            return _snapshot.CanSupport(evidence, nowUtc, nowTick) ? _snapshot with { AgeMs = (nowUtc - _snapshot.TimestampUtc).TotalMilliseconds } :
                 RuntimePlanningSnapshot.Empty with { Summary = "PLAN_EVIDENCE_UNAVAILABLE" };
     }
 
-    public RuntimePlanningSnapshot Snapshot()
+    public RuntimePlanningSnapshot Snapshot(DateTime nowUtc)
     {
         lock (_gate)
         {
-            return _snapshot;
+            return _snapshot.HasPlan ? _snapshot with { AgeMs = (nowUtc - _snapshot.TimestampUtc).TotalMilliseconds } : _snapshot;
         }
     }
 }
