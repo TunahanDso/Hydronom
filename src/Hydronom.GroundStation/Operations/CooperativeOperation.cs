@@ -15,6 +15,8 @@ public sealed record OperationPlan(string OperationId, string[] ExpectedVehicles
     Vec3 SurfaceStage, Vec3 UnderwaterStage, Vec3 RecoveryPoint, Func<double, double, double> ChartGroundZ, bool Revisit = true)
 {
     public required IReadOnlyDictionary<string, Vec3> Homes { get; init; }
+    /// <summary>When everybody must be home. Null: eight minutes after the general recall.</summary>
+    public double? EndSeconds { get; init; }
 }
 
 public enum OperationTaskState { Waiting, Ready, Offered, Active, Completed, Failed, Cancelled }
@@ -89,6 +91,8 @@ public sealed class CooperativeOperation
     private readonly Dictionary<string, long> _sessions = new(StringComparer.Ordinal);
     private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
     private readonly HashSet<string> _lost = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, double> _backS = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _homeward = new(StringComparer.Ordinal);
     private readonly List<HydronomEnvelope> _out = [];
     private readonly List<OperationEvent> _events = [];
     private readonly List<OperationEvent> _newEvents = [];
@@ -172,7 +176,9 @@ public sealed class CooperativeOperation
         else if (_lost.Remove(id)) { _sessions[id]++; Tell("reconnected", id, $"{h.Identity.DisplayName} is heard again"); back = true; }
         var domains = (h.Metadata.GetValueOrDefault("domains") ?? "").Split(',');
         _fleet.RegisterOrUpdateVehicle(new(id, h.Identity.HardwareProfile, VehiclePlatformKind.Unknown, domains.Contains("underwater"), domains.Contains("surface_water"), domains.Contains("ground"),
-            domains.Contains("air"), false, h.BatteryPercent ?? 0, 4000, new(Value(h, "x"), Value(h, "y"), Value(h, "z")), _sessions[id], _now, h.Health is "Critical" or "Fault" || h.MissionState == "ENERGY_RETURN"));
+            domains.Contains("air"), false, h.BatteryPercent ?? 0, 4000, new(Value(h, "x"), Value(h, "y"), Value(h, "z")), _sessions[id], _now, h.Health is "Critical" or "Fault"));
+        if (h.Metadata.ContainsKey("backS")) _backS[id] = Value(h, "backS");
+        if (h.MissionState == "ENERGY_RETURN") _homeward.Add(id); else _homeward.Remove(id);
         if (back) Reconcile(id, h); // Only a registered vehicle can keep its task.
     }
 
@@ -333,7 +339,7 @@ public sealed class CooperativeOperation
                 Add(new() { Id = "survey:" + a.Id, Kind = "survey", Domain = "air", Needs = ["aerial-survey"], Priority = 8, Target = new(a.X, a.Y, _plan.SurveyAltitudeM), WidthM = a.WidthM, HeightM = a.HeightM, WorkSeconds = 180 });
         }
         WatchSessions();
-        if (now > _plan.RecallSeconds && !_recalled) Recall("TIME_LIMIT");
+        if (!_recalled && (now > _plan.RecallSeconds || _abilities.Keys.Any(v => MustLeave(v) && !_tasks.Exists(t => t.OnlyVehicle == v && t.Kind is "return" or "recover" && t.OnlyVehicle == v)))) Recall("TIME_LIMIT");
         if (!_recalled) { FollowMarks(); Revisit(); }
         foreach (var t in _tasks.Where(t => t.State == OperationTaskState.Waiting))
         {
@@ -438,7 +444,8 @@ public sealed class CooperativeOperation
         return best;
     }
 
-    private bool Can(string vehicle, OperationTask t) =>
+    // A vehicle that turned back for its energy takes nothing but the way home, which it is on already.
+    private bool Can(string vehicle, OperationTask t) => (!_homeward.Contains(vehicle) || t.Kind is "return" or "recover") &&
         (t.OnlyVehicle is null || t.OnlyVehicle == vehicle) && _abilities.TryGetValue(vehicle, out var h) && t.Needs.All(n => h.Capabilities.Any(c => c.Name == n && c.IsEnabled));
 
     private void Assign()
@@ -535,9 +542,9 @@ public sealed class CooperativeOperation
             var homeward = _tasks.LastOrDefault(t => t.OnlyVehicle == v && t.Kind is "return" or "recover" && t.OnlyVehicle == v);
             if (homeward is { IsOpen: true }) continue;
             bool below = _tasks.Any(t => t.Kind == "recover" && t.IsOpen);
-            bool done = _recalled || (air ? !survey : under ? !survey && !verify && !inspect && !revisitDue : !survey && !verify && !inspect && !revisitDue && _abilities.Keys.All(o => !IsUnder(o) || _tasks.Any(t => t.OnlyVehicle == o && t.Kind == "recover" && !t.IsOpen)));
+            bool done = _recalled || MustLeave(v) || (air ? !survey : under ? !survey && !verify && !inspect && !revisitDue : !survey && !verify && !inspect && !revisitDue && _abilities.Keys.All(o => !IsUnder(o) || _tasks.Any(t => t.OnlyVehicle == o && t.Kind == "recover" && !t.IsOpen)));
             if (!done || (homeward is { State: OperationTaskState.Completed } && _tasks.FindLastIndex(t => t.Owner == v && !t.Yields) <= _tasks.IndexOf(homeward))) continue;
-            if (!air && !under && below && _recalled) continue; // The relay stays until the submerged vehicle is up.
+            if (!air && !under && below && _recalled && !MustLeave(v)) continue; // The relay stays until the submerged vehicle is up, as long as its own way home allows.
             if (homeward is { State: OperationTaskState.Failed } && homeward.EndedS > _now - 60) continue;
             int n = _tasks.Count(t => t.OnlyVehicle == v && t.Kind is "return" or "recover" && t.OnlyVehicle == v);
             Add(new()
@@ -556,6 +563,9 @@ public sealed class CooperativeOperation
         Outcome = resolved && surveyed ? "MissionCompleted" : _tasks.Any(t => t.Kind == "inspect" && t.State == OperationTaskState.Completed) || _candidates.Any(c => c.Status is "FalsePositive" or "Confirmed") ? "MissionPartiallyCompleted" : "SafeAbort";
         Tell("finished", _plan.OperationId, $"{Outcome}: {_candidates.Count(c => c.Status is "Inspected" or "NothingBelow")} inspected, {_candidates.Count(c => c.Status == "FalsePositive")} false, {_candidates.Count(c => c.Status is not ("Inspected" or "NothingBelow" or "FalsePositive"))} open");
     }
+
+    /// <summary>A vehicle leaves when the way home, as it forecasts it itself, needs the time that is left.</summary>
+    private bool MustLeave(string v) => _backS.TryGetValue(v, out double back) && _now + back * 1.25 + 90 > (_plan.EndSeconds ?? _plan.RecallSeconds + 480);
 
     private bool IsUnder(string v) => _abilities[v].Capabilities.Any(c => c.Name == "underwater-inspection");
 

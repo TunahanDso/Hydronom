@@ -104,7 +104,7 @@ public class CooperationTests
             ["usv"] = ("Boat", "surface_water", ["surface-verification"], new(0, 0, 0), "", 0), ["uuv"] = ("Diver", "underwater", ["underwater-inspection"], new(5, 20, -3), "", 0),
             ["vtol"] = ("Bird", "air", ["aerial-survey"], new(0, -20, 0), "", 0)
         };
-        public readonly HashSet<string> Silent = [];
+        public readonly HashSet<string> Silent = [], Homeward = [];
         public double Now;
         private int _n;
 
@@ -118,7 +118,7 @@ public class CooperationTests
         {
             var v = Fleet[id];
             string N(double x) => x.ToString(CultureInfo.InvariantCulture);
-            Say(id, new VehicleFleetAgent(new NodeIdentity { NodeId = id, DisplayName = v.Name, NodeType = "Vehicle" }, "GROUND").CreateHeartbeat("Autonomous", "OK", 90, v.Task, "", capabilities: [.. v.Can.Select(c => new VehicleCapability { Name = c })],
+            Say(id, new VehicleFleetAgent(new NodeIdentity { NodeId = id, DisplayName = v.Name, NodeType = "Vehicle" }, "GROUND").CreateHeartbeat("Autonomous", "OK", 90, v.Task, Homeward.Contains(id) ? "ENERGY_RETURN" : "", capabilities: [.. v.Can.Select(c => new VehicleCapability { Name = c })],
                 metadata: new Dictionary<string, string> { ["t"] = N(Now), ["x"] = N(v.At.X), ["y"] = N(v.At.Y), ["z"] = N(v.At.Z), ["domains"] = v.Domain, ["rev"] = N(v.Rev) }));
         }
 
@@ -261,6 +261,17 @@ public class CooperationTests
     }
 
     [Fact]
+    public void Vehicle_that_turned_back_for_energy_gets_only_its_way_home()
+    {
+        var p = new Paper();
+        p.Homeward.Add("vtol");
+        p.Run(3000);
+        Assert.Null(p.Task("survey:").Owner);
+        p.Run(200); // The recall.
+        Assert.Equal("vtol", p.Task("return:vtol").Owner);
+    }
+
+    [Fact]
     public void Time_that_passes_completes_nothing()
     {
         var p = new Paper();
@@ -286,7 +297,9 @@ public class CooperationTests
         public double InitialWh => 100;
         public int CompletedLegs => 0;
         public bool HasLeg => Goals.Count > 0;
-        public IReadOnlyList<Vec3> RemainingRoute => [];
+        public string? LegName => Goals.Count > 0 ? Goals[^1].Name : null;
+        public double? SpeedLimitMps { get; set; }
+        public IReadOnlyList<Vec3> RemainingRoute { get; set; } = [];
         public List<(string Name, Vec3 To)> Goals = [];
         public void Go(string name, IReadOnlyList<Vec3> route, double toleranceM, double? maxSpeedMps, bool loop) => Goals.Add((name, route[0]));
         public void Escape(Vec3 to, double speedMps) => Goals.Add(("FleetEvade", to));
@@ -303,8 +316,8 @@ public class CooperationTests
         public readonly Hull Hull = new();
         public readonly FleetVehicleAgent Agent;
         private int _n;
-        public Boat(double maxOperatingS = 4000) => Agent = new(Hull, new("usv", "Boat", "p", "Boat", ["surface_water"], ["surface-verification"], 0.7, 0.3, 1.5, 0.3, 0, maxOperatingS, 0.2, false, false, ["rf", "acoustic"]),
-            new("usv", "Boat", "", "p", "run", "s", 1, new(0, 0, 0), 0, 100, 1.5, 0.5, 0.3, ["rf"], new(0, 0, 0), [], 500, "Shadow", "Fixed", "", 1, "GROUND"));
+        public Boat(double maxOperatingS = 4000, bool twinActs = false) => Agent = new(Hull, new("usv", "Boat", "p", "Boat", ["surface_water"], ["surface-verification"], 0.7, 0.3, 1.5, 0.3, 0, maxOperatingS, 0.2, false, false, ["rf", "acoustic"]),
+            new("usv", "Boat", "", "p", "run", "s", 1, new(0, 0, 0), 0, 100, 1.5, 0.5, 0.3, ["rf"], new(0, 0, 0), [], 500, "Shadow", "Fixed", "", 1, "GROUND")) { TwinComputes = true, TwinActs = twinActs };
 
         public FleetOutboxV1[] Tick(params (string From, object Payload, string? Id)[] inbox)
         {
@@ -358,6 +371,34 @@ public class CooperationTests
         Assert.True(b.Agent.Evasions > 0);
         var way = b.Hull.Goals.Last(g => g.Name == "FleetEvade").To;
         Assert.True(Math.Abs(way.Y - 0.5) > 10, $"{way}");
+    }
+
+    [Fact]
+    public void New_order_does_not_end_the_way_aside()
+    {
+        var b = new Boat();
+        b.Tick();
+        VehicleTrack Coming(double at) => new("contact:ais-rib", at, new(60 - 4 * (at - 1), 0.5, 0), new(-4, 0, 0), 2, 1, 2, 3, "surface", "rib", []);
+        for (int i = 0; i < 40; i++) b.Tick(("contact:ais-rib", Coming(b.Hull.NowS), null));
+        Assert.True(b.Order()!.Success);
+        for (int i = 0; i < 60; i++) b.Tick(("contact:ais-rib", Coming(b.Hull.NowS), null));
+        Assert.Equal("FleetEvade", b.Hull.LegName);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Twin_sees_a_meeting_far_ahead_and_only_the_predictive_mode_slows_down(bool acts)
+    {
+        var b = new Boat(twinActs: acts);
+        b.Order(x: 100);
+        // The boats meet after 40 s at (60, 0). A slower vehicle lets the other one pass before it.
+        (b.Hull.RemainingRoute, b.Hull.Velocity) = ([new(100, 0, 0)], new(1.5, 0, 0));
+        for (int i = 0; i < 30; i++) b.Tick(("contact:ais-t", new VehicleTrack("contact:ais-t", b.Hull.NowS, new(60, -60 + 1.5 * (b.Hull.NowS - 1), 0), new(0, 1.5, 0), 5, 1, 2, 3, "surface", "trawler", []), null));
+        Assert.Equal("contact:ais-t", b.Agent.Foreseen?.Id);
+        Assert.InRange(b.Agent.Foreseen!.Value.InS, 30, 45);
+        Assert.True(b.Agent.Foreseen.Value.Pace < 1);
+        Assert.Equal((acts, acts ? 1 : 0), (b.Hull.SpeedLimitMps is not null, b.Agent.PaceChanges));
     }
 
     [Fact]

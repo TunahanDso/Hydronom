@@ -58,6 +58,8 @@ internal sealed class FleetRun : IAsyncDisposable
         public FleetNodeDetailV1? Detail;
         public List<FleetInboxV1> Inbox = [];
         public double Distance, ActiveS, IdleS, SaturatedS, ErrorSum, ErrorMax, CrossSum, CrossMax, TwinErrorSum, TaskS;
+        public int TwinRisks, TwinInterventions;
+        public string? LastRisk;
         public long ErrorCount, CrossCount, TwinErrorCount, TwinForecasts, DetailCount, PhysicalOutputs, CSharpAllocations, TruthReads, HydRustCommands;
         public Vec3 LegFrom, LegTo;
         public double? Cross, Error;
@@ -107,7 +109,7 @@ internal sealed class FleetRun : IAsyncDisposable
         double Chart(double x, double y) => Math.Round(_scenario.GroundZ(x, y) + 0.5 * Math.Sin(x / 17 + options.Seed) * Math.Cos(y / 19), 1);
         _operation = new(new(_scenario.Id, [.. _scenario.Vehicles.Select(v => v.Id)], _scenario.NominalSeconds, _scenario.MaxSeconds - 480, [.. _scenario.Zones.Select(z => new SurveyArea(z.Id, z.X, z.Y, z.WidthM, z.HeightM))], 40,
             V(_scenario.SurfaceStage), V(_scenario.UnderwaterStage), V(_scenario.RecoveryPoint), Chart)
-        { Homes = _members.ToDictionary(m => m.Spec.Id, m => new Vec3(m.Process.Config.Home.X, m.Process.Config.Home.Y, m.Process.Config.Home.Z)) }, DeterministicSimulationClock.DefaultEpochUtc, Ground);
+        { EndSeconds = _scenario.MaxSeconds, Homes = _members.ToDictionary(m => m.Spec.Id, m => new Vec3(m.Process.Config.Home.X, m.Process.Config.Home.Y, m.Process.Config.Home.Z)) }, DeterministicSimulationClock.DefaultEpochUtc, Ground);
         if (options.RecordMessages)
             _channel.Trace = (what, f, to) => _messages.WriteLine(JsonSerializer.Serialize(new { t = Math.Round(Time, 2), what, f.From, f.To, at = to, f.Link, f.Type, f.Bytes, f.MessageId }));
     }
@@ -307,6 +309,8 @@ internal sealed class FleetRun : IAsyncDisposable
             double error = Math.Sqrt(Math.Pow(e.X - r.TruePosition.X, 2) + Math.Pow(e.Y - r.TruePosition.Y, 2) + Math.Pow(e.Z - r.TruePosition.Z, 2));
             (m.Error, m.ErrorSum, m.ErrorCount, m.ErrorMax) = (error, m.ErrorSum + error, m.ErrorCount + 1, Math.Max(m.ErrorMax, error));
         }
+        if (d.Twin.RiskWith is { } risk && risk != m.LastRisk) m.TwinRisks++;
+        (m.LastRisk, m.TwinInterventions) = (d.Twin.RiskWith, d.Twin.Interventions);
         if (d.Twin.Forecasts > m.TwinForecasts && d.Twin.LastErrorM is { } te) (m.TwinForecasts, m.TwinErrorSum, m.TwinErrorCount) = (d.Twin.Forecasts, m.TwinErrorSum + te, m.TwinErrorCount + 1);
         // Cross track: distance from the straight line between the last and the next point of the route.
         m.Cross = null;
@@ -461,7 +465,7 @@ internal sealed class FleetRun : IAsyncDisposable
             {
                 VehicleId = m.Spec.Id, m.Spec.Name, DistanceM = Math.Round(m.Distance, 1), ActiveS = Math.Round(m.ActiveS, 1), IdleS = Math.Round(m.IdleS, 1), OnTaskS = Math.Round(m.TaskS, 1),
                 Energy = m.Detail?.Energy, SaturatedS = Math.Round(m.SaturatedS, 1), MeanPositionErrorM = Mean(m.ErrorSum, m.ErrorCount), MaxPositionErrorM = Math.Round(m.ErrorMax, 3),
-                MeanCrossTrackM = Mean(m.CrossSum, m.CrossCount), MaxCrossTrackM = Math.Round(m.CrossMax, 3), TwinForecasts = m.TwinForecasts, MeanTwinErrorM = Mean(m.TwinErrorSum, m.TwinErrorCount),
+                MeanCrossTrackM = Mean(m.CrossSum, m.CrossCount), MaxCrossTrackM = Math.Round(m.CrossMax, 3), TwinForecasts = m.TwinForecasts, MeanTwinErrorM = Mean(m.TwinErrorSum, m.TwinErrorCount), TwinRisks = m.TwinRisks, TwinInterventions = m.TwinInterventions,
                 DecisionTruthReadCount = m.TruthReads, PhysicalOutputCount = m.PhysicalOutputs, CSharpAllocationCount = m.CSharpAllocations, m.HydRustCommands, RuntimePid = m.Process.Pid, m.Process.HydRustPid,
                 MeanComputeMsPerStep = Mean(m.ComputeSum, m.DetailCount * m.Process.Config.DetailEvery), ActivityS = m.ActivityS.ToDictionary(a => a.Key, a => Math.Round(a.Value, 1)),
                 FinalPosition = m.Report.TruePosition, TasksCompleted = _operation.Tasks.Count(q => q.Owner == m.Spec.Id && q.State == OperationTaskState.Completed && !q.Yields)

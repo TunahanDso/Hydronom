@@ -37,7 +37,7 @@ partial class Program
             await host.InitializeAsync();
             if (host.ActiveVehicleContext.ProfileId != c.ProfileId || !host.CommandServer.TryArmDirect()) throw new InvalidOperationException("Fleet node initialization rejected");
             var body = new FleetBody(host, clock, c, profile);
-            var agent = new FleetVehicleAgent(body, FleetBody.AbilityOf(profile, c), c) { TwinActs = c.TwinMode == "PredictiveAdvisory", LearnedRatesAct = c.LearningMode == "Active" };
+            var agent = new FleetVehicleAgent(body, FleetBody.AbilityOf(profile, c), c) { TwinActs = c.TwinMode == "PredictiveAdvisory", TwinComputes = c.TwinMode is "Shadow" or "PredictiveAdvisory", LearnedRatesAct = c.LearningMode == "Active" };
             body.Agent = agent;
             await pipe.WriteLineAsync(JsonSerializer.Serialize(new FleetNodeReportV1(0, c.Start, new(0, 0, 0), 0, 0, c.StartYawDeg)));
             await pipe.FlushAsync();
@@ -152,6 +152,8 @@ partial class Program
         public double InitialWh => _config.BatteryWh;
         public double RemainingWh => Math.Max(0, _config.BatteryWh - _meter.Total.PropulsionWh - _meter.Total.ServoWh - _meter.Total.AvionicsWh - _compute - _comms - _twin - _learning - _lost);
         public int CompletedLegs => _host.Tasks.LastReport.CompletedTaskCount;
+        public string? LegName => _host.Tasks.CurrentTask?.Name;
+        public double? SpeedLimitMps { set => _host.AdvisedSpeedLimitMps = value; }
         public bool HasLeg => !_host.Tasks.IsStandby && _host.Tasks.Snapshot().HasActiveTask;
         public IReadOnlyList<Vec3> RemainingRoute
         {
@@ -365,7 +367,7 @@ partial class Program
                 new(_config.BatteryWh, R(RemainingWh, 3), R(e.PropulsionWh, 3), R(e.AvionicsWh, 3), R(_compute, 3), R(_comms, 4), R(_twin, 3), R(_learning, 3), R(_lost, 3), R(back.EnergyWh), R(Agent.ReserveWh), R(usable * 3600 / use, 0)),
                 [.. thrust.Select(t => R(t))], [.. _host.ActuatorManager.Thrusters.Select(t => t.IsHealthy)], R(r.AllocationReport.SaturationRatio, 3),
                 new(_config.TwinMode, _hasForecast ? V(_forecast) : null, R(_horizon), null, R(_powerForecast, 1), R(Agent.Energy.MeasuredSpeedMps), R(Agent.Energy.NominalMovingW, 1), R(Agent.Energy.NominalSpeedMps),
-                    _forecastError is { } err ? R(err, 3) : null, _forecasts, Agent.TwinActs), R(_computeMs, 3))
+                    _forecastError is { } err ? R(err, 3) : null, _forecasts, Agent.TwinActs) { RiskWith = Agent.Foreseen?.Id, RiskInS = Agent.Foreseen?.InS, RiskDistanceM = Agent.Foreseen?.DistanceM, AdvisedPace = Agent.Foreseen?.Pace, Interventions = Agent.PaceChanges }, R(_computeMs, 3))
             {
                 Route = [.. RemainingRoute.Take(12).Select(V)], Way = Agent.OwnTrack is { } t0 ? [.. t0.Way.Select(q => new Vector3SiV1(q.X, q.Y, q.Z))] : null,
                 SensorHealth = health is null ? null : [.. health.Select(s => $"{s.DataKind}:{s.State}")],

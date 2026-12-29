@@ -51,7 +51,16 @@ public sealed record FleetEnergyV1(double InitialWh, double RemainingWh, double 
     double LostWh, double ReturnForecastWh, double ReserveWh, double AvailableSeconds);
 
 public sealed record FleetTwinStateV1(string Mode, Vector3SiV1? Forecast, double HorizonS, double? PositionStdM, double PredictedPowerW, double PredictedSpeedMps,
-    double NominalPowerW, double NominalSpeedMps, double? LastErrorM, long Forecasts, bool Acts);
+    double NominalPowerW, double NominalSpeedMps, double? LastErrorM, long Forecasts, bool Acts)
+{
+    /// <summary>The closest meeting that the twin foresees on the rest of the route. Null when it foresees none.</summary>
+    public string? RiskWith { get; init; }
+    public double? RiskInS { get; init; }
+    public double? RiskDistanceM { get; init; }
+    /// <summary>Share of the speed at which that meeting would pass well. It is only driven in the predictive mode.</summary>
+    public double? AdvisedPace { get; init; }
+    public int Interventions { get; init; }
+}
 
 public sealed record FleetNodeDetailV1(double TimeS, string ControlMode, string Activity, string? TaskId, long TaskRevision, double TaskProgress, string DecisionReason,
     Vector3SiV1? Estimate, double? EstimateYawDeg, double PositionStdM, string NavigationSource, double DesiredSpeedMps, Vector3SiV1? Target,

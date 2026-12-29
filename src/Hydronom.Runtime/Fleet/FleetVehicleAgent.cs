@@ -24,6 +24,10 @@ public interface IFleetVehicleBody
     double InitialWh { get; }
     int CompletedLegs { get; }
     bool HasLeg { get; }
+    /// <summary>Name of the order that the task manager works on. Null without one.</summary>
+    string? LegName { get; }
+    /// <summary>Limit from the forecast, on top of the speed that the task asks for. Null for none.</summary>
+    double? SpeedLimitMps { set; }
     IReadOnlyList<Vec3> RemainingRoute { get; }
     void Go(string name, IReadOnlyList<Vec3> route, double toleranceM, double? maxSpeedMps, bool loop);
     /// <summary>Leaves a dangerous place without slowing down because of the danger.</summary>
@@ -107,6 +111,7 @@ public sealed class FleetVehicleAgent
     public double Progress { get; private set; }
     /// <summary>True when measured rates and the forecast of the twin may change decisions.</summary>
     public bool TwinActs { get; init; }
+    public bool TwinComputes { get; init; }
     /// <summary>True when the rates learned in this run may change decisions, also without a twin.</summary>
     public bool LearnedRatesAct { get; init; }
     private bool RatesAct => TwinActs || LearnedRatesAct;
@@ -146,7 +151,12 @@ public sealed class FleetVehicleAgent
         LearnRates();
         RefreshObstacles();
         Guard();
-        if (!Evade()) RunSteps();
+        if (Evade()) SetPace(1);
+        else
+        {
+            RunSteps();
+            Foresee();
+        }
         Talk();
     }
 
@@ -260,7 +270,7 @@ public sealed class FleetVehicleAgent
         var meta = new Dictionary<string, string>
         {
             ["t"] = N(Now), ["x"] = N(p.X, "0.0"), ["y"] = N(p.Y, "0.0"), ["z"] = N(p.Z, "0.0"), ["std"] = N(_body.PositionStdM, "0.0"),
-            ["wh"] = N(_body.RemainingWh, "0.0"), ["backWh"] = N(back.EnergyWh, "0.0"), ["rev"] = TaskRevision.ToString(CultureInfo.InvariantCulture)
+            ["wh"] = N(_body.RemainingWh, "0.0"), ["backWh"] = N(back.EnergyWh, "0.0"), ["backS"] = N(back.Seconds, "0"), ["rev"] = TaskRevision.ToString(CultureInfo.InvariantCulture)
         };
         if (!brief || Every("abilities", 60))
         {
@@ -751,7 +761,7 @@ public sealed class FleetVehicleAgent
             bool Free(Vec3 q) => Math.Abs(q.X) < _config.AreaHalfM && Math.Abs(q.Y) < _config.AreaHalfM &&
                 !_config.Chart.Any(c => c.TopZ > -1 && Math.Sqrt(Math.Pow(c.X - q.X, 2) + Math.Pow(c.Y - q.Y, 2)) < c.RadiusM + _ability.RadiusM + 3.5) &&
                 !_echoes.Any(e => e.Hits > 5 && Now - e.Last < 30 && Flat(e.V) < 0.4 && Flat(e.P - q) < e.R + _ability.RadiusM + 3.5);
-            bool lost = evading && !_body.HasLeg;
+            bool lost = evading && (!_body.HasLeg || _body.LegName != "FleetEvade"); // Also when a new order from the station took its place.
             double kept = evading && !lost ? Room(_evadeGoal) : double.NegativeInfinity, best = double.NegativeInfinity;
             Vec3 choice = here;
             foreach (double length in (double[])[12, 18, 26])
@@ -783,6 +793,67 @@ public sealed class FleetVehicleAgent
         Note($"clear of {_evading}");
         if (_work is null) Rest();
         return false;
+    }
+
+    // ---- What the twin foresees ----
+
+    private double _pace = 1;
+    /// <summary>The closest meeting on the way ahead, as the twin forecasts it, and the share of the speed at which it would pass well.</summary>
+    public (string Id, double InS, double DistanceM, double Pace)? Foreseen { get; private set; }
+    public int PaceChanges { get; private set; }
+
+    /// <summary>
+    /// The twin runs the rest of the route ahead with the speed that the vehicle really makes, against the courses that the boats around it tell, and tries the
+    /// same way more slowly. The result is recorded in each mode that computes. It changes the speed only in the predictive one.
+    /// </summary>
+    private void Foresee()
+    {
+        if (!TwinComputes || _ability.PoweredLift || !Every("foresee", 1)) return;
+        var route = _body.RemainingRoute;
+        if (!_body.HasEstimate || !_body.HasLeg || route.Count == 0 || _body.Position.Z < -3 || route[0].Z < -3) { Foreseen = null; SetPace(1); return; }
+        double cruise = Math.Min(Energy.MeasuredSpeedMps, _legSpeed ?? double.PositiveInfinity);
+        var boats = _peers.Where(q => Now - q.Value.Track.AtSeconds < 15 && q.Value.Track.Medium != "air" && q.Value.Track.Position.Z > -3 &&
+            (q.Key.StartsWith("contact:", StringComparison.Ordinal) || OwnTrack is null || FleetSeparation.MustGiveWay(OwnTrack, q.Value.Track))).Select(q => (Id: q.Key, q.Value.Track)).ToArray();
+        (string Id, double InS, double DistanceM) Closest(double speed)
+        {
+            var (at, leg, best) = (_body.Position, 0, (Id: "", InS: 0.0, DistanceM: double.PositiveInfinity));
+            for (int t = 0; t <= FleetForesightS; t++)
+            {
+                foreach (var (id, track) in boats)
+                {
+                    double d = Flat(track.At(Now + t) - at) - track.RadiusM - _ability.RadiusM - Math.Min(3, track.PositionStdM);
+                    if (d < best.DistanceM) best = (id, t, d);
+                }
+                for (double left = speed; left > 0 && leg < route.Count;)
+                {
+                    var way = route[leg] - at;
+                    double length = Flat(way);
+                    if (length <= left) { left -= length; at = route[leg++]; continue; }
+                    at += way * (left / length);
+                    left = 0;
+                }
+            }
+            return best;
+        }
+        const double well = 8;
+        var ahead = Closest(cruise);
+        if (ahead.DistanceM >= well + (_pace < 1 ? 3 : 0)) { Foreseen = null; SetPace(1); return; }
+        double pace = 1, distance = ahead.DistanceM;
+        foreach (double p in (double[])[0.7, 0.45])
+            if (Closest(cruise * p).DistanceM is var d && Math.Min(d, well) > Math.Min(distance, well) + 1) (pace, distance) = (p, d);
+        Foreseen = (ahead.Id, ahead.InS, Math.Round(ahead.DistanceM, 1), pace);
+        if (_pace != pace && TwinActs) Note($"twin: {ahead.Id} in {ahead.InS:F0} s at {ahead.DistanceM:F0} m, goes on with {pace * 100:F0} % of the speed: {distance:F0} m");
+        SetPace(pace);
+    }
+
+    private const int FleetForesightS = 60;
+
+    private void SetPace(double pace)
+    {
+        if (!TwinActs || pace == _pace) return;
+        if (pace < 1) PaceChanges++;
+        _pace = pace;
+        _body.SpeedLimitMps = pace < 1 ? pace * Energy.MeasuredSpeedMps : null;
     }
 
     private static double Norm(double deg) { deg %= 360; return deg > 180 ? deg - 360 : deg <= -180 ? deg + 360 : deg; }

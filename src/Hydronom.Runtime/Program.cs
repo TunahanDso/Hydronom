@@ -194,6 +194,8 @@ partial class Program
         public long PhysicalOutputCount => _actuationGate?.PhysicalOutputCount ?? 0;
         public Hydronom.Runtime.Execution.HydRustHostExecutionResult? LastExternalHydRustResult => _actuationGate?.LastExternalHydRustResult;
         public int? ExternalHydRustHostPid => _externalHydRustExecutor?.HostProcessId;
+        /// <summary>Upper limit of the speed from a forecast above the single vehicle. Null for none.</summary>
+        public double? AdvisedSpeedLimitMps { get; set; }
         public LiveDigitalTwinRuntime DigitalTwinRuntime => _digitalTwinRuntime;
         public LiveDigitalTwinSession? DigitalTwinSession => _digitalTwinSession;
         public TwinSnapshotV1? LastTwinSnapshot => _lastTwinSnapshot;
@@ -844,6 +846,8 @@ partial class Program
                         // The task may ask for less speed than the vehicle has, for example so that a camera covers the ground.
                         if (taskSnapshot.Task?.Spatial.MaxSpeedMps is { } allowed && intent.DesiredForwardSpeedMps > allowed)
                             intent = intent with { DesiredForwardSpeedMps = allowed };
+                        if (AdvisedSpeedLimitMps is { } advised && intent.DesiredForwardSpeedMps > advised)
+                            intent = intent with { DesiredForwardSpeedMps = advised };
                         intent = KeepClearOfObstacles(intent, decisionState, routeKeepsClear, nowUtc);
 
                         if (!hardBlocked && !geometryHardBlocked && taskForDecision != null)
