@@ -307,7 +307,9 @@ public class CooperationTests
         public void Hold(string name, Vec3 at) => Goals.Add((name, at));
         public void Clear() { }
         public void SetObstacle(string id, string kind, double x, double y, double radiusM, bool active) { }
-        public void SeeObstacle(string id, Vec3 position, double radiusM, double uncertaintyM, Vec3 velocity, double lifeS, bool own) { }
+        public HashSet<string> OnMap = [];
+        public void SeeObstacle(string id, Vec3 position, double radiusM, double uncertaintyM, Vec3 velocity, double lifeS, bool own) => OnMap.Add(id);
+        public void FreeObstacle(string id) => OnMap.Remove(id);
         public PositionFixResult Fix(ExternalPositionFix fix) => new(true, 0, 1, 1, "OK");
     }
 
@@ -318,6 +320,14 @@ public class CooperationTests
         private int _n;
         public Boat(double maxOperatingS = 4000, bool twinActs = false) => Agent = new(Hull, new("usv", "Boat", "p", "Boat", ["surface_water"], ["surface-verification"], 0.7, 0.3, 1.5, 0.3, 0, maxOperatingS, 0.2, false, false, ["rf", "acoustic"]),
             new("usv", "Boat", "", "p", "run", "s", 1, new(0, 0, 0), 0, 100, 1.5, 0.5, 0.3, ["rf"], new(0, 0, 0), [], 500, "Shadow", "Fixed", "", 1, "GROUND")) { TwinComputes = true, TwinActs = twinActs };
+
+        /// <summary>One step with the returns of one sensor.</summary>
+        public SharedObservation[] See(string sensor, params FleetReturnV1[] returns)
+        {
+            Hull.NowS += 0.05;
+            Agent.Update(new(1, 0, 0, new(0, 0, 0), -20) { Returns = returns, Swept = [sensor], SensedAt = Hull.NowS });
+            return [.. Agent.Drain().Outbox.Select(o => FleetWire.Decode(o.Text)?.Payload).OfType<SharedObservation>()];
+        }
 
         public FleetOutboxV1[] Tick(params (string From, object Payload, string? Id)[] inbox)
         {
@@ -411,6 +421,90 @@ public class CooperationTests
         for (int i = 0; i < 40; i++) b.Tick(("contact:ais-rib", First(b.Hull.NowS), null), ("contact:ais-trawler", Second(b.Hull.NowS), null));
         var way = b.Hull.Goals.Last(g => g.Name == "FleetEvade").To;
         Assert.True(way.Y < -9, $"{way}");
+    }
+
+    [Fact]
+    public void Many_returns_of_one_look_are_one_observation_that_weighs_more_than_one_return_and_less_than_all_of_them()
+    {
+        SharedObservation Seen(int everySteps)
+        {
+            var b = new Boat();
+            b.Tick();
+            var sent = new List<SharedObservation>();
+            for (int i = 0; i < 80; i++) sent.AddRange(i < 40 && i % everySteps == 0 ? b.See("surface-camera", new FleetReturnV1("surface-camera", "mark", 15, 10, 0, 1, 0.6, null)) : b.See("surface-camera"));
+            return Assert.Single(sent);
+        }
+        double one = Seen(40).LogLikelihoodRatio, ten = Seen(4).LogLikelihoodRatio;
+        Assert.InRange(ten / one, 1.5, 1 / 0.3); // The error that all of them have in common does not average out.
+    }
+
+    [Fact]
+    public void Obstacle_leaves_the_map_only_when_a_look_finds_its_place_empty()
+    {
+        var b = new Boat();
+        b.Tick();
+        FleetReturnV1 post = new("lidar", "obstacle", 12, 20, 0, 1, 0, null), wall = new("lidar", "obstacle", 6, 20, 0, 6, 0, null);
+        for (int i = 0; i < 30; i++) b.See("lidar", post);
+        Assert.Single(b.Hull.OnMap);
+        for (int i = 0; i < 2000; i++) b.Tick(); // Nobody looks: long after its time it is still unknown ground.
+        Assert.Single(b.Hull.OnMap);
+        for (int i = 0; i < 2; i++) b.See("lidar", wall); // Something stands in front of it.
+        Assert.Contains(b.Hull.OnMap, id => id.EndsWith("-echo-1", StringComparison.Ordinal));
+        b.See("lidar");
+        b.See("lidar", post); // One empty scan is not enough.
+        Assert.Contains(b.Hull.OnMap, id => id.EndsWith("-echo-1", StringComparison.Ordinal));
+        for (int i = 0; i < 60; i++) b.See("lidar");
+        Assert.DoesNotContain(b.Hull.OnMap, id => id.EndsWith("-echo-1", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Neighbour_that_says_it_is_far_away_leaves_no_obstacle_where_it_was()
+    {
+        var b = new Boat();
+        b.Tick();
+        void Hear(double x) { for (int i = 0; i < 40; i++) b.Tick(("contact:ais-rib", new VehicleTrack("contact:ais-rib", b.Hull.NowS, new(x, 40, 0), new(0, 0, 0), 2, 1, 2, 3, "surface", "rib", []), null)); }
+        Hear(60);
+        Assert.Contains("peer:contact:ais-rib", b.Hull.OnMap);
+        Hear(200);
+        Assert.DoesNotContain("peer:contact:ais-rib", b.Hull.OnMap);
+    }
+
+    [Fact]
+    public void One_empty_frame_is_no_evidence_but_an_empty_look_is()
+    {
+        FleetReturnV1 mark = new("surface-camera", "mark", 15, 0, 0, 1, 0.6, null);
+        SharedObservation[] Looked(Func<int, bool> shows)
+        {
+            var b = new Boat();
+            b.Order(x: 15);
+            var sent = new List<SharedObservation>();
+            for (int i = 0; i < 100; i++) sent.AddRange(i % 4 != 0 ? b.Tick().Select(o => FleetWire.Decode(o.Text)?.Payload).OfType<SharedObservation>() : shows(i / 4) ? b.See("surface-camera", mark) : b.See("surface-camera"));
+            return [.. sent];
+        }
+        Assert.All(Looked(k => k % 3 == 0), o => Assert.True(o.LogLikelihoodRatio > 0)); // A real object that is seen in each third frame only.
+        Assert.Contains(Looked(_ => false), o => o.LogLikelihoodRatio < 0 && o.Provenance == "geometric-model/no-return");
+    }
+
+    [Fact]
+    public void Waiting_vehicle_goes_back_to_its_place_after_it_gave_way()
+    {
+        var b = new Boat();
+        b.Tick();
+        for (int i = 0; i < 40; i++) b.Tick(("contact:ais-rib", new VehicleTrack("contact:ais-rib", b.Hull.NowS, new(60 - 4 * (b.Hull.NowS - 1), 0.5, 0), new(-4, 0, 0), 2, 1, 2, 3, "surface", "rib", []), null));
+        Assert.Equal("FleetEvade", b.Hull.LegName);
+        b.Hull.Position = b.Hull.Goals[^1].To; // It got there, and the other one is gone.
+        for (int i = 0; i < 1200; i++) b.Tick();
+        Assert.NotEqual("FleetEvade", b.Hull.LegName);
+        Assert.InRange(Math.Sqrt(Math.Pow(b.Hull.Goals[^1].To.X, 2) + Math.Pow(b.Hull.Goals[^1].To.Y, 2)), 0, 1);
+    }
+
+    [Fact]
+    public void Echo_that_another_vehicle_has_of_this_one_is_no_boat_to_avoid()
+    {
+        var b = new Boat();
+        b.Tick();
+        for (int i = 0; i < 60; i++) b.Tick(("uuv", new VehicleTrack("uuv-echo-3", b.Hull.NowS, new(1, 0.5, 0), new(0, 0, 0), 1, 0.5, 2, 3, "surface", "echo", []), null));
+        Assert.Equal(0, b.Agent.Evasions);
     }
 
     [Fact]

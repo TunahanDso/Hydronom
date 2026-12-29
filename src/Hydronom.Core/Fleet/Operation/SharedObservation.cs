@@ -75,7 +75,7 @@ public sealed class ObservationTrack
 /// </summary>
 public sealed class ObservationStore(string nodeId, string frame = "map", double gateM = 14)
 {
-    public const double MaxBeliefPerSensor = 4.0;
+    public const double MaxBeliefPerSensor = 6.0;
     // Two looks from the same side within this time see the same moment and count once.
     private const double SameLookSeconds = 2.0;
     private readonly HashSet<string> _seen = new(StringComparer.Ordinal);

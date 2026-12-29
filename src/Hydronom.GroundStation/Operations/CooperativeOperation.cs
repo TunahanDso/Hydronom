@@ -286,7 +286,7 @@ public sealed class CooperativeOperation
             if (double.TryParse(t.Result.GetValueOrDefault("std"), NumberStyles.Float, CultureInfo.InvariantCulture, out double std) && (t.Kind == "verify" || std < candidate.StdM))
                 (candidate.Position, candidate.StdM) = (new(x, y, 0), std);
         }
-        if (verdict == "inconclusive" && t.Attempts < 1)
+        if (verdict == "inconclusive" && t.Attempts < 2)
         {
             t.Attempts++;
             Free(t, "INCONCLUSIVE");
@@ -386,7 +386,9 @@ public sealed class CooperativeOperation
         foreach (var track in _knowledge.Tracks)
         {
             double aerial = track.LogOddsOf("aerial-camera"), surface = track.LogOddsOf("surface-camera");
-            bool seen = (aerial >= 0.9 && track.CountOf("aerial-camera") >= 2) || (surface >= 2 && track.CountOf("surface-camera") >= 2);
+            int looks = track.CountOf("aerial-camera");
+            // Glint flashes once. What is there in one look after the other deserves a closer look, also when nobody can tell from up there what it is.
+            bool seen = (looks >= 2 && aerial + 0.4 * (looks - 1) >= 0.6) || (surface >= 2 && track.CountOf("surface-camera") >= 2);
             if (_candidates.Find(c => Flat(c.Position - track.Position) < 16) is { } known)
             {
                 known.Confidence = track.Confidence;

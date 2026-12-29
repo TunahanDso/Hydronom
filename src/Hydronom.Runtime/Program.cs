@@ -771,7 +771,9 @@ partial class Program
                         var decisionInsights = unmappedObstacle ? insights : insights with { HasObstacleAhead = false };
                         var intent = advancedDecision.DecideIntent(decisionInsights, taskForDecision, decisionState, _currentDtSeconds, approach);
 
-                        if (geometrySnapshot.CollisionCandidate)
+                        if (EscapeFromMovingObstacle(decisionState, geometrySnapshot, nowUtc) is { } away)
+                            intent = away;
+                        else if (geometrySnapshot.CollisionCandidate)
                         {
                             intent = BuildGeometryEscapeIntent(
                                 decisionState, geometrySnapshot, finalRiskScore, planningRiskScore, planningSnapshot,

@@ -200,8 +200,15 @@ partial class Program
             });
         }
 
+        private readonly Dictionary<string, Vec3> _seenAt = [];
+
+        public void FreeObstacle(string id)
+        {
+            if (_seenAt.Remove(id, out var at)) _host.WorldModel.ConfirmSensorClearedRegion(at, 0.05, ObstacleObservationSource.ExternalTrack, NowUtc);
+        }
+
         public void SeeObstacle(string id, Vec3 position, double radiusM, double uncertaintyM, Vec3 velocity, double lifeS, bool own) =>
-            _host.WorldModel.UpsertDynamicSensorObstacle(new DynamicObstacleEntry(id, position with { Z = Position.Z }, radiusM, uncertaintyM,
+            _host.WorldModel.UpsertDynamicSensorObstacle(new DynamicObstacleEntry(id, _seenAt[id] = position with { Z = Position.Z }, radiusM, uncertaintyM,
                 ObstacleObservationSource.ExternalTrack, NowUtc, NowUtc.AddSeconds(lifeS), own ? 0.9 : 0.8, velocity));
 
         public PositionFixResult Fix(ExternalPositionFix fix) => _host.ApplyExternalPositionFix(fix);
