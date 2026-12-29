@@ -41,9 +41,33 @@ Tam kampanya 75 koşudur: 5 koşul grubu × 5 tohum × 3 ikiz kipi. Hiçbir kay�
 
 ## Kanıt
 
-Yerel klasör `%USERPROFILE%\Hydronom-Blue-Horizon`: uygulama, senaryolar, görüntüler, filmler, kayıtlar, grafikler, raporlar ve `EVIDENCE_MANIFEST.json`. Büyük dosyalar depoya konmaz. Rapor ve grafik üreten programlar `06_Experiments\tools` altındadır.
+Teslim klasörü `%USERPROFILE%\Hydronom-Blue-Horizon` olacak: uygulama, senaryolar, görüntüler, filmler, kayıtlar, grafikler, raporlar ve `EVIDENCE_MANIFEST.json`. Büyük dosyalar depoya konmaz. Rapor ve grafik üreten programlar `06_Experiments\tools` altındadır.
 
 PR: https://github.com/TunahanDso/Hydronom/pull/40 (merge yapılmadı).
+
+## Duraklatma noktası: 29.12.2026 akşamı
+
+Bilgisayar kapatılacağı için iş kontrollü durduruldu.
+
+| İş | Durum |
+|---|---|
+| Kampanya 1, 2, 3 (30 + 75 + 75 koşu) ve öğrenme deneyi (7 koşu) | Bitti, kayıtlar diskte; yeniden uçurulmaz |
+| Filmler için 20 Hz kayıtları (5 koşu) | Bitti |
+| Ekran görüntüleri (56) | Çekildi; arıza koşullarının adını gösteren düzeltmeden önce, yeniden çekilecek |
+| Grafikler (33) | Çizildi; gerçek zamanlı görevin iki grafiği (25 ve 26) eksik |
+| Filmler 02–10 | **Hiçbiri tamam değil.** Çekim yarıda durduruldu, `.partial.mp4` dosyaları sayılmaz |
+| Film 01: gerçek zamanlı tam görev ve bilgisayar yükü ölçümü | **Yapılmadı**, yalnız bir dakikalık kurulum denemesi var |
+| Paket (`01_Application`, `07eed6d0`) | Derlendi, **henüz denenmedi**; masaüstü kısayolu yok |
+| Mühendislik raporu | Son kampanyayla taslak üretildi; test ve canlı görev bölümleri boş |
+| Etkileşimli rapor, PDF, kabul matrisi, `EVIDENCE_MANIFEST.json` | Üreticileri hazır, son hâlleri üretilmedi |
+| Bütün regresyonlar | **Son kodla topluca çalıştırılmadı.** Son değişiklikten sonra yalnız Studio testleri (173) geçti |
+| PR 40 | Taslak; CI sonucu beklenmedi |
+
+Kanıt klasörü şimdilik `%USERPROFILE%\Hydronom-Blue-Horizon-Evidence` adındadır; teslimde adı değişecek. Yalnız eksikleri çalıştıran komutlar oradaki `06_Experiments\resume\DEVAM.md` dosyasındadır. Filmler için:
+
+```powershell
+& "C:\Program Files\Git\bin\bash.exe" -lc "~/Hydronom-Blue-Horizon-Evidence/06_Experiments/resume/films.sh"
+```
 
 ## Yeniden başlatma
 
