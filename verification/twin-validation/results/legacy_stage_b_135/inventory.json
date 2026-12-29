@@ -1,0 +1,8 @@
+{
+  "campaign_id": "legacy_stage_b_135",
+  "n": 135,
+  "mission_completed": 69,
+  "mission_timeout": 66,
+  "raw_ticks_present": false,
+  "note": "Kept separate from v2 Stage B. Timeout rows remain in the denominator."
+}

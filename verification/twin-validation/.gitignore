@@ -1,0 +1,5 @@
+results/**/requests.jsonl
+results/**/predictions.jsonl
+results/**/scores.jsonl
+**/__pycache__/
+**/*.pyc
