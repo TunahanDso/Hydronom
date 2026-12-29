@@ -22,6 +22,7 @@ namespace Hydronom.Autonomy.AcceptanceTests;
 /// processes, cross-path Runtime vs SIL consistency, and external JSON consumer round-trip of
 /// <see cref="PhysicsTelemetryV1"/>.
 /// </summary>
+[Collection("RuntimeAutonomyHost")]
 public sealed class EightProfileProductionPhysicsIntegrationTests
 {
     private readonly ITestOutputHelper _output;
@@ -103,6 +104,8 @@ public sealed class EightProfileProductionPhysicsIntegrationTests
                 ["Execution:HydRustHost:ExecutablePath"] = hydRustBin,
                 ["Execution:HydRustHost:ExecutorId"] = $"hydrust-p05-{verifiedCount:D2}",
                 ["Execution:HydRustHost:LocalVirtualArm"] = "true",
+                ["Execution:HydRustHost:StepBudgetUs"] = "4000",
+                ["Execution:HydRustHost:ReadTimeoutMs"] = "5000",
                 ["Execution:HydRustHost:SessionId"] = (7000 + verifiedCount).ToString(),
                 ["Execution:HydRustHost:SessionEpoch"] = "1"
             };

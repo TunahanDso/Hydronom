@@ -23,6 +23,7 @@ namespace Hydronom.Autonomy.AcceptanceTests;
 /// 6. Identical seed produces bit-for-bit identical fault audit events and trajectories across runs
 /// 7. Non-Sim execution mode with configured sensor faults is rejected fail-closed at startup
 /// </summary>
+[Collection("RuntimeAutonomyHost")]
 public sealed class ScheduledSensorFaultRealProcessTests
 {
     private readonly ITestOutputHelper _output;
