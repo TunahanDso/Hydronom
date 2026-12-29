@@ -224,7 +224,7 @@ public sealed class CooperativeOperation
         Tell("refused", task.Id, $"{Name(r.SourceNodeId)} refuses {task.Id}: {r.FailureReason}");
         Free(task, r.FailureReason);
         // What the vehicle can never do is not asked again.
-        if (r.FailureReason.StartsWith("TOO_DEEP", StringComparison.Ordinal) || r.FailureReason.StartsWith("ENERGY", StringComparison.Ordinal) || r.FailureReason.StartsWith("OPERATING_TIME", StringComparison.Ordinal) || r.FailureReason.StartsWith("OUTSIDE", StringComparison.Ordinal))
+        if (r.FailureReason.StartsWith("TOO_DEEP", StringComparison.Ordinal) || r.FailureReason == "LOCAL_ENERGY_RETURN" || r.FailureReason.StartsWith("ENERGY", StringComparison.Ordinal) || r.FailureReason.StartsWith("OPERATING_TIME", StringComparison.Ordinal) || r.FailureReason.StartsWith("OUTSIDE", StringComparison.Ordinal))
             task.RefusedUntil[r.SourceNodeId] = double.PositiveInfinity;
     }
 

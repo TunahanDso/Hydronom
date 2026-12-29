@@ -289,6 +289,7 @@ public class CooperationTests
         public IReadOnlyList<Vec3> RemainingRoute => [];
         public List<(string Name, Vec3 To)> Goals = [];
         public void Go(string name, IReadOnlyList<Vec3> route, double toleranceM, double? maxSpeedMps, bool loop) => Goals.Add((name, route[0]));
+        public void Escape(Vec3 to, double speedMps) => Goals.Add(("FleetEvade", to));
         public void Vertical(string name, double z) => Goals.Add((name, new(0, 0, z)));
         public void Hold(string name, Vec3 at) => Goals.Add((name, at));
         public void Clear() { }
@@ -356,7 +357,19 @@ public class CooperationTests
         for (int i = 0; i < 40; i++) b.Tick(("contact:ais-rib", Coming(b.Hull.NowS), null));
         Assert.True(b.Agent.Evasions > 0);
         var way = b.Hull.Goals.Last(g => g.Name == "FleetEvade").To;
-        Assert.True(Math.Abs(way.Y) > 5 && Math.Abs(way.X) < 1, $"{way}");
+        Assert.True(Math.Abs(way.Y - 0.5) > 10, $"{way}");
+    }
+
+    [Fact]
+    public void Way_aside_does_not_lead_into_the_way_of_a_second_boat()
+    {
+        var b = new Boat();
+        b.Tick();
+        VehicleTrack First(double at) => new("contact:ais-rib", at, new(60 - 4 * (at - 1), 0.5, 0), new(-4, 0, 0), 2, 1, 2, 3, "surface", "rib", []);
+        VehicleTrack Second(double at) => new("contact:ais-trawler", at, new(-30 + 1.5 * (at - 1), 14, 0), new(1.5, 0, 0), 5, 1, 2, 3, "surface", "trawler", []);
+        for (int i = 0; i < 40; i++) b.Tick(("contact:ais-rib", First(b.Hull.NowS), null), ("contact:ais-trawler", Second(b.Hull.NowS), null));
+        var way = b.Hull.Goals.Last(g => g.Name == "FleetEvade").To;
+        Assert.True(way.Y < -9, $"{way}");
     }
 
     [Fact]

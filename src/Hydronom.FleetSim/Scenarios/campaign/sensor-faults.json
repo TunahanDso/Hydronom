@@ -1,0 +1,79 @@
+[
+ {
+  "Id": "x-gnss-lost-m",
+  "Kind": "GnssLost",
+  "Trigger": "task-completed:verify",
+  "DelayS": 200,
+  "DurationS": 45,
+  "Target": "bh-mavera",
+  "A": 0,
+  "B": 0,
+  "C": 0
+ },
+ {
+  "Id": "x-gnss-bad-v",
+  "Kind": "GnssDegraded",
+  "Trigger": "time",
+  "DelayS": 90,
+  "DurationS": 300,
+  "Target": "bh-demirag",
+  "A": 3.0,
+  "B": 0,
+  "C": 0
+ },
+ {
+  "Id": "x-lidar-lost",
+  "Kind": "SensorLost",
+  "Trigger": "progress:0.5",
+  "DelayS": 30,
+  "DurationS": 60,
+  "Target": "bh-mavera/lidar",
+  "A": 0,
+  "B": 0,
+  "C": 0
+ },
+ {
+  "Id": "x-ucam-lost",
+  "Kind": "SensorLost",
+  "Trigger": "task-completed:inspect",
+  "DelayS": 60,
+  "DurationS": 300,
+  "Target": "bh-derun/underwater-camera",
+  "A": 0,
+  "B": 0,
+  "C": 0
+ },
+ {
+  "Id": "x-late-d",
+  "Kind": "DelayedSensor",
+  "Trigger": "task-active:inspect",
+  "DelayS": 30,
+  "DurationS": 240,
+  "Target": "bh-derun",
+  "A": 0.8,
+  "B": 0,
+  "C": 0
+ },
+ {
+  "Id": "x-late-v",
+  "Kind": "DelayedSensor",
+  "Trigger": "time",
+  "DelayS": 60,
+  "DurationS": 200,
+  "Target": "bh-demirag",
+  "A": 0.5,
+  "B": 0,
+  "C": 0
+ },
+ {
+  "Id": "x-gnss-lost-v",
+  "Kind": "GnssLost",
+  "Trigger": "task-completed:survey",
+  "DelayS": 15,
+  "DurationS": 12,
+  "Target": "bh-demirag",
+  "A": 0,
+  "B": 0,
+  "C": 0
+ }
+]

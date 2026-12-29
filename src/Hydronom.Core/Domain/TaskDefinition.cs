@@ -492,6 +492,12 @@ namespace Hydronom.Core.Domain
 
         public double? MaxSpeedMps { get; init; }
 
+        /// <summary>
+        /// Speed that the task needs even where the risk is high, for example to leave the way of a boat: going slowly there does not make it safer.
+        /// The rules that stop the vehicle before an obstacle stay above it.
+        /// </summary>
+        public double? MinSpeedMps { get; init; }
+
         public Vec3? AreaCenter { get; init; }
         public double? AreaRadiusM { get; init; }
         public List<Vec3> AreaPolygon { get; init; } = new();

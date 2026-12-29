@@ -26,6 +26,8 @@ public interface IFleetVehicleBody
     bool HasLeg { get; }
     IReadOnlyList<Vec3> RemainingRoute { get; }
     void Go(string name, IReadOnlyList<Vec3> route, double toleranceM, double? maxSpeedMps, bool loop);
+    /// <summary>Leaves a dangerous place without slowing down because of the danger.</summary>
+    void Escape(Vec3 to, double speedMps);
     void Vertical(string name, double z);
     void Hold(string name, Vec3 at);
     void Clear();
@@ -65,6 +67,7 @@ public sealed class FleetVehicleAgent
     private Work? _work;
     private bool _stepBegun;
     private int _blocks;
+    private double _radioHeard = -1000;
     private double _stepStart, _stepDone;
     private int _legsBefore;
     private long _messageNumber;
@@ -104,12 +107,16 @@ public sealed class FleetVehicleAgent
     public double Progress { get; private set; }
     /// <summary>True when measured rates and the forecast of the twin may change decisions.</summary>
     public bool TwinActs { get; init; }
+    /// <summary>True when the rates learned in this run may change decisions, also without a twin.</summary>
+    public bool LearnedRatesAct { get; init; }
+    private bool RatesAct => TwinActs || LearnedRatesAct;
+    public FleetVehicleAbility Ability => _ability;
     public double GroundHeardS => _heard.TryGetValue(_config.GroundId, out var h) ? h.At : -1;
     public IEnumerable<(string Id, double HeardS)> Peers => _peers.Select(p => (p.Key, p.Value.HeardS));
     public VehicleTrack? OwnTrack { get; private set; }
     private double Now => _body.NowS;
     private bool Submerged => !_ability.PoweredLift && _body.Position.Z < SurfaceAntennaZ - 0.1;
-    private string[] LinksNow => _ability.Links.Where(l => l == "acoustic" ? _body.Position.Z < 0.25 && !_ability.PoweredLift : !Submerged).ToArray();
+    private string[] LinksNow => _ability.Links.Where(l => l == "acoustic" ? _body.Position.Z < 0.25 && !_ability.PoweredLift : !Submerged).OrderBy(l => l == "acoustic").ToArray();
 
     private double NominalPowerW() => _ability.PoweredLift ? 350 : _ability.ControlsHeight ? 60 : 160; // Planning value before the vehicle has measured its own.
 
@@ -177,7 +184,8 @@ public sealed class FleetVehicleAgent
     {
         var mine = LinksNow;
         if (mine.Length == 0) return [];
-        if (to != "BROADCAST" && _heard.TryGetValue(to, out var h) && mine.Contains(h.Link)) return [h.Link];
+        // Sound is slow and costs much energy. It is not used while the radio works, even when the receiver was last heard under water.
+        if (to != "BROADCAST" && _heard.TryGetValue(to, out var h) && mine.Contains(h.Link) && !(h.Link == "acoustic" && to == _config.GroundId && mine[0] != "acoustic" && Now - _radioHeard < 20)) return [h.Link];
         return [mine[0]];
     }
 
@@ -192,6 +200,7 @@ public sealed class FleetVehicleAgent
         if (!_seenMessages.Add(envelope.MessageId)) return; // Doubled by the medium or heard again over a relay.
         // A relayed message arrives over the link of the relay. It says nothing about a direct link to its source.
         _heard[envelope.SourceNodeId] = (Now, message.Link);
+        if (message.Link != "acoustic") _radioHeard = Now;
         if (Relays) Relay(envelope, message.Link);
         if (envelope.TargetNodeId != _config.VehicleId && !envelope.IsBroadcast) return;
         switch (envelope.Payload)
@@ -238,7 +247,7 @@ public sealed class FleetVehicleAgent
         if (Every("heartbeat", slow ? 12 : 3)) Send(_config.GroundId, Heartbeat(slow), MessagePriority.Normal);
         if (Every("track", slow ? 8 : 2)) Send("BROADCAST", OwnTrack, MessagePriority.Normal);
         // The submerged peer hears only the acoustic modem.
-        if (LinksNow.Length > 1 && _heard.Values.Any(h => h.Link == "acoustic" && Now - h.At < 120) && Every("track-water", 8)) Send("BROADCAST", OwnTrack, MessagePriority.Normal, "acoustic");
+        if (LinksNow.Length > 1 && _peers.Any(q => q.Value.Track.Medium == "water" && Now - q.Value.HeardS < 120) && Every("track-water", 8)) Send("BROADCAST", OwnTrack, MessagePriority.Normal, "acoustic");
         if (_work is { } w && Now - w.LastReportS >= (slow ? 25 : 8)) ReportWork("Active", Activity);
     }
 
@@ -247,7 +256,7 @@ public sealed class FleetVehicleAgent
     private FleetHeartbeat Heartbeat(bool brief)
     {
         var p = _body.Position;
-        var back = ReturnForecast(TwinActs);
+        var back = ReturnForecast(RatesAct);
         var meta = new Dictionary<string, string>
         {
             ["t"] = N(Now), ["x"] = N(p.X, "0.0"), ["y"] = N(p.Y, "0.0"), ["z"] = N(p.Z, "0.0"), ["std"] = N(_body.PositionStdM, "0.0"),
@@ -256,8 +265,8 @@ public sealed class FleetVehicleAgent
         if (!brief || Every("abilities", 60))
         {
             meta["domains"] = string.Join(',', _ability.Domains);
-            meta["cruise"] = N(TwinActs ? Energy.MeasuredSpeedMps : Energy.NominalSpeedMps);
-            meta["watts"] = N(TwinActs ? Energy.MeasuredMovingW : Energy.NominalMovingW, "0");
+            meta["cruise"] = N(RatesAct ? Energy.MeasuredSpeedMps : Energy.NominalSpeedMps);
+            meta["watts"] = N(RatesAct ? Energy.MeasuredMovingW : Energy.NominalMovingW, "0");
             meta["reserveWh"] = N(ReserveWh, "0.0");
             meta["maxDepth"] = N(_ability.MaxDepthM);
         }
@@ -270,7 +279,7 @@ public sealed class FleetVehicleAgent
     private VehicleTrack MakeTrack()
     {
         var way = new List<TrackPoint>();
-        double speed = Math.Max(0.1, Math.Min(TwinActs ? Energy.MeasuredSpeedMps : _ability.CruiseMps, _legSpeed ?? double.PositiveInfinity)), at = Now;
+        double speed = Math.Max(0.1, Math.Min(RatesAct ? Energy.MeasuredSpeedMps : _ability.CruiseMps, _legSpeed ?? double.PositiveInfinity)), at = Now;
         var from = _body.Position;
         way.Add(new(Math.Round(at, 1), Math.Round(from.X, 1), Math.Round(from.Y, 1), Math.Round(from.Z, 1)));
         foreach (var p in _body.RemainingRoute)
@@ -338,7 +347,7 @@ public sealed class FleetVehicleAgent
         if (domain == "underwater" && z - _ability.HalfHeightM < -_ability.MaxDepthM) return "TOO_DEEP";
         if (kind is "return" or "recover") return null;
         double way = Math.Sqrt(Math.Pow(x - _body.Position.X, 2) + Math.Pow(y - _body.Position.Y, 2)), home = Math.Sqrt(Math.Pow(x - _config.Home.X, 2) + Math.Pow(y - _config.Home.Y, 2));
-        var need_ = Energy.Way(way + home, Arg(c, "meta.workSeconds", 60), TwinActs);
+        var need_ = Energy.Way(way + home, Arg(c, "meta.workSeconds", 60), RatesAct);
         if (_body.RemainingWh - need_.EnergyWh < ReserveWh) return $"ENERGY_{N(_body.RemainingWh, "0")}_NEEDS_{N(need_.EnergyWh + ReserveWh, "0")}";
         return Now - _started + need_.Seconds > _ability.MaxOperatingS ? "OPERATING_TIME" : null;
     }
@@ -673,57 +682,107 @@ public sealed class FleetVehicleAgent
 
     // ---- Moving out of the way ----
 
-    private double _evadeUntil = -1;
+    private const double EvadeHorizonS = 25, EvadeNearM = 35;
+    private double _evadeSince = -1, _evadeQuiet = -1, _evadeChecked = -1;
+    private bool _evadeRests;
     private string _evading = "";
+    private Vec3 _evadeGoal;
     public int Evasions { get; private set; }
 
     /// <summary>
-    /// The planner leads around obstacles on the way to a goal. A vehicle that waits has no goal, so something else must take it out of the way of a boat.
-    /// It moves square to the course of the other one, to the side where it already is.
+    /// The planner leads around obstacles on the way to a goal. A vehicle that waits or turns has no way that could be bent, so something else must take it
+    /// out of the way of a boat. It looks ahead with all boats around it, takes the place that keeps the greatest distance from them, and goes there without
+    /// slowing down. It leaves that choice only for a clearly better one, because a vehicle that hesitates stays where it is.
     /// </summary>
     private bool Evade()
     {
         if (!_body.HasEstimate || _ability.PoweredLift || _body.Position.Z < -3) return false;
-        bool moving = Flat(_body.Velocity) > 0.5;
-        if (_evadeUntil > 0 && Now < _evadeUntil) return true;
-        (string Id, Vec3 P, Vec3 V, double R, double Std)? worst = null;
+        bool evading = _evadeSince >= 0, moving = Flat(_body.Velocity) > 0.3, near = false;
+        string? worst = null;
         double soonest = double.PositiveInfinity;
+        List<(Vec3 P, Vec3 V, double R)> boats = [];
         void Look(string id, Vec3 p, Vec3 v, double r, double std)
         {
-            if (Flat(v) < 0.4) return;
             var d = p - _body.Position;
-            var u = v - (moving ? _body.Velocity : Vec3.Zero);
-            double uu = u.X * u.X + u.Y * u.Y, t = uu < 0.01 ? 0 : -(d.X * u.X + d.Y * u.Y) / uu, horizon = moving ? 9 : 25;
-            if (t <= 0 || t > horizon) return;
-            double miss = Math.Sqrt(Math.Pow(d.X + u.X * t, 2) + Math.Pow(d.Y + u.Y * t, 2)), need = r + _ability.RadiusM + Math.Min(3, std) + (moving ? 1.0 : 4.0);
-            if (miss < need && t < soonest) (soonest, worst) = (t, (id, p, v, r, std));
+            if (Flat(d) > 150) return;
+            boats.Add((p, v, r + _ability.RadiusM + Math.Min(3, std)));
+            if (Flat(v) < 0.4) return;
+            double need = r + _ability.RadiusM + Math.Min(3, std) + 4 + (evading ? 2 : 0);
+            // It comes nearer and would pass close to this place: the vehicle must not go back yet.
+            if (Flat(d) < EvadeNearM + r && d.X * v.X + d.Y * v.Y < 0 && Math.Abs(d.X * v.Y - d.Y * v.X) / Flat(v) < need + 6) near = true;
+            void Pass(Vec3 u, double margin)
+            {
+                double uu = u.X * u.X + u.Y * u.Y, t = uu < 0.01 ? 0 : -(d.X * u.X + d.Y * u.Y) / uu;
+                if (t <= 0 || t > EvadeHorizonS) return;
+                double miss = Math.Sqrt(Math.Pow(d.X + u.X * t, 2) + Math.Pow(d.Y + u.Y * t, 2));
+                if (miss < need - margin && t < soonest) (soonest, worst) = (t, id);
+            }
+            // Once if the vehicle stays here, once if it goes on as it does. On the way the planner has room to act, so only a real threat counts.
+            if (!moving || evading) Pass(v, 0);
+            if (moving) Pass(v - _body.Velocity, 2.5);
         }
-        foreach (var e in _echoes) if (e.Hits > 6 && Now - e.Last < 2 && Now - e.First > 2 && e.Explained is null) Look(e.Id, e.P + e.V * (Now - e.Last), e.V, e.R, 0.5);
+        // A boat that tells its own course knows it better than a few seconds of echoes from its long hull do.
+        bool Told(Echo e) => _peers.Any(q => q.Key.StartsWith("contact:", StringComparison.Ordinal) && Now - q.Value.Track.AtSeconds < 15 && Flat(q.Value.Track.At(Now) - e.P) < 6 + e.R);
+        foreach (var e in _echoes) if (e.Hits > 6 && Now - e.Last < 2 && Now - e.First > 2 && e.Explained is null && !Told(e)) Look(e.Id, e.P + e.V * (Now - e.Last), e.V, e.R, 0.5);
         foreach (var (id, p) in _peers)
         {
             if (Now - p.Track.AtSeconds > 15 || p.Track.Medium == "air" || p.Track.Position.Z < -3) continue;
             if (OwnTrack is { } own && !id.StartsWith("contact:", StringComparison.Ordinal) && !FleetSeparation.MustGiveWay(own, p.Track)) continue;
             Look(id, p.Track.At(Now), p.Track.Velocity, p.Track.RadiusM, p.Track.PositionStdM);
         }
-        if (worst is not { } w)
+        if (!evading && worst is null) return false;
+        if (worst is not null && (!evading || Now - _evadeChecked > 1.5))
         {
-            if (_evadeUntil < 0) return false;
-            // The way is free again: the step begins anew from here.
-            (_evadeUntil, _stepBegun) = (-1, false);
-            Note($"clear of {_evading}");
-            if (_work is null) Rest();
-            return false;
+            _evadeChecked = Now;
+            var here = _body.Position;
+            double speed = _ability.CruiseMps * 0.85;
+            // Smallest distance to any boat on the way to a place and while waiting there. Turning towards it takes time first.
+            double Room(Vec3 goal)
+            {
+                var way = goal - here;
+                double length = Flat(way), turn = length < 1 ? 0 : Math.Abs(Norm(Math.Atan2(way.Y, way.X) * 180 / Math.PI - _body.YawDeg)) / 40, least = double.PositiveInfinity;
+                for (double t = 0; t <= EvadeHorizonS; t += 1)
+                {
+                    var at = length < 1 ? here : here + way * Math.Clamp((t - turn) * speed / length, 0, 1);
+                    foreach (var o in boats) least = Math.Min(least, Flat(o.P + o.V * t - at) - o.R);
+                }
+                return least;
+            }
+            bool Free(Vec3 q) => Math.Abs(q.X) < _config.AreaHalfM && Math.Abs(q.Y) < _config.AreaHalfM &&
+                !_config.Chart.Any(c => c.TopZ > -1 && Math.Sqrt(Math.Pow(c.X - q.X, 2) + Math.Pow(c.Y - q.Y, 2)) < c.RadiusM + _ability.RadiusM + 3.5) &&
+                !_echoes.Any(e => e.Hits > 5 && Now - e.Last < 30 && Flat(e.V) < 0.4 && Flat(e.P - q) < e.R + _ability.RadiusM + 3.5);
+            bool lost = evading && !_body.HasLeg;
+            double kept = evading && !lost ? Room(_evadeGoal) : double.NegativeInfinity, best = double.NegativeInfinity;
+            Vec3 choice = here;
+            foreach (double length in (double[])[12, 18, 26])
+                for (int k = 0; k < 24; k++)
+                {
+                    double a = k * Math.PI / 12;
+                    var u = new Vec3(Math.Cos(a), Math.Sin(a), 0);
+                    if (!Free(here + u * (length / 3)) || !Free(here + u * (length * 2 / 3)) || !Free(here + u * length)) continue;
+                    // More than 20 m is no better, and then the shorter way is.
+                    double value = Math.Min(20, Room(here + u * length)) - 0.03 * length;
+                    if (value > best + 1e-9) (best, choice) = (value, here + u * length);
+                }
+            if (double.IsFinite(best) && (!evading || lost || (kept < 6 && best > kept + 2)))
+            {
+                if (!evading) { Evasions++; Note($"moves aside for {worst}: {soonest:F0} s to the closest point"); }
+                (_evading, _evadeSince, _evadeGoal) = (worst, Now, choice);
+                _legSpeed = null;
+                _body.Escape(choice, _ability.CruiseMps);
+            }
+            else if (!evading) return false; // No free place around: the planner and the stop rules do what they can.
         }
-        double speed = Flat(w.V), nx = -w.V.Y / speed, ny = w.V.X / speed, side = (_body.Position.X - w.P.X) * nx + (_body.Position.Y - w.P.Y) * ny;
-        double sign = side >= 0 ? 1 : -1, go = Math.Max(6, w.R + _ability.RadiusM + 9 - Math.Abs(side));
-        Vec3 Aside(double s) => _body.Position + new Vec3(nx * s * go, ny * s * go, 0);
-        bool Free(Vec3 q) => !_config.Chart.Any(c => c.TopZ > -1 && Math.Sqrt(Math.Pow(c.X - q.X, 2) + Math.Pow(c.Y - q.Y, 2)) < c.RadiusM + 3) && !_echoes.Any(e => e.Hits > 5 && Now - e.Last < 30 && Flat(e.P - q) < e.R + 3);
-        if (!Free(Aside(sign)) && Free(Aside(-sign)) && soonest > 10) sign = -sign;
-        if (_evading != w.Id || _evadeUntil < 0) { Evasions++; Note($"moves aside for {w.Id}: {soonest:F0} s to the closest point"); }
-        (_evading, _evadeUntil) = (w.Id, Now + 2.5);
-        _legSpeed = null;
-        _body.Go("FleetEvade", [Aside(sign)], 1.5, null, false);
-        return true;
+        else if (evading && worst is null && !_body.HasLeg && !_evadeRests) { _evadeRests = true; Rest(); } // Without an order it would drift.
+        if (worst is not null) _evadeRests = false;
+        if (worst is not null || near) { _evadeQuiet = -1; return true; }
+        if (_evadeQuiet < 0) _evadeQuiet = Now;
+        if (Now - _evadeQuiet < 3) return true;
+        // The way is free again: the step begins anew from here.
+        (_evadeSince, _evadeQuiet, _stepBegun, _evadeRests) = (-1, -1, false, false);
+        Note($"clear of {_evading}");
+        if (_work is null) Rest();
+        return false;
     }
 
     private static double Norm(double deg) { deg %= 360; return deg > 180 ? deg - 360 : deg <= -180 ? deg + 360 : deg; }
@@ -837,7 +896,7 @@ public sealed class FleetVehicleAgent
     private void Guard()
     {
         if (!_body.HasEstimate) return;
-        var back = ReturnForecast(TwinActs);
+        var back = ReturnForecast(RatesAct);
         bool home = _recalled && (_work is null || _work.Kind is "return" or "recover");
         if (_emergency is null && !home && !AtHome && _body.RemainingWh - back.EnergyWh < ReserveWh)
         {

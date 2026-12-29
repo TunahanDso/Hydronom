@@ -1,0 +1,57 @@
+[
+ {
+  "Id": "x-wind",
+  "Kind": "Wind",
+  "Trigger": "time",
+  "DelayS": 240,
+  "DurationS": 2700,
+  "Target": null,
+  "A": 3.0,
+  "B": 2.0,
+  "C": 0
+ },
+ {
+  "Id": "x-gust-front",
+  "Kind": "Wind",
+  "Trigger": "phase:UnderwaterInspection",
+  "DelayS": 200,
+  "DurationS": 240,
+  "Target": null,
+  "A": 2.0,
+  "B": -3.0,
+  "C": 0
+ },
+ {
+  "Id": "x-sea",
+  "Kind": "Waves",
+  "Trigger": "time",
+  "DelayS": 300,
+  "DurationS": 2700,
+  "Target": null,
+  "A": 0.8,
+  "B": 4.8,
+  "C": 70
+ },
+ {
+  "Id": "x-current",
+  "Kind": "Current",
+  "Trigger": "time",
+  "DelayS": 300,
+  "DurationS": 2700,
+  "Target": null,
+  "A": 0.1,
+  "B": 0.1,
+  "C": 0
+ },
+ {
+  "Id": "x-haze",
+  "Kind": "Visibility",
+  "Trigger": "time",
+  "DelayS": 200,
+  "DurationS": 2400,
+  "Target": null,
+  "A": 1100,
+  "B": 0,
+  "C": 0
+ }
+]

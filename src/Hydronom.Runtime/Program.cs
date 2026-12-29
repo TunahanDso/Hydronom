@@ -838,6 +838,9 @@ partial class Program
                         intent = ApplySailGuidance(intent, decisionState, nowUtc);
                         if (taskSnapshot.Task is { } route)
                             intent = intent with { DistanceToStopM = ArrivalRule.DistanceToStopM(route, taskSnapshot.WaypointIndex, decisionState.Position) };
+                        if (taskSnapshot.Task?.Spatial.MinSpeedMps is { } needed && intent.Kind == ControlIntentKind.Navigate && intent.DesiredForwardSpeedMps < needed
+                            && !hardBlocked && !geometryHardBlocked && routeBlocked is null)
+                            intent = intent with { DesiredForwardSpeedMps = needed };
                         // The task may ask for less speed than the vehicle has, for example so that a camera covers the ground.
                         if (taskSnapshot.Task?.Spatial.MaxSpeedMps is { } allowed && intent.DesiredForwardSpeedMps > allowed)
                             intent = intent with { DesiredForwardSpeedMps = allowed };

@@ -16,6 +16,7 @@ if (args.Length == 0 || args[0] is not ("run" or "serve"))
           --seed <n>           default 1
           --twin <mode>        Disabled, Shadow or PredictiveAdvisory
           --learning <mode>    Fixed, Passive or Active
+          --models <folder>    learned models of an earlier run (learning-<vehicle>.json), used with --learning Active
           --settings <file>    extra Runtime keys per vehicle: { "vehicle-id": { "Key": "Value" } }
           --events <file>      extra world events, a JSON array
           --skip-events <ids>  comma separated, * for all
@@ -42,15 +43,22 @@ try
     var json = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
     int seed = (int)Num("--seed", 1);
     string twin = Opt("--twin") ?? "Shadow", learning = Opt("--learning") ?? "Fixed";
+    if (learning is not ("Fixed" or "Passive" or "Active")) throw new ArgumentException($"Unknown learning mode {learning}");
     if (twin is not ("Disabled" or "Shadow" or "PredictiveAdvisory")) throw new ArgumentException($"Unknown twin mode {twin}");
     string runId = Opt("--run-id") ?? $"bh-{twin.ToLowerInvariant()}-s{seed}-{DateTime.UtcNow:yyyyMMddHHmmss}";
     const string repo = "../../../../../";
+    var settings = Opt("--settings") is { } s ? JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(File.ReadAllText(s), json)! : [];
+    if (Opt("--models") is { } models)
+    {
+        if (learning != "Active") throw new ArgumentException("--models needs --learning Active");
+        LearnedModels.AddTo(settings, models);
+    }
     var options = new RunOptions(Opt("--scenario") ?? Path.Combine(home, "Scenarios", "operation_blue_horizon_v1.json"), seed, twin, learning, Path.GetFullPath(Opt("--out") ?? Path.Combine(Path.GetTempPath(), "hydronom-fleet", runId)),
         Num("--record-hz", 2), Opt("--stop-at") is null ? null : Num("--stop-at", 0),
         Find(Opt("--runtime"), "Hydronom.Runtime", "runtime/Hydronom.Runtime.exe", "runtime/Hydronom.Runtime", "runtime/Hydronom.Runtime.dll", repo + "src/Hydronom.Runtime/bin/Release/net8.0/Hydronom.Runtime.dll", repo + "src/Hydronom.Runtime/bin/Debug/net8.0/Hydronom.Runtime.dll"),
         Find(Opt("--hydrust"), "hydrust-host", "hydrust/hydrust-host.exe", "hydrust/hydrust-host", repo + "hydrust/target/release/hydrust-host.exe", repo + "hydrust/target/release/hydrust-host", repo + "hydrust/target/debug/hydrust-host.exe", repo + "hydrust/target/debug/hydrust-host"),
         Path.GetFullPath(Opt("--profiles") ?? Path.Combine(home, "Profiles")), runId, Opt("--experiment") ?? "adhoc",
-        Opt("--settings") is { } s ? JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(File.ReadAllText(s), json)! : [],
+        settings,
         Opt("--events") is { } e ? JsonSerializer.Deserialize<FleetEvent[]>(File.ReadAllText(e), json)! : [], (Opt("--skip-events") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries), !args.Contains("--no-messages"));
     return args[0] == "serve" ? await ServeAsync(options, Num("--speed", 1)) : await RunAsync(options);
 }

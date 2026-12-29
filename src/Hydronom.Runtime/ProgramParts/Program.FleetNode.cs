@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
+using Hydronom.AI.SystemId;
 using Hydronom.Contracts;
 using Hydronom.Core.Control;
 using Hydronom.Core.Domain;
@@ -36,7 +37,7 @@ partial class Program
             await host.InitializeAsync();
             if (host.ActiveVehicleContext.ProfileId != c.ProfileId || !host.CommandServer.TryArmDirect()) throw new InvalidOperationException("Fleet node initialization rejected");
             var body = new FleetBody(host, clock, c, profile);
-            var agent = new FleetVehicleAgent(body, FleetBody.AbilityOf(profile, c), c) { TwinActs = c.TwinMode == "PredictiveAdvisory" };
+            var agent = new FleetVehicleAgent(body, FleetBody.AbilityOf(profile, c), c) { TwinActs = c.TwinMode == "PredictiveAdvisory", LearnedRatesAct = c.LearningMode == "Active" };
             body.Agent = agent;
             await pipe.WriteLineAsync(JsonSerializer.Serialize(new FleetNodeReportV1(0, c.Start, new(0, 0, 0), 0, 0, c.StartYawDeg)));
             await pipe.FlushAsync();
@@ -47,6 +48,7 @@ partial class Program
                 await pipe.WriteLineAsync(JsonSerializer.Serialize(await body.StepAsync(step)));
                 await pipe.FlushAsync();
             }
+            if (body.Learn() is { } learned) await File.WriteAllTextAsync(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(configPath))!, $"learning-{c.VehicleId}.json"), learned);
             return 0;
         }
         catch (Exception e)
@@ -95,6 +97,8 @@ partial class Program
         private readonly DeterministicSimulationClock _clock;
         private readonly FleetNodeConfigV1 _config;
         private readonly SilEnergyMeter _meter;
+        private readonly VehicleProfile _profile;
+        private readonly List<SystemIdObservationSample> _samples = [];
         private readonly int _sensors;
         private readonly Dictionary<string, bool> _charted = [];
         private readonly List<string> _log = [];
@@ -109,7 +113,7 @@ partial class Program
 
         public FleetBody(RuntimeAutonomyHost host, DeterministicSimulationClock clock, FleetNodeConfigV1 config, VehicleProfile profile)
         {
-            (_host, _clock, _config, _meter) = (host, clock, config, new(profile));
+            (_host, _clock, _config, _meter, _profile) = (host, clock, config, new(profile), profile);
             _sensors = profile.Sensors.Sensors.Count(s => s.IsEnabled);
             _dead = new bool[host.ActuatorManager.Thrusters.Count];
         }
@@ -164,6 +168,14 @@ partial class Program
             var task = TaskDefinition.Route(name, route, loop);
             task.Completion = task.Completion with { AcceptanceRadiusM = toleranceM };
             if (maxSpeedMps is { } v) task.Spatial = task.Spatial with { MaxSpeedMps = v };
+            _host.Tasks.SetTask(task);
+        }
+
+        public void Escape(Vec3 to, double speedMps)
+        {
+            var task = TaskDefinition.Route("FleetEvade", [to], false);
+            task.Completion = task.Completion with { AcceptanceRadiusM = 1.5 };
+            task.Spatial = task.Spatial with { MinSpeedMps = speedMps };
             _host.Tasks.SetTask(task);
         }
 
@@ -223,6 +235,7 @@ partial class Program
             _compute += ComputeW * hours;
             if (_config.TwinMode is "Shadow" or "PredictiveAdvisory") _twin += TwinW * hours;
             if (_config.LearningMode is "Passive" or "Active") _learning += LearningW * hours;
+            if (_config.LearningMode is "Passive" or "Active") Observe(r);
             HeightOverGroundM = _host.TelemetryPipeline?.LastSamples.Select(s => s.Data).OfType<Hydronom.Core.Sensors.Dvl.Models.DvlSampleData>().LastOrDefault() is { BottomLock: true } d ? d.AltitudeM : HeightOverGroundM;
             Forecast();
             var (outbox, log) = Agent.Drain();
@@ -260,6 +273,75 @@ partial class Program
         }
 
         private double _horizon;
+
+        /// <summary>One sample for the identification: the own estimate and the thrust that HydRust reports. Nothing of the simulated truth goes in.</summary>
+        private void Observe(RuntimeAutonomyStepResult r)
+        {
+            if (Store?.Current is not { } s || r.ExternalHydRustResult is not { Succeeded: true } rust) return;
+            var thrusters = _host.ActuatorManager.Thrusters;
+            var (force, torque) = (Vec3.Zero, Vec3.Zero);
+            for (int i = 0; i < thrusters.Count && i < rust.ThrustsNewtons.Length; i++)
+            {
+                var (f, at) = (thrusters[i].ForceDir * rust.ThrustsNewtons[i], thrusters[i].Position);
+                force += f;
+                torque += new Vec3(at.Y * f.Z - at.Z * f.Y, at.Z * f.X - at.X * f.Z, at.X * f.Y - at.Y * f.X);
+            }
+            _samples.Add(new(NowS, r.DtSeconds, s.Pose.X, s.Pose.Y, s.Pose.Z, s.Twist.Vx, s.Twist.Vy, s.Twist.Vz, s.Attitude.YawDeg, s.Twist.YawRateDegSec, force.X, force.Y, force.Z, torque.Z, 0,
+                AppliedTorqueBodyX: torque.X, AppliedTorqueBodyY: torque.Y, EstRollDeg: s.Attitude.RollDeg, EstPitchDeg: s.Attitude.PitchDeg));
+        }
+
+        /// <summary>
+        /// After the mission: identifies the dynamics from the first 70 % of the samples and tests the result on the rest, in windows of ten seconds. The model is
+        /// accepted only when it predicts the unseen part better than the profile does. It never changes the run it was learned in.
+        /// </summary>
+        public string? Learn()
+        {
+            if (_config.LearningMode is not ("Passive" or "Active")) return null;
+            long began = Stopwatch.GetTimestamp();
+            bool air = Agent.Ability.PoweredLift, planar = !air && !Agent.Ability.ControlsHeight;
+            var nominal = DynamicsModelParameters.FromNominalProfile(_profile);
+            var identifier = new DynamicsSystemIdentifier();
+            int split = (int)(_samples.Count * 0.7);
+            const int window = 200;
+            string? problem = _samples.Count < 4 * window ? "TOO_FEW_SAMPLES" : null;
+            var learned = nominal;
+            double Error(DynamicsModelParameters model)
+            {
+                double sum = 0;
+                int n = 0;
+                for (int i = split; i + window <= _samples.Count; i += window)
+                {
+                    var part = _samples.GetRange(i, window);
+                    // A window in which the vehicle rests says nothing about its dynamics.
+                    if (part.Average(q => Math.Abs(q.EstVxWorld) + Math.Abs(q.EstVyWorld)) < 0.2 || part[^1].SimTimeSec - part[0].SimTimeSec > 11) continue;
+                    var m = identifier.EvaluateHeldOutPrediction(model, part, planar, enableAerialGravity: air);
+                    if (!double.IsFinite(m.PositionRmseM)) continue;
+                    sum += m.PositionRmseM * m.PositionRmseM;
+                    n++;
+                }
+                return n < 5 ? double.NaN : Math.Sqrt(sum / n);
+            }
+            double before = double.NaN, after = double.NaN;
+            if (problem is null)
+                try
+                {
+                    learned = identifier.IdentifyFromObservations(nominal, _samples.GetRange(0, split), "Learned", allowHeaveIdentification: !planar, isPlanarMedium: planar, enableAerialGravity: air);
+                    (before, after) = (Error(nominal), Error(learned));
+                    problem = learned.FallbackToNominalTriggered ? learned.FallbackReason ?? "FALLBACK" : !double.IsFinite(after) ? "NO_HELD_OUT_MOTION" : after >= before ? "NOT_BETTER_THAN_PROFILE" : null;
+                }
+                catch (ArgumentException e) { problem = e.Message; }
+            static double? F(double v) => double.IsFinite(v) ? Math.Round(v, 5) : null;
+            static object T(Vec3 v) => new { X = F(v.X), Y = F(v.Y), Z = F(v.Z) };
+            return JsonSerializer.Serialize(new
+            {
+                Contract = "blue-horizon-learning/1", _config.RunId, _config.VehicleId, _config.ProfileId, _config.ScenarioId, _config.Seed, _config.LearningMode, UsedModel = _host.ActiveTwinDynamicsModel?.ModelVersion ?? "nominal_v1",
+                Samples = _samples.Count, TrainSamples = split, Accepted = problem is null, Reason = problem ?? "BETTER_ON_UNSEEN_DATA", HeldOutPositionRmseNominalM = F(before), HeldOutPositionRmseLearnedM = F(after),
+                IdentificationMs = Math.Round(Stopwatch.GetElapsedTime(began).TotalMilliseconds, 1), LearningCostWh = F(_learning), learned.IdentificationResidualRms, learned.PosteriorUncertaintyIndex, learned.SurgeExcitationSamples, learned.YawExcitationSamples, learned.HeaveExcitationSamples,
+                MeasuredMovingW = F(Agent.Energy.MeasuredMovingW), MeasuredSpeedMps = F(Agent.Energy.MeasuredSpeedMps), Agent.Energy.NominalMovingW, Agent.Energy.NominalSpeedMps,
+                Model = new { MassKg = F(learned.MassKg), Inertia = T(learned.Inertia), LinearDrag = T(learned.LinearDragBody), QuadraticDrag = T(learned.QuadraticDragBody), AngularLinearDrag = T(learned.AngularLinearDragBody), AngularQuadraticDrag = T(learned.AngularQuadraticDragBody) },
+                Nominal = new { MassKg = F(nominal.MassKg), LinearDrag = T(nominal.LinearDragBody), QuadraticDrag = T(nominal.QuadraticDragBody), AngularLinearDrag = T(nominal.AngularLinearDragBody) }
+            }, new JsonSerializerOptions { WriteIndented = true, NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals });
+        }
 
         private static Vector3SiV1 V(Vec3 v) => new(Math.Round(v.X, 3), Math.Round(v.Y, 3), Math.Round(v.Z, 3));
 
