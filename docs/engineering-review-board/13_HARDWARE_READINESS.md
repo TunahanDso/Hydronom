@@ -1,16 +1,39 @@
-# 13 — Donanım hazırlığı
+# 13 — Donanım Hazırlığı
 
-> **Durum: ARA.** Bağımsız denetimlerin tümü teslim edildi. Bekleyen çapraz denetimler: HYDRA+NEPTUNE, ARGUS+HYDRA, ATLAS+HYDRA, PROMETHEUS+tümü. Bu dosya o çapraz denetimler geldikçe güncellenecektir.
+> **Durum: NİHAİ.** Yedi bağımsız denetim ve sekiz çapraz denetimin tamamı işlenmiştir.
 
 > **Herkese açık depo:** TunahanDso/Hydronom herkese açıktır. Güvenlik bulguları ATLAS-004, ATLAS-007, ATLAS-008, ATLAS-009, ATLAS-016, ATLAS-020 bu paketten çıkarılmıştır; kimlik ve önem korunur, ayrıntı koordinatörden özel olarak alınabilir.
 
-## Hüküm
+## 1. Nihai Hüküm
 
-Donanım hazırlığı `main` @ `44c66353` üzerinde **R1**'dir (ATLAS, PROMETHEUS). HydRust MCU hazırlığı R1; aktif ağaçta gerçek sensör sürücüsü yoktur (ARGUS-008; ARGUS sensör donanım hazırlığı R1). Hiçbir denetim donanıma bağlanmadı; kart üzerinde tick, RSS ve termal ölçülmedi. Pi 5, Orin Nano ve N100 uygunluğu önerilen hedeftir, ölçüm değildir.
+Donanım hazırlığı `main` @ `44c663533402305c7f611c56434aad2d34491bf5` üzerinde **R1**'dir (`ATLAS`, `PROMETHEUS`). `HydRust` sanal host entegrasyonu **R4** olmakla birlikte `HydRust MCU` hazırlığı **R1**'dir (`ATLAS-001`); aktif kaynak ağacında gerçek sensör sürücüsü yoktur (`ARGUS-008`, sensör donanım hazırlığı **R1**). Hiçbir denetim fiziksel donanıma bağlanmamış; ARM/SBC kart üzerinde tick, RSS, jitter veya termal ölçüm yapılmamıştır.
 
-Güvenlik bulguları ATLAS-004, ATLAS-007, ATLAS-008, ATLAS-009, ATLAS-016, ATLAS-020 HIL öncesi kapatılacaklar arasındadır; ayrıntıları herkese açık daldan çıkarılmıştır ve koordinatörden özel olarak alınabilir.
+Güvenlik bulguları `ATLAS-004`, `ATLAS-007`, `ATLAS-008`, `ATLAS-009`, `ATLAS-016`, `ATLAS-020` HIL ve donanım öncesi zorunlu kapatılacaklar arasındadır; ayrıntıları herkese açık daldan çıkarılmıştır ve koordinatörden özel olarak alınabilir.
 
-## Hazırlık seviyeleri (denetçi CSV'leri)
+## 2. Gerçek Zamanlı Zamanlama ve Aktüatör Sınırları (ATLAS+HYDRA & HYDRA+NEPTUNE)
+
+- **Tik–frekans uyumsuzluğu (`TH-001`):** `runtime.json` `TickMs=20`, `ControlHz=50`, `ActuatorCommandHz=100` tanımlar; ancak 20 ms tikte aktüatör etkin hızı 50 Hz'i geçemez. SIL/Studio `TickMs=50` kullandığı için kontrol ve aktüatör etkin hızı 20 Hz'dir.
+- **Ölçüm kapsamı (`TH-002`):** HYDRA'nın kontrol parkurları `--sil-route` ile koşulmuş ve HydRust köprüsünü dışarıda bırakmıştır. HydRust açık 80 tiklik kısa SIL penceresinde adım p99 2,2–3,6 ms ölçülmüş, ancak uzun kuyruk ve duvar saati kaçırmaları ölçülmemiştir.
+- **HydRust okuma zaman aşımı (`TH-003`):** C# tarafındaki okuma zaman aşımı 1500–2000 ms'dir (20 ms tikin 75 katı) ve adımı senkron bekletir; `hydrust-host` içinde yerel watchdog yoktur.
+- **VTOL bütçesi eksik:** Demirağ (VTOL) için depoda sayısal bir kontrol frekansı/zamanlama bütçesi tanımlanmamıştır; 20 Hz'in VTOL kararlılığı için yeterliliği doğrulanmamıştır.
+- **Tahsis–kontrol boşlukları (`HN-001..006`):** Sabit 24 N / 8 N·m tavanları, `yawConfidence` çarpanı, Mini ROV ters yaw (`HN-002`), MK1 dururken dönememe (`HN-003`) ve Quadrotor yatay itki eksikliği (`HN-004`) fiziksel test öncesi kapatılmalıdır.
+
+## 3. Hedef Kartlar ve Hydrocard Öncesi Zorunlu Kararlar
+
+- **SBC hedefi (Pi 5 / Jetson Orin Nano / Intel N100):** `Hydronom.Runtime` (.NET 8) ve `hydrust-host` Linux üzerinde taşınabilir hedeflerdir; `Studio` yer istasyonunda kalmalıdır. Kart üzerinde en az 3 saatlik soak ve p99 tick jitter ölçümü yapılana kadar hedef öneri düzeyindedir.
+- **Hydrocard öncesi 5 mimari karar:**
+  1. **Alt seviye otopilot sınırı:** HydRust yalnız yerel güvenlik/watchdog/aktüatör köprüsü mü olacak (ArduPilot/PX4 ile birlikte), yoksa tam tutum/hız kontrolü mü üstlenecek?
+  2. **HydroLink tel protokolü:** Kimlik, sıra numarası, ACK eşlemesi, zaman damgası ve donanım acil durdurma (E-stop) semantiği.
+  3. **Zamanlama ve watchdog sözleşmesi:** Maksimum komut yaşı (ör. ≤100 ms) aşıldığında PWM/CAN nötr kilidi.
+  4. **Sensör veri yolu ve sürücü stratejisi:** Doğrudan C#/Rust sürücü mü, yoksa hareket yetkisi üretmeyen isteğe bağlı ROS 2 / MAVLink köprüsü mü?
+  5. **Çoklu araç örnek kimliği (`OA-002`):** Aynı profilin iki fiziksel aracında benzersiz donanım/tel kimliği.
+
+## 4. Fiziksel Donanım Olmadan Tamamlanabilecekler vs Gerçek Ölçüm Gerektirenler
+
+- **Donanım olmadan tamamlanabilir:** WP-01..WP-06 yazılım düzeltmeleri, fizik–ikiz tekilleştirmesi, EKF/CDSE onarımı, tahsis düzeltmeleri, zamanlama/timeout/watchdog yazılımı, güvenlik kapıları, 3 saatlik `main` soak ve Mavera tekrarlı SIL tabanı.
+- **Gerçek ölçüm şart:** Hidrodinamik/aerodinamik/lastik katsayıları (`NEPTUNE-019`), gerçek itici gecikmesi/batarya eğrisi, gerçek sensör gürültüsü/GPS'siz sürüklenme, SBC termal/jitter ölçümü ve MCU WCET + elektriksel HIL E-stop doğrulaması.
+
+## 5. Denetçi Hazırlık Kayıtları (Ham CSV Özeti)
 
 | Denetçi | Alt sistem | Seviye | Dal | Commit | Gerekçe |
 |---|---|---|---|---|---|
@@ -54,7 +77,7 @@ Güvenlik bulguları ATLAS-004, ATLAS-007, ATLAS-008, ATLAS-009, ATLAS-016, ATLA
 | ATLAS | Aktüatör yönetimi | R4 | main | `44c66353` | Sanal tahsis ve fail-closed HydRust köprüsü var; fiziksel I/O kapalı. |
 | ATLAS | HydRust | R4 | main | `44c66353` | Sanal hydrust-host Runtime SIL’e bağlı. MCU ayrı satırdadır. |
 | ATLAS | HydRust MCU | R1 | main | `44c66353` | thumbv7em çekirdek derlemesi geçti; adaptör, bağlı imaj, WCET ve HIL yok. |
-| ATLAS | HydroLink | R3 | main | `44c66353` | HR/2 sözleşme ve 22 Core testi geçti. Canlı yol değerlendirmesi ATLAS-004 kapsamındadır; bu güvenlik bulgusu herkese açık daldan çıkarılmıştır; ayrıntısı koordinatörden özel olarak alınabilir. |
+| ATLAS | HydroLink | R3 | main | `44c66353` | HR/2 sözleşme ve 22 Core testi geçti; canlı yolda kimlik, sıra ve zaman damgası yok. |
 | ATLAS | Gateway | R3 | main | `44c66353` | Telemetri gözlemi var; komut Runtime’a gitmiyor. |
 | ATLAS | Arıza yönetimi | R4 | main | `44c66353` | C# HydRust çökme ve zaman aşımı fail-closed. Disarm ölçümü plant 0. Host watchdog yok. |
 | ATLAS | Gerçek zamanlı performans | R4 | main | `44c66353` | Kısa tick ölçümü var. 3 saatlik soak başka SHA’da. main pin’inde tekrarlı uzun SIL yok; R5 değil. |
@@ -78,85 +101,3 @@ Güvenlik bulguları ATLAS-004, ATLAS-007, ATLAS-008, ATLAS-009, ATLAS-016, ATLA
 | PROMETHEUS | Donanım hazırlığı | R1 | main | `44c66353` | HydRust sanal host. Gerçek keşif ve adaptör yok. |
 | PROMETHEUS | Filo koordinasyonu | R2 | main | `44c66353` | Araştırma açısından görev tahsisi literatürü hazır; çok süreçli ortak görev bu rolde doğrulanmadı. |
 | PROMETHEUS | Enerji yönetimi | R3 | main | `44c66353` | Öğrenme maliyeti ayrımı belgelerde var. Geri ödeme bu rolde yeniden hesaplanmadı. |
-
-## ATLAS — donanım kaynak bütçeleri
-
-### 7. Teslim 3 — Donanım kaynak bütçeleri
-
-Kart özellikleri kamu kaynağıdır. Aşağıdaki CPU/RAM/tick/bağlantı satırları **önerilen hedeflerdir**, ölçüm değildir. Hydronom’un o karttaki tüketimi ölçülmedi.
-
-| Sınıf | Kamu spec | Önerilen hedef |
-|---|---|---|
-| Raspberry Pi 5 | 4× Cortex-A76 2,4 GHz, 1–16 GB ([ürün](https://www.raspberrypi.com/products/raspberry-pi-5/)) | Runtime süreci ≤ 1 çekirdek eşdeğeri sürekli; RSS hedefi ≤ 512 MB; tick deadline 20 ms (p99 ≤ 10 ms, max ≤ 20 ms); HydroLink yerel ≤ 1 ms gidiş-dönüş, kayıp sonrası 100 ms içinde nötr. |
-| Jetson Orin Nano 8 GB | 6× A78AE, 8 GB LPDDR5, 7–25 W ([NVIDIA](https://www.nvidia.com/en-us/autonomous-machines/embedded-systems/jetson-orin/nano-super-developer-kit/)) | Runtime ≤ 2 çekirdek; RSS ≤ 768 MB; tick 20 ms; kamera/algı ayrı bütçe. SPE eşdeğeri bu kart için depoda yok. |
-| Intel N100 / N200 | 4 çekirdek, 6 W, max 16 GB ([N100](https://www.intel.com/content/www/us/en/products/sku/231803/intel-processor-n100-6m-cache-up-to-3-40-ghz/specifications.html), [N200](https://www.intel.com/content/www/us/en/products/sku/231804/intel-processor-n200-6m-cache-up-to-3-70-ghz/specifications.html)) | Runtime RSS ≤ 512 MB; tick 20 ms; disk günlük için ≥ 8 GB boş. |
-| STM32H743 sınıfı | Cortex-M7 480 MHz, DP FPU, ≤ 2 MB flash, ≤ 1 MB SRAM ([ST](https://www.st.com/en/microcontrollers-microprocessors/stm32h743-753.html)) | HydRust çekirdek + adaptör flash ≤ 256 KB; SRAM ≤ 128 KB; kontrol tick 1–5 ms; bağlantı kaybında ≤ 50 ms nötr. `hydrust-host` bu hedefe taşınmaz. |
-| HYDROCARD | Şema yok | Kart bütçesi, işlemci sınıfı kilitlenmeden yazılmaz. Öneri: aşağıdaki mimari. |
-
-Linux Runtime + MCU HydRust ayrımının sınırları:
-
-- Runtime .NET 8, JSON, dünya modeli ve isteğe bağlı ikiz taşır; MCU’ya sığmaz.
-- `hydrust-host` std, heap ve stdio kullanır; MCU firmware’i değildir.
-- Çekirdek `no_std` ve küçük durum yapıları MCU’ya adaydır; sürücü, saat, watchdog donanımı ve I/O sahipliği yoktur.
-- Bugünkü canlı bağ stdio’dur. MCU ayrımında taşıma, saat alanı ve kira MCU tarafında yeniden kurulmalıdır.
-- C# kapısı bugün plant wrench’inin sahibidir. MCU çıkışı açılırsa sahiplik HydRust’a geçmeli; aksi halde iki yazar oluşur.
-
----
-
-## ATLAS — Hydrocard mimarisi ve Pi / Mini PC fizibilitesi
-
-### 9. Teslim 5 — Hydrocard mimarisi
-
-**Önerilen mimari.** Linux sınıfı bir uygulama işlemcisi (Pi 5, Orin Nano veya N100) Runtime’ı çalıştırır: algı, kestirim, görev, karar, güvenlik sınırlayıcı. Ayrı bir Cortex-M7 sınıfı güvenlik MCU’su HydRust çekirdeğini, yerel watchdog’u, kira zamanlayıcısını ve aktüatör sürücülerini çalıştırır. Aradaki bağ sürümlü HydroLink’tir; kimlik, sıra ve kira MCU’da doğrulanır. EStop hem MCU girişinde hem Runtime’da ayrı hat olarak durur; yazılım veto’su donanım hattının yerine geçmez. Anahtarlar kart güvenli öğesinde veya ortam değişkeninde tutulur; kaynakta durmaz. Telemetri yalnız kimlikli Gateway üzerinden çıkar.
-
-**Alternatif.** Tek Linux SBC üzerinde Runtime ve kullanıcı uzayı HydRust süreci; aktüatör MCU’su yalnız PWM/CAN köprüsü olur. Daha hızlı prototip sağlar. Bağımsız güvenlik gözetimi zayıflar; SBC kilitlenirse köprü MCU’sunun kendi zaman aşımı yoksa son PWM kalabilir. Bu yüzden köprü MCU’sunda bile yerel nötrleme zorunludur.
-
-Hydrocard şeması yoktur. Sürücü yazmadan önce işlemci çifti, I/O sahipliği ve EStop hattı bu iki seçenekten birine kilitlenmelidir.
-
----
-
-### 10. Teslim 6 — Raspberry Pi ve Mini PC fizibilitesi
-
-Pi 5 (4 GB ve üzeri) ve N100/N200, mevcut .NET 8 Runtime + ayrı `hydrust-host` için **önerilen hedef** olarak bellek açısından uygundur. Gerekçe kamu RAM tavanlarıdır. Bu denetimdeki kısa Runtime RSS yaklaşık 100 MB mertebesindedir; kart RSS’i ölçülmedi. 20 ms tick, termal davranış ve depolama kart üzerinde ölçülmedi.
-
-Yazılım engelleri durur: fiziksel I/O yok, varsayılan Runtime HydRust’u açmaz, Gateway komutu Runtime’a gitmez, 8 saatlik kanıt yok. Pi veya Mini PC üzerinde sürecin açılması HIL değildir.
-
-Jetson Orin Nano Runtime adayıdır. Referans SPE yolu AGX Orin belgesindedir (`hydrust/docs/reference-d315.md`); kabul kapıları yapılmamıştır.
-
----
-
-## ATLAS — HIL öncesi kapatılacaklar
-
-### 12. Teslim 8 — HIL öncesi kapatılacaklar
-
-1. HydRust adaptörü, fiziksel alan, MCU’da bağımsız watchdog/kira/nötrleme (ATLAS-001, ATLAS-003).
-2. ATLAS-004 — bu güvenlik bulgusu herkese açık daldan çıkarılmıştır; ayrıntısı koordinatörden özel olarak alınabilir.
-3. Gateway→Runtime iletiminin varsayılan kurulumda gerçekten açılması (ATLAS-002; P07 dalında kısmi).
-4. ATLAS-007, ATLAS-016 — bu güvenlik bulgusu herkese açık daldan çıkarılmıştır; ayrıntısı koordinatörden özel olarak alınabilir.
-5. ATLAS-008 — bu güvenlik bulgusu herkese açık daldan çıkarılmıştır; ayrıntısı koordinatörden özel olarak alınabilir.
-6. ATLAS-009 — bu güvenlik bulgusu herkese açık daldan çıkarılmıştır; ayrıntısı koordinatörden özel olarak alınabilir.
-7. Yazar kaydının IntegratedSil ile hizası (ATLAS-005).
-8. Beş aile için 8 saat aktif görev soak (ATLAS-010).
-9. Resilience izolasyonunun `main` CI’da yeşil olması (ATLAS-011).
-10. Hydrocard işlemci çifti, I/O ve EStop hattının kilitlenmesi.
-
----
-
-## ARGUS — eksik donanım soyutlama katmanları
-
-### 9. Teslim 7 — Eksik donanım soyutlama katmanları
-
-Eksik olanlar:
-
-- Aktif `ISensorBackend` donanım uygulamaları (USB, UART, I2C, SPI, CAN).
-- HydRust tarafında bus okuyan sürücü; envanter sınıflandırıcısı örnek bekler, örnek üretmez.
-- Kamera, DVL (main), rüzgâr, pitot, batarya, sızıntı, enkoder örnekleyicileri.
-- Tür başına birden fazla montaj.
-- Keşif sonucunu profil taslağına bağlayan host adımı. `HydAc06_And_Ac07` testi vardır; Runtime başlangıcı bu servisi çağırmaz.
-- Kalibrasyon sonucunu `SensorSample` üzerine yazan uygulayıcı.
-- Montaj pozunu (`positionM`, `rotationDeg`) ölçüme uygulayan çerçeve dönüşümü.
-- Cihaz kimliği, montaj pozu ve kalibrasyon sürümünü birlikte tutan kayıt.
-
-Korunması gereken sınır: Runtime şu an yalnız `Simulation:Mode=Sim` kabul eder. Donanım sürücüsü eklenmeden bu kapı açılmamalıdır.
-
----

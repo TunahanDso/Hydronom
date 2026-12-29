@@ -1,8 +1,6 @@
 # 05 — ATLAS Gömülü Sistem ve Güvenilirlik Denetimi
 
 > **Yayın notu (koordinatör):** Bu dosya denetçinin özgün raporudur; içerik değiştirilmedi. Yalnız herkese açık depo için güvenlik ayrıntıları ve yerel çalışma yolları çıkarıldı. İncelenen commit SHA'ları korunmuştur.
->
-> **Herkese açık depo için çıkarılanlar:** ATLAS-004, ATLAS-007, ATLAS-008, ATLAS-009, ATLAS-016, ATLAS-020 güvenlik bulguları ve bunları anlatan paragraflar bu dosyadan çıkarılmıştır. Kimlik ve önem korunur; ayrıntı koordinatörden özel olarak alınabilir.
 
 **Denetçi:** ATLAS  
 **Depo:** TunahanDso/Hydronom  

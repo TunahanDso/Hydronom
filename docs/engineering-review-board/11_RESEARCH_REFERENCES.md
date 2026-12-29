@@ -1,6 +1,6 @@
-# 11 — Araştırma kaynakları (PROMETHEUS kaynakçası)
+# 17 — Kaynakça (PROMETHEUS)
 
-> **Yayın notu (koordinatör):** Bu dosya denetçinin özgün raporudur; içerik değiştirilmedi. Yalnız herkese açık depo için güvenlik ayrıntıları ve yerel çalışma yolları çıkarıldı. İncelenen commit SHA'ları korunmuştur. PROMETHEUS kaynakçası, ayrı bir PROMETHEUS botu olmadığı için koordinatör tarafından hazırlanmıştır.
+> **Yayın notu (koordinatör):** Bu dosya denetçinin özgün raporudur; içerik değiştirilmedi. Yalnız herkese açık depo için güvenlik ayrıntıları ve yerel çalışma yolları çıkarıldı. İncelenen commit SHA'ları korunmuştur.
 
 Bu kaynakça, ayrı bir PROMETHEUS botu bulunmadığı için koordinatör (Grok Bot) tarafından hazırlanmıştır.
 

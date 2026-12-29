@@ -1,61 +1,89 @@
-# 12 — Önerilen geliştirme paketleri
+# 12 — Önerilen Geliştirme Paketleri ve 90 Günlük Sıra
 
-> **Durum: ARA.** Bağımsız denetimlerin tümü teslim edildi. Bekleyen çapraz denetimler: HYDRA+NEPTUNE, ARGUS+HYDRA, ATLAS+HYDRA, PROMETHEUS+tümü. Bu dosya o çapraz denetimler geldikçe güncellenecektir.
+> **Durum: NİHAİ.** Yedi bağımsız denetim ve sekiz çapraz denetimin tamamı birleştirilerek hazırlanmıştır. Her paket Bölüm 22 gereği problem, gerekçe, uygulama, doğrulama, alternatif ve tahmini yük içerir.
 
 > **Herkese açık depo:** TunahanDso/Hydronom herkese açıktır. Güvenlik bulguları ATLAS-004, ATLAS-007, ATLAS-008, ATLAS-009, ATLAS-016, ATLAS-020 bu paketten çıkarılmıştır; kimlik ve önem korunur, ayrıntı koordinatörden özel olarak alınabilir.
 
-Bu liste koordinatörün konsolidasyon önerisidir. Şap Şup bulguları bağımsız olarak doğrulayıp geliştirme paketlerine dönüştürecektir. Paketler öncelik sırasıyla verilmiştir; her paket ilgili bulgu kimliklerine bağlıdır. Bir dalda bulunan düzeltme, `main` üzerinde doğrulanmış sayılmaz. Bekleyen çapraz denetimler (HYDRA ile NEPTUNE, ARGUS, ATLAS; PROMETHEUS ile tümü) paket sınırlarını değiştirebilir.
+## 1. Önceliklendirilmiş Geliştirme Paketleri
 
-## Paket 1 — Görev başarısı ve durum kaynağı doğruluğu (P0)
+### WP-01 — P0 Görev Doğruluğu, PR #36/#37 Birleştirme ve Gözlenebilirlik Kapısı (Gün 1–14)
+- **Çözdüğü problem:** Blue Horizon `MissionCompleted` bağımsız saha doğruluğuna bağlı değil (`ORION-002` P0, `XO-002`); görev yöneticisi varışı hız şartı olmadan kabul ediyor (`HYDRA-002` P0); Derun derinlik görevi erken bitiyor (`HYDRA-013` P1); `main` `EstimatedOnly` fizik gerçeğini sızdırıyor (`ARGUS-001`/`HYDRA-001` P0); `MissionObservabilityGate` varsayılan kapalı (`HYDRA-004` P1); PR #36 ve PR #37 `Program.SilReserve.cs` üzerinde çakışıyor (`ORION-024` P1); repo lisansı belirsiz (`PROMETHEUS`).
+- **Neden gerekli:** Sahte görev başarısı ve durum sızıntısı kapatılmadan hiçbir SIL sonucu, ablasyon deneyi veya otonomi metriği geçerli sayılamaz.
+- **Nasıl uygulanır:** (1) Depoya açık lisans ekle. (2) `FleetRun.Classify` içinde `Sites.Correct` okumasını zorunlu kıl ve `FleetSim` çıkış kodunu görev başarısızlığında sıfır dışı yap (`ORION-009`). (3) Varış kabulüne hız + yerleşme süresi şartı ekle (ARAZİ/Demirağ durmadan bitmemeli) ve Derun derinlik eşliğini düzelt. (4) PR #36 (`bb94d40c`) ile PR #37 (`97fb922d`) arasındaki `Program.SilReserve.cs` çakışmasını `RigidBody6DofState.FromVehicleState` (`NA-001`/`HN-005`) koruyarak çöz, Windows CI'yı onar, `MissionObservabilityGate` varsayılan açık yap.
+- **Nasıl doğrulanır:** GPS'siz Derun `EstimatedOnly` koşusu tamamlanmamalı; ARAZİ/Demirağ varışta hız eşiği altında durmalı; yanlış hükümde Blue Horizon `MissionCompleted=false` olmalı; Windows + Linux CI yeşil.
+- **Alternatif:** Önce yalnız PR #37'yi (`ORION-024` öncesi) `main`'e alıp PR #36'yı onun üstüne rebase etmek (daha düşük birleştirme riski).
+- **Tahmini yük:** L (2 hafta).
 
-- Bulgular: ORION-002 (P0), ARGUS-001 / HYDRA-001 (P0), HYDRA-002 (P0), HYDRA-005 / ARGUS-002 / ORION-014 (P1), HYDRA-013, ARGUS-010 / HYDRA-010, ARGUS-022, XO-002.
-- İş: `MissionCompleted` kararını bağımsız saha doğruluğuna bağla; varış kuralına hız ve yerleşme şartı ekle ve derinlik görevlerini kapsa; EstimatedOnly kipinde plan, görev, geometri ve senaryoyu tek kestirim durumuna bağla; varsayılan host karar politikasını gözden geçir.
-- Dal durumu: PR #37 (`7e52a5b8`, uç `97fb922d`) EstimatedOnly yalıtımını ve SilSession varışını düzeltiyor; derinlik görevi PR #37'de de erken bitiyor (HYDRA-013).
-- Kabul: kestirim hedef dışındayken gerçek hedefe giren koşuda görev tamamlanmamalı; hareketliyken varış bildirilmemeli; Blue Horizon başarısı `Sites.Correct` ile tutarlı olmalı.
+### WP-02 — Komut İletimi, Güvenlik Kapıları ve P07 CI Onarımı (Gün 15–30)
+- **Çözdüğü problem:** Gateway komut ucu `main`'de iletim olmadan `Accepted=true` dönüyor (`ATLAS-002`/`ORION-001`), P07 Foundation CI kırmızı (`ORION-026`) ve herkese açık daldan çıkarılan 6 güvenlik bulgusu (`ATLAS-004, 007, 008, 009, 016, 020`) açık.
+- **Neden gerekli:** Komut güvenliği ve güvenilir iletim sağlanmadan ne dış ağ testi ne de donanım/HIL aşamasına geçilebilir.
+- **Nasıl uygulanır:** P07 dalındaki (`b34d1005`) komut köprüsü ve güvenlik düzeltmelerini incele, Foundation CI envanter/test hatalarını düzelt, köprü kapalıyken `Accepted=false` davranışını koru, ayrıntıları koordinatörün özel güvenlik belgesine (`WITHHELD_SECURITY_FINDINGS.md`) göre kapat.
+- **Nasıl doğrulanır:** P07 Foundation CI yeşil; köprü kapalı/açık komut kabul testleri; ilgili ATLAS kabul testleri.
+- **Alternatif:** İlk 30 günde Gateway komut ucunu üretimden tamamen kapatıp yalnız salt-okunur telemetri bırakmak.
+- **Tahmini yük:** M (1–2 hafta).
 
-## Paket 2 — Fizik bitkisi ve dijital ikiz tutarlılığı (P1)
+### WP-03 — Gerçek Zamanlı Tik Bütçesi, HydRust Zaman Aşımı ve Watchdog (Gün 15–30)
+- **Çözdüğü problem:** Yapılandırılan 100 Hz aktüatör / 50 Hz kontrol hızları 20 ms / 50 ms döngü tikinden hızlı çalışamıyor (`TH-001`); `--sil-route` HydRust yolunu dışlıyor (`TH-002`); HydRust okuma zaman aşımı 1500–2000 ms ile tik bütçesinin ~75 katı (`TH-003`); `hydrust-host` içinde watchdog yok (`ATLAS`).
+- **Neden gerekli:** Gerçek zamanlı kontrol kararlılığı ve özellikle VTOL (Demirağ) uçuş güvenliği doğrulanmamış tik/timeout varsayımlarıyla sahaya taşınamaz.
+- **Nasıl uygulanır:** Yapılandırmadaki `ControlHz` / `ActuatorCommandHz` ile `TickMs` tutarlılığını başlangıçta doğrula (veya alt-tik döngüsü ekle); HydRust okuma zaman aşımını kontrol bütçesine çek (ör. ≤100 ms fail-closed); `hydrust-host`'a son geçerli komut yaşını izleyen yerel watchdog ekle; Demirağ için yazılı zamanlama bütçesi tanımla.
+- **Nasıl doğrulanır:** HydRust açık tam SIL kontrol koşularında (en az 1000 tik + 3 saat soak) p99 adım süresi < tik bütçesi; yapay gecikmede watchdog komutu sıfırlar.
+- **Alternatif:** Kısa vadede `runtime.json` hızlarını gerçek uygulanabilen `TickMs` hızıyla eşitleyip yanıltıcı 100 Hz ayarını kaldırmak (XS).
+- **Tahmini yük:** M (1–2 hafta).
 
-- Bulgular: NEPTUNE-001, NEPTUNE-002, NEPTUNE-005, NEPTUNE-006 / ATHENA-009, NA-001, NEPTUNE-008, NEPTUNE-020, NEPTUNE-022, ATHENA-006, ATHENA-012, XA-001.
-- İş: canlı bitkiyi aile modellerine bağlama kararını ver; hidrostatik, yerçekimi ve düzlem kelepçesi sorunlarını gider; ikizi canlı bitkinin kuvvet yasasına bağla veya yalnız enerji sezgiseli diye etiketle; açısal hız birimini `FromVehicleState` ile düzelt; düşük bataryada HoldPosition sonrası kurtarma tanımla.
-- Kabul: aynı kuvvet ve doğru birimle 2 s konum farkı düzlem araçlarda birkaç cm; 20 derece/s başlangıçta ikiz yaw değeri referansla aynı.
+### WP-04 — Canlı Fizik, Dijital İkiz ve Kestirim Tekilleştirmesi (Gün 31–60)
+- **Çözdüğü problem:** Canlı SIL `IntegrateMarine` çalıştırırken kütüphane 6-DoF modelleri boşta (`NEPTUNE-001`), Derun canlıda yüzdürmesiz (`NEPTUNE-002`), ikiz canlıdan farklı kuvvet yasası kullanıyor (`NEPTUNE-006`/`ATHENA-009`), kestirim yokken ikiz fizik durumunu alıyor (`XA-001`), CDSE GPS yokken XY=0 yer tutucusu üretiyor (`ARGUS-003`, `XA-002`), EKF kütüphanede ve irtifa kusurlu (`ARGUS-004`), PR #37 hareketli engel/rüzgâr ve rezerv akıntısı simülasyon gerçeğini kullanıyor (`AH-001..003`).
+- **Neden gerekli:** Fizik ve ikiz tekilleştirilmeden ne dijital ikiz öngörüsü ne de dış fizik motoru karşılaştırması (`PA-006`) bilimsel olarak anlamlıdır.
+- **Nasıl uygulanır:** (1) Canlı Runtime fizik adımını aileye göre kütüphane `SimulationEngine` + hidrodinamik/kara/hava/yelken modellerine bağla. (2) İkiz rollout adımını aynı kuvvet yasasına ve geçerli kestirim kapısına bağla (kestirim yoksa rollout reddet). (3) CDSE'de geçersiz ekseni `NaN`/geçersiz işaretle, XY=0 yer tutucusunu kaldır; EKF irtifa hatasını düzelt. (4) `AH-001..003` sızıntılarını sensör gözlemi/tahmin katmanına al.
+- **Nasıl doğrulanır:** Aynı kuvvetle canlı bitki–ikiz 2 s sapması düzlem deniz aracında birkaç cm; Derun su altında hidrostatik denge; GPS kesildiğinde XY=0 üretilmemesi; `NEPTUNE` ve `ARGUS` kabul matrisi.
+- **Alternatif:** İlk aşamada yalnız **Mavera** için canlı bitki + ikiz + EKF tekilleştirmesini tamamlayıp diğer dört aileyi ikinci faza almak (daha hızlı Mavera görev tabanı).
+- **Tahmini yük:** XL (3–4 hafta; yalnız Mavera için M–L).
 
-## Paket 3 — Algı, füzyon ve öğrenme gözlem sözleşmesi (P1)
+### WP-05 — Araç Ailesi Kontrol ve Tahsis Düzeltmeleri (Gün 31–60)
+- **Çözdüğü problem:** Sabit 24 N / 8 N·m tavanları profil yetkisiyle uyumsuz (`HN-006`, `HYDRA-009`), `yawConfidence` çarpanı dönüş momentini aşırı küçültüyor (`HN-001`), Mini ROV yaw isteği sıfıra yakın ve ters işaretli (`HN-002` P1), Surface MK1 dururken dönemiyor ve >85° hatada surge kesiliyor (`HN-003` P1), Quadrotor yatay `Fx` üretemiyor (`HN-004` P1).
+- **Neden gerekli:** Farklı araç ailelerinde kontrol kararlarının fiziksel olarak gerçekleşebilmesi için zorunludur.
+- **Nasıl uygulanır:** Kontrol tavanlarını profil itki/moment yetkisiyle ölçekle, `yawConfidence` ölçeklemesini kaldır; Mini ROV itici yerleşim/tahsis matrisini düzelt; MK1 için minimum ileri itkili dönüş veya dümen-itki eşlemesi ekle; Quadrotor için eğim (pitch/roll) tabanlı yatay rehberlik katmanı ekle (veya profili desteklenmeyen görevden çıkar).
+- **Nasıl doğrulanır:** Mavera 90° hatada |Tz| ≥ 4 N·m (`HN-001`); Mini ROV yaw yönü doğru ve ≥ %50 yetki (`HN-002`); MK1 180° dönüş tamamlar (`HN-003`); Quadrotor yatay nokta görevi (`HN-004`).
+- **Alternatif:** Kısa vadede desteklenen ürün araçlarını Mavera + Derun ile sınırlayıp Mini ROV, MK1 ve Quadrotor profillerini "deneysel / desteklenmiyor" olarak işaretlemek (S).
+- **Tahmini yük:** L (2–3 hafta).
 
-- Bulgular: ARGUS-003, ARGUS-004, ARGUS-005, ARGUS-006, ARGUS-007, XA-002, XA-003, XA-004, XA-006, XA-007, ATHENA-016.
-- İş: GPS yokken XY=0 yer tutucusunu kabul edilmiş duruma yazma; LiDAR engellerini karara bağla; lab kimliklendirme sözleşmesinin istediği alanları SIL arşivine ekle; eksik hızı held-out hatada sıfır sayma; Yelkin kimliğini ölçülmüş rüzgâra bağla.
-- Kabul: gözlenemeyen yatay konum kabul edilmiş kestirim olmamalı; arşiv sözleşmedeki alanları taşımalı.
+### WP-06 — Mavera Görev Tabanı, SIL Arşiv Sözleşmesi, Devreye Alma Zinciri ve İlk SysID Deneyi (Gün 61–90)
+- **Çözdüğü problem:** 0/450 doğrulanmış görev tamamlanması (`ATHENA-001`), yayımlanan SIL arşivinin lab sözleşmesini karşılamaması (`XA-003`), Self-Discovery'nin Runtime → Gateway devreye alma ekranına bağlı olmaması (`ARGUS-009`), Mavera araştırma tabanının HYDRA/ARGUS kapılarına bağlı olmaması (`PA-004`).
+- **Neden gerekli:** Tek bir araçta (Mavera) tekrarlı, dürüst ve ölçülebilir bir görev tabanı kurulmadan ne öğrenme faydası ne de akademik yayın iddiası doğrulanabilir.
+- **Nasıl uygulanır:** (1) WP-01 + WP-04 kapıları açıkken Mavera için çok tohumlu (≥20 tohum) tekrarlı SIL görev tabanı ve 3 saatlik `main` soak koşusu çalıştır. (2) Runtime veri arşivini `Hydronom.Data` + lab kimliklendirme sözleşmesine hizala (`XA-003`, `XA-005`). (3) Pasif keşif/devreye alma kaydını Runtime'dan Gateway'e taşı (`ARGUS-009`). (4) Ön kayıtlı başarı eşiği ve enerji geri ödeme (break-even) hesabıyla tek bir Mavera SysID ablasyonu tasarla ve koş.
+- **Nasıl doğrulanır:** Mavera ≥ %90 tekrarlı görev başarısı (gerçek durum yalıtımlı + hız şartlı); 3 saat soak sıfır çökme; arşivden doğrudan fit edilen model saklı (held-out) testte hata düşürür veya olumsuz sonuç dürüstçe raporlanır.
+- **Alternatif:** SysID ablasyonunu 90. gün sonrasına bırakıp ilk 90 günde yalnız Mavera tabanı + devreye alma zincirini kapatmak.
+- **Tahmini yük:** L (3–4 hafta).
 
-## Paket 4 — Öğrenme faydasının ölçülmesi (P1)
+### WP-07 — Çoklu Araç / Filo Ölçekleme ve Blue Horizon Ürünleştirme (90 Gün Sonrası / Faz 2)
+- **Çözdüğü problem:** `main` ürün host'ları çoklu araç filo döngüsünü çalıştırmıyor (`ORION-003`), Gateway tek araç yuvasına sahip (`ORION-005`), Studio/Web Ops tek araç çiziyor (`ORION-006`, `ORION-012`), port/kimlik çakışması ve en yavaş araç adım kilidi var (`OA-001..003`), filo öğrenmesi ablasyonu yok (`XO-001`, `XO-005`).
+- **Neden gerekli:** 3+ araçlı operasyon ve 10+ araç ölçeklemesi için mimari önkoşuldur.
+- **Nasıl uygulanır:** Gateway durum deposunu `vehicleId` anahtarlı sözlüğe geçir; her Runtime/HydRust örneğine benzersiz örnek kimliği ve dinamik/yapılandırılabilir port ata; Blue Horizon adım senkronizasyonunu zaman aşımı kontrollü yarı-asenkron modele taşı; `LearnedModels` yüklemesine tohum/senaryo/özet (hash) doğrulaması ekle (`XO-005`).
+- **Nasıl doğrulanır:** 3 ve 10 araçlı tekrarlı SIL koşusu, bağımsız `Sites.Correct` kapısı açık, Gateway ve Web Ops tüm araçları ayrı izler.
+- **Alternatif:** Tek araç (Mavera) saha doğrulaması bitene kadar çoklu araç geliştirmesini yalnız `FleetSim` deney dalında tutmak (`PROMETHEUS` önerisi).
+- **Tahmini yük:** XL (4–6 hafta).
 
-- Bulgular: ATHENA-001, ATHENA-002, ATHENA-003, ATHENA-004, ATHENA-008 / PROMETHEUS-003, ATHENA-018, XO-001, XO-004, XO-005.
-- İş: önce tamamlanan görev tabanı; sonra öğrenme maliyeti dahil, eşlenmiş tohumlu görev faydası deneyi; filo için öğrenme/ikiz ablasyonu.
-- Kabul: tamamlanan görevler üzerinde eşlenmiş karşılaştırma; geri ödeme yoksa fayda yok.
+### WP-08 — Donanım / HIL Hazırlığı ve Hydrocard Mimari Kararları (90 Gün Sonrası / Faz 2–3)
+- **Çözdüğü problem:** Donanım hazırlığı R1 (`ATLAS-001`, `ARGUS-008`); alt seviye otopilot sınırı belirsiz (`PROMETHEUS`); SBC/ARM ölçümü ve MCU adaptörü/HIL yok.
+- **Neden gerekli:** Fiziksel prototip ve havuz/göl testine geçiş için zorunludur.
+- **Nasıl uygulanır:** (1) Mimari karar belgesi: HydRust yerel güvenlik + ArduPilot/PX4 otopilot köprüsü mü, yoksa tam HydRust kontrol mü? (2) Pi 5 / Orin Nano üzerinde `Runtime` + `hydrust-host` 3 saatlik soak ve tick jitter ölçümü. (3) İlk gerçek sensör sürücüsü (IMU/GPS) ve HIL test düzeneği.
+- **Nasıl doğrulanır:** SBC üzerinde p99 tick < 20 ms, sıfır termal kısma; HIL'de acil durdurma ve bağlantı kopmasında ≤100 ms içinde PWM=nötr.
+- **Alternatif:** İlk fiziksel Mavera testini doğrudan ArduPilot (ArduRover) alt seviye otopilotu + Hydronom yüksek seviye görev/karar katmanı ile yapmak (en hızlı ve en güvenli yol).
+- **Tahmini yük:** XL (6–8 hafta).
 
-## Paket 5 — Gateway, HydRust ve güvenilirlik (P1/P2)
+## 2. Özet 90 Günlük Uygulama Sırası
 
-- Bulgular: ATLAS-001, ATLAS-002 / ORION-001, ATLAS-003, ATLAS-011, ATLAS-012, ATLAS-017, ORION-026, ATLAS-010. Güvenlik bulguları ATLAS-004, ATLAS-007, ATLAS-008, ATLAS-009, ATLAS-016, ATLAS-020 bu paketin parçasıdır; ayrıntıları koordinatörden özel olarak alınmalıdır.
-- İş: Gateway komutunun Runtime'a gerçekten iletilmesi ve köprü yokken yanlış kabulün kalkması; P07 Foundation CI'nin yeşile dönmesi; hydrust-host'a bağımsız kira ve watchdog; Resilience izolasyonunun `main` CI'da yeşil olması; beş aile için 8 saatlik aktif görev soak.
-- Kabul: köprü yokken kabul dönmemeli; P07 CI yeşil; soak kabul ölçütleri ATLAS raporunun 8. bölümünde.
+| Dönem | Paketler | Çıktı ve Kabul Kapısı |
+|---|---|---|
+| **Hafta 1–2 (Gün 1–14)** | **WP-01** | Lisans dosyası; `ORION-002` + `HYDRA-002` + `HYDRA-013` kapalı; PR #36/#37 çakışması (`ORION-024`) çözülüp `main`'e alınmış; `MissionObservabilityGate` varsayılan açık; Windows + Linux CI yeşil. |
+| **Hafta 3–4 (Gün 15–30)** | **WP-02, WP-03** | Gateway komut köprüsü ve tüm ATLAS güvenlik kapıları kapalı; P07 Foundation CI yeşil; `TickMs`–`ControlHz` uyumu ve HydRust zaman aşımı + host watchdog tamamlanmış. |
+| **Hafta 5–8 (Gün 31–60)** | **WP-04, WP-05** | Canlı fizik–ikiz tekilleştirilmiş (en az Mavera + Derun); CDSE XY=0 kaldırılmış; `AH-001..003` kapalı; Mini ROV/MK1/Quadrotor tahsis kararları veya düzeltmeleri tamamlanmış. |
+| **Hafta 9–12 (Gün 61–90)** | **WP-06** | Mavera çok tohumlu tekrarlı SIL görev tabanı + 3 saat `main` soak; lab uyumlu SIL arşivi (`XA-003`); Runtime → Gateway devreye alma kaydı (`ARGUS-009`); ön kayıtlı ilk Mavera SysID ablasyonu. |
 
-## Paket 6 — Filo ve ürün entegrasyonu (P1/P2)
+## 3. PROMETHEUS Araştırma Yol Haritası Özeti (6 / 12 / 24 Ay)
 
-- Bulgular: ORION-003, ORION-005, ORION-006, ORION-007, ORION-009, ORION-010, ORION-012, ORION-025, OA-001, OA-002, OA-003.
-- İş: çoklu Runtime için port ve Gateway yuvası modeli; araç örneği kimliği; filo adım kilidi ve zaman aşımı; FleetSim testlerinin CI envanterine alınması; Blue Horizon'un ürün ve Studio'ya bağlanması.
-- Kabul: iki Runtime ayrı portlarda kalkmalı; Gateway iki kimliği ayrı tutmalı; aynı profilden iki süreç farklı tel kimliği almalı.
+> `PA-004` ve `PA-006` çapraz denetim düzeltmeleri işlenmiştir: Mavera görev tabanı WP-01 kapılarına, dış fizik simülatörü karşılaştırması (Stonefish/VRX, JSBSim, Chrono) ise WP-04 canlı bitki tekilleştirmesine bağlanmıştır.
 
-## Paket 7 — PR birleştirme sırası
-
-- Bulgular: ORION-013, ORION-024, ORION-026, ORION-027, ORION-028.
-- İş: `14_INTEGRATION_RISKS.md` içindeki önerilen sıra ve kapılar.
-
-## Paket 8 — Araştırma ve Self-Discovery (PROMETHEUS)
-
-- Bulgular: PROMETHEUS-001 / ARGUS-009, PROMETHEUS-002, PROMETHEUS-003 / ATHENA-008, PROMETHEUS-004 / ARGUS-019, PROMETHEUS-005 (kök lisans yok).
-- İş: lisans kararı; devreye alma zincirinin Runtime'dan Gateway'e bağlanması; Mavera görev tabanı; tek kimliklendirme deneyi.
-
-## Araştırma yol haritası (PROMETHEUS)
-
-Aşağıdaki yol haritası PROMETHEUS araştırma incelemesinin parçasıdır ve koordinatör tarafından hazırlanmıştır.
+## 12 — Araştırma yol haritası
 
 Bu yol haritası, ayrı bir PROMETHEUS botu bulunmadığı için koordinatör (Grok Bot) tarafından hazırlanmıştır.
 

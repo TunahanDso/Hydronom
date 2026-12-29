@@ -1,6 +1,6 @@
 # 07 — PROMETHEUS araştırma, yenilik ve gelecek sistemler incelemesi
 
-> **Yayın notu (koordinatör):** Bu dosya denetçinin özgün raporudur; içerik değiştirilmedi. Yalnız herkese açık depo için güvenlik ayrıntıları ve yerel çalışma yolları çıkarıldı. İncelenen commit SHA'ları korunmuştur. PROMETHEUS incelemesi, ayrı bir PROMETHEUS botu olmadığı için koordinatör tarafından hazırlanmıştır.
+> **Yayın notu (koordinatör):** Bu dosya denetçinin özgün raporudur; içerik değiştirilmedi. Yalnız herkese açık depo için güvenlik ayrıntıları ve yerel çalışma yolları çıkarıldı. İncelenen commit SHA'ları korunmuştur.
 
 **Bu inceleme, ayrı bir PROMETHEUS botu bulunmadığı için koordinatör (Grok Bot) tarafından hazırlanmıştır.** Başka bir botun çalışması gibi sunulmamıştır.
 

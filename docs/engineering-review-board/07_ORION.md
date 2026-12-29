@@ -1,6 +1,6 @@
 # ORION — Filo ve ürün entegrasyonu denetimi
 
-> **Yayın notu (koordinatör):** Bu dosya denetçinin özgün raporudur; içerik değiştirilmedi. Yalnız herkese açık depo için güvenlik ayrıntıları ve yerel çalışma yolları çıkarıldı. İncelenen commit SHA'ları korunmuştur. ORION'un Blue Horizon ve PR entegrasyon riskleri raporları 14_INTEGRATION_RISKS.md içindedir.
+> **Yayın notu (koordinatör):** Bu dosya denetçinin özgün raporudur; içerik değiştirilmedi. Yalnız herkese açık depo için güvenlik ayrıntıları ve yerel çalışma yolları çıkarıldı. İncelenen commit SHA'ları korunmuştur.
 
 Denetçi: ORION (Hydronom Engineering Review Board).
 Kapsam: BRIEF Bölüm 12 (filo yönetimi, ortak simülasyon, Operation Blue Horizon, Hydronom Studio, Web Ops ve Gateway) ve sekiz ORION teslimi.

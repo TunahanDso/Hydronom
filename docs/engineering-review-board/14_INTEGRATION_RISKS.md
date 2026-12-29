@@ -1,10 +1,15 @@
-# 14 — Entegrasyon riskleri
+# 14 — PR Entegrasyon Riskleri ve Operation Blue Horizon
 
-> **Yayın notu (koordinatör):** Bu dosya denetçinin özgün raporudur; içerik değiştirilmedi. Yalnız herkese açık depo için güvenlik ayrıntıları ve yerel çalışma yolları çıkarıldı. İncelenen commit SHA'ları korunmuştur.
+> **Durum: NİHAİ.** ORION'un özgün PR ve Blue Horizon raporları ile ORION+ATLAS ve ORION+ATHENA (`cf6aa1f7`) çapraz denetim özetleri birleştirilmiştir.
 
-Bu dosya ORION'un iki raporunu birleştirir: PR entegrasyon riskleri ve Operation Blue Horizon incelemesi. ORION raporundan sonra Blue Horizon dalı `cf6aa1f7`'ye ilerledi; ORION+ATHENA çapraz denetimi ORION-002 hükmünün `cf6aa1f7` üzerinde de geçerli olduğunu yazdı (XO-002).
+> **Herkese açık depo:** TunahanDso/Hydronom herkese açıktır. Güvenlik bulguları ATLAS-004, ATLAS-007, ATLAS-008, ATLAS-009, ATLAS-016, ATLAS-020 bu paketten çıkarılmıştır; kimlik ve önem korunur, ayrıntı koordinatörden özel olarak alınabilir.
 
-## A. PR entegrasyon riskleri (ORION)
+## Çapraz Denetim Güncellemesi (`cf6aa1f7` ve Ölçekleme)
+
+- **ORION+ATHENA (`cf6aa1f7`):** `ORION-002` (P0) güncel Blue Horizon ucunda hâlâ açıktır (`FleetRun.Classify` `Sites.Correct` okumaz). Filo öğrenmesi veya öngörülü ikizin ortak görevi iyileştirdiğine dair kayıtlı ablasyon yoktur (`XO-001`, P1). `LearnedModels` yüklemesi tohum/senaryo/özet zorunlu kılmaz (`XO-005`, P2).
+- **ORION+ATLAS (10+ araç ölçekleme):** `main` tek araçlıdır (sabit 5055/5060 portları, Gateway tek yuva — `OA-001`), aynı profilin iki kopyası aynı HydRust tel kimliğini alır (`OA-002`), Blue Horizon filo adımı en yavaş aracı senkron bekler (`OA-003`, 60 s zaman aşımı).
+
+---
 
 ## ORION — Açık PR ve entegrasyon riskleri
 
@@ -158,7 +163,7 @@ PR’ların çoğu kendi tabanıyla ve main ile metin olarak temiz. #39 ürün R
 
 Açık PR başları #37 dışında snapshot ile aynı. #37 ucu 97fb922d. Blue Horizon ucu d1f5899f. P07 kaymadı. Bir sonraki iş, seçilen sırada çakışma çözümü ve kırmızı CI’nin yeniden okunmasıdır. Bu rapor birleştirme yapmaz.
 
-## B. Operation Blue Horizon incelemesi (ORION)
+---
 
 ## Operation Blue Horizon — bağımsız inceleme
 
@@ -393,8 +398,3 @@ Pin `439a5b51` ile uç arasında FleetSim testleri, aktüatör sağlığı, kaç
 | ORION-007 ürün görüntüleyici | Duruyor | Studio, Web ve visualization uçta FleetSim tüketicisi göstermedi |
 
 Foundation CI uçta ubuntu ve windows failure. SIL render success. Dal `main` ile metin olarak temiz birleşir; P07 ile `CommandServer.cs` çakışır. Ayrıntı `15_PR_INTEGRATION_RISKS.md`.
-
-## C. Çapraz denetimlerden entegrasyon notları
-
-- ORION+ATLAS: `main` tek araçlıdır; Blue Horizon üç aracı ayrı Runtime + hydrust-host süreçleriyle SIL'de çalıştırır. 10+ araç ölçülmedi. Yeni bulgular OA-001, OA-002, OA-003 (`10_CROSS_REVIEWS.md`).
-- ORION+ATHENA: Blue Horizon öğrenme ve ikiz kipi için ortak görev başarısını karşılaştıran kayıtlı deney yok (XO-001).

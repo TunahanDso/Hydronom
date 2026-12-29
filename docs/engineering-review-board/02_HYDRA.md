@@ -1,6 +1,6 @@
 # HYDRA otonomi ve kontrol denetimi
 
-> **Yayın notu (koordinatör):** Bu dosya denetçinin özgün raporudur; içerik değiştirilmedi. Yalnız herkese açık depo için güvenlik ayrıntıları ve yerel çalışma yolları çıkarıldı. İncelenen commit SHA'ları korunmuştur. HYDRA'nın son raporu yayımlanır.
+> **Yayın notu (koordinatör):** Bu dosya denetçinin özgün raporudur; içerik değiştirilmedi. Yalnız herkese açık depo için güvenlik ayrıntıları ve yerel çalışma yolları çıkarıldı. İncelenen commit SHA'ları korunmuştur.
 
 Denetçi: HYDRA. Depo: `TunahanDso/Hydronom`. Bu rapor salt okunur incelemedir. Depo kaynakları değiştirilmedi, commit, push veya PR açılmadı. Çapraz denetim yapılmadı.
 
