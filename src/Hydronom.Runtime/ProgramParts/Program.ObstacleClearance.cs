@@ -15,6 +15,10 @@ partial class Program
         private const double StandingMps = 0.15;
         private bool _turnCommitted, _noTurningRoom;
 
+        /// <summary>Last verdict about the distance to obstacles. Null when nothing was judged. For display only.</summary>
+        public Hydronom.Contracts.SilClearanceV1? LastClearance { get; private set; }
+        public Hydronom.Runtime.Planning.RuntimePlanningSnapshot PlanningSnapshot => _planningCache.Snapshot(NowUtc());
+
         /// <summary>
         /// Decides between turning on and stopping in front of an obstacle, from the hull, the speed, the turn that the vehicle can make and the way
         /// that it needs to stop.
@@ -22,6 +26,7 @@ partial class Program
         private ControlIntent KeepClearOfObstacles(ControlIntent intent, VehicleState state, bool routeKeepsClear, DateTime nowUtc)
         {
             _noTurningRoom = false;
+            LastClearance = null;
             if (_activeVehicleContext.Profile is not { } profile) return intent;
             double hullM = profile.Physical.CollisionRadiusM;
             var turn = BuildTurnModel();
@@ -39,14 +44,17 @@ partial class Program
                 // Giving up a turn half way is worse than ending it, so a turn that has begun goes on as long as it stays free.
                 double wanted = !turnsByPushing ? ObstacleStopRule.ReserveM : _turnCommitted ? 0.0 : TightTurnReserveM;
                 _turnCommitted = turnsByPushing && contact is not null && free >= wanted;
+                LastClearance = new(double.IsFinite(free) ? free : null, contact, free >= wanted, false);
                 if (free >= wanted) return contact is null ? intent : intent with { TurnKeepsClear = true };
                 if (turnsByPushing)
                 {
                     intent = intent with { TurnKeepsClear = false };
                     _noTurningRoom = state.LinearVelocity.Length < StandingMps;
+                    LastClearance = LastClearance with { NoTurningRoom = _noTurningRoom };
                 }
             }
             else _turnCommitted = false;
+            if (LastClearance is null && contact is { } ahead) LastClearance = new(null, ahead, null, false);
             return contact is { } way ? intent with { DistanceToStopM = Math.Min(way, intent.DistanceToStopM ?? way) } : intent;
         }
     }

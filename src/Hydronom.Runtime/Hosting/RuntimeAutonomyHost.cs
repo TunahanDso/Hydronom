@@ -120,6 +120,10 @@ public sealed class RuntimeAutonomyHost : IAsyncDisposable
     public bool AdaptiveControlActive => _engine.AdaptiveControlActive;
     /// <summary>Result of the last route search of the planner. Null before the first plan.</summary>
     public Hydronom.Core.Planning.Planners.ObstacleRoute? PlannedRoute => _engine.PlannedRoute;
+    /// <summary>The present plan with its age, or an invalid one that names the reason.</summary>
+    public Hydronom.Runtime.Planning.RuntimePlanningSnapshot PlanningSnapshot => _engine.PlanningSnapshot;
+    /// <inheritdoc cref="Program.RuntimeHostEngine.LastClearance"/>
+    public Hydronom.Contracts.SilClearanceV1? LastClearance => _engine.LastClearance;
     public double? CurrentBatteryWhOverride { get => _engine.CurrentBatteryWhOverride; set => _engine.CurrentBatteryWhOverride = value; }
     public double? DynamicCurrentEastOverride { get => _engine.DynamicCurrentEastOverride; set => _engine.DynamicCurrentEastOverride = value; }
     public double? DynamicCurrentNorthOverride { get => _engine.DynamicCurrentNorthOverride; set => _engine.DynamicCurrentNorthOverride = value; }

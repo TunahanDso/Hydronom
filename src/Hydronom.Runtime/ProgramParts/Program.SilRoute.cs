@@ -127,13 +127,17 @@ partial class Program
         var intent = host.LastConsumedIntent;
         return new SilDetailV1(V(result.State.LinearVelocity), V(result.State.AngularVelocity), V(result.ForceBody), V(result.TorqueBody),
             estimate, progress,
-            host.ActuatorManager.Thrusters.Select(x => new SilThrusterV1(x.Id, x.Current, x.ComputeThrustN(x.Current), x.IsHealthy)).ToArray(),
+            DescribeThrusters(host, result) ?? [],
             twin, intent?.Kind.ToString() ?? "None", intent?.Reason ?? "NONE", result.AllocationReport.SaturationRatio, computeMs,
             result.LastObservabilityDecision is { } g
                 ? new(g.ObjectiveKind.ToString(), g.IsAuthorized, g.AggregateConfidence, g.AxisChecks.Select(a => new SilAxisEvidenceV1(a.AxisName,
                     a.Required, a.ProfileCapable, a.ObservationValid, a.Mode.ToString(), a.ObservationAgeMs is { } age && double.IsFinite(age) ? age : null, a.Reason) { Controllable = a.Controllable }).ToArray(), g.Summary)
                 : null,
-            energy.HasSail ? new(host.LastSailRudderDeflectionDeg, host.LastWindNorthMps) : null, energy.Total)
+            energy.HasSail ? new(host.LastSailRudderDeflectionDeg, host.LastWindNorthMps)
+            {
+                Maneuver = host.LastSailGuidance?.Maneuver.ToString(), HeadingDeg = host.LastSailGuidance?.HeadingDeg, WindAngleDeg = host.LastSailGuidance?.WindAngleDeg,
+                LeewayDeg = host.LastSailGuidance?.LeewayDeg
+            } : null, energy.Total)
         {
             Commanded = Wrench(result.LimitReport.Input), Requested = Wrench(result.AllocationReport.RequestedForceBody, result.AllocationReport.RequestedTorqueBody),
             Limits = LimitNames(result.LimitReport.Flags), Allocation = DescribeAllocation(result.AllocationReport),
@@ -141,7 +145,11 @@ partial class Program
             Intent = intent is null ? null : new(V(intent.TargetPosition), Real(intent.TargetHeadingDeg), Real(intent.DesiredForwardSpeedMps), Real(intent.DesiredDepthMeters),
                 Real(intent.DesiredAltitudeMeters), intent.HoldHeading, intent.HoldDepth, intent.AllowReverse, Real(intent.RiskLevel)),
             Chain = DescribeChain(result),
-            Proposal = DescribeProposal(host.LastSilProposal), ProposalSkipped = host.SilProposalSkipped, Forecasts = DescribeForecasts(host)
+            Proposal = DescribeProposal(host.LastSilProposal), ProposalSkipped = host.SilProposalSkipped, Forecasts = DescribeForecasts(host),
+            Plan = DescribePlan(host), Clearance = host.LastClearance,
+            Arrival = host.Tasks.LastArrivalCheck is { } a && double.IsFinite(a.ErrorM)
+                ? new(a.Kind.ToString(), a.ErrorM, a.ToleranceM, Finite(a.VerticalErrorM), a.VerticalToleranceM, Finite(a.HeadingErrorDeg), a.SpeedMps, a.SpeedLimitMps, a.Satisfied) : null,
+            Unreported = DescribeThrusters(host, result) is null ? ["Thrusters"] : null
         };
     }
 
@@ -163,16 +171,59 @@ partial class Program
         Wrench(a.ForceErrorBody, a.TorqueErrorBody), Real(a.NormalizedError), a.ActiveThrusterCount, a.HealthyThrusterCount, a.HadSaturation, a.AuthorityLimited, a.ReverseClampCount);
 
     /// <summary>
-    /// Health and time of the last measurement. The telemetry pipeline does not keep the measurements, and reading a sensor again would draw
-    /// new noise and change the simulation, so <see cref="SilSensorV1.Measurement"/> stays absent.
+    /// Output of each thruster. With a separate hydrust-host it is what that process acknowledged, never what C# would have allocated.
+    /// Null when it was not asked in this tick, because the Runtime neutralized the output itself, and when its answer does not fit the thrusters.
     /// </summary>
+    private static SilThrusterV1[]? DescribeThrusters(RuntimeAutonomyHost host, RuntimeAutonomyStepResult result)
+    {
+        var thrusters = host.ActuatorManager.Thrusters;
+        if (thrusters.Count == 0) return [];
+        if (result.ExternalHydRustResult is not { } rust)
+            return host.ExternalHydRustHostPid is null ? [.. thrusters.Select(x => new SilThrusterV1(x.Id, x.Current, x.ComputeThrustN(x.Current), x.IsHealthy))] : null;
+        return !rust.Succeeded || result.AllocationReport.Reason != rust.DiagnosticReason || rust.ThrustsNewtons.Length != thrusters.Count ? null
+            : [.. thrusters.Select((x, i) => new SilThrusterV1(x.Id, x.ThrustToNormalized(rust.ThrustsNewtons[i]), rust.ThrustsNewtons[i], x.IsHealthy))];
+    }
+
+    private static SilPlanV1 DescribePlan(RuntimeAutonomyHost host)
+    {
+        var (plan, route) = (host.PlanningSnapshot, host.PlanningSnapshot.GlobalPath.Route);
+        string status = plan.Error ?? route?.Status.ToString() ?? plan.Summary.Split(' ')[0];
+        double z = plan.Context.Goal.TargetPosition.Z;
+        return new(plan.IsValid, status, route?.Revision ?? 0, [.. (route?.Points ?? []).Select(p => new Vector3SiV1(p.X, p.Y, z))], Finite(route?.ClearanceM), Finite(route?.MarginM),
+            route?.BlockedBy, Real(plan.Trajectory.Risk.RiskScore), plan.RequiresSlowMode, Finite(plan.AgeMs), plan.TaskRevision, plan.WorldRevision);
+    }
+
+    /// <summary>State of the sensors and what they delivered in this tick.</summary>
     private static SilSensorV1[]? DescribeSensors(RuntimeAutonomyHost host)
     {
         if (host.TelemetryPipeline is not { } pipeline) return null;
         var used = pipeline.FusionHost.LastFusionDiagnostics.UsedSensorIds;
         return pipeline.SensorRuntime.GetHealth().Sensors.Select(s => new SilSensorV1(s.SensorId, s.DataKind.ToString(), s.State.ToString(),
             s.LastGoodSampleUtc == default ? null : (s.LastGoodSampleUtc - DeterministicSimulationClock.DefaultEpochUtc).TotalSeconds,
-            Real(s.TargetRateHz), s.ErrorCount, string.IsNullOrWhiteSpace(s.LastError) ? null : s.LastError, used.Contains(s.SensorId))).ToArray();
+            Real(s.TargetRateHz), s.ErrorCount, string.IsNullOrWhiteSpace(s.LastError) ? null : s.LastError, used.Contains(s.SensorId))
+            { Measurement = DescribeSample(pipeline.LastSamples.LastOrDefault(q => q.Sensor.SensorId == s.SensorId)) }).ToArray();
+    }
+
+    /// <summary>The values as the sensor delivered them. A beam without a return is null.</summary>
+    private static SilMeasurementV1? DescribeSample(Hydronom.Core.Sensors.Common.Models.SensorSample sample)
+    {
+        double at = (sample.TimestampUtc - DeterministicSimulationClock.DefaultEpochUtc).TotalSeconds;
+        const double degrees = 180 / Math.PI;
+        return sample.Data switch
+        {
+            Hydronom.Core.Sensors.Gps.Models.GpsSampleData { X: { } x, Y: { } y } g => new(at, "map") { PositionM = new(x, y, g.Z ?? 0) },
+            Hydronom.Core.Sensors.Imu.Models.ImuSampleData i => new(at, "base_link")
+            {
+                AccelerationMps2 = new(i.Ax, i.Ay, i.Az), AngularVelocityDegSec = new(i.GxRadSec * degrees, i.GyRadSec * degrees, i.GzRadSec * degrees),
+                AttitudeDeg = i is { RollDeg: { } r, PitchDeg: { } p, YawDeg: { } w } ? new(r, p, w) : null
+            },
+            Hydronom.Core.Sensors.Depth.Models.DepthSampleData { Valid: true } d => new(at, "map") { DepthM = d.DepthMeters, PressureKPa = d.PressureKPa, AltitudeM = d.AltitudeMeters },
+            Hydronom.Core.Sensors.Lidar.Models.LaserScan { Points.Count: > 1 } l => new(at, "base_link")
+            {
+                Scan = new(l.AngleMinDeg, l.AngleIncrementDeg, l.RangeMinMeters, l.RangeMaxMeters, l.Points.Select(q => q.Hit ? Math.Round(q.RangeMeters, 3) : (double?)null).ToArray())
+            },
+            _ => null
+        };
     }
 
     private static SilFusionV1? DescribeFusion(RuntimeAutonomyHost host) => host.TelemetryPipeline?.FusionHost.LastFusionDiagnostics is { } f

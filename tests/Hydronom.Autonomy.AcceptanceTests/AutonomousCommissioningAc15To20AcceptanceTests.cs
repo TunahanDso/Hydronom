@@ -604,7 +604,7 @@ public sealed partial class AutonomousCommissioningAc15To20AcceptanceTests
                 if (predE > 0.0) { sumPredEnergy += predE; predEnergyCount++; maxPredEnergy = Math.Max(maxPredEnergy, predE); }
                 long tickNow = r.GetProperty("tick").GetInt64();
                 double energyBefore = totalEnergy;
-                if (r.TryGetProperty("forecasts", out var made) && made.ValueKind == JsonValueKind.Array)
+                if (r.GetProperty("detail").TryGetProperty("Forecasts", out var made) && made.ValueKind == JsonValueKind.Array)
                     foreach (var f in made.EnumerateArray())
                         forecasts.Add((tickNow + (long)Math.Round((f.GetProperty("TargetSeconds").GetDouble() - simT) / 0.05),
                             f.GetProperty("Position").GetProperty("X").GetDouble(), f.GetProperty("Position").GetProperty("Y").GetDouble(), predE, energyBefore));

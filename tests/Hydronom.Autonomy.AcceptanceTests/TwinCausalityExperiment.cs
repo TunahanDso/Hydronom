@@ -52,7 +52,7 @@ public sealed partial class AutonomousCommissioningAc15To20AcceptanceTests
                 var ticks = lines.Where(l => l.TryGetProperty("tick", out _)).Select(l => new Tick(l.GetProperty("tick").GetInt64(),
                     l.GetProperty("consumedIntentKind").GetString() + "/" + (l.GetProperty("consumedIntentReason").GetString() == "SIL_ENERGY_RESERVE" ? "SIL_ENERGY_RESERVE" : "PLAN"),
                     [D(l, "desiredFx"), D(l, "desiredTz")], [D(l, "achievedFx"), D(l, "achievedTz")], [D(l, "posX"), D(l, "posY"), D(l, "yawDeg")], D(l, "energyStepWh"), D(l, "predictedTrackEnergyWh"),
-                    l.TryGetProperty("forecasts", out var f) && f.ValueKind == JsonValueKind.Array && f.GetArrayLength() > 0
+                    l.GetProperty("detail").TryGetProperty("Forecasts", out var f) && f.ValueKind == JsonValueKind.Array && f.GetArrayLength() > 0
                         ? (l.GetProperty("tick").GetInt64() + (long)Math.Round((D(f[0], "TargetSeconds") - D(l, "simTimeSec")) / 0.05), D(f[0].GetProperty("Position"), "X"), D(f[0].GetProperty("Position"), "Y")) : null)).ToArray();
                 var end = lines.Single(l => l.TryGetProperty("recordType", out _));
                 return new(seed, battery, arm, use, ticks, end.GetProperty("terminalStatus").GetString()!, D(end, "missionDurationSec"), D(end, "energyConsumedWh"), D(end, "remainingBatteryWh"),

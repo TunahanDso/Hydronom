@@ -66,17 +66,42 @@ public sealed record SilDetailV1(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? ProposalSkipped { get; init; }
     /// <summary>Forecasts that the Runtime made in this tick. Empty members were not computed: no Runtime mode has an uncertainty or a confidence today.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilForecastV1[]? Forecasts { get; init; }
+    /// <summary>Way that the planner chose, or why there is none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilPlanV1? Plan { get; init; }
+    /// <summary>What the arrival rule measured for the active point in this tick. Absent when it judged nothing.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilArrivalV1? Arrival { get; init; }
+    /// <summary>Distance that the vehicle expects to keep from obstacles, and what follows from it. Absent when it was not evaluated.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SilClearanceV1? Clearance { get; init; }
     /// <summary>Quantities that this producer does not report although their members cannot be empty (true roll and pitch, for example).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string[]? Unreported { get; init; }
 }
 
 public sealed record SilWrenchV1(double? Fx, double? Fy, double? Fz, double? Tx, double? Ty, double? Tz);
 
+/// <param name="Status">Direct, Around, NoRoute, TargetOccupied, or the reason why there is no plan.</param>
+/// <param name="Revision">Counts the decisions for another way.</param>
+/// <param name="Points">Points of the way in the plane of the map, at the height of the target.</param>
+/// <param name="ClearanceM">Smallest distance between hull and obstacle on the way. Null without an obstacle.</param>
+/// <param name="MarginM">Distance that the way was planned with.</param>
+/// <param name="AgeMs">Time since the plan was made.</param>
+public sealed record SilPlanV1(bool Valid, string Status, int Revision, Vector3SiV1[] Points, double? ClearanceM, double? MarginM, string? BlockedBy,
+    double Risk, bool SlowMode, double? AgeMs, long? TaskRevision, long? WorldRevision);
+
+/// <param name="Kind">FlyThrough, Arrive or HoldPosition (docs/autonomy/ARRIVAL_RULE.md).</param>
+/// <param name="SpeedLimitMps">Null when the rule sets no limit for this vehicle or point.</param>
+public sealed record SilArrivalV1(string Kind, double ErrorM, double ToleranceM, double? VerticalErrorM, double? VerticalToleranceM, double? HeadingErrorDeg,
+    double SpeedMps, double? SpeedLimitMps, bool Satisfied);
+
+/// <param name="PredictedM">Least distance of the predicted turn. Null when no turn was predicted.</param>
+/// <param name="ToContactM">Way left until contact on the present course. Null when nothing is in the way.</param>
+/// <param name="TurnAllowed">False: the vehicle stops because its turn would come too close. Null: no turn was judged.</param>
+public sealed record SilClearanceV1(double? PredictedM, double? ToContactM, bool? TurnAllowed, bool NoTurningRoom);
+
 /// <summary>What the allocation made of <see cref="SilDetailV1.Requested"/>. The residual is requested minus achieved.</summary>
 public sealed record SilAllocationV1(bool Success, string Reason, SilWrenchV1 Achieved, SilWrenchV1 Residual, double NormalizedError,
     int ActiveActuators, int HealthyActuators, bool Saturated, bool AuthorityLimited, int ReverseClamps);
 
-/// <summary>State of one simulated sensor. <see cref="Measurement"/> is null when the producer reports health only.</summary>
+/// <summary>State of one simulated sensor. <see cref="Measurement"/> is what it delivered in this tick, and null when it delivered nothing.</summary>
 /// <param name="SampleSeconds">Simulated time of the last measurement. Null before the first one.</param>
 /// <param name="UsedByFusion">The estimator used a sample of this sensor in this tick.</param>
 public sealed record SilSensorV1(string Id, string Kind, string Health, double? SampleSeconds, double RateHz, int Errors, string? LastError, bool? UsedByFusion)
@@ -165,7 +190,14 @@ public sealed record SilAxisEvidenceV1(string Axis, bool Required, bool Capable,
 }
 
 /// <summary>Present only for vehicles with a sail. The Runtime does not report a sail angle.</summary>
-public sealed record SilSailV1(double RudderDeg, double WindNorthMps);
+public sealed record SilSailV1(double RudderDeg, double WindNorthMps)
+{
+    /// <summary>Course that the sail guidance chose, how, and its angle to the wind. Absent when it gave none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Maneuver { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public double? HeadingDeg { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public double? WindAngleDeg { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public double? LeewayDeg { get; init; }
+}
 
 /// <summary>Energy from the Runtime's SIL power model since the start. It is not a battery measurement.</summary>
 public sealed record SilEnergyV1(double PropulsionWh, double ServoWh, double AvionicsWh)

@@ -109,6 +109,7 @@ partial class Program
                 baseDirectory: root,
                 startNetworkServers: false);
             await host.InitializeAsync();
+            var energyMeter = new SilEnergyMeter(host.ActiveVehicleContext.Profile ?? throw new InvalidOperationException("A SIL session needs a vehicle profile."));
 
             foreach (var obs in obstacles.Where(o => !o.Seen))
             {
@@ -254,7 +255,10 @@ partial class Program
 
                 if (executedTicks % Math.Max(1, 200 / Math.Max(1, (int)tickMs)) == 0) ReportSeenObstacles(host, obstacles, simTimeBefore, clock.UtcNow);
 
+                long stepStarted = System.Diagnostics.Stopwatch.GetTimestamp();
                 var step = await host.StepOnceAsync();
+                double computeMs = System.Diagnostics.Stopwatch.GetElapsedTime(stepStarted).TotalMilliseconds;
+                energyMeter.Add(step, host.LastSailRudderDeflectionDeg);
                 if (host.LastSailGuidance is { } sail)
                 {
                     // A change of tack is a new plan of the production sail guidance.
@@ -431,6 +435,9 @@ partial class Program
 
                 if (emitPerTick)
                 {
+                    var report = host.Tasks.LastReport;
+                    var progress = new Hydronom.Contracts.SilTaskProgressV1(report.Phase.ToString(), report.Reason, wpIdx, waypoints.Count,
+                        double.IsFinite(report.DistanceToWaypointM) ? report.DistanceToWaypointM : null, wpIdx == waypoints.Count - 1 && report.CompletedTaskCount > completedTasksBefore);
                     var record = new
                     {
                         tick = step.TickIndex,
@@ -476,7 +483,10 @@ partial class Program
                         silProposalObservationAgeMs = proposal?.ObservationAgeSeconds * 1000,
                         silProposalObservationAgeLimitMs = proposal?.MaxObservationAgeSeconds * 1000,
                         silProposal = DescribeProposal(proposal),
-                        forecasts = DescribeForecasts(host),
+                        rollDeg = FiniteOrNull(step.State.Orientation.RollDeg),
+                        pitchDeg = FiniteOrNull(step.State.Orientation.PitchDeg),
+                        // The same description of a tick as on the SIL route (SilDetailV1).
+                        detail = DescribeStep(host, step, computeMs, progress, energyMeter),
                         decisionChain = DescribeChain(step),
                         consumedIntentKind = intent?.Kind.ToString() ?? "None",
                         consumedIntentReason = intent?.Reason ?? "NONE",
