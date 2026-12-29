@@ -1,0 +1,25 @@
+{
+  "campaignId": "pilot",
+  "description": "Small pilot on the base commit: one seed, primary applicable families, Mavera plus one vertical and one GPS-denied case.",
+  "seeds": [1337],
+  "scenarioIds": [
+    "f01_narrow_channel",
+    "f02_buoy_slalom",
+    "f03_dead_end_escape",
+    "f06_variable_current",
+    "f09_gps_loss",
+    "f12_low_energy_reserve",
+    "f14_mission_cancel",
+    "f15_unrealizable_mission",
+    "f16_close_waypoints",
+    "f17_altitude_or_depth_change",
+    "f18_station_hold",
+    "f05_moving_civilian_craft",
+    "f10_delayed_position"
+  ],
+  "profileIds": [
+    "hydronom_usv_mavera_2026",
+    "hydronom_uuv_main_2026"
+  ],
+  "maxRuns": 40
+}

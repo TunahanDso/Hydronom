@@ -1,0 +1,44 @@
+{
+  "scenarioId": "f07_crosswind",
+  "family": 7,
+  "familyName": "Crosswind",
+  "title": "Crosswind or aerodynamic cross-flow",
+  "description": "Yelkin uses Simulation:WindNorthMps. Aerial families use CurrentEast/North as the SIL aerodynamic flow on this commit. Surface thruster craft are excluded because WindNorthMps is ignored for non-sailboats.",
+  "requiredInterfaces": [
+    "sil_session",
+    "crosswind"
+  ],
+  "requiredCapabilities": [
+    "gps"
+  ],
+  "anyCapabilities": [
+    "sail",
+    "aerial"
+  ],
+  "mission": {
+    "taskName": "StudioRoute",
+    "maxSimSeconds": 60,
+    "arrivalRadiusM": 0.75,
+    "verticalArrivalRadiusM": 0.75,
+    "stationHoldSeconds": 0,
+    "waypoints": [
+      {
+        "x": 12.0,
+        "y": 0.0,
+        "z": 0.0
+      }
+    ],
+    "obstacles": []
+  },
+  "environment": {
+    "windNorthMps": 5.0,
+    "currentEastMps": 3.0,
+    "currentNorthMps": 0.0
+  },
+  "acceptance": {
+    "successKind": "reach_goal_or_named_reject",
+    "maxFinalPositionErrorM": 0.75,
+    "maxArrivalSpeedMps": 0.5,
+    "maxCollisions": 0
+  }
+}

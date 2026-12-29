@@ -1,0 +1,102 @@
+{
+  "scenarioId": "f04_u_obstacle",
+  "family": 4,
+  "familyName": "UShapedObstacle",
+  "title": "U-shaped obstacle with goal behind the pocket",
+  "description": "Goal is at (-8,0) after a U pocket opening toward +X. The vehicle must reverse or turn out and go around.",
+  "requiredInterfaces": [
+    "sil_session",
+    "static_obstacles"
+  ],
+  "requiredCapabilities": [
+    "horizontal_navigation",
+    "gps"
+  ],
+  "mission": {
+    "taskName": "StudioRoute",
+    "maxSimSeconds": 80,
+    "arrivalRadiusM": 0.75,
+    "verticalArrivalRadiusM": 0.75,
+    "stationHoldSeconds": 0,
+    "waypoints": [
+      {
+        "x": -8.0,
+        "y": 0.0,
+        "z": 0.0
+      }
+    ],
+    "obstacles": [
+      {
+        "id": "u_left_1",
+        "x": 6.0,
+        "y": 2.2,
+        "z": 0.0,
+        "radiusM": 0.8
+      },
+      {
+        "id": "u_left_2",
+        "x": 8.0,
+        "y": 2.2,
+        "z": 0.0,
+        "radiusM": 0.8
+      },
+      {
+        "id": "u_left_3",
+        "x": 10.0,
+        "y": 2.2,
+        "z": 0.0,
+        "radiusM": 0.8
+      },
+      {
+        "id": "u_right_1",
+        "x": 6.0,
+        "y": -2.2,
+        "z": 0.0,
+        "radiusM": 0.8
+      },
+      {
+        "id": "u_right_2",
+        "x": 8.0,
+        "y": -2.2,
+        "z": 0.0,
+        "radiusM": 0.8
+      },
+      {
+        "id": "u_right_3",
+        "x": 10.0,
+        "y": -2.2,
+        "z": 0.0,
+        "radiusM": 0.8
+      },
+      {
+        "id": "u_back_1",
+        "x": 11.2,
+        "y": 1.1,
+        "z": 0.0,
+        "radiusM": 0.8
+      },
+      {
+        "id": "u_back_2",
+        "x": 11.2,
+        "y": 0.0,
+        "z": 0.0,
+        "radiusM": 0.8
+      },
+      {
+        "id": "u_back_3",
+        "x": 11.2,
+        "y": -1.1,
+        "z": 0.0,
+        "radiusM": 0.8
+      }
+    ]
+  },
+  "environment": {},
+  "acceptance": {
+    "successKind": "reach_goal",
+    "maxFinalPositionErrorM": 0.75,
+    "maxArrivalSpeedMps": 0.5,
+    "minClearanceM": 1.0,
+    "maxCollisions": 0
+  }
+}

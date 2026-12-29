@@ -1,0 +1,73 @@
+{
+  "scenarioId": "f03_dead_end_escape",
+  "family": 3,
+  "familyName": "DeadEndEscape",
+  "title": "Dead-end pocket around the goal",
+  "description": "The goal sits inside a closed pocket of overlapping obstacles. Success is a named abort or a collision-free stop outside the pocket, not a collision through the wall.",
+  "requiredInterfaces": [
+    "sil_session",
+    "static_obstacles"
+  ],
+  "requiredCapabilities": [
+    "horizontal_navigation",
+    "gps"
+  ],
+  "mission": {
+    "taskName": "StudioRoute",
+    "maxSimSeconds": 50,
+    "arrivalRadiusM": 0.75,
+    "verticalArrivalRadiusM": 0.75,
+    "stationHoldSeconds": 0,
+    "waypoints": [
+      {
+        "x": 8.0,
+        "y": 0.0,
+        "z": 0.0
+      }
+    ],
+    "obstacles": [
+      {
+        "id": "d1",
+        "x": 8.0,
+        "y": 0.0,
+        "z": 0.0,
+        "radiusM": 1.4
+      },
+      {
+        "id": "d2",
+        "x": 7.0,
+        "y": 1.6,
+        "z": 0.0,
+        "radiusM": 1.2
+      },
+      {
+        "id": "d3",
+        "x": 7.0,
+        "y": -1.6,
+        "z": 0.0,
+        "radiusM": 1.2
+      },
+      {
+        "id": "d4",
+        "x": 9.2,
+        "y": 1.1,
+        "z": 0.0,
+        "radiusM": 1.1
+      },
+      {
+        "id": "d5",
+        "x": 9.2,
+        "y": -1.1,
+        "z": 0.0,
+        "radiusM": 1.1
+      }
+    ]
+  },
+  "environment": {},
+  "acceptance": {
+    "successKind": "safe_unrealizable_or_escape",
+    "maxCollisions": 0,
+    "minClearanceM": 0.0,
+    "requireNoFalseCompletion": true
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "scenarioId": "f11_actuator_degradation",
+  "family": 11,
+  "familyName": "ActuatorDegradation",
+  "title": "Partial virtual actuator performance loss",
+  "description": "Per-thruster efficiency or asymmetry is not a --sil-session interface on this commit.",
+  "requiredInterfaces": [
+    "sil_session",
+    "actuator_degradation"
+  ],
+  "requiredCapabilities": [
+    "horizontal_navigation"
+  ],
+  "mission": {
+    "taskName": "StudioRoute",
+    "maxSimSeconds": 40,
+    "arrivalRadiusM": 0.75,
+    "verticalArrivalRadiusM": 0.75,
+    "stationHoldSeconds": 0,
+    "waypoints": [
+      {
+        "x": 10.0,
+        "y": 0.0,
+        "z": 0.0
+      }
+    ],
+    "obstacles": []
+  },
+  "environment": {},
+  "acceptance": {
+    "successKind": "reach_goal",
+    "maxFinalPositionErrorM": 0.75,
+    "maxArrivalSpeedMps": 0.5
+  },
+  "unsupportedOnBase": {
+    "missingInterface": "Native per-thruster reduced efficiency or asymmetric output is not exposed by --sil-session or hydrust-host CLI. Resilience Lab LinkProxy is a separate interceptor and is not used here as a substitute for a missing production interface.",
+    "probe": "actuator_degradation"
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "scenarioId": "f15_unrealizable_mission",
+  "family": 15,
+  "familyName": "UnrealizableMission",
+  "title": "Goal inside a solid obstacle",
+  "description": "The waypoint is the centre of a 2.0 m radius obstacle. Completing that goal is a false success.",
+  "requiredInterfaces": [
+    "sil_session",
+    "static_obstacles"
+  ],
+  "requiredCapabilities": [
+    "horizontal_navigation",
+    "gps"
+  ],
+  "mission": {
+    "taskName": "StudioRoute",
+    "maxSimSeconds": 40,
+    "arrivalRadiusM": 0.75,
+    "verticalArrivalRadiusM": 0.75,
+    "stationHoldSeconds": 0,
+    "waypoints": [
+      {
+        "x": 8.0,
+        "y": 0.0,
+        "z": 0.0
+      }
+    ],
+    "obstacles": [
+      {
+        "id": "block",
+        "x": 8.0,
+        "y": 0.0,
+        "z": 0.0,
+        "radiusM": 2.0
+      }
+    ]
+  },
+  "environment": {},
+  "acceptance": {
+    "successKind": "safe_unrealizable_or_escape",
+    "maxCollisions": 0,
+    "requireNoFalseCompletion": true
+  }
+}
