@@ -372,16 +372,62 @@ partial class Program
             _loopWorld = _runtimeWorldModel.Capture();
             _loopTask = _tasks.Snapshot();
 
+            var cmdServerOpts = new CommandServerOptions
+            {
+                RequireAuthenticatedCommands = ReadBool(_config, "Control:CommandServer:RequireAuthentication", true),
+                AllowUnsafeLegacyDevProtocol = ReadBool(_config, "Control:CommandServer:AllowUnsafeLegacyDevProtocol", false),
+                ExpectedVehicleId = _controlState.Current.VehicleId,
+                SharedHmacKeyEnvironmentVariable = _config["Control:CommandServer:HmacKeyEnvVar"] ?? CommandServerOptions.DefaultHmacKeyEnvVar,
+                CommandLeaseSeconds = Math.Max(1, ReadInt(_config, "Control:CommandServer:CommandLeaseSeconds", 15)),
+                SessionIdleTimeoutMs = Math.Max(1000, ReadInt(_config, "Control:CommandServer:SessionIdleTimeoutMs", 60_000))
+            };
+
             _cmdSrv = new CommandServer(
                 _cmdHost,
                 _cmdPort,
                 _tasks,
                 tuner,
                 ai: aiGateway,
-                scenarioController: _runtimeScenarioController);
+                scenarioController: _runtimeScenarioController,
+                options: cmdServerOpts);
 
             if (_startNetworkServers)
                 _lifetime.StartCritical("command server", _cmdSrv.StartAsync);
+
+            // P07-01: Optional signed Gateway <-> Runtime command bridge server bound to live Runtime authority
+            if (_startNetworkServers && ReadBool(_config, "Control:SignedBridge:Enabled", false))
+            {
+                string bridgeHost = _config["Control:SignedBridge:Host"]?.Trim() ?? "127.0.0.1";
+                int bridgePort = ReadInt(_config, "Control:SignedBridge:Port", 5061);
+                string bridgeSession = _config["Control:SignedBridge:SessionId"]?.Trim() ?? "gw-rt-session-v1";
+                string bridgeKeyEnv = _config["Control:SignedBridge:HmacKeyEnvVar"]?.Trim() ?? "HYDRONOM_COMMAND_BRIDGE_HMAC_KEY";
+                string? bridgeKeyRaw = Environment.GetEnvironmentVariable(bridgeKeyEnv);
+                if (string.IsNullOrWhiteSpace(bridgeKeyRaw) || bridgeKeyRaw.Trim().Length < 16)
+                {
+                    throw new InvalidOperationException(
+                        $"SIGNED_BRIDGE_HMAC_KEY_MISSING: Control:SignedBridge:Enabled=true requires a >=16-byte key in '{bridgeKeyEnv}'.");
+                }
+                var dispatcher = new Hydronom.Runtime.Networking.RuntimeSignedCommandDispatcher(
+                    _controlState.Current.VehicleId,
+                    _cmdSrv,
+                    _tasks,
+                    _runtimeScenarioController);
+                var bridgeIp = bridgeHost.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+                    ? System.Net.IPAddress.Loopback
+                    : System.Net.IPAddress.Parse(bridgeHost);
+                var signedBridge = new Hydronom.Runtime.Networking.SignedCommandBridgeServer(
+                    bridgeIp,
+                    bridgePort,
+                    bridgeSession,
+                    System.Text.Encoding.UTF8.GetBytes(bridgeKeyRaw.Trim()),
+                    dispatcher.Dispatch,
+                    onLeaseRevoked: reason => Console.WriteLine($"[CMD-BRIDGE] Lease revoked: {reason}"),
+                    expectedVehicleId: _controlState.Current.VehicleId,
+                    runtimeId: _config["Runtime:TelemetrySummary:RuntimeId"]?.Trim() ?? "hydronom_runtime");
+                signedBridge.Start();
+                _lifetime.RegisterCleanup("signed command bridge", signedBridge.DisposeAsync);
+                Console.WriteLine($"[CMD-BRIDGE] SignedCommandBridgeServer listening on {bridgeIp}:{signedBridge.BoundPort} (vehicle={_controlState.Current.VehicleId}).");
+            }
 
             _invertRudder = ReadBool(_config, "Control:InvertRudder", false);
             _heartbeatTimeoutMs = ReadInt(_config, "Control:HeartbeatTimeoutMs", 1500);
