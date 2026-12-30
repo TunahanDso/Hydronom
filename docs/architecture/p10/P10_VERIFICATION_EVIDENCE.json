@@ -1,86 +1,59 @@
 {
-  "package": "HYDRONOM-P10",
-  "title": "Communication, Sensor Interoperability and Hardware Readiness",
-  "generatedUtc": "2026-12-30T13:30:00Z",
+  "package": "HYDRONOM-P10.2",
+  "title": "Hardware Runtime Integration, Sensor Intelligence & Communication Infrastructure",
+  "generatedUtc": "2026-12-30T14:52:00Z",
   "repository": "https://github.com/TunahanDso/Hydronom",
+  "pullRequest": 48,
   "baseBranch": "development/crosscurrent-studio-p08",
   "baseCommitSha": "a1138b83b386d02acfb5bbf86e0d239b80ac1c97",
   "branch": "development/hardware-communications-p10",
-  "commits": [
-    { "sha": "de502e8d", "summary": "Common hardware adapter, transports (L2/L3/L4-guarded), NMEA 0183 GNSS, WitMotion WT901, BNO085 UART-RVC" },
-    { "sha": "ab269ad0", "summary": "Discovery (USB VID/PID + byte protocol recognizer), calibration + rollback + device-swap guard, 9-fault time synchronizer" },
-    { "sha": "91c0a2c7", "summary": "HMAC-SHA256 authenticated fleet envelope + realistic RF/underwater acoustic link physics" },
-    { "sha": "c76d40b0", "summary": "P07/PR#44 Gateway/Runtime command bridge, auth, lease, audit, and actuator integrity integrated cleanly onto PR#46 base" },
-    { "sha": "f20e8b89", "summary": "L0-L6 HardwareBenchRunner, HardwareSensorTelemetryV1 contract + Studio.Client adapter, comprehensive P10 & Windows HydRust IPC tests" }
-  ],
   "safetyInvariants": {
     "physicalMotorsDriven": 0,
     "physicalActuatorCommandsIssued": 0,
     "unapprovedSerialPortsOpened": 0,
+    "writeCommandsSentToUnknownDevices": 0,
     "productionSecretsCommitted": 0,
-    "simulationMarkedAsPhysical": false,
+    "syntheticMarkedAsPhysical": false,
     "hydRustReadTimeoutMs": 1500,
     "hydRustTimeoutRelaxed": false
   },
-  "solutionBuild": {
-    "solution": "Hydronom.sln",
-    "configuration": "Release",
-    "treatWarningsAsErrors": true,
-    "projectsBuilt": 56,
-    "warnings": 0,
-    "errors": 0
+  "p10_2AuditClosures": {
+    "P10.2-01_RealL4ReadOnlyBenchRunner": "IMPLEMENTED_AND_VERIFIED_ON_VIRTUAL_TRANSPORT_L4_PHYSICAL_NOT_VERIFIED",
+    "P10.2-02_SevenLevelProvenanceAndCaptureImporter": "IMPLEMENTED_AND_VERIFIED",
+    "P10.2-03_AraziAndWindowsHydRustIpcStress": "PASSED_ZERO_TIMEOUTS_ZERO_OVERRUNS"
   },
-  "automatedTests": {
-    "totalPassed": 797,
-    "totalFailed": 0,
-    "totalSkipped": 0,
-    "suites": {
-      "Hydronom.Architecture.Tests": { "passed": 32, "failed": 0, "skipped": 0 },
-      "Hydronom.Core.Tests": { "passed": 201, "failed": 0, "skipped": 0 },
-      "Hydronom.Simulation.Tests": { "passed": 77, "failed": 0, "skipped": 0 },
-      "Hydronom.Runtime.Tests": { "passed": 103, "failed": 0, "skipped": 0 },
-      "Hydronom.Security.Tests": { "passed": 14, "failed": 0, "skipped": 0 },
-      "Hydronom.Studio.Tests": { "passed": 182, "failed": 0, "skipped": 0 },
-      "Hydronom.Data.Tests": { "passed": 7, "failed": 0, "skipped": 0 },
-      "Hydronom.FleetSim.Tests": { "passed": 129, "failed": 0, "skipped": 0 },
-      "Hydronom.Autonomy.AcceptanceTests.ProcessEndToEndTests": { "passed": 13, "failed": 0, "skipped": 0 },
-      "Hydronom.Autonomy.AcceptanceTests.P10HydRustWindowsIpcBenchmarkTests": { "passed": 1, "failed": 0, "skipped": 0 },
-      "HydRust.CargoTest": { "passed": 38, "failed": 0, "skipped": 0 }
-    },
-    "smokeTests": {
-      "Hydronom.Runtime.SensorSmokeTest": "PASSED",
-      "Hydronom.Runtime.LifecycleSmokeTest": "PASSED",
-      "Hydronom.Core.CommunicationPipelineSmokeTest": "PASSED",
-      "Hydronom.HydRust.ContractSmokeTest": "PASSED",
-      "Hydronom.Communication.SerialRfSmokeTest": "NOT_RUN_REQUIRES_PHYSICAL_COM_PORT"
-    }
+  "universalSensorRegistry": {
+    "totalSensorFamilies": 27,
+    "domains": { "Navigation": 8, "EnvironmentalPerception": 6, "MarineAndUnderwater": 6, "PowerAndSystemHealth": 7 },
+    "physicalBenchVerifiedCount": 0,
+    "fieldVerifiedCount": 0
   },
+  "communicationMatrixMediaCount": 10,
   "hardwareBenchMaturityMatrix": {
-    "L0_Contract": "PASSED",
-    "L1_Synthetic": "PASSED",
-    "L2_RecordedData": "PASSED",
-    "L3_VirtualTransport": "PASSED",
-    "L4_PhysicalSensorBench": "NOT_VERIFIED",
+    "L0_Contract": "PASSED (SyntheticFixture)",
+    "L1_Synthetic": "PASSED (SyntheticFixture)",
+    "L2_RecordedData": "PASSED (SyntheticFileReplay — RecordedPhysicalCapture importer verified, no physical capture attached)",
+    "L3_VirtualTransport": "PASSED (VirtualTransport)",
+    "L4_PhysicalSensorBench": "NOT_VERIFIED (Real read-only runner ready; no physical sensor attached)",
     "L5_HardwareInTheLoop": "NOT_VERIFIED",
     "L6_FieldValidation": "NOT_VERIFIED"
   },
-  "hydRustWindowsIpcBenchmark": {
+  "hydRustWindowsIpcStressBenchmark": {
     "os": "Microsoft Windows NT 10.0.26340.0",
     "dotnetVersion": "8.0.34",
     "processorCount": 16,
     "readTimeoutBudgetMs": 1500,
+    "originalAraziHydF05_04Test": "PASSED",
+    "unexpectedCrashFailClosedVerified": true,
     "scenarios": [
-      { "scenario": "single_host_mavera", "vehicleId": "mavera-usv-2026", "n": 120, "p50Ms": 0.146, "p95Ms": 0.470, "p99Ms": 1.099, "maxMs": 1.374, "meanMs": 0.198, "timeouts": 0, "faults": 0, "cleanShutdown": true },
-      { "scenario": "concurrent_3host_demirag", "vehicleId": "hydronom-vtol-demirag-01", "n": 80, "p50Ms": 0.149, "p95Ms": 0.367, "p99Ms": 0.636, "maxMs": 1.445, "meanMs": 0.189, "timeouts": 0, "faults": 0, "cleanShutdown": true },
-      { "scenario": "concurrent_3host_mavera", "vehicleId": "mavera-usv-2026", "n": 80, "p50Ms": 0.130, "p95Ms": 0.368, "p99Ms": 1.180, "maxMs": 1.365, "meanMs": 0.190, "timeouts": 0, "faults": 0, "cleanShutdown": true },
-      { "scenario": "concurrent_3host_derun", "vehicleId": "hydronom-uuv-main", "n": 80, "p50Ms": 0.129, "p95Ms": 0.469, "p99Ms": 0.793, "maxMs": 1.078, "meanMs": 0.179, "timeouts": 0, "faults": 0, "cleanShutdown": true },
-      { "scenario": "restart_after_clean_shutdown_mavera", "vehicleId": "mavera-usv-2026", "n": 40, "p50Ms": 0.124, "p95Ms": 0.281, "p99Ms": 0.523, "maxMs": 0.543, "meanMs": 0.157, "timeouts": 0, "faults": 0, "cleanShutdown": true }
+      { "scenario": "arazi_single_low_cpu", "n": 120, "cpuWorkers": 0, "p50Ms": 0.154, "p95Ms": 1.112, "p99Ms": 3.392, "p999Ms": 4.214, "maxMs": 4.278, "timeouts": 0, "overruns20ms": 0, "overruns2ms": 0, "workingSetMb": 81.1 },
+      { "scenario": "mavera_single_low_cpu", "n": 120, "cpuWorkers": 0, "p50Ms": 0.159, "p95Ms": 3.314, "p99Ms": 5.527, "p999Ms": 17.277, "maxMs": 18.856, "timeouts": 0, "overruns20ms": 0, "overruns2ms": 0, "workingSetMb": 82.6 },
+      { "scenario": "concurrent_3host_demirag", "n": 80, "cpuWorkers": 0, "p50Ms": 0.181, "p95Ms": 1.323, "p99Ms": 1.869, "p999Ms": 2.852, "maxMs": 2.961, "timeouts": 0, "overruns20ms": 0, "overruns2ms": 0, "workingSetMb": 85.8 },
+      { "scenario": "concurrent_3host_mavera", "n": 80, "cpuWorkers": 0, "p50Ms": 0.179, "p95Ms": 4.359, "p99Ms": 9.968, "p999Ms": 14.847, "maxMs": 15.390, "timeouts": 0, "overruns20ms": 0, "overruns2ms": 0, "workingSetMb": 85.8 },
+      { "scenario": "concurrent_3host_derun", "n": 80, "cpuWorkers": 0, "p50Ms": 0.169, "p95Ms": 3.648, "p99Ms": 5.620, "p999Ms": 7.237, "maxMs": 7.416, "timeouts": 0, "overruns20ms": 0, "overruns2ms": 0, "workingSetMb": 85.8 },
+      { "scenario": "arazi_controlled_high_cpu", "n": 120, "cpuWorkers": 8, "p50Ms": 0.935, "p95Ms": 3.163, "p99Ms": 3.950, "p999Ms": 4.391, "maxMs": 4.450, "timeouts": 0, "overruns20ms": 0, "overruns2ms": 0, "workingSetMb": 87.8 },
+      { "scenario": "arazi_sustained_1000_steps", "n": 1000, "cpuWorkers": 0, "p50Ms": 0.148, "p95Ms": 1.751, "p99Ms": 4.851, "p999Ms": 7.619, "maxMs": 8.447, "timeouts": 0, "overruns20ms": 0, "overruns2ms": 0, "workingSetMb": 88.1 },
+      { "scenario": "restart_after_clean_shutdown_arazi", "n": 40, "cpuWorkers": 0, "p50Ms": 0.130, "p95Ms": 0.550, "p99Ms": 2.103, "p999Ms": 2.126, "maxMs": 2.129, "timeouts": 0, "overruns20ms": 0, "overruns2ms": 0, "workingSetMb": 88.4 }
     ]
-  },
-  "inventorySummary": {
-    "sensorsTotal": 22,
-    "linksTotal": 16,
-    "hardwareVerifiedCount": 0,
-    "note": "No physical hardware device was attached during this software/virtual-bench delivery; all L4-L6 physical checks are explicitly marked NOT_VERIFIED."
   }
 }
