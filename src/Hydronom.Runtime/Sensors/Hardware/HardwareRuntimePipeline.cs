@@ -64,6 +64,9 @@ public sealed class HardwareRuntimePipeline : IAsyncDisposable
     private readonly StateAuthorityManager _stateAuthority;
     private readonly Dictionary<string, BoundChannelState> _channels = new(StringComparer.OrdinalIgnoreCase);
 
+    private readonly string _sessionId;
+    private readonly DateTime _startSimUtc;
+    private long _snapshotSequence;
     private VehicleOperationalState _authoritativeState;
 
     private sealed class BoundChannelState
@@ -92,6 +95,8 @@ public sealed class HardwareRuntimePipeline : IAsyncDisposable
 
         _vehicleId = vehicleId.Trim();
         _timeSource = timeSource ?? SystemTimeSource.Shared;
+        _sessionId = $"hw-rt-{Guid.NewGuid():N}";
+        _startSimUtc = _timeSource.UtcNow;
         _discovery = discovery ?? new MultiBusHardwareDiscoveryManager();
         _registry = registry ?? new UniversalSensorRegistry();
         _sensorRuntime = new CSharpSensorRuntime(
@@ -413,13 +418,19 @@ public sealed class HardwareRuntimePipeline : IAsyncDisposable
                 EvidenceSource: (HardwareEvidenceSourceV1)(int)ch.EvidenceSource));
         }
 
+        long seq = ++_snapshotSequence;
+        double simSeconds = Math.Max(0.0, (nowUtc - _startSimUtc).TotalSeconds);
         return new HardwareSensorSuiteSnapshotV1(
             SchemaVersion: HardwareSensorSuiteSnapshotV1.CurrentSchemaVersion,
             VehicleId: _vehicleId,
             GeneratedUtc: new DateTimeOffset(nowUtc, TimeSpan.Zero),
             MotorActuationEnabled: false,
             Sensors: sensors,
-            CommunicationLinks: commLinks);
+            CommunicationLinks: commLinks,
+            SessionId: _sessionId,
+            Sequence: seq,
+            SimTimeSeconds: simSeconds,
+            RealWallClockUtc: DateTimeOffset.UtcNow);
     }
 
     private static string BuildPayloadSignature(SensorSample sample) => sample.Data switch
