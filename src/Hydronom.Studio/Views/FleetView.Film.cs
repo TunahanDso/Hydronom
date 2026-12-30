@@ -198,6 +198,7 @@ public sealed partial class FleetView
         ShowPanels(shot.Panels);
         Bar.IsVisible = shot.Panels;
         if ((_panes.Count > 1) != shot.Split) Split(shot.Split);
+        _fleet!.Conversation = shot.Conversation;
         ShowLayers(shot.ShownLayers ?? FleetLayers.Default);
         Stepped(job.Live is null, job.Scale);
         _active = 0;
