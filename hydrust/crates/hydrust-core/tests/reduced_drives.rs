@@ -51,3 +51,23 @@ fn bad_shares_are_refused() {
     }
     assert_eq!(a.thruster_share(0), Some(1.0));
 }
+
+#[test]
+fn drives_below_the_centre_of_mass_keep_their_thrust_when_one_is_weak() {
+    let drive = |y: f64| ThrusterSpec {
+        position_m: [-0.58, y, -0.12],
+        direction: [1.0, 0.0, 0.0],
+        max_forward_n: 32.0,
+        max_reverse_n: 18.0,
+        supports_reverse: true,
+        healthy: true,
+        reaction_torque_nm_per_n: 0.0,
+    };
+    let mut a = ConstrainedAllocator::new(&[drive(0.26), drive(-0.26)]).unwrap();
+    let full = a.allocate([44.0, 0.0, 0.0, 0.0, 0.0, 0.0]).unwrap().achieved_wrench[0];
+    a.set_thruster_share(0, 0.76);
+    // 44 N are still there: 0.76 * 29 N on one side and 22 N on the other. The pitch that comes with them is no reason to push less.
+    let r = a.allocate([44.0, 0.0, 0.0, 0.0, 0.0, 0.0]).unwrap();
+    assert!(r.achieved_wrench[0] > 0.98 * full, "{:?}", r);
+    assert!(r.achieved_wrench[5].abs() < 0.2);
+}

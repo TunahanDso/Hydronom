@@ -54,6 +54,7 @@ internal sealed class FleetRun : IAsyncDisposable
         public required VehicleProfile Profile;
         public required VehicleProcess Process;
         public required string[] Sensors;
+        public bool TraceWritten;
         public required string Medium;
         public FleetNodeReportV1 Report = null!;
         public FleetNodeDetailV1? Detail;
@@ -327,7 +328,9 @@ internal sealed class FleetRun : IAsyncDisposable
         foreach (string line in r.Log ?? []) Log(new(Math.Round(t, 2), m.Spec.Id, "vehicle", m.Spec.Name, line) { Talk = _conversation.Of(m.Spec.Id, line) });
         if (r.Detail is not { } d) return;
         double span = StepS * m.Process.Config.DetailEvery;
-        m.Detail = d;
+        // A chain comes once a second. The record takes fewer reports than there are, so the chain waits for the next frame that is written.
+        m.Detail = d.Trace is null && m.Detail?.Trace is { } waiting && !m.TraceWritten ? d with { Trace = waiting } : d;
+        if (d.Trace is not null) m.TraceWritten = false;
         m.DetailCount++;
         m.ActivityS[d.Activity] = m.ActivityS.GetValueOrDefault(d.Activity) + span;
         if (d.TaskId is not null) m.TaskS += span;
@@ -392,7 +395,11 @@ internal sealed class FleetRun : IAsyncDisposable
         int tenths = (int)(Progress() * 10);
         if (_operation.Tasks.Any(q => q.Kind == "verify")) for (int i = 1; i <= tenths; i++) _world.Signal($"progress:0.{i}");
         int every = Math.Max(1, (int)Math.Round(1 / (_o.RecordHz * StepS)));
-        if (_tick % every == 0) _frames.WriteLine(JsonSerializer.Serialize(Frame(full: _tick % 20 == 0, takeEvents: false)));
+        if (_tick % every == 0)
+        {
+            _frames.WriteLine(JsonSerializer.Serialize(Frame(full: _tick % 20 == 0, takeEvents: false)));
+            foreach (var m in _members) m.TraceWritten = true;
+        }
     }
 
     /// <summary>What the vehicles and the coordinator report themselves, without anything that only the simulation knows.</summary>

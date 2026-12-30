@@ -277,7 +277,10 @@ impl ConstrainedAllocator {
         if self.prefers_moment {
             for k in 3..6 {
                 let arm = (0..self.count).fold(0.0f64, |most, j| most.max(b[k][j].abs()));
-                if arm > 1e-6 {
+                // Drives that sit below the centre of mass all pitch the hull the same way when they push. That is no steering, and counted as
+                // such it would hold back the thrust ahead.
+                let both_ways = (0..self.count).any(|j| b[k][j] > 1e-6) && (0..self.count).any(|j| b[k][j] < -1e-6);
+                if arm > 1e-6 && both_ways {
                     weights[k] = (4.0 / (arm * arm)).clamp(1.0, 400.0);
                 }
             }

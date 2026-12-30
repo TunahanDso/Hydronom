@@ -117,6 +117,28 @@ public sealed class DegradedMotionTests(ITestOutputHelper output)
         Assert.True(worst > 0, $"{worst}");
     }
 
+    /// <summary>Wind and current carry the boat onto an islet that lies far ahead on its drift. Sideways it gains only a few metres in the time of one plan.</summary>
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 0)]
+    [InlineData(0, 4)]
+    [InlineData(1, -4)]
+    public void Boat_with_one_thruster_clears_an_islet_that_lies_on_its_drift(int dead, double aside)
+    {
+        double[] shares = [1, 1];
+        shares[dead] = 0;
+        var wind = new PlanarDisturbance(6.4, 6.4);
+        var (dx, dy) = new DegradedMotionPlanner(Hull, Pair).DriftOf(default, wind);
+        double v = Math.Sqrt(dx * dx + dy * dy), ux = dx / v, uy = dy / v;
+        var islet = new PlanarThreat(90 * ux - aside * uy, 90 * uy + aside * ux, 0, 0, 9);
+        // It would run onto it if nobody drove.
+        Assert.True(Math.Abs(aside) < islet.RadiusM);
+        double seconds = 260 / v; // Twice the time in which the drift alone would bring it there.
+        var (end, clear) = Drive(shares, 0, 0, islet, wind, seconds);
+        output.WriteLine($"dead {dead} aside {aside}: drift {v:F2} m/s, {seconds:F0} s, clear {clear:F2} m, end {end}");
+        Assert.True(clear > 1, $"{clear}");
+    }
+
     [Fact]
     public void The_same_state_gives_the_same_plan_in_the_time_of_a_control_step()
     {

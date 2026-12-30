@@ -15,7 +15,12 @@ public sealed record DegradedPlan(double ForceX, double ForceY, double MomentNm,
 public sealed class DegradedMotionPlanner
 {
     public const double HorizonS = 16, SegmentS = 0.5, WantedClearanceM = 6;
-    private const double StepS = 0.1;
+    /// <summary>
+    /// How far ahead the drift is followed beyond the searched way. Such a hull gains a few metres to the side in the time in which wind and current carry it
+    /// far, so what lies on its drift must be cleared long before it is near. Boats change their course, so they are followed for a shorter time.
+    /// </summary>
+    public const double DriftAheadS = 150, BoatAheadS = 45;
+    private const double StepS = 0.1, DriftClearanceM = 8;
     private const int Segments = (int)(HorizonS / SegmentS), Samples = 56, Elite = 8, Rounds = 4, StepsPerSegment = (int)(SegmentS / StepS);
     private readonly PlanarHull _hull;
     private readonly LevelThruster[] _thrusters;
@@ -23,6 +28,7 @@ public sealed class DegradedMotionPlanner
     private readonly double[][] _samples;
     private Random _random = new(1);
     private double _at = double.NegativeInfinity;
+    private (double X, double Y) _drift;
 
     public DegradedMotionPlanner(PlanarHull hull, IReadOnlyList<LevelThruster> thrusters)
     {
@@ -72,8 +78,27 @@ public sealed class DegradedMotionPlanner
             }
         }
         (off, end) = (sumOff / Segments, s);
+        double beyond = 0;
+        foreach (var o in threats)
+        {
+            double t = HorizonS, x = o.X + o.Vx * t - s.X, y = o.Y + o.Vy * t - s.Y, vx = o.Vx - _drift.X, vy = o.Vy - _drift.Y, v2 = vx * vx + vy * vy;
+            double least = v2 < 1e-4 ? 0 : Math.Clamp(-(x * vx + y * vy) / v2, 0, o.Vx == 0 && o.Vy == 0 ? DriftAheadS : BoatAheadS);
+            double gap = Math.Sqrt((x + vx * least) * (x + vx * least) + (y + vy * least) * (y + vy * least)) - o.RadiusM;
+            if (gap < DriftClearanceM) beyond = Math.Max(beyond, 8 * (DriftClearanceM - gap) * (DriftClearanceM - gap));
+        }
+        cost += beyond;
         // The least distance counts by itself as well: a boat that passes quickly would weigh little in the sum.
         return cost + (clearance < WantedClearanceM ? 60 * (WantedClearanceM - clearance) * (WantedClearanceM - clearance) : 0);
+    }
+
+    /// <summary>Speed over ground at which wind, current and stuck drives carry the hull when nothing else pushes it.</summary>
+    public (double X, double Y) DriftOf(in PlanarState state, in PlanarDisturbance disturbance)
+    {
+        var s = state;
+        for (int i = 0; i < 300; i++) s = _hull.Step(s, 0, 0, 0, disturbance, StepS);
+        double x = s.X, y = s.Y;
+        for (int i = 0; i < 200; i++) s = _hull.Step(s, 0, 0, 0, disturbance, StepS);
+        return ((s.X - x) / (200 * StepS), (s.Y - y) / (200 * StepS));
     }
 
     private const int SeedCourses = 12;
@@ -118,6 +143,7 @@ public sealed class DegradedMotionPlanner
         }
         if (moved != 0) _at = nowS;
         for (int i = 0; i < _spread.Length; i++) _spread[i] = shares[i % n] <= 0.02 ? 0 : 0.35 * (_thrusters[i % n].MaxN - _thrusters[i % n].MinN);
+        _drift = threats.IsEmpty ? default : DriftOf(state, disturbance);
         var costs = new double[Samples];
         var order = new int[Samples];
         double best = Cost(_mean, state, goalX, goalY, threats, shares, disturbance, out _, out _, out _);

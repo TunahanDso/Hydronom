@@ -135,11 +135,14 @@ partial class Program
             _degradedPlanAt = _driveClock;
             var s = Level(state);
             double own = _activeVehicleContext.Profile?.Physical.CollisionRadiusM ?? 0.5, reach = 25 + 6 * DegradedMotionPlanner.HorizonS;
+            var carried = estimate.WorldForceN;
+            var (driftX, driftY) = _degradedPlanner!.DriftOf(s, new(carried.X, carried.Y, 0, 0, 0));
+            double drift = Math.Sqrt(driftX * driftX + driftY * driftY);
             var threats = _loopWorld.ActiveObjects.Where(o => o.BlocksWay && o.FootprintRadiusM > 0.01).Select(o =>
             {
                 var (x, y) = o.PositionAt(nowUtc);
                 return new PlanarThreat(x, y, Moves(o) ? o.VelocityX : 0, Moves(o) ? o.VelocityY : 0, o.FootprintRadiusM + own);
-            }).Where(o => Math.Sqrt(Math.Pow(o.X - s.X, 2) + Math.Pow(o.Y - s.Y, 2)) < (o.Vx == 0 && o.Vy == 0 ? 35 : reach) + o.RadiusM).ToArray();
+            }).Where(o => Math.Sqrt(Math.Pow(o.X - s.X, 2) + Math.Pow(o.Y - s.Y, 2)) < (o.Vx == 0 && o.Vy == 0 ? 35 + DegradedMotionPlanner.DriftAheadS * drift : reach) + o.RadiusM).ToArray();
             double fx = 0, fy = 0, m = 0;
             for (int i = 0; i < _driveStuck.Length; i++)
             {
