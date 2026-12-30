@@ -337,6 +337,17 @@ public class ChannelAndWorldTests
     }
 
     [Fact]
+    public void Many_fixes_by_one_compass_do_not_make_the_position_more_certain_than_that_compass()
+    {
+        var nav = Sail(1, 0, 0, 0, 30);
+        for (int i = 0; i < 40; i++) nav.Correct(new(T0.AddSeconds(30), 100, 85, 4, "boat"));
+        Assert.True(nav.StdM <= 4);
+        nav = Sail(1, 0, 0, 0, 30);
+        for (int i = 0; i < 40; i++) nav.Correct(new(T0.AddSeconds(30), 100, 80, 1, "boat"));
+        Assert.InRange(nav.StdM, 0.5, 0.6); // 0.16 if each of them were a new look.
+    }
+
+    [Fact]
     public void Without_velocity_the_position_is_lost_and_not_frozen()
     {
         var nav = Sail(1, 0, 0, 0, 5);

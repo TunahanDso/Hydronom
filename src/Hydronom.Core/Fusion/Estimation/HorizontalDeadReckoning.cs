@@ -23,6 +23,8 @@ public sealed class HorizontalDeadReckoning
     private const double DriftPerMeter = 0.015;
     private const double GnssStdM = 0.5;
     private const double GateSigma = 4.0;
+    /// <summary>The part of the error of an external fix that the next fixes have too: the compass and the mounting of whoever measured. Many fixes do not average it out.</summary>
+    private const double CommonShare = 0.5;
     private const double HistorySeconds = 60.0;
 
     private readonly Queue<(DateTime At, double X, double Y)> _history = new();
@@ -88,6 +90,8 @@ public sealed class HorizontalDeadReckoning
         if (innovation > GateSigma * Math.Sqrt(before * before + fix.StdM * fix.StdM) + 1) return Refuse("FIX_OUTSIDE_GATE", innovation);
         var (oldX, oldY) = (_x, _y);
         Correct(dx, dy, fix.StdM);
+        double common = Math.Min(before, CommonShare * fix.StdM);
+        _variance = Math.Max(_variance, common * common);
         // Earlier positions share the corrected error. Otherwise the next late fix would count it twice.
         var moved = _history.Select(h => (h.At, h.X + _x - oldX, h.Y + _y - oldY)).ToArray();
         _history.Clear();

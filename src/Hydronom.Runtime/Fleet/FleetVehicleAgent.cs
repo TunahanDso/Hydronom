@@ -1307,7 +1307,12 @@ public sealed class FleetVehicleAgent
         e.V += miss * (beta / Math.Max(0.05, dt));
         if (e.V.Length > 12) e.V *= 12 / e.V.Length;
         e.Explained = Explain(e);
-        if (e.Hits < 3 || e.Explained is not null) return;
+        if (e.Hits < 3) return;
+        if (e.Explained is { } name)
+        {
+            if (Array.Find(_config.Chart, c => c.Id == name) is { } rock) Compare(e, p, rock, pose, at);
+            return;
+        }
         // The first seconds give no speed worth the name.
         var v = at - e.First > 3 && e.V.Length > 0.45 ? e.V : Vec3.Zero;
         bool moving = v.Length > 0;
@@ -1323,6 +1328,26 @@ public sealed class FleetVehicleAgent
             if (LinksNow.Length > 1 && _peers.Any(q => q.Value.Track.Medium == "water" && Flat(q.Value.Track.Position - e.P) < 150)) Send("BROADCAST", t, MessagePriority.Normal, "acoustic");
         }
     }
+
+    /// <summary>
+    /// A charted rock in the sonar tells a submerged vehicle where it is. The chart is as good as the echo only when both say the same place,
+    /// so until they do the rock is also kept where the own look has it.
+    /// </summary>
+    private void Compare(Echo e, Vec3 p, FleetChartObjectV1 rock, (Vec3 Position, double Yaw) pose, double at)
+    {
+        var off = new Vec3(rock.X - p.X, rock.Y - p.Y, 0);
+        if (off.Length + e.R > rock.RadiusM + 1 && Every("displaced:" + e.Id, 0.4)) Tell(e.Id, e.P, e.R, 0.4, Vec3.Zero, 6, true);
+        if (!Submerged || e.Hits < 5 || Flat(e.P - p) > 1.5 || pose.Position.Z > rock.TopZ || pose.Position.Z < rock.BottomZ) return;
+        // Two bodies of this size cannot stand so near each other. So it is this rock, unless a second one on the chart fits as well.
+        bool Fits(FleetChartObjectV1 c) => Math.Abs(c.RadiusM - e.R) < 0.5 + 0.25 * c.RadiusM && Math.Sqrt(Math.Pow(c.X - e.P.X, 2) + Math.Pow(c.Y - e.P.Y, 2)) < 0.8 * (c.RadiusM + e.R);
+        if (_config.Chart.Count(Fits) != 1 || !Fits(rock) || !Every("chart-fix", 8)) return;
+        var place = pose.Position + off;
+        var result = _body.Fix(new(_body.NowUtc.AddSeconds(at - Now), place.X, place.Y, ChartFixStdM, "chart:" + rock.Id));
+        if (result.InnovationM > 1.5 || !result.Accepted) Note($"position by {rock.Id} on the chart: {(result.Accepted ? "accepted" : result.Reason)} innovation {result.InnovationM:F1} m, std {result.StdBeforeM:F1} to {result.StdAfterM:F1} m");
+    }
+
+    /// <summary>What the sonar model declares for range, bearing and width at 20 m, with 1.5 degrees of compass error.</summary>
+    private const double ChartFixStdM = 1.2;
 
     // ---- Places that are free again ----
     // An obstacle that nobody sees any more stays on the map of the planner as unknown ground, and that is right. It goes when a fresh look finds the place empty.

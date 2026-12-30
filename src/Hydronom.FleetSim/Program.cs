@@ -8,7 +8,7 @@ using Hydronom.FleetSim.Evaluation;
 using Hydronom.Simulation.Fleet;
 
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-if (args.Length == 0 || args[0] is not ("run" or "serve" or "evaluate"))
+if (args.Length == 0 || args[0] is not ("run" or "serve" or "evaluate" or "scene"))
 {
     Console.Error.WriteLine("""
         Hydronom.FleetSim run   [options]   runs one operation as fast as the computer allows

@@ -490,6 +490,28 @@ public class CooperationTests
         Assert.Equal(0, p.Op.DuplicateOwnershipCount);
     }
 
+    [Theory]
+    [InlineData(0, 4, true)]   // The chart and the sonar are 4 m apart: that is the error of the own position.
+    [InlineData(0, 0.3, true)]
+    [InlineData(5, 4, false)]  // A body of another size is not that rock.
+    public void Diver_finds_its_place_by_a_charted_rock_and_keeps_the_rock_where_it_sees_it(double wider, double error, bool fix)
+    {
+        var chart = new FleetChartObjectV1("rock", "rock", 20, 0, 4, -30, 2);
+        var hull = new Hull { Position = new(0, 0, -5), Std = 2 };
+        var agent = new FleetVehicleAgent(hull, new Diver().Agent.Ability,
+            new("uuv", "Diver", "", "p", "run", "s", 1, new(0, 0, -5), 0, 100, 0.7, 0.5, 0.15, ["rf", "acoustic"], new(0, 0, 0), [chart], 500, "Shadow", "Fixed", "", 1, "GROUND"));
+        for (int i = 0; i < 30; i++)
+        {
+            hull.NowS += 0.5;
+            agent.Update(new(i, 0, 0, new(0, 0, 0), -30) { Returns = [new("sonar", "obstacle", 20 - 4 - wider / 2 - error, 0, 0, 8 + wider, 0, null)], Swept = ["sonar"], SensedAt = hull.NowS });
+            agent.Drain();
+        }
+        Assert.Equal(fix, hull.Fixes.Count > 0);
+        Assert.All(hull.Fixes, f => Assert.Equal((error, 0d, "chart:rock"), (Math.Round(f.X, 3), Math.Round(f.Y, 3), f.SourceId)));
+        Assert.True(hull.Fixes.Count <= 2); // Not every ping: they have most of their error in common.
+        Assert.Equal(error > 1 || wider > 0, hull.OnMap.Any(o => o.Contains("-echo-")));
+    }
+
     [Fact]
     public void Repeated_result_counts_once_and_a_reservation_without_an_answer_stays()
     {
@@ -728,7 +750,8 @@ public class CooperationTests
         public HashSet<string> OnMap = [];
         public void SeeObstacle(string id, Vec3 position, double radiusM, double uncertaintyM, Vec3 velocity, double lifeS, bool own) => OnMap.Add(id);
         public void FreeObstacle(string id) => OnMap.Remove(id);
-        public PositionFixResult Fix(ExternalPositionFix fix) => new(true, 0, 1, 1, "OK");
+        public List<ExternalPositionFix> Fixes = [];
+        public PositionFixResult Fix(ExternalPositionFix fix) { Fixes.Add(fix); return new(true, 0, 1, 1, "OK"); }
     }
 
     private static FleetInboxV1 Acoustic(string from, string to, object payload, string id) =>

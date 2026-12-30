@@ -108,7 +108,7 @@
             <TextBlock Name="CaptionRate" FontSize="12" Foreground="{StaticResource HsWarning}"/>
           </StackPanel>
         </Border>
-        <Border Classes="hud" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="22,16" MaxWidth="560" IsVisible="{Binding ShowsBrief}">
+        <Border Classes="hud" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10" Padding="22,16" MaxWidth="440" IsVisible="{Binding ShowsBrief}">
           <StackPanel Spacing="10">
             <TextBlock Text="{Binding Title}" FontSize="20" TextWrapping="Wrap" FontWeight="SemiBold"/>
             <TextBlock Text="{Binding Brief}" TextWrapping="Wrap" FontSize="13.5" LineHeight="20"/>
