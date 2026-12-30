@@ -240,6 +240,27 @@ public class ChannelAndWorldTests
         Assert.True(low > high + 2, $"low {low}, high {high}");
     }
 
+    public static TheoryData<string> Maps => [.. Directory.EnumerateFiles(Path.Combine(Repo, "src/Hydronom.FleetSim/Scenarios"), "operation_*.json").Select(f => Path.GetFileNameWithoutExtension(f))];
+
+    [Theory]
+    [MemberData(nameof(Maps))]
+    public void Every_map_can_be_solved_and_keeps_the_thresholds_of_the_first_one(string name)
+    {
+        var s = FleetScenario.Load(Path.Combine(Repo, "src/Hydronom.FleetSim/Scenarios", name + ".json"));
+        Assert.Equal(name, s.Id); // Studio finds the file of a record by this name.
+        var (first, own) = (Scenario().Acceptance!, s.Acceptance!);
+        Assert.Equal((first.MatchRadiusM, first.MaxLocalizationErrorM, first.MinCorrectShare, first.MaxMissed, first.MaxUnresolved, first.MaxWrongClassifications), (own.MatchRadiusM, own.MaxLocalizationErrorM, own.MinCorrectShare,
+            own.MaxMissed, own.MaxUnresolved, own.MaxWrongClassifications));
+        foreach (var a in s.Sites)
+        {
+            var zone = s.Zones.Single(z => z.Id == a.Zone);
+            Assert.True(Math.Abs(a.X - zone.X) < zone.WidthM / 2 && Math.Abs(a.Y - zone.Y) < zone.HeightM / 2, $"{a.Id} lies outside its area");
+            Assert.InRange(s.GroundZ(a.X, a.Y), -20, -5); // The diver reaches 20 m.
+            Assert.All(s.Sites.Where(b => b != a), b => Assert.True(Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2)) > 3 * own.MatchRadiusM, $"{a.Id} and {b.Id} cannot be told apart"));
+            Assert.All(s.Solids, o => Assert.True(Math.Sqrt(Math.Pow(a.X - o.X, 2) + Math.Pow(a.Y - o.Y, 2)) > o.RadiusM + 3, $"{o.Id} stands on {a.Id}"));
+        }
+    }
+
     [Fact]
     public void Events_wait_for_the_operation_and_not_for_the_clock()
     {

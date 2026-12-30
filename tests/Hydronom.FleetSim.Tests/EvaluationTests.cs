@@ -61,6 +61,26 @@ public class EvaluationTests
     }
 
     [Fact]
+    public void Record_is_never_judged_with_the_map_of_another_operation()
+    {
+        string folder = Directory.CreateTempSubdirectory("hyd-eval-").FullName, scenarios = Path.GetDirectoryName(ScenarioFile())!, run = Path.Combine(folder, "a");
+        try
+        {
+            Directory.CreateDirectory(run);
+            File.WriteAllText(Path.Combine(run, "manifest.json"), """{"ScenarioId":"operation_crosscurrent_v1"}""");
+            File.WriteAllText(Path.Combine(run, "summary.json"), "{}");
+            string Judge(string? given)
+            {
+                RecordedRuns.Evaluate(folder, scenarios, given, null);
+                return File.ReadAllLines(Path.Combine(folder, "evaluation.csv"))[1];
+            }
+            Assert.StartsWith("a,NOT_EVALUABLE", Judge(ScenarioFile()));
+            Assert.False(File.Exists(Path.Combine(run, $"evaluation-v{MissionEvaluator.Version}.json")));
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    [Fact]
     public void The_word_of_the_operation_changes_nothing()
     {
         var modest = MissionEvaluator.Evaluate(Perfect() with { Declared = new("MissionPartiallyCompleted", true) });
