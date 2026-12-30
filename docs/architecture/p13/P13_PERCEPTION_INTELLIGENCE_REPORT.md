@@ -91,8 +91,46 @@ Aggregated JSON: [`P13_CAMPAIGN_SUMMARY.json`](./P13_CAMPAIGN_SUMMARY.json)
 
 ---
 
-## 7. Open Risks & Honest Limitations
+## 8. P13.2 — Corrected Evaluation Metrics (V2), GNSS-Denied Localization & Comparative Outage Campaign
 
-1. **Physical Bench & Field Verification (`L4`/`L6`):** Remains `0/27` (`NOT_VERIFIED` on physical hardware) until real UART/I2C sensors are attached with explicit operator approval on Raspberry Pi 5 / Jetson Orin Nano / Linux ARM64.
-2. **Acoustic & Camera Fidelity:** Underwater sonar is explicitly a Geometric-Statistical Acoustic Approximation (not wave-equation); camera detections are `GeometryBasedDetection` until Claude attaches rendered pixels (`RenderedImage`) and a trained model pipeline is integrated.
-3. **GNSS-Denied Navigation:** `GpsImuStateEstimator` strictly returns `null` during total GNSS outage (`04_under_bridge`, `06_underwater`) rather than fabricating positions; underwater/GPS-denied vehicles require DVL/depth/visual-inertial odometry fusion for sustained localization.
+### 8.1 Measurement Bug Fixes (V1 Legacy vs V2 Independent Evaluator)
+
+Legacy V1 results are preserved at [`P13_CAMPAIGN_SUMMARY_V1_LEGACY.json`](./P13_CAMPAIGN_SUMMARY_V1_LEGACY.json). V2 replaces ad-hoc campaign formulas with [`IndependentPerceptionEvaluator`](../../../src/Hydronom.Simulation/Perception/PerceptionEvaluationMatrix.cs):
+- **Zero-denominator honesty:** When `TP + FN == 0` (no ground-truth objects in sensor FOV, e.g., `02_mountain_valley`, `03_dense_forest`, `05_foggy_river`), `Recall` is strictly `null` / `N/A` (never `1.0`).
+- **Strict 3-layer separation:** Raw sensor rays (`LiDAR_3D`, `Sonar_FLS`), per-sensor / per-class object detections (`Camera_RGB`, `Camera_Thermal`, `Sonar_FLS`), and multi-vehicle tracks (`MultiVehicleTracks`) are never mixed or clamped with `Math.Min(1.0, ...)`.
+- **Semantic + spatial ground-truth matching only inside independent evaluator:** Misclassified detections count as `FP` for the predicted class and `FN` for the true class (zero truth IDs ever enter Runtime).
+
+| Scope (V2 — 300 Runs) | TP | TN | FP | FN | Precision | Recall | Specificity | F1 | FPR | FDR |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `OverallObjectDetections` | 1,703 | 1,184 | 255 | 2,257 | 0.8698 | 0.4301 | 0.8228 | 0.5755 | 0.1772 | 0.1302 |
+| `Camera_RGB` | 928 | 588 | 118 | 992 | 0.8872 | 0.4833 | 0.8329 | 0.6258 | 0.1671 | 0.1128 |
+| `Camera_Thermal` | 655 | 596 | 137 | 1,265 | 0.8270 | 0.3411 | 0.8131 | 0.4830 | 0.1869 | 0.1730 |
+| `Sonar_FLS` | 120 | 0 | 0 | 0 | 1.0000 | 1.0000 | N/A | 1.0000 | N/A | 0.0000 |
+| `MultiVehicleTracks` | 867 | 567 | 287 | 1,173 | 0.7513 | 0.4250 | 0.6639 | 0.5429 | 0.3361 | 0.2487 |
+
+Full V2 artifacts: [`P13_CAMPAIGN_SUMMARY_V2.json`](./P13_CAMPAIGN_SUMMARY_V2.json), [`P13_CAMPAIGN_METRICS_V2.csv`](./P13_CAMPAIGN_METRICS_V2.csv), [`P13_CONFUSION_MATRIX_V2.csv`](./P13_CONFUSION_MATRIX_V2.csv).
+
+### 8.2 GNSS-Denied Localization Campaign (480 Runs: Modes A/B/C/D × 5..300 s × 4 Vehicle Families)
+
+Full artifacts: [`P13_LOCALIZATION_OUTAGE_SUMMARY.json`](./P13_LOCALIZATION_OUTAGE_SUMMARY.json), [`P13_LOCALIZATION_OUTAGE_METRICS.csv`](./P13_LOCALIZATION_OUTAGE_METRICS.csv).
+
+| Mode (All 4 Vehicles Avg.) | 5 s RMSE | 15 s RMSE | 30 s RMSE | 60 s RMSE | 120 s RMSE | 300 s RMSE | Availability | Faults Rejected |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **A: GNSS+IMU (`GpsImuStateEstimator`)** | N/A | N/A | N/A | N/A | N/A | N/A | 0.0000 | 0 |
+| **B: Inertial Only (ESKF)** | 0.79 m | 3.83 m | 15.16 m | 87.61 m | 472.45 m | 4,977.84 m | 1.0000 | 0 |
+| **C: Platform-Aided (No Gating)** | 9.22 m | 10.96 m | 11.37 m | 11.82 m | 12.43 m | 24.89 m | 1.0000 | 0 |
+| **D: Health & Covariance Supervised ESKF** | **0.35 m** | **0.65 m** | **0.68 m** | **1.18 m** | **2.29 m** | **18.74 m** | **1.0000** | **623** |
+
+Per-vehicle Mode D highlights (60 s / 120 s / 300 s outage RMSE):
+- **DERUN (DVL + Depth + IMU):** 0.80 m / 1.09 m / 7.07 m (vs Inertial-Only 90.06 m / 466.99 m / 4,981.36 m)
+- **ARAZİ (Wheel Odometry + ZUPT + Baro + IMU):** 1.82 m / 3.32 m / 9.08 m (with patinaj spikes rejected)
+- **MAVERA (River DVL + Depth + IMU):** 0.66 m / 1.45 m / 43.01 m *(exits river bend & loses DVL lock past ~200 s)*
+- **DEMİRAĞ (Baro + Visual Odometry + IMU):** 1.44 m / 3.30 m / 15.79 m (107 VO outliers rejected at 300 s)
+
+### 8.3 Remaining Open Limitations (Honest Assessment)
+
+1. **Physical Hardware (`L4`/`L6`):** Remains `0/27` (`NOT_VERIFIED`) until physical sensors are connected with explicit operator approval.
+2. **Wheel Odometry Bias vs Covariance Consistency:** Under sustained unmodeled longitudinal wheel slip over 120–300 s without GNSS, ARAZİ's NEES consistency drops (0.28 at 120 s, 0.12 at 300 s) because systematic slip acts as a colored bias rather than zero-mean white noise — motivating future online slip-scale state augmentation.
+3. **Long-Horizon Unanchored XY:** Even with DVL/Wheel/VO aiding, global XY remains weakly observable without an external position reference (GNSS, USBL acoustic beacon, or map landmark loop closure).
+4. **Acoustic & Visual Fidelity:** Sonar remains a Geometric-Statistical Acoustic Approximation; camera detections remain `GeometryBasedDetection` until Claude attaches rendered images (`ICameraImageProvider`) and a trained inference backend.
+
