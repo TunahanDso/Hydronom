@@ -36,6 +36,21 @@ public class P112Tests
     }
 
     [Fact]
+    public void ContinuousExecutionAcrossReconnectIsNotARestart()
+    {
+        var audit = new ExecutionAudit();
+        var state = new Dictionary<string, (string?, long)> { ["t"] = ("a", 1) };
+        var up = new HashSet<string> { "a" };
+        audit.Sample(1, 1, [new("a","t",1,0,10)], state, new HashSet<string>());
+        state["t"] = (null, 2);
+        audit.Sample(2, 1, [new("a","t",1,1,10)], state, up);
+        Assert.DoesNotContain(audit.Incidents, x => x.Kind == "StaleRestart");
+        audit.Sample(3, 1, [], state, new HashSet<string>());
+        audit.Sample(4, 1, [new("a","t",1,3,10)], state, up);
+        Assert.Single(audit.Incidents, x => x.Kind == "StaleRestart");
+    }
+
+    [Fact]
     public void SensorAvailabilityIsNotFreshMeasurement()
     {
         Assert.Equal(FleetSensorState.Available, SensorEvidence.Sweep(null, 0));

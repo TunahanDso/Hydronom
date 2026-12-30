@@ -204,7 +204,7 @@
                 <TextBlock Grid.Column="7" Classes="small" Text="{Binding State}" Foreground="{Binding StateColor}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
               </Grid></DataTemplate></ListBox.ItemTemplate>
           </ListBox>
-          <Border Grid.Row="1" Grid.RowSpan="2" Background="#101D29" IsVisible="{Binding #NetworkButton.IsChecked}">
+          <Border Grid.Row="1" Grid.RowSpan="2" Background="{StaticResource HsSurface}" IsVisible="{Binding #NetworkButton.IsChecked}">
             <Grid ColumnDefinitions="2*,3*" Margin="6">
               <Canvas Name="LinkDiagram" ClipToBounds="True"/>
               <Grid Grid.Column="1" RowDefinitions="Auto,*">

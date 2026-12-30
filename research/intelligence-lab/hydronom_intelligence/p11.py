@@ -104,8 +104,23 @@ def analyze(out, full, smoke=False):
                         separation=s["Fleet"]["MinVehicleSeparationM"],
                         stationSamples=s["Fleet"]["DuplicateOwnershipCount"])
         for kind in ("MultipleVehicles", "MultipleTasks", "PastDeadline", "StaleOnReconnect",
-                     "RevisionRegression", "GroundMismatch", "Handover"):
+                     "RevisionRegression", "StaleRestart", "GroundMismatch", "Handover"):
             base_row[kind] = sum(x["Kind"] == kind for x in incidents)
+        events = s.get("Assistance") or []
+        def exchanges(state):
+            return {(x["Requester"], x["Helper"], x["Sequence"]) for x in events if x["State"] == state}
+        requests = exchanges("Requested")
+        accepted = requests & exchanges("Accepted")
+        rejected = requests & exchanges("Rejected")
+        draws = [x["DrawnWh"] for x in events if x.get("DrawnWh") is not None]
+        improved = {(x["Requester"], x["Helper"], x["Sequence"]) for x in events
+                    if x["State"] == "FixAccepted" and x.get("BeforeM") is not None
+                    and x.get("AfterM") is not None and x["AfterM"] < x["BeforeM"]}
+        base_row.update(requests=len(requests), accepted=len(accepted), rejected=len(rejected),
+                        acceptance=len(accepted)/len(requests) if requests else None,
+                        rejection=len(rejected)/len(requests) if requests else None,
+                        improvedDuringAid=len(accepted & improved), helperWh=sum(draws) if draws else None,
+                        gapsS=[x["GapS"] for x in incidents if x["Kind"] == "Handover"])
         if vehicles and all(v.get("Energy") for v in vehicles):
             energy = {v["VehicleId"]: v["Energy"]["InitialWh"] - v["Energy"]["RemainingWh"] for v in vehicles}
             base_row.update(perVehicleWh=energy, energyWh=sum(energy.values()))

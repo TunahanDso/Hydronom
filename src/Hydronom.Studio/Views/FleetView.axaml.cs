@@ -261,6 +261,28 @@ public sealed partial class FleetView : UserControl, IDisposable
     // ---- Clock -----------------------------------------------------------------------------------------------------
 
     /// <summary>Moves a replay on and draws the plots again when their data changed.</summary>
+    internal async Task<bool> ValidateReplayAsync(FleetViewModel model)
+    {
+        if (!model.IsReplay || model.History is not { } history) return false;
+        model.Conversation = true;
+        foreach (var language in new[] { "tr", "en" })
+        {
+            Localizer.Instance.Use(language);
+            model.Seek(0);
+            int initial = model.Talks.Count;
+            model.Seek(history.EndSeconds);
+            NetworkButton.IsChecked = true;
+            await Task.Delay(1200);
+            PaintNetwork(model);
+            Console.WriteLine($"P11 {language} rows={TalkList.ItemCount} links={model.Traffic.Length} shapes={LinkDiagram.Children.Count}");
+            if (TalkList.ItemCount <= initial || model.Traffic.Length == 0 || LinkDiagram.Children.Count == 0) return false;
+            NetworkButton.IsChecked = false;
+            model.Seek(0);
+            if (model.Talks.Count != initial) return false;
+        }
+        return true;
+    }
+
     private void PaintNetwork(FleetViewModel model)
     {
         var canvas = LinkDiagram;

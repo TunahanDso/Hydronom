@@ -28,6 +28,12 @@ jobs:
       - name: Three complete isolated missions
         run: |
           python3 research/intelligence-lab/hydronom_intelligence/p11.py --smoke --sim src/Hydronom.FleetSim/bin/Release/net8.0/Hydronom.FleetSim.dll --out "$RUNNER_TEMP/lifeline"
+      - name: Open Studio with the recorded C mission
+        env:
+          HYDRONOM_P11_REPLAY_CHECK: '1'
+        run: |
+          dotnet build src/Hydronom.Studio -c Release -p:BuildViz=true
+          timeout 150s xvfb-run -a -s "-screen 0 1600x1000x24" dotnet src/Hydronom.Studio/bin/Release/net8.0/Hydronom.Studio.dll --replay "$RUNNER_TEMP/lifeline/lifeline-native-1-C" --language tr
       - name: Show compact results
         if: always()
         run: |
