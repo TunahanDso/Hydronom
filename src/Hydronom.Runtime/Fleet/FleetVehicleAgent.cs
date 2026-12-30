@@ -195,7 +195,8 @@ public sealed partial class FleetVehicleAgent
         // A battery that loses energy makes the store smaller, but the way home no dearer.
         double power = (_body.DrawnWh - _lastEnergy) * 3600 / seconds, speed = Flat(_body.Velocity);
         var way = _body.Velocity * (1 / Math.Max(0.05, speed));
-        Energy.Learn(seconds, power, speed, _body.HasLeg && speed > 0.4 * _ability.CruiseMps, way.X, way.Y);
+        // A leg that is slow on purpose, such as a look at a mark, says nothing about the way home.
+        Energy.Learn(seconds, power, speed, _body.HasLeg && _legSpeed is null && speed > 0.4 * _ability.CruiseMps, way.X, way.Y);
         PowerW = power;
         (_lastEnergy, _lastEnergyAt) = (_body.DrawnWh, Now);
     }
@@ -1443,7 +1444,10 @@ public sealed partial class FleetVehicleAgent
     {
         double radius = Math.Max(0.15, r.WidthM / 2), b = (pose.Yaw + r.BearingDeg) * Math.PI / 180, d = r.RangeM + radius;
         var p = pose.Position + new Vec3(Math.Cos(b) * d, Math.Sin(b) * d, 0);
-        var e = _echoes.Where(x => Math.Abs(x.R - radius) < 1 + 0.3 * radius).Select(x => (E: x, D: Flat(x.P + x.V * (at - x.Last) - p))).Where(x => x.D < 2.5 + 0.3 * radius + 1.5 * Math.Max(0, at - x.E.Last)).OrderBy(x => x.D).Select(x => x.E).FirstOrDefault();
+        // What stood still while it was watched has not wandered off since. Only the place of the vehicle has become another by its error.
+        foreach (var x in _echoes) if (at - x.Last > 2 && IsFixed(x)) x.V = Vec3.Zero;
+        double Gap(Echo x) => at - x.Last is var gap && gap > 2 && IsFixed(x) ? 2 : Math.Max(0, gap);
+        var e = _echoes.Where(x => Math.Abs(x.R - radius) < 1 + 0.3 * radius).Select(x => (E: x, D: Flat(x.P + x.V * (at - x.Last) - p))).Where(x => x.D < 2.5 + 0.3 * radius + 1.5 * Gap(x.E)).OrderBy(x => x.D).Select(x => x.E).FirstOrDefault();
         if (e is null)
         {
             _echoes.Add(e = new() { Id = $"{_config.VehicleId}-echo-{++_echoNumber}", P = p, R = radius, Last = at, First = at, Hits = 1, Sensor = r.Sensor });

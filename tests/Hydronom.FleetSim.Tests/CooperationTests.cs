@@ -834,8 +834,9 @@ public partial class CooperationTests
         public void Clear() => Cleared = true;
         public void SetObstacle(string id, string kind, double x, double y, double radiusM, bool active) { }
         public HashSet<string> OnMap = [];
-        public void SeeObstacle(string id, Vec3 position, double radiusM, double uncertaintyM, Vec3 velocity, double lifeS, bool own) { OnMap.Add(id); (Until[id], Doubt[id]) = (NowS + lifeS, uncertaintyM); }
+        public void SeeObstacle(string id, Vec3 position, double radiusM, double uncertaintyM, Vec3 velocity, double lifeS, bool own) { OnMap.Add(id); (Until[id], Doubt[id], Where[id]) = (NowS + lifeS, uncertaintyM, position); }
         public readonly Dictionary<string, double> Until = [], Doubt = [];
+        public readonly Dictionary<string, Vec3> Where = [];
         public void FreeObstacle(string id) => OnMap.Remove(id);
         public List<ExternalPositionFix> Fixes = [];
         public PositionFixResult Fix(ExternalPositionFix fix) { Fixes.Add(fix); return new(true, 0, 1, 1, "OK"); }
@@ -1260,6 +1261,12 @@ public partial class CooperationTests
         for (int i = 0; i < 20 * 600; i++) b.Tick();
         Assert.True(b.Hull.Until[id] > b.Hull.NowS, "forgotten");
         Assert.True(b.Hull.Doubt[id] > fresh); // Its place is known less well than while it was in sight.
+        // Something else of the same size appears far from it. It is another thing, and the mast stays where it was.
+        var mast = b.Hull.Where[id];
+        b.Hull.Position += new Vec3(0, 100, 0);
+        for (int i = 0; i < 200; i++) b.See("lidar", new FleetReturnV1("lidar", "obstacle", 14, -80, 0, 1, 0, null));
+        Assert.Equal(2, b.Hull.OnMap.Count);
+        Assert.Equal(mast, b.Hull.Where[id]);
     }
 
     [Fact]
