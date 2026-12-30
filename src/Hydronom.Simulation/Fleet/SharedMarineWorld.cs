@@ -17,7 +17,11 @@ public readonly record struct VehicleTruth(Vec3 Position, Vec3 Velocity, double 
 public readonly record struct GeometricReturn(string Sensor, string Kind, double RangeM, double BearingDeg, double ElevationDeg, double WidthM, double Score, string? Label);
 
 /// <param name="Height">True when the return is of the kind "transponder": the peer that answered.</param>
-public sealed record VehicleSurroundings(double FlowEastMps, double FlowNorthMps, Vec3 ForceWorldN, double GroundZ, GeometricReturn[] Returns, string[] Swept);
+public sealed record VehicleSurroundings(double FlowEastMps, double FlowNorthMps, Vec3 ForceWorldN, double GroundZ, GeometricReturn[] Returns, string[] Swept)
+{
+    /// <summary>How far one can see, as a camera measures it from the contrast in its picture, with an error. Null when no camera looked.</summary>
+    public double? VisibilityM { get; init; }
+}
 
 public sealed record WorldContactEvent(double AtS, string VehicleId, string OtherId, string Kind, double SeparationM, Vec3 Position)
 {
@@ -198,7 +202,9 @@ public sealed class SharedMarineWorld
                 force += new Vec3(wind.X * push, wind.Y * push, 0) + Wakes(me);
             }
         }
-        return new(flow.X, flow.Y, force, ground, Look(id, me, spec, sensors, out var swept), swept);
+        var returns = Look(id, me, spec, sensors, out var swept);
+        double? sight = swept.Any(s => s is "aerial-camera" or "surface-camera") ? Air.MeteorologicalVisibilityM * Math.Exp(0.1 * Gauss(Dice($"{id}/contrast"))) : null;
+        return new(flow.X, flow.Y, force, ground, returns, swept) { VisibilityM = sight };
     }
 
     /// <summary>Push of the wake of a boat, and of the rotors of an aircraft low above the water.</summary>
@@ -384,6 +390,8 @@ public sealed class SharedMarineWorld
     }
 
     private readonly Dictionary<string, Vec3> _flying = [];
+    /// <summary>Where an aircraft that touches the ground was one step before, and whether its contact with the sea is noted already.</summary>
+    private readonly Dictionary<string, (Vec3 At, bool Sea)> _down = [];
 
     /// <summary>The hull of an aircraft meets the ground or the water with the speed that it had one step before.</summary>
     private void TouchDown(string id, VehicleTruth me)
@@ -392,12 +400,38 @@ public sealed class SharedMarineWorld
         if (height > 0.02)
         {
             if (height > 0.3 || _flying.ContainsKey(id)) _flying[id] = me.Velocity;
+            if (height > 0.3) _down.Remove(id);
             return;
         }
-        if (!_flying.Remove(id, out var before)) return;
+        if (!_flying.Remove(id, out var before))
+        {
+            Slide(id, me);
+            return;
+        }
         double down = Math.Max(0, Math.Max(-before.Z, -me.Velocity.Z));
         bool sea = _s.IsSea(me.Position.X, me.Position.Y);
         if (TouchdownRule.Judge(down, sea) is { } kind) Contacts.Add(new(Time, id, sea ? "sea" : "ground", kind, 0, me.Position) { ImpactMps = Math.Round(down, 2) });
+        _down[id] = (me.Position, sea);
+    }
+
+    /// <summary>
+    /// The first contact says nothing about where the aircraft comes to rest. One that touches its pad and slides over the edge is in the sea all the same, so the
+    /// whole way on the ground is looked at, in pieces shorter than any step between pad, beach and water.
+    /// </summary>
+    private void Slide(string id, VehicleTruth me)
+    {
+        if (!_down.TryGetValue(id, out var last)) return;
+        var way = me.Position - last.At;
+        double length = Math.Sqrt(way.X * way.X + way.Y * way.Y);
+        bool sea = last.Sea;
+        for (int i = 1, n = Math.Max(1, (int)Math.Ceiling(length / 0.05)); i <= n && !sea && length > 1e-6; i++)
+        {
+            var at = last.At + way * ((double)i / n);
+            if (!_s.IsSea(at.X, at.Y)) continue;
+            sea = true;
+            Contacts.Add(new(Time, id, "sea", "Collision", 0, at) { ImpactMps = Math.Round(Math.Sqrt(me.Velocity.X * me.Velocity.X + me.Velocity.Y * me.Velocity.Y), 2) });
+        }
+        _down[id] = (me.Position, sea);
     }
 
     private void Note(string id, VehicleTruth me, string other, string? kind, double gap)

@@ -283,9 +283,9 @@ public sealed class SimGpsSensor : ISensorBackend
 
         var vx = truth.Velocity.X;
         var vy = truth.Velocity.Y;
-        var vz = truth.Velocity.Z;
 
-        var speed = Math.Sqrt(vx * vx + vy * vy + vz * vz);
+        // Speed over ground: a climb or a descent is no part of it.
+        var speed = Math.Sqrt(vx * vx + vy * vy);
 
         var courseDeg = speed > 1e-6
             ? NormalizeDeg(Math.Atan2(vy, vx) * 180.0 / Math.PI)

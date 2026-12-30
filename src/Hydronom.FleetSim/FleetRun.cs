@@ -291,7 +291,7 @@ internal sealed class FleetRun : IAsyncDisposable
         var gnss = _world.Active.Where(e => e.Event.Target == id).ToArray();
         var step = new FleetNodeStepV1(_tick, Math.Round(around.FlowEastMps, 4), Math.Round(around.FlowNorthMps, 4), new(Math.Round(around.ForceWorldN.X, 3), Math.Round(around.ForceWorldN.Y, 3), 0), Math.Round(around.GroundZ, 3))
         {
-            Returns = returns.Length > 0 ? returns : null, Swept = swept.Length > 0 ? swept : null, SensedAt = Math.Round(at, 3), Inbox = m.Inbox.Count > 0 ? [.. m.Inbox] : null,
+            Returns = returns.Length > 0 ? returns : null, Swept = swept.Length > 0 ? swept : null, SensedAt = Math.Round(at, 3), VisibilityM = around.VisibilityM is { } far ? Math.Round(far) : null, Inbox = m.Inbox.Count > 0 ? [.. m.Inbox] : null,
             GnssBlocked = gnss.Any(e => e.Event.Kind == "GnssLost"), GnssNoiseM = gnss.Where(e => e.Event.Kind == "GnssDegraded").Select(e => e.Event.A).DefaultIfEmpty(0).Max(),
             DeadThrusters = gnss.Where(e => e.Event.Kind == "ActuatorLoss").Select(e => (int)e.Event.A).ToArray() is { Length: > 0 } dead ? dead : null,
             DriveFaults = gnss.Where(e => e.Event.Kind is "ActuatorWeak" or "ActuatorStuck" or "ActuatorSlow")
