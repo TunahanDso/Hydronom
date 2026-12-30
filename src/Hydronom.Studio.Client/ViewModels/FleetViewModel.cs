@@ -90,7 +90,7 @@ public sealed class FleetVehicleCard(string id, string name, string color, IRead
 /// </summary>
 public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
 {
-    public const string ScenarioName = "OPERATION BLUE HORIZON";
+    private const string FirstScenario = "operation_blue_horizon_v1";
     private readonly Action<Action> _post;
     private readonly Localizer _text;
     private readonly string? _program;
@@ -119,7 +119,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         StepCommand = new(Step, () => _state is FleetState.Ready or FleetState.Paused or FleetState.Running or FleetState.Replay);
         StopCommand = new(() => _ = StopAsync(), () => IsLive);
         _commands = [StartCommand, PauseCommand, StepCommand, StopCommand];
-        text.PropertyChanged += (_, e) => { if (e.PropertyName == "Item[]") { Choices(); ReadResult(); if (IsReplay) Message = ReplayMessage(); ShowFrame(); Raise(nameof(StateText)); Raise(nameof(Brief)); } };
+        text.PropertyChanged += (_, e) => { if (e.PropertyName == "Item[]") { Choices(); ReadResult(); if (IsReplay) Message = ReplayMessage(); ShowFrame(); Raise(nameof(StateText)); Raise(nameof(Brief)); Raise(nameof(Title)); } };
         Choices();
         RefreshRecordings();
     }
@@ -139,6 +139,53 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
     public IReadOnlyList<FleetChoice> TwinModes { get; private set; } = [];
     public IReadOnlyList<FleetChoice> LearningModes { get; private set; } = [];
     public IReadOnlyList<FleetChoice> Conditions { get; private set; } = [];
+    /// <summary>The maps with their mission that lie beside the simulator.</summary>
+    public IReadOnlyList<FleetChoice> Scenarios { get; private set; } = [];
+    private readonly Dictionary<string, string> _scenarioFiles = new(StringComparer.Ordinal);
+    private FleetChoice? _scenarioChoice;
+    private bool _choosing;
+    public FleetChoice? Scenario
+    {
+        get => _scenarioChoice;
+        set
+        {
+            string? before = _scenarioChoice?.Value;
+            if (!Set(ref _scenarioChoice, value)) return;
+            Raise(nameof(Title));
+            Raise(nameof(Brief));
+            if (value is not null && value.Value != before && !_choosing) _ = PreviewAsync();
+        }
+    }
+
+    /// <summary>The name of the shown map: the one of the record or run, or of the choice.</summary>
+    public string Title => ScenarioTitle(Scene?.ScenarioId ?? _scenarioChoice?.Value ?? FirstScenario, Scene?.Name);
+    private string ScenarioTitle(string id, string? name = null) => _text.Find("fleet.scenario." + id) ?? name ?? id;
+
+    private CancellationTokenSource? _previewing;
+
+    /// <summary>Shows the map of the chosen scenario. A run or a record that is open stays.</summary>
+    public async Task PreviewAsync()
+    {
+        _previewing?.Cancel();
+        if (_program is null || !CanConfigure || Scenario is not { } choice || !_scenarioFiles.TryGetValue(choice.Value, out string? file)) return;
+        var stop = _previewing = new();
+        int run = _run;
+        try
+        {
+            var scene = await Task.Run(() => FleetSimLink.PreviewAsync(_program, file, stop.Token), stop.Token).ConfigureAwait(true);
+            if (scene is null || run != _run || stop.IsCancellationRequested || !CanConfigure) return;
+            CloseRecording();
+            Show(scene, new FleetHistory(scene));
+            State = FleetState.Idle;
+            Message = "";
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) when (e is IOException or InvalidOperationException or System.Text.Json.JsonException or System.ComponentModel.Win32Exception) { Log(LogLevel.Warning, e.Message); }
+    }
+
+    private bool _authorizeNext;
+    /// <summary>A vehicle under water gets its next inspection ahead. Off unless the operator asks for it.</summary>
+    public bool AuthorizeNext { get => _authorizeNext; set => Set(ref _authorizeNext, value); }
     private FleetChoice? _twinChoice;
     public FleetChoice? Twin { get => _twinChoice; set => Set(ref _twinChoice, value); }
     private FleetChoice? _learningChoice;
@@ -157,6 +204,23 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         LearningModes = Named("fleet.learningMode.", "Fixed", "Passive", "Active");
         string campaign = _program is null ? "" : Path.Combine(Path.GetDirectoryName(_program)!, "Scenarios", "campaign");
         Conditions = Named("fleet.condition.", [.. new[] { "nominal", "hard-environment", "comms-degraded", "sensor-faults", "energy-actuator" }.Where(c => c == "nominal" || File.Exists(Path.Combine(campaign, c + ".json")))]);
+        string? scenario = Scenario?.Value;
+        if (_scenarioFiles.Count == 0 && _program is not null && Directory.Exists(Path.Combine(Path.GetDirectoryName(_program)!, "Scenarios")))
+            foreach (string f in Directory.EnumerateFiles(Path.Combine(Path.GetDirectoryName(_program)!, "Scenarios"), "operation_*.json").Order(StringComparer.Ordinal)) _scenarioFiles[Path.GetFileNameWithoutExtension(f)] = f;
+        Scenarios = [.. _scenarioFiles.Keys.Select(id => new FleetChoice(id, ScenarioTitle(id)))];
+        Raise(nameof(Scenarios));
+        _choosing = true;
+        Scenario = Scenarios.FirstOrDefault(c => c.Value == scenario) ?? Scenarios.FirstOrDefault(c => c.Value == FirstScenario);
+        _choosing = false;
+        Channels = [new("", _text["fleet.talk.anyLink"]), new("acoustic", _text["fleet.talk.link.acoustic"]), new("rf", _text["fleet.talk.link.rf"])];
+        Raise(nameof(Channels));
+        Channel = Channels.FirstOrDefault(c => c.Value == _channel?.Value) ?? Channels[0];
+        if (Scene is { } shown)
+        {
+            People = [new("", _text["fleet.talk.all"]), .. shown.Vehicles.Select(v => new FleetChoice(v.Id, v.Name)), new("GROUND", _text["fleet.source.operation"])];
+            Raise(nameof(People));
+            Person = People.FirstOrDefault(p => p.Value == _person?.Value) ?? People[0];
+        }
         Raise(nameof(TwinModes));
         Raise(nameof(LearningModes));
         Raise(nameof(Conditions));
@@ -194,7 +258,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
     public bool IsAvailable => _program is not null;
     /// <summary>The mission in a few sentences, until the operation begins.</summary>
     public bool ShowsBrief => _state is FleetState.Ready or FleetState.Starting or FleetState.Idle;
-    public string Brief => _text["fleet.brief"];
+    public string Brief => _text.Find("fleet.brief." + (_scenarioChoice?.Value ?? FirstScenario)) ?? _text["fleet.brief"];
     public string StateText => _text["fleet.state." + _state] + (_message.Length > 0 ? " · " + _message : "");
     public string Message { get => _message; private set { if (Set(ref _message, value)) Raise(nameof(StateText)); } }
 
@@ -250,6 +314,11 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
     {
         if (_program is null || IsLive) return;
         Condition ??= Conditions[0];
+        // A record of a map that is not here leaves the choice empty. A new run then begins with the first one.
+        _choosing = true;
+        Scenario ??= Scenarios.FirstOrDefault(c => c.Value == FirstScenario);
+        _choosing = false;
+        _previewing?.Cancel();
         CloseRecording();
         State = FleetState.Starting;
         Message = "";
@@ -257,7 +326,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         string id = $"{DateTime.Now:yyyyMMdd-HHmmss}-s{Seed ?? 1:0}-{(Twin?.Value ?? "Shadow").ToLowerInvariant()}";
         string folder = Path.Combine(_recordings, id);
         string? events = Condition is { Value: not "nominal" } c ? Path.Combine(Path.GetDirectoryName(_program)!, "Scenarios", "campaign", c.Value + ".json") : null;
-        var request = new FleetRunRequest((int)(Seed ?? 1), Twin?.Value ?? "Shadow", Learning?.Value ?? "Fixed", _speed, folder, RecordHz, Events: events, RunId: id);
+        var request = new FleetRunRequest((int)(Seed ?? 1), Twin?.Value ?? "Shadow", Learning?.Value ?? "Fixed", _speed, folder, RecordHz, Scenario is { } map ? _scenarioFiles[map.Value] : null, events, id, AuthorizeNext);
         bool begin = startAtOnce;
         _lastState = null;
         try
@@ -416,6 +485,9 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
             Twin = TwinModes.FirstOrDefault(c => c.Value == recording.Scene.TwinMode) ?? Twin;
             Learning = LearningModes.FirstOrDefault(c => c.Value == recording.Scene.LearningMode) ?? Learning;
             Condition = ConditionOf(folder);
+            _choosing = true;
+            Scenario = Scenarios.FirstOrDefault(c => c.Value == recording.Scene.ScenarioId);
+            _choosing = false;
             State = FleetState.Replay;
             ReadResult();
             Message = ReplayMessage();
@@ -537,7 +609,12 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         Tasks = [];
         _eventsShown = -1;
         Events = [];
+        People = [new("", _text["fleet.talk.all"]), .. scene.Vehicles.Select(v => new FleetChoice(v.Id, v.Name)), new("GROUND", _text["fleet.source.operation"])];
+        Raise(nameof(People));
+        Person = People.FirstOrDefault(p => p.Value == Person?.Value) ?? People[0];
+        Talks = [];
         Raise(nameof(Scene));
+        Raise(nameof(Title));
         SceneChanged?.Invoke();
     }
 
@@ -553,17 +630,31 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         set
         {
             if (!Set(ref _conversation, value)) return;
-            _eventsShown = -1;
-            if (Scene is { } scene && Frame is not null) ShowPanels(scene, true);
+            ShowTalks();
         }
     }
 
-    private static bool InConversation(FleetEventV1 e) =>
-        e.Kind is "Collision" or "NearMiss" or "lost" or "no-answer" or "offered" or "accepted" or "refused"
-        || e.Kind == "vehicle" && (e.Text.StartsWith("acoustic ", StringComparison.Ordinal)
-            || e.Text.StartsWith("position fix ", StringComparison.Ordinal)
-            || e.Text.StartsWith("learned of ", StringComparison.Ordinal)
-            || e.Text.StartsWith("order ", StringComparison.Ordinal));
+    // ---- What the vehicles say to each other -----------------------------------------------------------------------
+    // The list of events beside it is never filtered by these choices, so an alarm cannot disappear with them.
+    public IReadOnlyList<FleetChoice> People { get; private set; } = [];
+    public IReadOnlyList<FleetChoice> Channels { get; private set; } = [];
+    private FleetChoice? _person, _channel;
+    public FleetChoice? Person { get => _person; set { if (Set(ref _person, value)) ShowTalks(); } }
+    public FleetChoice? Channel { get => _channel; set { if (Set(ref _channel, value)) ShowTalks(); } }
+    private IReadOnlyList<FleetTalkRow> _talks = [];
+    public IReadOnlyList<FleetTalkRow> Talks { get => _talks; private set { if (Set(ref _talks, value)) Raise(nameof(NoTalks)); } }
+    private FleetTalkRow? _talk;
+    public FleetTalkRow? SelectedTalk { get => _talk; set => Set(ref _talk, value); }
+    public bool NoTalks => _talks.Count == 0;
+
+    private void ShowTalks()
+    {
+        if (!_conversation || Scene is not { } scene || History is null) return;
+        string? kept = _talk?.Key;
+        Talks = FleetConversationLog.At(History.Events, _frame is { } f ? Until(f.T) : 0, Person?.Value ?? "", Channel?.Value ?? "", scene, _text);
+        SelectedTalk = kept is null ? null : Talks.FirstOrDefault(t => t.Key == kept);
+    }
+
     private FleetTaskV1[]? _tasksShown;
     private string _language = "";
 
@@ -605,6 +696,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         {
             _eventsShown = until;
             Events = [.. RecentEvents(until)];
+            ShowTalks();
         }
     }
 
@@ -630,7 +722,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         for (int i = until - 1; i >= 0 && remaining > 0; --i)
         {
             var e = events[i];
-            if (Conversation ? !InConversation(e) : FleetEventText.IsRoutine(e)) continue;
+            if (FleetEventText.IsRoutine(e)) continue;
             yield return EventRow(e);
             remaining--;
         }
@@ -641,7 +733,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         int vehicle = Array.FindIndex(Scene!.Vehicles, v => v.Id == e.Source);
         string subject = vehicle >= 0 ? Scene.Vehicles[vehicle].Name : _text.Find("fleet.source." + e.Source) ?? e.Source;
         string said = FleetEventText.Of(e.Text, Scene, _text), text = _text.Find("fleet.event." + e.Kind) is { } named && e.Kind != "vehicle" ? $"{named}: {said}" : said;
-        return new(e.T, Clock(e.T), subject, Conversation ? $"{subject} · {text}" : text, e.Kind is "Collision" or "NearMiss" or "lost" or "no-answer", vehicle >= 0 ? FleetSceneBuilder.ColorOf(vehicle) : "#93A1B1");
+        return new(e.T, Clock(e.T), subject, text, e.Kind is "Collision" or "HardLanding" or "NearMiss" or "lost" or "no-answer", vehicle >= 0 ? FleetSceneBuilder.ColorOf(vehicle) : "#93A1B1");
     }
 
     public static string TaskName(string id, Localizer text)

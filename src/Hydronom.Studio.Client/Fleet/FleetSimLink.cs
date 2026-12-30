@@ -6,7 +6,7 @@ using Hydronom.Contracts;
 
 namespace Hydronom.Studio.Client.Fleet;
 
-public sealed record FleetRunRequest(int Seed, string TwinMode, string LearningMode, double Speed, string OutFolder, double RecordHz = 20, string? Scenario = null, string? Events = null, string? RunId = null);
+public sealed record FleetRunRequest(int Seed, string TwinMode, string LearningMode, double Speed, string OutFolder, double RecordHz = 20, string? Scenario = null, string? Events = null, string? RunId = null, bool AuthorizeNext = false);
 
 /// <summary>
 /// Runs the shared world with its Runtime and HydRust processes and reads the frames that it reports.
@@ -68,12 +68,33 @@ public sealed class FleetSimLink : IAsyncDisposable
         string?[] options =
         [
             "serve", "--seed", Number(request.Seed), "--twin", request.TwinMode, "--learning", request.LearningMode, "--speed", Number(request.Speed),
-            "--out", request.OutFolder, "--record-hz", Number(request.RecordHz), "--no-messages",
-            .. request.Scenario is { } s ? new[] { "--scenario", s } : [], .. request.Events is { } e ? new[] { "--events", e } : [], .. request.RunId is { } r ? new[] { "--run-id", r } : []
+            "--out", request.OutFolder, "--record-hz", Number(request.RecordHz),
+            .. request.Scenario is { } s ? new[] { "--scenario", s } : [], .. request.Events is { } e ? new[] { "--events", e } : [], .. request.RunId is { } r ? new[] { "--run-id", r } : [], .. request.AuthorizeNext ? new[] { "--authorize-next" } : []
         ];
         foreach (string? option in options) info.ArgumentList.Add(option!);
         var process = Process.Start(info) ?? throw new InvalidOperationException("The fleet simulator did not start");
         return new(process, received, ended);
+    }
+
+    /// <summary>The map of a scenario, without a run. Null when the simulator does not give it.</summary>
+    public static async Task<FleetSceneV1?> PreviewAsync(string program, string scenario, CancellationToken stop)
+    {
+        bool managed = program.EndsWith(".dll", StringComparison.OrdinalIgnoreCase);
+        var info = new ProcessStartInfo(managed ? "dotnet" : program)
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, WorkingDirectory = Path.GetDirectoryName(program)!
+        };
+        foreach (string a in (string[])[.. managed ? new[] { program } : [], "scene", "--scenario", scenario]) info.ArgumentList.Add(a);
+        using var process = Process.Start(info) ?? throw new InvalidOperationException("The fleet simulator did not start");
+        var problems = process.StandardError.ReadToEndAsync(stop);
+        try
+        {
+            string line = await process.StandardOutput.ReadToEndAsync(stop).ConfigureAwait(false);
+            await process.WaitForExitAsync(stop).ConfigureAwait(false);
+            if (process.ExitCode != 0) throw new InvalidOperationException((await problems.ConfigureAwait(false)).Trim());
+            return JsonSerializer.Deserialize<FleetStreamLineV1>(line)?.Scene;
+        }
+        catch (OperationCanceledException) { if (!process.HasExited) process.Kill(); throw; }
     }
 
     public void Send(string command)

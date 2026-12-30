@@ -14,7 +14,8 @@ if (args.Length == 0 || args[0] is not ("run" or "serve" or "evaluate"))
         Hydronom.FleetSim run   [options]   runs one operation as fast as the computer allows
         Hydronom.FleetSim serve [options]   runs it for a viewer: commands on the input, scene and frames as JSON lines on the output
         Hydronom.FleetSim evaluate <folder> [--scenario <file>] [--out <file>]   judges the records in a folder again; writes evaluation.csv beside them
-          --scenario <file>    default Scenarios/operation_blue_horizon_v1.json
+        Hydronom.FleetSim scene [--scenario <file>]   prints the map and starts nothing
+          --scenario <file>    default Scenarios/operation_blue_horizon_v1.json; evaluate takes the map that each record names
           --seed <n>           default 1
           --twin <mode>        Disabled, Shadow or PredictiveAdvisory
           --learning <mode>    Fixed, Passive or Active
@@ -48,7 +49,7 @@ try
     if (args[0] == "evaluate")
     {
         if (args.Length < 2 || !Directory.Exists(args[1])) throw new DirectoryNotFoundException("evaluate needs a folder with records");
-        return RecordedRuns.Evaluate(Path.GetFullPath(args[1]), Opt("--scenario") ?? Path.Combine(home, "Scenarios", "operation_blue_horizon_v1.json"), Opt("--out"));
+        return RecordedRuns.Evaluate(Path.GetFullPath(args[1]), Path.Combine(home, "Scenarios"), Opt("--scenario"), Opt("--out"));
     }
     int seed = (int)Num("--seed", 1);
     string twin = Opt("--twin") ?? "Shadow", learning = Opt("--learning") ?? "Fixed";
@@ -71,6 +72,19 @@ try
         Opt("--events") is { } e ? JsonSerializer.Deserialize<FleetEvent[]>(File.ReadAllText(e), json)! : [], (Opt("--skip-events") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries), !args.Contains("--no-messages"), args.Contains("--authorize-next"));
     string? port = Opt("--publish") ?? Environment.GetEnvironmentVariable("HYDRONOM_FLEET_PUBLISH");
     using var publisher = string.IsNullOrEmpty(port) ? null : new FleetPublisher(int.Parse(port, CultureInfo.InvariantCulture));
+    if (args[0] == "scene")
+    {
+        // The map alone, for a look before the start. No vehicle process begins and nothing is recorded.
+        string folder = Directory.CreateTempSubdirectory("hydronom-scene-").FullName;
+        try
+        {
+            await using var run = new FleetRun(options with { OutFolder = folder });
+            Console.OutputEncoding = new UTF8Encoding(false);
+            Console.WriteLine(JsonSerializer.Serialize(new FleetStreamLineV1("scene") { Scene = run.Scene() }));
+        }
+        finally { Directory.Delete(folder, true); }
+        return 0;
+    }
     return args[0] == "serve" ? await ServeAsync(options, Num("--speed", 1), publisher) : await RunAsync(options, publisher);
 }
 catch (Exception e)

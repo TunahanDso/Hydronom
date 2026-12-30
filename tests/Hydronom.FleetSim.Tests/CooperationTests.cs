@@ -7,6 +7,7 @@ using Hydronom.Core.Fleet.Operation;
 using Hydronom.Core.Fusion.Estimation;
 using Hydronom.GroundStation.Operations;
 using Hydronom.Runtime.Fleet;
+using Hydronom.Simulation.Fleet;
 using Xunit;
 
 namespace Hydronom.FleetSim.Tests;
@@ -468,6 +469,27 @@ public class CooperationTests
         Assert.Equal(0, p.Op.DuplicateOwnershipCount);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Station_that_hears_of_the_next_task_first_waits_for_the_result_of_the_one_before(bool arrives)
+    {
+        var p = TwoInspections(true);
+        var (first, next) = (p.Task("inspect:M1"), p.Task("inspect:M2"));
+        p.Fleet["uuv"] = p.Fleet["uuv"] with { Task = "inspect:M2", Rev = next.Revision };
+        p.Run(20);
+        Assert.Equal((OperationTaskState.Reporting, OperationTaskState.Active), (first.State, next.State));
+        long revision = first.Revision;
+        Assert.Equal(0, p.Op.DuplicateOwnershipCount);
+        Assert.DoesNotContain(p.Orders, o => o.CommandType == "CancelMission");
+        if (arrives) p.Finish("uuv", task: "inspect:M1", revision: first.Revision);
+        p.Fleet["uuv"] = p.Fleet["uuv"] with { Task = "inspect:M2", Rev = next.Revision };
+        p.Run(arrives ? 3 : 300);
+        // Without a result the inspection is due again, under a new revision, and here it is reserved at once.
+        Assert.Equal(arrives ? (OperationTaskState.Completed, revision) : (OperationTaskState.Authorized, revision + 1), (first.State, first.Revision));
+        Assert.Equal(0, p.Op.DuplicateOwnershipCount);
+    }
+
     [Fact]
     public void Authority_that_ran_out_is_free_again_under_a_new_revision()
     {
@@ -685,6 +707,107 @@ public class CooperationTests
         Assert.Equal(delay ? 1d : 21d, diver.Peers.Single(p => p.Id == "usv").HeardS);
         Assert.Contains(diver.Drain().Log, l => l == (delay ? "acoustic expired usv 1" : "acoustic received usv 1"));
         Assert.Null(diver.TaskId);
+    }
+
+    private static T[] Heard<T>(FleetVehicleAgent agent, out string[] log)
+    {
+        var (outbox, said) = agent.Drain();
+        log = said;
+        return [.. outbox.Select(o => FleetWire.Decode(o.Text)?.Payload).OfType<T>()];
+    }
+
+    [Theory]
+    [InlineData("free", "", "local:assist")]
+    [InlineData("station", "", "local:assist")]
+    [InlineData("working", "AT_WORK verify:M1", "verify:M1")]
+    [InlineData("unsure", "NO_POSITION", null)]
+    [InlineData("empty", "ENERGY", null)]
+    [InlineData("stale", null, null)]
+    public void Boat_comes_to_a_diver_that_lost_its_place_unless_something_speaks_against_it(string state, string? reason, string? task)
+    {
+        var boat = new Boat();
+        boat.Tick();
+        if (state == "station") boat.Order("station", 40, 0, task: "station:1");
+        if (state == "working") boat.Order();
+        if (state == "unsure") boat.Hull.Std = 4;
+        if (state == "empty") boat.Hull.RemainingWh = 24;
+        boat.Agent.Drain();
+        boat.Hull.NowS = 30;
+        var ask = Acoustic("sub", "usv", new AidRequest(1, state == "stale" ? -40 : 28, 100, 0, 3.4), "ask");
+        boat.Agent.Update(new(1, 0, 0, new(0, 0, 0), -20) { Inbox = [ask, ask] }); // Doubled by the water.
+        var answers = Heard<AidAnswer>(boat.Agent, out _);
+        if (reason is null) Assert.Empty(answers); else Assert.Equal(reason, Assert.Single(answers).Reason);
+        Assert.Equal(task, boat.Agent.TaskId);
+        for (int i = 0; i < 8; i++) boat.Tick();
+        if (task != "local:assist") return;
+        Assert.Equal((70.0, 0.0), (Math.Round(boat.Hull.Goals[^1].To.X, 3), Math.Round(boat.Hull.Goals[^1].To.Y, 3)));
+        // An order of the station comes before the help.
+        Assert.True(boat.Order(task: "verify:M9")!.Success);
+        Assert.Equal("verify:M9", boat.Agent.TaskId);
+    }
+
+    [Fact]
+    public void Diver_asks_for_help_only_when_it_has_doubted_its_position_for_a_while_and_not_again_and_again()
+    {
+        var d = new Diver();
+        var requests = new List<AidRequest>();
+        void Run(double seconds, double std)
+        {
+            d.Hull.Std = std;
+            for (int i = 0; i < seconds * 20; i++)
+            {
+                d.Hull.NowS += 0.05;
+                d.Agent.Update(new(i, 0, 0, new(0, 0, 0), -20) { Inbox = i % 400 == 0 ? [Acoustic("usv", "uuv", Track("usv", Vec3.Zero, Vec3.Zero, 2, d.Hull.NowS - 1), $"t{d.Hull.NowS}")] : null });
+                requests.AddRange(Heard<AidRequest>(d.Agent, out string[] log));
+                d.Log.AddRange(log);
+            }
+        }
+        Run(30, 1.2);
+        Run(8, 3);
+        Assert.Empty(requests);
+        Run(60, 3);
+        Assert.Equal(3, Assert.Single(requests).StdM);
+        Run(60, 3);
+        Assert.Equal([1L, 2L], requests.Select(r => r.Sequence));
+        Run(3, 1);
+        Assert.Contains(d.Log, l => l.StartsWith("position is good again", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Warning_of_a_peer_goes_on_the_map_once_and_leaves_it_when_the_place_is_seen_empty()
+    {
+        var boat = new Boat();
+        boat.Tick();
+        var h = new HazardNotice("sub-hazard-1", "sub", 1, 10, 0, 1.5, 0.6);
+        boat.Tick(("sub", h, "a"), ("sub", h, "b"), ("sub", h with { HazardId = "sub-hazard-2", RadiusM = 900 }, null));
+        Assert.Equal(["warned:sub-hazard-1"], boat.Hull.OnMap);
+        boat.Hull.NowS += 3;
+        for (int i = 0; i < 6; i++) boat.See("lidar");
+        Assert.Empty(boat.Hull.OnMap);
+        boat.Tick(("sub", h, "c"));
+        Assert.Empty(boat.Hull.OnMap); // Seen empty since. The old word does not bring it back.
+    }
+
+    [Fact]
+    public void Record_links_a_request_with_its_answer_and_with_what_the_asking_vehicle_did_with_it()
+    {
+        var talk = new FleetConversation("run-7");
+        FleetFrame Frame(string from, string to, object payload, string id) =>
+            new(from, to, "acoustic", 1, 40, FleetWire.Encode(FleetWire.Envelope(from, to, payload, Epoch, id: id)), 5, id, payload.GetType().Name);
+        var ask = Frame("uuv", "usv", new TrackQuery(4, 5), "uuv-9");
+        var queued = talk.Of(ask, "queued")!;
+        var lost = talk.Of(ask, "lost", "usv")!;
+        var answer = talk.Of(Frame("usv", "uuv", new TrackAnswer(4, Track("usv", Vec3.Zero, Vec3.Zero, 2, 1)), "usv-3"), "delivered", "uuv", 1.25)!;
+        var used = talk.Of("uuv", "acoustic superseded usv 4")!;
+        Assert.Equal(("uuv-9", "queued", "lost", "usv"), (lost.MessageId, queued.State, lost.State, lost.At));
+        Assert.Equal(["run-7/track:uuv>usv#4"], new[] { queued, lost, answer, used }.Select(t => t.Exchange).Distinct());
+        Assert.Equal((1250.0, "superseded", "usv", "uuv"), (answer.LatencyMs, used.State, used.From, used.To));
+        // Regular broadcasts are no conversation, and a vehicle note about something else is none either.
+        Assert.Null(talk.Of(Frame("usv", "BROADCAST", Track("usv", Vec3.Zero, Vec3.Zero, 2, 1), "usv-4"), "sent"));
+        Assert.Null(talk.Of("uuv", "contact is back"));
+        // Records without the field are read as before, and events without a message do not carry it.
+        Assert.Null(System.Text.Json.JsonSerializer.Deserialize<FleetEventV1>("""{"T":1,"Source":"a","Kind":"vehicle","Subject":"b","Text":"c"}""")!.Talk);
+        Assert.DoesNotContain("Talk", System.Text.Json.JsonSerializer.Serialize(new FleetEventV1(1, "a", "vehicle", "b", "c")));
     }
 
     private sealed class Boat

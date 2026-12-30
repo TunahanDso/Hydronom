@@ -171,7 +171,7 @@ public sealed class FleetVehicleAgent
             RunSteps();
             Foresee();
         }
-        if (_peerAssistance) AskForTrack();
+        if (_peerAssistance) { AskForTrack(); AskForHelp(); }
         Talk();
     }
 
@@ -225,12 +225,18 @@ public sealed class FleetVehicleAgent
         if (envelope is null || envelope.SourceNodeId == _config.VehicleId) return;
         if (!_seenMessages.Add(envelope.MessageId)) return; // Doubled by the medium or heard again over a relay.
         // Local, single-hop exchanges cannot refresh ground contact or be relayed.
-        if (envelope.Payload is TrackQuery or TrackAnswer)
+        if (envelope.Payload is TrackQuery or TrackAnswer or AidRequest or AidAnswer)
         {
             if (!_peerAssistance || message.Link != "acoustic" || envelope.TargetNodeId != _config.VehicleId
                 || string.IsNullOrWhiteSpace(envelope.SourceNodeId) || envelope.SourceNodeId == _config.GroundId) return;
             if (envelope.Payload is TrackQuery q) Assist(envelope.SourceNodeId, q);
             else if (envelope.Payload is TrackAnswer reply) ReceiveAnswer(envelope.SourceNodeId, reply);
+            else if (envelope.Payload is AidRequest a) Help(envelope.SourceNodeId, a);
+            else if (envelope.Payload is AidAnswer said && _aid is { } asked && asked.Peer == envelope.SourceNodeId && asked.Sequence == said.Sequence && !asked.Answered)
+            {
+                _aid = asked with { Answered = true };
+                Note(said.Reason.Length == 0 ? $"{asked.Peer} comes to help, {said.ArrivesInS:F0} s" : $"{asked.Peer} cannot help: {said.Reason}");
+            }
             return;
         }
         // A relayed message arrives over the link of the relay. It says nothing about a direct link to its source.
@@ -242,6 +248,7 @@ public sealed class FleetVehicleAgent
         {
             case FleetCommand command: Obey(command); break;
             case TaskReceipt done when envelope.SourceNodeId == _config.GroundId: _unconfirmed.RemoveAll(f => f.Report.TaskId == done.TaskId && f.Report.Revision <= done.Revision); break;
+            case HazardNotice h when _peerAssistance: Warned(h); break;
             case SharedObservation o:
                 var (track, reason) = _knowledge.Add(o, Now);
                 if (reason == "ADDED" && track!.EvidenceCount == 1) Note($"learned of {track.Id} at ({o.Position.X:F0},{o.Position.Y:F0}) from {o.SourceVehicleId}");
@@ -316,6 +323,78 @@ public sealed class FleetVehicleAgent
         _lastAnswer = Now;
         Send(from, new TrackAnswer(q.Sequence, MakeTrack()), MessagePriority.Normal, "acoustic");
         Note($"acoustic answer {from} {q.Sequence}");
+    }
+
+    // ---- Help for a vehicle that no longer trusts its position ----
+
+    private const double AidStdM = 2.5, AidEveryS = 90, AidOffsetM = 30;
+    private (string Peer, long Sequence, double At, bool Answered)? _aid;
+    private double _unsureSince = -1, _lastHelp = double.NegativeInfinity;
+    private long _aidSequence;
+
+    private void AskForHelp()
+    {
+        if (!Submerged || !_body.HasEstimate || _emergency is not null || _surfacing || !(_body.PositionStdM > AidStdM))
+        {
+            if (_aid is { } done && _body.PositionStdM < AidStdM * 0.7) { Note($"position is good again, {_body.PositionStdM:F1} m, after asking {done.Peer}"); _aid = null; }
+            _unsureSince = -1;
+            return;
+        }
+        if (_unsureSince < 0) _unsureSince = Now;
+        if (Now - _unsureSince < 10 || !LinksNow.Contains("acoustic") || _aid is { } last && Now - last.At < AidEveryS) return;
+        var near = _peers.Where(p => p.Value.Direct && p.Value.Link == "acoustic" && p.Value.Track.Medium == "surface" && Now - p.Value.Track.AtSeconds < 120)
+            .OrderBy(p => Flat(p.Value.Track.At(Now) - _body.Position)).ThenBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key).FirstOrDefault();
+        if (near is null) return;
+        _aid = (near, ++_aidSequence, Now, false);
+        Note($"asks {near} for help: position known to {_body.PositionStdM:F1} m");
+        Send(near, new AidRequest(_aidSequence, Math.Round(Now, 1), Math.Round(_body.Position.X, 1), Math.Round(_body.Position.Y, 1), Math.Round(_body.PositionStdM, 1)), MessagePriority.High, "acoustic");
+    }
+
+    /// <summary>The boat helps when that costs nobody else: without an order of the station it goes, otherwise it says why not.</summary>
+    private void Help(string from, AidRequest a)
+    {
+        if (!Relays || !LinksNow.Contains("acoustic") || a.Sequence <= 0 || !(Now - a.AtSeconds is >= 0 and < 60) || !double.IsFinite(a.X + a.Y + a.StdM)) return;
+        var target = new Vec3(a.X, a.Y, 0);
+        double d = Math.Max(1, Flat(_body.Position - target)), reach = Math.Max(0, d - AidOffsetM);
+        var goal = new Vec3(a.X + (_body.Position.X - a.X) * AidOffsetM / d, a.Y + (_body.Position.Y - a.Y) * AidOffsetM / d, 0);
+        var cost = Energy.Way(reach + Math.Sqrt(Math.Pow(goal.X - _config.Home.X, 2) + Math.Pow(goal.Y - _config.Home.Y, 2)), 120, RatesAct);
+        string no = _emergency is not null ? $"LOCAL_{_emergency}" : !_body.KnowsPlace || _body.PositionStdM > AidStdM ? "NO_POSITION" : _recalled ? "RECALLED" : _work is { Kind: not ("station" or "local") } w ? $"AT_WORK {w.Id}"
+            : _body.RemainingWh - cost.EnergyWh < ReserveWh ? "ENERGY" : reach > 0 && !HasWater(goal) ? "TOO_SHALLOW" : "";
+        Send(from, new AidAnswer(a.Sequence, no, no.Length > 0 ? 0 : Math.Round(reach / Math.Max(0.1, _ability.CruiseMps))), MessagePriority.High, "acoustic");
+        if (no.Length > 0) { Note($"cannot help {from}: {no}"); return; }
+        if (reach < 5 || Now - _lastHelp < 45 && _work?.Id == "local:assist") return; // Near enough: the next pings do it.
+        _lastHelp = Now;
+        Note($"goes to help {from}: {reach:F0} m");
+        if (_work is not null) EndWork("Cancelled", "ASSISTS_PEER");
+        Local("assist", () => PlanStation(goal));
+    }
+
+    // ---- Obstacles that a peer found ----
+
+    private readonly Dictionary<string, HazardNotice> _warnings = new(StringComparer.Ordinal);
+    private readonly List<(Vec3 At, int Times, double Last)> _warnedOthers = [];
+
+    private void Warn(Echo e, double at)
+    {
+        int known = _warnedOthers.FindIndex(w => Flat(w.At - e.P) < 8);
+        if (known >= 0 && (_warnedOthers[known].Times >= 2 || Now - _warnedOthers[known].Last < 60)) return;
+        if (_warnings.Values.Any(w => Flat(new Vec3(w.X, w.Y, 0) - e.P) < 8)) return; // It came from a peer. Nobody hears his own news again.
+        if (known < 0) _warnedOthers.Add((e.P, 1, Now)); else _warnedOthers[known] = (e.P, _warnedOthers[known].Times + 1, Now);
+        int number = known < 0 ? _warnedOthers.Count : known + 1;
+        var notice = new HazardNotice($"{_config.VehicleId}-hazard-{number}", _config.VehicleId, Math.Round(at, 1), Math.Round(e.P.X, 1), Math.Round(e.P.Y, 1), Math.Round(e.R, 1), Math.Round(Math.Sqrt(_body.PositionStdM * _body.PositionStdM + 0.16), 1));
+        foreach (string link in LinksNow) Send("BROADCAST", notice, MessagePriority.Normal, link);
+    }
+
+    private void Warned(HazardNotice h)
+    {
+        if (_ability.PoweredLift || h.SeenBy == _config.VehicleId || !double.IsFinite(h.X + h.Y + h.RadiusM + h.StdM) || h.RadiusM is <= 0 or > 60 || h.StdM is < 0 or > 5 || !(Now - h.AtSeconds is >= -1 and < 300)) return;
+        var at = new Vec3(h.X, h.Y, 0);
+        if (_warnings.ContainsKey(h.HazardId) || _config.Chart.Any(c => Math.Sqrt(Math.Pow(c.X - h.X, 2) + Math.Pow(c.Y - h.Y, 2)) < c.RadiusM + h.StdM + 1)) return;
+        _warnings[h.HazardId] = h;
+        if (_echoes.Any(e => e.Hits >= 3 && Flat(e.P - at) < e.R + 4)) return; // Known by own eyes.
+        Note($"warned by {h.SeenBy} of an obstacle at ({h.X:F0},{h.Y:F0}), radius {h.RadiusM:F1} m");
+        // It stays until its time is over or until an own look finds the place empty, also when the obstacle does not reach to the depth of this vehicle.
+        Tell("warned:" + h.HazardId, at, h.RadiusM, Math.Max(0.4, h.StdM), Vec3.Zero, 600, false);
     }
 
     private void ReceiveAnswer(string from, TrackAnswer answer)
@@ -1225,6 +1304,8 @@ public sealed class FleetVehicleAgent
         bool moving = v.Length > 0;
         if (e.Hits == 3) Note($"sees an uncharted obstacle at ({e.P.X:F0},{e.P.Y:F0}), radius {e.R:F1} m, with {e.Sensor}");
         if (Every("obstacle:" + e.Id, 0.4)) Tell(e.Id, e.P, e.R, 0.4, v, moving ? 6 : at - e.First > 5 ? 40 : 6, true);
+        foreach (string id in _told.Keys.Where(k => k.StartsWith("warned:", StringComparison.Ordinal) && Flat(_told[k].At - e.P) < e.R + 4).ToArray()) Forget(id); // The own look is better than the warning.
+        if (_peerAssistance && !moving && at - e.First > 6 && !_ability.PoweredLift && _body.PositionStdM < AidStdM) Warn(e, at);
         // Boats are shared: a submerged peer cannot see them before it comes up.
         if (moving && at - e.First > 4 && Every("boat:" + e.Id, 4))
         {

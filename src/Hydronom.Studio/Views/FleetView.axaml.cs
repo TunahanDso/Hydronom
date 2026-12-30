@@ -194,6 +194,20 @@ public sealed partial class FleetView : UserControl, IDisposable
         SelectCamera(kind, Math.Max(0, VehicleBox.SelectedIndex));
     }
 
+    /// <summary>Shows the moment of the chosen event or message. A live run has only its present.</summary>
+    private void GoToMoment(object? sender, RoutedEventArgs e)
+    {
+        double? at = (sender as ListBox)?.SelectedItem switch { FleetTalkRow t => t.T, FleetEventRow r => r.T, _ => null };
+        if (at is { } moment && _fleet is { IsReplay: true }) _fleet.Seek(moment);
+    }
+
+    private void GoToMomentByKey(object? sender, Avalonia.Input.KeyEventArgs e)
+    {
+        if (e.Key != Avalonia.Input.Key.Enter) return;
+        e.Handled = true;
+        GoToMoment(sender, e);
+    }
+
     private void ToggleSplit(object? sender, RoutedEventArgs e) => Split(SplitButton.IsChecked == true);
     private void TogglePanels(object? sender, RoutedEventArgs e) => ShowPanels(PanelsButton.IsChecked == true);
 

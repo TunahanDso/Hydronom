@@ -115,8 +115,12 @@ internal sealed class FleetRun : IAsyncDisposable
         _operation = new(new(_scenario.Id, [.. _scenario.Vehicles.Select(v => v.Id)], _scenario.NominalSeconds, _scenario.MaxSeconds - 480, [.. _scenario.Zones.Select(z => new SurveyArea(z.Id, z.X, z.Y, z.WidthM, z.HeightM))], 40,
             V(_scenario.SurfaceStage), V(_scenario.UnderwaterStage), V(_scenario.RecoveryPoint), Chart)
         { AuthorizeNext = options.AuthorizeNext, EndSeconds = _scenario.MaxSeconds, Homes = _members.ToDictionary(m => m.Spec.Id, m => new Vec3(m.Process.Config.Home.X, m.Process.Config.Home.Y, m.Process.Config.Home.Z)) }, DeterministicSimulationClock.DefaultEpochUtc, Ground);
-        if (options.RecordMessages)
-            _channel.Trace = (what, f, to) => _messages.WriteLine(JsonSerializer.Serialize(new { t = Math.Round(Time, 2), what, f.From, f.To, at = to, f.Link, f.Type, f.Bytes, f.MessageId }));
+        _conversation = new(options.RunId);
+        _channel.Trace = (what, f, to) =>
+        {
+            Said(_conversation.Of(f, what, to), Time);
+            if (options.RecordMessages && what is not ("queued" or "sent")) _messages.WriteLine(JsonSerializer.Serialize(new { t = Math.Round(Time, 2), what, f.From, f.To, at = to, f.Link, f.Type, f.Bytes, f.MessageId }));
+        };
     }
 
     private static Vector3SiV1 P(double[] v) => new(v[0], v[1], v.Length > 2 ? v[2] : 0);
@@ -255,6 +259,7 @@ internal sealed class FleetRun : IAsyncDisposable
         }
         foreach (var d in _channel.Advance(t))
         {
+            if (!d.Duplicate && (d.Receiver == d.Frame.To || d.Frame.To == "BROADCAST")) Said(_conversation.Of(d.Frame, "delivered", d.Receiver, d.AtS - d.Frame.SentS), t);
             if (_o.RecordMessages && !d.Duplicate && (d.Receiver == d.Frame.To || d.Frame.To == "BROADCAST"))
                 _messages.WriteLine(JsonSerializer.Serialize(new { t = Math.Round(d.AtS, 2), what = "delivered", d.Frame.From, d.Frame.To, at = d.Receiver, d.Frame.Link, d.Frame.Type, d.Frame.Bytes, d.Frame.MessageId, latencyMs = Math.Round((d.AtS - d.Frame.SentS) * 1000, 1) }));
             if (d.Receiver == Ground)
@@ -301,6 +306,13 @@ internal sealed class FleetRun : IAsyncDisposable
         _events.WriteLine(JsonSerializer.Serialize(e));
     }
 
+    private readonly FleetConversation _conversation;
+
+    private void Said(FleetTalkV1? talk, double t)
+    {
+        if (talk is not null) Log(new(Math.Round(t, 2), talk.From, "message", talk.To, $"{talk.Type} {talk.State}") { Talk = talk });
+    }
+
     private void Account(Member m, double t)
     {
         var r = m.Report;
@@ -308,7 +320,7 @@ internal sealed class FleetRun : IAsyncDisposable
         if (!double.IsFinite(v) || !double.IsFinite(r.TruePosition.X + r.TruePosition.Y + r.TruePosition.Z)) { Failure = $"{m.Spec.Id} has a state that is not a number"; Finish("InvalidExperiment"); return; }
         m.Distance += v * StepS;
         if (v > 0.1) m.ActiveS += StepS; else m.IdleS += StepS;
-        foreach (string line in r.Log ?? []) Log(new(Math.Round(t, 2), m.Spec.Id, "vehicle", m.Spec.Name, line));
+        foreach (string line in r.Log ?? []) Log(new(Math.Round(t, 2), m.Spec.Id, "vehicle", m.Spec.Name, line) { Talk = _conversation.Of(m.Spec.Id, line) });
         if (r.Detail is not { } d) return;
         double span = StepS * m.Process.Config.DetailEvery;
         m.Detail = d;
