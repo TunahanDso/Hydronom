@@ -174,4 +174,55 @@ public sealed class P13ObservationAndMultiVehicleTrackingTests
         var snapReacq = Assert.Single(tracker.GetSnapshots(T0.AddSeconds(16.1)));
         Assert.Equal(TrackLifecycleState.Reacquired, snapReacq.TrackState);
     }
+
+    [Fact]
+    public void MultiVehicleTracker_FalseObservationRelayedByPeers_NeverConfirms_AndSharedErrorSourceDiscountsGain()
+    {
+        // 1. False observation from DEMIRAG relayed by MAVERA and ARAZI MUST stay Tentative and NEVER gain confidence!
+        var falseTracker = new MultiVehicleObjectTracker();
+        var falseObs = MakeObs("false-demirag-1", "demirag-01", "cam_rgb", "Camera_Rgb", T0, new Vec3(300, 40, 1.0),
+            cls: WorldSarObjectCategory.Human, unc: 4.5, conf: 0.38);
+
+        var rInit = falseTracker.Ingest(falseObs, T0.AddMilliseconds(40));
+        Assert.True(rInit.Accepted);
+
+        var rMaveraEcho = falseTracker.Ingest(falseObs.CreateRelayedCopy("mavera-01", T0.AddMilliseconds(110), "mavera-fwd-1"), T0.AddMilliseconds(120));
+        var rAraziEcho = falseTracker.Ingest(falseObs.CreateRelayedCopy("arazi-01", T0.AddMilliseconds(180), "arazi-fwd-1"), T0.AddMilliseconds(200));
+
+        Assert.False(rMaveraEcho.Accepted);
+        Assert.True(rMaveraEcho.DuplicateOrEchoSuppressed);
+        Assert.False(rAraziEcho.Accepted);
+        Assert.True(rAraziEcho.DuplicateOrEchoSuppressed);
+
+        var falseSnap = Assert.Single(falseTracker.GetSnapshots(T0.AddMilliseconds(200)));
+        Assert.Equal(TrackLifecycleState.Tentative, falseSnap.TrackState); // NEVER promoted to Confirmed!
+        Assert.Equal(1, falseSnap.DistinctSourceVehicleCount);
+        Assert.Equal(2, falseSnap.SuppressedEchoCount);
+        Assert.True(falseSnap.Confidence01 <= 0.38 + 1e-6);
+
+        // 2. Correlated shared-error observations vs genuinely independent observations
+        var correlatedTracker = new MultiVehicleObjectTracker();
+        var independentTracker = new MultiVehicleObjectTracker();
+
+        var c1 = MakeObs("c1", "demirag-01", "cam_rgb", "Camera_Rgb", T0, new Vec3(120, 30, 1), conf: 0.55, unc: 2.0)
+            with { SharedErrorSourceTag = "fog_layer_basin" };
+        var c2 = MakeObs("c2", "mavera-01", "cam_rgb", "Camera_Rgb", T0.AddMilliseconds(300), new Vec3(120.5, 30.2, 1), conf: 0.55, unc: 2.0)
+            with { SharedErrorSourceTag = "fog_layer_basin" };
+
+        var i1 = c1 with { ObservationId = "i1", SharedErrorSourceTag = "thermal_independent" };
+        var i2 = c2 with { ObservationId = "i2", SharedErrorSourceTag = "lidar_independent" };
+
+        correlatedTracker.Ingest(c1, T0.AddMilliseconds(50));
+        correlatedTracker.Ingest(c2, T0.AddMilliseconds(350));
+        independentTracker.Ingest(i1, T0.AddMilliseconds(50));
+        independentTracker.Ingest(i2, T0.AddMilliseconds(350));
+
+        var snapCorr = Assert.Single(correlatedTracker.GetSnapshots(T0.AddMilliseconds(350)));
+        var snapIndep = Assert.Single(independentTracker.GetSnapshots(T0.AddMilliseconds(350)));
+
+        Assert.Equal(1, snapCorr.CorrelatedEvidenceCount);
+        Assert.Equal(0, snapIndep.CorrelatedEvidenceCount);
+        Assert.True(snapIndep.Confidence01 > snapCorr.Confidence01,
+            $"Independent evidence ({snapIndep.Confidence01:F4}) must outweigh shared-error correlated evidence ({snapCorr.Confidence01:F4})");
+    }
 }

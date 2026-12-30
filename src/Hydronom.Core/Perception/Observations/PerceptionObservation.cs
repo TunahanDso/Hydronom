@@ -31,7 +31,8 @@ public sealed record PerceptionObservation(
     string ModelFidelity = "PhysicalGeometricModel",
     double? VelocityUncertaintyMps = null,
     string? InvalidReason = null,
-    IReadOnlyList<string>? RelayVehicleChain = null)
+    IReadOnlyList<string>? RelayVehicleChain = null,
+    string? SharedErrorSourceTag = null)
 {
     /// <summary>
     /// Canonical origin key used by multi-vehicle tracking to prevent echo / relay confidence inflation

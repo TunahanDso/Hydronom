@@ -57,7 +57,9 @@ public sealed record TrackedObjectSnapshot(
     DateTime FirstObservedUtc,
     DateTime LastObservedUtc,
     IReadOnlyList<string> ContributingVehicles,
-    IReadOnlyList<WorldSarObjectCategory> ConflictingClassifications);
+    IReadOnlyList<WorldSarObjectCategory> ConflictingClassifications,
+    int CorrelatedEvidenceCount = 0,
+    IReadOnlyList<string>? ObservedSharedErrorTags = null);
 
 /// <summary>
 /// P13 Section 11: Multi-sensor and multi-vehicle object tracker &amp; fusion engine.
@@ -215,7 +217,14 @@ public sealed class MultiVehicleObjectTracker
             if (spatialMismatch)
                 bestTrack.UncertaintyM *= 1.25;
 
-            // Independent confidence fusion (log-odds bounded update; dampened on class conflict or spatial mismatch)
+            // Independent vs correlated-error confidence fusion
+            bool sharedErrorCorrelated = !string.IsNullOrWhiteSpace(observation.SharedErrorSourceTag) &&
+                                         bestTrack.SharedErrorTags.Contains(observation.SharedErrorSourceTag.Trim());
+            if (sharedErrorCorrelated)
+                bestTrack.CorrelatedEvidenceCount++;
+            if (!string.IsNullOrWhiteSpace(observation.SharedErrorSourceTag))
+                bestTrack.SharedErrorTags.Add(observation.SharedErrorSourceTag.Trim());
+
             if (classConflict)
             {
                 bestTrack.Confidence01 = Clamp(bestTrack.Confidence01 * 0.90, 0.1, 0.98);
@@ -229,8 +238,12 @@ public sealed class MultiVehicleObjectTracker
             }
             else
             {
-                double combined = 1.0 - (1.0 - bestTrack.Confidence01) * (1.0 - observation.Confidence01 * 0.65);
+                // Shared error source (e.g. common GNSS datum bias or common fog layer) discounts confidence gain!
+                double independenceGain = sharedErrorCorrelated ? 0.25 : 0.65;
+                double combined = 1.0 - (1.0 - bestTrack.Confidence01) * (1.0 - observation.Confidence01 * independenceGain);
                 bestTrack.Confidence01 = Clamp(combined, 0.05, 0.99);
+                if (sharedErrorCorrelated)
+                    bestTrack.UncertaintyM = Math.Max(bestTrack.UncertaintyM, Math.Min(bestTrack.UncertaintyM, observation.MeasurementUncertaintyM) * 0.92);
             }
 
             bestTrack.TotalAcceptedObservations++;
@@ -316,7 +329,9 @@ public sealed class MultiVehicleObjectTracker
             t.FirstObservedUtc,
             t.LastObservedUtc,
             t.ContributingVehicles.OrderBy(v => v, StringComparer.OrdinalIgnoreCase).ToArray(),
-            t.ConflictingClasses.ToArray());
+            t.ConflictingClasses.ToArray(),
+            t.CorrelatedEvidenceCount,
+            t.SharedErrorTags.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToArray());
     }
 
     private static Vec3 PredictPosition(MutableTrack t, DateTime atUtc)
@@ -351,6 +366,7 @@ public sealed class MultiVehicleObjectTracker
         public int SuppressedEchoCount { get; set; }
         public int ConflictCount { get; set; }
         public int MismatchCount { get; set; }
+        public int CorrelatedEvidenceCount { get; set; }
         public DateTime FirstObservedUtc { get; }
         public DateTime LastObservedUtc { get; set; }
         public HashSet<string> ContributingVehicles { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -358,6 +374,7 @@ public sealed class MultiVehicleObjectTracker
         public HashSet<string> SeenObservationIds { get; } = new(StringComparer.Ordinal);
         public HashSet<string> SeenOriginKeys { get; } = new(StringComparer.Ordinal);
         public HashSet<WorldSarObjectCategory> ConflictingClasses { get; } = new();
+        public HashSet<string> SharedErrorTags { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         public MutableTrack(string trackId, PerceptionObservation first)
         {
@@ -374,6 +391,8 @@ public sealed class MultiVehicleObjectTracker
             LastObservedUtc = first.CaptureTimestampUtc;
             ContributingVehicles.Add(first.SourceVehicleId);
             ContributingSensors.Add($"{first.SourceVehicleId}:{first.SensorId}");
+            if (!string.IsNullOrWhiteSpace(first.SharedErrorSourceTag))
+                SharedErrorTags.Add(first.SharedErrorSourceTag.Trim());
         }
     }
 }

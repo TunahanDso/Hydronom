@@ -41,7 +41,9 @@ public sealed record CameraObjectDetection(
     double PixelU,
     double PixelV,
     double ApparentAngularSizeDeg,
-    SensorDetectionLevel DetectionLevel);
+    SensorDetectionLevel DetectionLevel,
+    double VisibleFraction01 = 1.0,
+    bool IsFalseClutterDetection = false);
 
 public sealed record CameraFrameOutput(
     string SensorId,
@@ -177,13 +179,28 @@ public sealed class PhysicalCameraSensorModel
             if (Math.Abs(az) > halfHFovRad || Math.Abs(el) > halfVFovRad)
                 continue;
 
-            // STRICT OCCLUSION CHECK: raycast toward target; if terrain/building/tree blocks before target, reject!
-            var hit = world.RayCast(camPos, dir, dist + obj.BoundingRadiusM + 1.0, includeWaterSurface: false, includeUnderwaterOnly: false);
-            if (hit.Hit && hit.DistanceM < dist - obj.BoundingRadiusM - 0.6 &&
-                !string.Equals(hit.SimulationInternalObjectId, obj.SimulationTruthId, StringComparison.Ordinal))
+            // STRICT MULTI-RAY OCCLUSION + PARTIAL VISIBILITY CHECK (P13.2 Section 5):
+            // Probe target center, upper edge, and lower edge to measure real partial visibility (0..1).
+            double halfH = Math.Max(0.25, obj.HeightM * 0.42);
+            var probeOffsets = new[] { 0.0, halfH, -halfH * 0.8 };
+            int visibleProbes = 0;
+            foreach (double dzOff in probeOffsets)
             {
-                continue; // Occluded!
+                var probePt = new Vec3(obj.CenterWorld.X, obj.CenterWorld.Y, obj.CenterWorld.Z + dzOff);
+                var pDelta = new Vec3(probePt.X - camPos.X, probePt.Y - camPos.Y, probePt.Z - camPos.Z);
+                double pDist = Math.Sqrt(pDelta.X * pDelta.X + pDelta.Y * pDelta.Y + pDelta.Z * pDelta.Z);
+                if (pDist < 1e-3) continue;
+                var pDir = new Vec3(pDelta.X / pDist, pDelta.Y / pDist, pDelta.Z / pDist);
+                var hit = world.RayCast(camPos, pDir, pDist + obj.BoundingRadiusM + 1.0, includeWaterSurface: false, includeUnderwaterOnly: false);
+                bool occluded = hit.Hit && hit.DistanceM < pDist - obj.BoundingRadiusM - 0.6 &&
+                                !string.Equals(hit.SimulationInternalObjectId, obj.SimulationTruthId, StringComparison.Ordinal);
+                if (!occluded) visibleProbes++;
             }
+            if (visibleProbes == 0)
+            {
+                continue; // Fully occluded!
+            }
+            double visibleFraction01 = visibleProbes / (double)probeOffsets.Length;
 
             // Compute modality-specific physical detectability
             double apparentAngularDeg = 2.0 * Math.Atan2(Math.Max(0.4, obj.BoundingRadiusM), dist) * 180.0 / Math.PI;
@@ -195,10 +212,11 @@ public sealed class PhysicalCameraSensorModel
             double modalityFactor = ComputeModalityDetectability(obj, weather, _kind);
             double sizeFactor = SensorGeometryMath.Clamp((pixelDiameter - 1.5) / 14.0, 0.0, 1.0);
             double rangeFactor = SensorGeometryMath.Clamp(1.0 - (dist / _cfg.MaxRangeM) * 0.65, 0.15, 1.0);
+            double partialVisFactor = 0.45 + 0.55 * visibleFraction01;
 
             double detectProb = _cfg.IdealReferenceMode
                 ? 1.0
-                : SensorGeometryMath.Clamp(weatherFactor * modalityFactor * sizeFactor * rangeFactor, 0.0, 0.98);
+                : SensorGeometryMath.Clamp(weatherFactor * modalityFactor * sizeFactor * rangeFactor * partialVisFactor, 0.0, 0.98);
 
             if (detectProb < 0.12 || (!_cfg.IdealReferenceMode && !_rng.NextBernoulli(detectProb)))
                 continue;
@@ -211,37 +229,83 @@ public sealed class PhysicalCameraSensorModel
             double u = _intrinsics.PrincipalPointX + _intrinsics.FocalLengthPx * nx * distort;
             double v = _intrinsics.PrincipalPointY + _intrinsics.FocalLengthPx * ny * distort;
 
-            // Range & position uncertainty depends strongly on camera kind (Depth/Stereo > Monocular RGB/Thermal)
-            double rangeUncM = _kind switch
+            // Range & position uncertainty increases with distance & partial occlusion
+            double partialUncScale = 1.0 / Math.Max(0.35, visibleFraction01);
+            double rangeUncM = (_kind switch
             {
                 CameraSensorKind.Depth => Math.Max(0.08, 0.015 * dist * dist / 10.0),
                 CameraSensorKind.Stereo => Math.Max(0.12, 0.025 * dist * dist / 15.0),
                 CameraSensorKind.Thermal => Math.Max(0.8, dist * 0.09),
                 _ => Math.Max(0.6, dist * 0.075)
-            };
+            }) * partialUncScale;
 
             double errDist = _cfg.IdealReferenceMode ? 0.0 : _rng.NextGaussian(0.0, rangeUncM);
-            double errLat = _cfg.IdealReferenceMode ? 0.0 : _rng.NextGaussian(0.0, Math.Max(0.15, dist * 0.015));
+            double errLat = _cfg.IdealReferenceMode ? 0.0 : _rng.NextGaussian(0.0, Math.Max(0.15, dist * 0.015 * partialUncScale));
             double measuredDist = Math.Max(_cfg.MinRangeM, dist + errDist);
             var estPos = new Vec3(
                 camPos.X + dir.X * measuredDist + camLeft.X * errLat,
                 camPos.Y + dir.Y * measuredDist + camLeft.Y * errLat,
                 camPos.Z + dir.Z * measuredDist);
 
-            double conf = SensorGeometryMath.Clamp(detectProb * (0.85 + 0.15 * rangeFactor), 0.1, 0.96);
+            double conf = SensorGeometryMath.Clamp(detectProb * (0.82 + 0.18 * rangeFactor), 0.1, 0.96);
+
+            // Physically realistic class confusion at low confidence / heavy fog / partial occlusion
+            var predictedClass = obj.Category;
+            if (!_cfg.IdealReferenceMode && conf < 0.65)
+            {
+                double confuseProb = (0.65 - conf) * 0.35;
+                if (_rng.NextBernoulli(confuseProb))
+                    predictedClass = SampleConfusableClass(obj.Category);
+            }
 
             // NOTE: DetectionId is freshly generated; SimulationTruthId is NEVER exposed!
             detections.Add(new CameraObjectDetection(
                 DetectionId: $"{_cfg.SensorId}_{_sequence}_{detections.Count}",
-                Classification: obj.Category,
+                Classification: predictedClass,
                 EstimatedWorldPosition: estPos,
                 EstimatedRangeM: measuredDist,
-                PositionUncertaintyM: Math.Sqrt(rangeUncM * rangeUncM + (dist * 0.015) * (dist * 0.015)),
+                PositionUncertaintyM: Math.Sqrt(rangeUncM * rangeUncM + (dist * 0.015 * partialUncScale) * (dist * 0.015 * partialUncScale)),
                 Confidence01: conf,
                 PixelU: u,
                 PixelV: v,
                 ApparentAngularSizeDeg: apparentAngularDeg,
-                DetectionLevel: detectionLevel));
+                DetectionLevel: detectionLevel,
+                VisibleFraction01: visibleFraction01,
+                IsFalseClutterDetection: false));
+        }
+
+        // Stochastic environmental false alarm (clutter/glare/fog patch) — NEVER in IdealReferenceMode
+        if (!_cfg.IdealReferenceMode)
+        {
+            double clutterProb = Math.Clamp(
+                (weather.FogVisibilityM < 80.0 ? 0.05 : 0.004) +
+                (weather.RainRateMmPerHr > 10.0 ? 0.03 : 0.0), 0.0, 0.12);
+            if (_kind == CameraSensorKind.Thermal) clutterProb *= 0.4; // LWIR less susceptible to optical glare
+            if (_rng.NextBernoulli(clutterProb))
+            {
+                double falseDist = _rng.NextRange(Math.Max(8.0, _cfg.MinRangeM), Math.Min(65.0, _cfg.MaxRangeM * 0.5));
+                double azOff = _rng.NextRange(-halfHFovRad * 0.6, halfHFovRad * 0.6);
+                var falseDir = SensorGeometryMath.NormalizeOrDefault(
+                    new Vec3(camFwd.X + camLeft.X * Math.Sin(azOff), camFwd.Y + camLeft.Y * Math.Sin(azOff), camFwd.Z),
+                    camFwd);
+                var falsePos = new Vec3(
+                    camPos.X + falseDir.X * falseDist,
+                    camPos.Y + falseDir.Y * falseDist,
+                    Math.Max(0.0, camPos.Z + falseDir.Z * falseDist));
+                detections.Add(new CameraObjectDetection(
+                    DetectionId: $"{_cfg.SensorId}_{_sequence}_clutter_{detections.Count}",
+                    Classification: _kind == CameraSensorKind.Thermal ? WorldSarObjectCategory.Human : WorldSarObjectCategory.FloatingDebris,
+                    EstimatedWorldPosition: falsePos,
+                    EstimatedRangeM: falseDist,
+                    PositionUncertaintyM: Math.Max(3.5, falseDist * 0.14),
+                    Confidence01: _rng.NextRange(0.22, 0.46),
+                    PixelU: _intrinsics.PrincipalPointX,
+                    PixelV: _intrinsics.PrincipalPointY,
+                    ApparentAngularSizeDeg: 1.5,
+                    DetectionLevel: detectionLevel,
+                    VisibleFraction01: 0.5,
+                    IsFalseClutterDetection: true));
+            }
         }
 
         return new CameraFrameOutput(
@@ -255,6 +319,20 @@ public sealed class PhysicalCameraSensorModel
             CumulativeEnergyWh: _energy.TotalEnergyWh,
             Sequence: _sequence);
     }
+
+    private static WorldSarObjectCategory SampleConfusableClass(WorldSarObjectCategory truth) => truth switch
+    {
+        WorldSarObjectCategory.Human => WorldSarObjectCategory.FloatingDebris,
+        WorldSarObjectCategory.Lifebuoy => WorldSarObjectCategory.FloatingDebris,
+        WorldSarObjectCategory.FloatingDebris => WorldSarObjectCategory.Lifebuoy,
+        WorldSarObjectCategory.CivilBoat => WorldSarObjectCategory.FloatingDebris,
+        WorldSarObjectCategory.BlockedRoad => WorldSarObjectCategory.LandslideZone,
+        WorldSarObjectCategory.LandslideZone => WorldSarObjectCategory.BlockedRoad,
+        WorldSarObjectCategory.SafeShore => WorldSarObjectCategory.TraversableTerrain,
+        WorldSarObjectCategory.TraversableTerrain => WorldSarObjectCategory.SafeShore,
+        WorldSarObjectCategory.SubmergedObject => WorldSarObjectCategory.DamagedBridge,
+        _ => truth
+    };
 
     private static double ComputeWeatherFactor(LocalWeatherSample weather, double distM, CameraSensorKind kind)
     {

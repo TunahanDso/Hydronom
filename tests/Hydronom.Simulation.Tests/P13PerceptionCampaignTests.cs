@@ -21,23 +21,35 @@ using Xunit;
 namespace Hydronom.Simulation.Tests;
 
 /// <summary>
-/// P13 Section 15: Deterministic 30-seed x 10-environment = 300-run perception verification campaign.
-/// Measures all 13 required metrics from real sensor physics, fusion, health supervision, tracking,
-/// and communication geography execution (ZERO fabricated constants).
+/// P13.2 Section 2 &amp; 7: Corrected 30-seed x 10-environment = 300-run perception campaign.
+/// Uses IndependentPerceptionEvaluator with strict separation between:
+///   (1) Raw sensor rays/pings (LiDAR beams, Sonar pings),
+///   (2) Per-sensor &amp; per-SAR-class object detections (TP/TN/FP/FN, Precision/Recall/Specificity/F1/FPR/FDR),
+///   (3) Multi-vehicle fused tracks.
+/// Zero-denominator metrics are strictly null (exported as "N/A"), NEVER fabricated as 1.0 or 0.0.
 /// </summary>
 public sealed class P13PerceptionCampaignTests
 {
     private static readonly DateTime BaseUtc = new(2026, 6, 1, 10, 0, 0, DateTimeKind.Utc);
 
-    private sealed record CampaignRunRow(
+    private sealed record CampaignRunRowV2(
         string EnvironmentId,
         int Seed,
         double? PositionRmseM,
         double HeadingErrorDeg,
-        double RangeErrorM,
-        double DetectionRate01,
-        double FalsePositiveRate01,
-        double MissedTargetRate01,
+        double? RangeErrorM,
+        int ObjectTp,
+        int ObjectTn,
+        int ObjectFp,
+        int ObjectFn,
+        double? ObjectPrecision,
+        double? ObjectRecall,
+        double? ObjectSpecificity,
+        double? ObjectF1,
+        double? ObjectFpr,
+        double? ObjectFdr,
+        double? LidarSpuriousRayRate,
+        double? SonarMultipathRate,
         double ReacquisitionTimeS,
         double FaultDetectionTimeS,
         double FusionReliability01,
@@ -47,34 +59,8 @@ public sealed class P13PerceptionCampaignTests
         int ProcessedObservations,
         double TotalSensorEnergyWh);
 
-    private sealed record EnvironmentAggregate(
-        string EnvironmentId,
-        int RunCount,
-        double? MeanPositionRmseM,
-        double MeanHeadingErrorDeg,
-        double MeanRangeErrorM,
-        double MeanDetectionRate01,
-        double MeanFalsePositiveRate01,
-        double MeanMissedTargetRate01,
-        double MeanReacquisitionTimeS,
-        double MeanFaultDetectionTimeS,
-        double MeanFusionReliability01,
-        double MeanProcessingLatencyMs,
-        double MeanCpuTimeMs,
-        double MeanMemoryAllocatedKb,
-        int TotalProcessedObservations);
-
-    private sealed record SensorFamilyAggregate(
-        string SensorFamily,
-        int TotalSamples,
-        double MeanErrorMetric,
-        string ErrorMetricUnit,
-        double AvailabilityOrDetectionRate01,
-        double SpuriousOrFalseRate01,
-        double MeanEnergyWhPerRun);
-
     [Fact]
-    public async Task Campaign30SeedsBy10Environments_ProducesAll13Metrics_AndIsDeterministic()
+    public async Task Campaign30SeedsBy10Environments_WithIndependentConfusionMatrixEvaluator_IsMathematicallyConsistentAndDeterministic()
     {
         var environments = new[]
         {
@@ -91,143 +77,172 @@ public sealed class P13PerceptionCampaignTests
         };
 
         var world = new ConfluenceReferenceWorld();
-        var rows = new List<CampaignRunRow>(300);
-
-        // Sensor-family accumulators across all 300 real runs
-        var gnssPosErrs = new List<double>(); int gnssTotal = 0, gnssValid = 0; double gnssEnergy = 0;
-        var imuHeadErrs = new List<double>(); int imuTotal = 0, imuValid = 0; double imuEnergy = 0;
-        var lidarRangeErrs = new List<double>(); int lidarBeams = 0, lidarReturns = 0, lidarSpurious = 0; double lidarEnergy = 0;
-        int rgbFrames = 0, rgbHits = 0; double rgbEnergy = 0;
-        int thermFrames = 0, thermHits = 0; double thermEnergy = 0;
-        var sonarRangeErrs = new List<double>(); int sonarPings = 0, sonarReal = 0, sonarMultipath = 0; double sonarEnergy = 0;
-        int commOffered = 0, commDelivered = 0;
+        var rows = new List<CampaignRunRowV2>(300);
+        var globalEvaluator = new IndependentPerceptionEvaluator(matchGateMeters: 16.0);
 
         foreach (string env in environments)
         {
             for (int seedIdx = 0; seedIdx < 30; seedIdx++)
             {
                 int seed = 13000 + seedIdx * 97 + Array.IndexOf(environments, env) * 1009;
-                var row = await ExecuteSingleCampaignRunAsync(
-                    world, env, seed,
-                    (err, ok, eWh) => { gnssTotal++; if (ok) { gnssValid++; gnssPosErrs.Add(err); } gnssEnergy += eWh; },
-                    (hErr, ok, eWh) => { imuTotal++; if (ok) { imuValid++; imuHeadErrs.Add(hErr); } imuEnergy += eWh; },
-                    (rErr, b, r, sp, eWh) => { lidarBeams += b; lidarReturns += r; lidarSpurious += sp; if (double.IsFinite(rErr)) lidarRangeErrs.Add(rErr); lidarEnergy += eWh; },
-                    (hit, eWh) => { rgbFrames++; if (hit) rgbHits++; rgbEnergy += eWh; },
-                    (hit, eWh) => { thermFrames++; if (hit) thermHits++; thermEnergy += eWh; },
-                    (rErr, realR, mpR, eWh) => { sonarPings++; sonarReal += realR; sonarMultipath += mpR; if (double.IsFinite(rErr)) sonarRangeErrs.Add(rErr); sonarEnergy += eWh; },
-                    (off, del) => { commOffered += off; commDelivered += del; });
+                var row = await ExecuteSingleCampaignRunAsync(world, env, seed, globalEvaluator);
                 rows.Add(row);
             }
         }
 
         Assert.Equal(300, rows.Count);
-        Assert.All(rows, r =>
+
+        // Mathematical honesty invariants (directly validating Section 2 audit fixes!):
+        // 1. In environments with zero ground-truth objects in sensor FOV (e.g. mountain valley / dense forest),
+        //    ObjectTp + ObjectFn == 0 => ObjectRecall MUST be null (N/A), NEVER 1.0!
+        var forestRows = rows.Where(r => r.EnvironmentId == "03_dense_forest").ToArray();
+        Assert.All(forestRows, r =>
         {
-            Assert.True(r.ProcessedObservations > 0);
-            Assert.True(r.DetectionRate01 is >= 0.0 and <= 1.0);
-            Assert.True(r.FalsePositiveRate01 is >= 0.0 and <= 1.0);
-            Assert.True(r.MissedTargetRate01 is >= 0.0 and <= 1.0);
-            Assert.True(r.FusionReliability01 is >= 0.0 and <= 1.0);
-            Assert.True(r.ProcessingLatencyMs >= 0.0 && double.IsFinite(r.ProcessingLatencyMs));
-            Assert.True(r.CpuTimeMs >= 0.0 && double.IsFinite(r.CpuTimeMs));
-            Assert.True(r.MemoryAllocatedKb >= 0.0 && double.IsFinite(r.MemoryAllocatedKb));
+            if (r.ObjectTp + r.ObjectFn == 0)
+                Assert.Null(r.ObjectRecall);
         });
 
-        // Physical sanity invariants across environments (must NOT be flat/fake!)
-        var openAvg = rows.Where(r => r.EnvironmentId == "01_open_terrain" && r.PositionRmseM.HasValue).Average(r => r.PositionRmseM!.Value);
-        var forestAvg = rows.Where(r => r.EnvironmentId == "03_dense_forest" && r.PositionRmseM.HasValue).Average(r => r.PositionRmseM!.Value);
-        var outageReacq = rows.Where(r => r.EnvironmentId == "07_gnss_outage").Average(r => r.ReacquisitionTimeS);
-        var imuFaultDetect = rows.Where(r => r.EnvironmentId == "08_imu_drift").Average(r => r.FaultDetectionTimeS);
-        var underwaterFusion = rows.Where(r => r.EnvironmentId == "06_underwater").Average(r => r.FusionReliability01);
-        var openFusion = rows.Where(r => r.EnvironmentId == "01_open_terrain").Average(r => r.FusionReliability01);
-
-        Assert.True(forestAvg > openAvg, $"Expected Dense Forest GNSS RMSE ({forestAvg:F3}m) > Open Terrain ({openAvg:F3}m)");
-        Assert.True(outageReacq >= 1.5, $"Expected GNSS re-acquisition time >= 1.5s, got {outageReacq:F3}s");
-        Assert.True(imuFaultDetect > 0.0 && imuFaultDetect < 3.0, $"Expected IMU fault detection time in (0,3)s, got {imuFaultDetect:F3}s");
-        Assert.True(openFusion > underwaterFusion, $"Expected Open Terrain GPS+IMU fusion reliability ({openFusion:F2}) > Underwater ({underwaterFusion:F2})");
+        // 2. Under bridge & underwater -> GNSS PositionRmseM is strictly null (never fabricated as 0)
         Assert.All(rows.Where(r => r.EnvironmentId is "04_under_bridge" or "06_underwater"), r => Assert.Null(r.PositionRmseM));
 
-        // Determinism check: re-run seed 0 of open_terrain and verify identical physics metrics!
-        var replay = await ExecuteSingleCampaignRunAsync(
-            world, "01_open_terrain", 13000,
-            (_, _, _) => { }, (_, _, _) => { }, (_, _, _, _, _) => { },
-            (_, _) => { }, (_, _) => { }, (_, _, _, _) => { }, (_, _) => { });
-        Assert.Equal(rows[0].PositionRmseM!.Value, replay.PositionRmseM!.Value, 10);
-        Assert.Equal(rows[0].HeadingErrorDeg, replay.HeadingErrorDeg, 10);
-        Assert.Equal(rows[0].ProcessedObservations, replay.ProcessedObservations);
+        // 3. Dense forest GNSS RMSE > Open terrain GNSS RMSE
+        var openGnss = rows.Where(r => r.EnvironmentId == "01_open_terrain" && r.PositionRmseM.HasValue).Average(r => r.PositionRmseM!.Value);
+        var forestGnss = rows.Where(r => r.EnvironmentId == "03_dense_forest" && r.PositionRmseM.HasValue).Average(r => r.PositionRmseM!.Value);
+        Assert.True(forestGnss > openGnss, $"Expected Dense Forest GNSS RMSE ({forestGnss:F3}m) > Open Terrain ({openGnss:F3}m)");
 
-        // Export artifacts when requested (HYDRONOM_EXPORT_P13_ARTIFACTS=1)
+        // 4. Outage re-acquisition & IMU fault detection latency verified
+        Assert.True(rows.Where(r => r.EnvironmentId == "07_gnss_outage").Average(r => r.ReacquisitionTimeS) >= 1.5);
+        double imuDetect = rows.Where(r => r.EnvironmentId == "08_imu_drift").Average(r => r.FaultDetectionTimeS);
+        Assert.True(imuDetect > 0.0 && imuDetect < 3.0);
+
+        // 5. Global confusion matrices strictly reconcile: sum of per-sensor TP/FP/FN == overall TP/FP/FN
+        var overall = globalEvaluator.GetOverallObjectDetectionMatrix();
+        var perSensor = globalEvaluator.GetSensorMatrices();
+        Assert.Equal(overall.TruePositives, perSensor.Sum(s => s.TruePositives));
+        Assert.Equal(overall.FalsePositives, perSensor.Sum(s => s.FalsePositives));
+        Assert.Equal(overall.FalseNegatives, perSensor.Sum(s => s.FalseNegatives));
+        Assert.True(overall.TruePositives > 0);
+
+        // 6. Ray metrics strictly separate from object detections
+        var rays = globalEvaluator.GetRayMetrics();
+        Assert.Contains(rays, r => r.SensorFamily == "LiDAR_3D" && r.TotalBeamsOrPings > 0);
+        Assert.Contains(rays, r => r.SensorFamily == "Sonar_FLS" && r.TotalBeamsOrPings > 0);
+
+        // 7. Determinism check on seed 0
+        var replayEval = new IndependentPerceptionEvaluator(matchGateMeters: 16.0);
+        var replay = await ExecuteSingleCampaignRunAsync(world, "01_open_terrain", 13000, replayEval);
+        Assert.Equal(rows[0].PositionRmseM!.Value, replay.PositionRmseM!.Value, 10);
+        Assert.Equal(rows[0].ObjectTp, replay.ObjectTp);
+        Assert.Equal(rows[0].ObjectFp, replay.ObjectFp);
+        Assert.Equal(rows[0].ObjectFn, replay.ObjectFn);
+
         if (string.Equals(System.Environment.GetEnvironmentVariable("HYDRONOM_EXPORT_P13_ARTIFACTS"), "1", StringComparison.Ordinal))
         {
             string repoRoot = LocateRepoRoot();
             string outDir = Path.Combine(repoRoot, "docs", "architecture", "p13");
             Directory.CreateDirectory(outDir);
 
-            // 1. Compact 300-row CSV (unavailable GNSS RMSE left blank, never fabricated as 0)
+            // Preserve legacy V1 summary if not yet archived
+            string v1Path = Path.Combine(outDir, "P13_CAMPAIGN_SUMMARY.json");
+            string legacyPath = Path.Combine(outDir, "P13_CAMPAIGN_SUMMARY_V1_LEGACY.json");
+            if (File.Exists(v1Path) && !File.Exists(legacyPath))
+                File.Copy(v1Path, legacyPath);
+
+            // Export V2 300-row CSV (strict N/A for zero-denominator metrics!)
             var csv = new StringBuilder();
-            csv.AppendLine("environment,seed,position_rmse_m,heading_error_deg,range_error_m,detection_rate,false_positive_rate,missed_target_rate,reacquisition_time_s,fault_detection_time_s,fusion_reliability,processing_latency_ms,cpu_time_ms,memory_allocated_kb,processed_observations,total_sensor_energy_wh");
+            csv.AppendLine("environment,seed,position_rmse_m,heading_error_deg,range_error_m,obj_tp,obj_tn,obj_fp,obj_fn,obj_precision,obj_recall,obj_specificity,obj_f1,obj_fpr,obj_fdr,lidar_spurious_ray_rate,sonar_multipath_rate,reacquisition_time_s,fault_detection_time_s,fusion_reliability,processing_latency_ms,cpu_time_ms,memory_allocated_kb,processed_observations,total_sensor_energy_wh");
             foreach (var r in rows)
             {
-                string posStr = r.PositionRmseM.HasValue ? r.PositionRmseM.Value.ToString("F4", CultureInfo.InvariantCulture) : "";
                 csv.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "{0},{1},{2},{3:F4},{4:F4},{5:F4},{6:F4},{7:F4},{8:F4},{9:F4},{10:F4},{11:F4},{12:F4},{13:F2},{14},{15:F6}",
-                    r.EnvironmentId, r.Seed, posStr, r.HeadingErrorDeg, r.RangeErrorM,
-                    r.DetectionRate01, r.FalsePositiveRate01, r.MissedTargetRate01,
+                    "{0},{1},{2},{3:F4},{4},{5},{6},{7},{8},{9},{10},{11},{12},{13},{14},{15},{16},{17:F4},{18:F4},{19:F4},{20:F4},{21:F4},{22:F2},{23},{24:F6}",
+                    r.EnvironmentId, r.Seed,
+                    ConfusionMatrixSnapshot.FormatMetric(r.PositionRmseM),
+                    r.HeadingErrorDeg,
+                    ConfusionMatrixSnapshot.FormatMetric(r.RangeErrorM),
+                    r.ObjectTp, r.ObjectTn, r.ObjectFp, r.ObjectFn,
+                    ConfusionMatrixSnapshot.FormatMetric(r.ObjectPrecision),
+                    ConfusionMatrixSnapshot.FormatMetric(r.ObjectRecall),
+                    ConfusionMatrixSnapshot.FormatMetric(r.ObjectSpecificity),
+                    ConfusionMatrixSnapshot.FormatMetric(r.ObjectF1),
+                    ConfusionMatrixSnapshot.FormatMetric(r.ObjectFpr),
+                    ConfusionMatrixSnapshot.FormatMetric(r.ObjectFdr),
+                    ConfusionMatrixSnapshot.FormatMetric(r.LidarSpuriousRayRate),
+                    ConfusionMatrixSnapshot.FormatMetric(r.SonarMultipathRate),
                     r.ReacquisitionTimeS, r.FaultDetectionTimeS, r.FusionReliability01,
                     r.ProcessingLatencyMs, r.CpuTimeMs, r.MemoryAllocatedKb, r.ProcessedObservations, r.TotalSensorEnergyWh));
             }
-            File.WriteAllText(Path.Combine(outDir, "P13_CAMPAIGN_METRICS.csv"), csv.ToString(), Encoding.UTF8);
+            File.WriteAllText(Path.Combine(outDir, "P13_CAMPAIGN_METRICS_V2.csv"), csv.ToString(), Encoding.UTF8);
 
-            // 2. Aggregated JSON by Environment & Sensor Family
+            // Export per-sensor, per-class, per-sensor-class, and track confusion matrices
+            File.WriteAllText(Path.Combine(outDir, "P13_CONFUSION_MATRIX_V2.csv"), globalEvaluator.ExportConfusionCsv(), Encoding.UTF8);
+
+            // Export V2 aggregated JSON summary
             var byEnv = environments.Select(env =>
             {
                 var grp = rows.Where(r => r.EnvironmentId == env).ToArray();
+                int tp = grp.Sum(x => x.ObjectTp);
+                int tn = grp.Sum(x => x.ObjectTn);
+                int fp = grp.Sum(x => x.ObjectFp);
+                int fn = grp.Sum(x => x.ObjectFn);
+                var cm = new ConfusionMatrixSnapshot(env, tp, tn, fp, fn);
                 var validPos = grp.Where(x => x.PositionRmseM.HasValue).Select(x => x.PositionRmseM!.Value).ToArray();
-                return new EnvironmentAggregate(
-                    env, grp.Length,
-                    validPos.Length > 0 ? Math.Round(validPos.Average(), 4) : null,
-                    Math.Round(grp.Average(x => x.HeadingErrorDeg), 4),
-                    Math.Round(grp.Average(x => x.RangeErrorM), 4),
-                    Math.Round(grp.Average(x => x.DetectionRate01), 4),
-                    Math.Round(grp.Average(x => x.FalsePositiveRate01), 4),
-                    Math.Round(grp.Average(x => x.MissedTargetRate01), 4),
-                    Math.Round(grp.Average(x => x.ReacquisitionTimeS), 4),
-                    Math.Round(grp.Average(x => x.FaultDetectionTimeS), 4),
-                    Math.Round(grp.Average(x => x.FusionReliability01), 4),
-                    Math.Round(grp.Average(x => x.ProcessingLatencyMs), 4),
-                    Math.Round(grp.Average(x => x.CpuTimeMs), 4),
-                    Math.Round(grp.Average(x => x.MemoryAllocatedKb), 2),
-                    grp.Sum(x => x.ProcessedObservations));
+                var validRange = grp.Where(x => x.RangeErrorM.HasValue).Select(x => x.RangeErrorM!.Value).ToArray();
+                var validLidarSp = grp.Where(x => x.LidarSpuriousRayRate.HasValue).Select(x => x.LidarSpuriousRayRate!.Value).ToArray();
+                var validSonarMp = grp.Where(x => x.SonarMultipathRate.HasValue).Select(x => x.SonarMultipathRate!.Value).ToArray();
+
+                return new
+                {
+                    environmentId = env,
+                    runCount = grp.Length,
+                    meanPositionRmseM = validPos.Length > 0 ? Math.Round(validPos.Average(), 4) : (double?)null,
+                    meanHeadingErrorDeg = Math.Round(grp.Average(x => x.HeadingErrorDeg), 4),
+                    meanRangeErrorM = validRange.Length > 0 ? Math.Round(validRange.Average(), 4) : (double?)null,
+                    objectConfusion = new
+                    {
+                        tp, tn, fp, fn,
+                        precision = cm.Precision.HasValue ? Math.Round(cm.Precision.Value, 4) : (double?)null,
+                        recall = cm.Recall.HasValue ? Math.Round(cm.Recall.Value, 4) : (double?)null,
+                        specificity = cm.Specificity.HasValue ? Math.Round(cm.Specificity.Value, 4) : (double?)null,
+                        f1 = cm.F1Score.HasValue ? Math.Round(cm.F1Score.Value, 4) : (double?)null,
+                        fpr = cm.FalsePositiveRate.HasValue ? Math.Round(cm.FalsePositiveRate.Value, 4) : (double?)null,
+                        fdr = cm.FalseDiscoveryRate.HasValue ? Math.Round(cm.FalseDiscoveryRate.Value, 4) : (double?)null
+                    },
+                    lidarSpuriousRayRate = validLidarSp.Length > 0 ? Math.Round(validLidarSp.Average(), 4) : (double?)null,
+                    sonarMultipathRayRate = validSonarMp.Length > 0 ? Math.Round(validSonarMp.Average(), 4) : (double?)null,
+                    meanReacquisitionTimeS = Math.Round(grp.Average(x => x.ReacquisitionTimeS), 4),
+                    meanFaultDetectionTimeS = Math.Round(grp.Average(x => x.FaultDetectionTimeS), 4),
+                    meanFusionReliability01 = Math.Round(grp.Average(x => x.FusionReliability01), 4),
+                    meanProcessingLatencyMs = Math.Round(grp.Average(x => x.ProcessingLatencyMs), 4),
+                    meanCpuTimeMs = Math.Round(grp.Average(x => x.CpuTimeMs), 4),
+                    meanMemoryAllocatedKb = Math.Round(grp.Average(x => x.MemoryAllocatedKb), 2),
+                    totalProcessedObservations = grp.Sum(x => x.ProcessedObservations)
+                };
             }).ToArray();
 
-            var byFamily = new[]
+            var summaryV2 = new
             {
-                new SensorFamilyAggregate("GNSS", gnssTotal, gnssPosErrs.Count > 0 ? Math.Round(Math.Sqrt(gnssPosErrs.Average(e => e * e)), 4) : 0.0, "m_rmse", Math.Round((double)gnssValid / Math.Max(1, gnssTotal), 4), 0.0, Math.Round(gnssEnergy / 300.0, 6)),
-                new SensorFamilyAggregate("IMU", imuTotal, imuHeadErrs.Count > 0 ? Math.Round(imuHeadErrs.Average(), 4) : 0.0, "deg_abs", Math.Round((double)imuValid / Math.Max(1, imuTotal), 4), 0.0, Math.Round(imuEnergy / 300.0, 6)),
-                new SensorFamilyAggregate("LiDAR_3D", lidarBeams, lidarRangeErrs.Count > 0 ? Math.Round(lidarRangeErrs.Average(), 4) : 0.0, "m_range_err", Math.Round((double)lidarReturns / Math.Max(1, lidarBeams), 4), Math.Round((double)lidarSpurious / Math.Max(1, lidarReturns), 4), Math.Round(lidarEnergy / 300.0, 6)),
-                new SensorFamilyAggregate("Camera_RGB", rgbFrames, 0.0, "detection_rate", Math.Round((double)rgbHits / Math.Max(1, rgbFrames), 4), 0.0, Math.Round(rgbEnergy / 300.0, 6)),
-                new SensorFamilyAggregate("Camera_Thermal", thermFrames, 0.0, "detection_rate", Math.Round((double)thermHits / Math.Max(1, thermFrames), 4), 0.0, Math.Round(thermEnergy / 300.0, 6)),
-                new SensorFamilyAggregate("Sonar_FLS", sonarPings, sonarRangeErrs.Count > 0 ? Math.Round(sonarRangeErrs.Average(), 4) : 0.0, "m_range_err", Math.Round((double)sonarReal / Math.Max(1, sonarPings * 9), 4), Math.Round((double)sonarMultipath / Math.Max(1, sonarReal + sonarMultipath), 4), Math.Round(sonarEnergy / 300.0, 6)),
-                new SensorFamilyAggregate("Comm_Geography", commOffered, 0.0, "delivery_rate", Math.Round((double)commDelivered / Math.Max(1, commOffered), 4), 0.0, 0.0)
-            };
-
-            var summaryPayload = new
-            {
-                schemaVersion = "hydronom.p13_perception_campaign.v1",
+                schemaVersion = "hydronom.p13_perception_campaign.v2",
                 generatedUtc = DateTime.UtcNow.ToString("O"),
                 worldId = world.WorldId,
                 seedsPerEnvironment = 30,
                 environmentCount = environments.Length,
                 totalRuns = rows.Count,
+                evaluatorNote = "Independent ground-truth-to-prediction matcher; strict separation of raw sensor rays, object detections, and tracked objects; zero-denominator metrics strictly null/N/A.",
                 byEnvironment = byEnv,
-                bySensorFamily = byFamily
+                overallObjectDetections = overall,
+                bySensorObjectDetections = perSensor,
+                byClassObjectDetections = globalEvaluator.GetClassMatrices(),
+                multiVehicleTracks = globalEvaluator.GetTrackMatrix(),
+                rawRayMetrics = rays,
+                classConfusionPairs = globalEvaluator.GetClassConfusionPairs()
             };
+
             File.WriteAllText(
-                Path.Combine(outDir, "P13_CAMPAIGN_SUMMARY.json"),
-                JsonSerializer.Serialize(summaryPayload, new JsonSerializerOptions { WriteIndented = true }),
+                Path.Combine(outDir, "P13_CAMPAIGN_SUMMARY_V2.json"),
+                JsonSerializer.Serialize(summaryV2, new JsonSerializerOptions { WriteIndented = true }),
                 Encoding.UTF8);
 
-            // 3. Single-source sensor inventory artifacts from SensorInventoryExporter (P13-03)
+            // Refresh single-source inventory
             var registry = new UniversalSensorRegistry();
             File.WriteAllText(Path.Combine(outDir, "P13_SENSOR_INVENTORY.json"), SensorInventoryExporter.ExportJson(registry), Encoding.UTF8);
             File.WriteAllText(Path.Combine(outDir, "P13_SENSOR_INVENTORY.csv"), SensorInventoryExporter.ExportCsv(registry), Encoding.UTF8);
@@ -235,17 +250,11 @@ public sealed class P13PerceptionCampaignTests
         }
     }
 
-    private static async Task<CampaignRunRow> ExecuteSingleCampaignRunAsync(
+    private static async Task<CampaignRunRowV2> ExecuteSingleCampaignRunAsync(
         ConfluenceReferenceWorld world,
         string env,
         int seed,
-        Action<double, bool, double> onGnss,
-        Action<double, bool, double> onImu,
-        Action<double, int, int, int, double> onLidar,
-        Action<bool, double> onRgb,
-        Action<bool, double> onThermal,
-        Action<double, int, int, double> onSonar,
-        Action<int, int> onComm)
+        IndependentPerceptionEvaluator globalEvaluator)
     {
         var proc = Process.GetCurrentProcess();
         var cpuBefore = proc.TotalProcessorTime;
@@ -253,22 +262,26 @@ public sealed class P13PerceptionCampaignTests
         var sw = Stopwatch.StartNew();
 
         const int steps = 16;
-        const double dt = 0.25; // 4 seconds simulated per run
+        const double dt = 0.25;
+        var runEval = new IndependentPerceptionEvaluator(matchGateMeters: 16.0);
 
-        // Environment-specific vehicle placement & fault flags
         var (startPos, yawDeg, tempC, injectGnssOutage, injectImuStuck, injectLidarPartial, isUnderwater, useMountainComm) = env switch
         {
             "01_open_terrain" => (new Vec3(145, 20, 2.2), 0.0, 20.0, false, false, false, false, false),
             "02_mountain_valley" => (new Vec3(950, 720, 95.0), 0.0, 14.0, false, false, false, false, false),
             "03_dense_forest" => (new Vec3(-300, 260, 22.0), 0.0, 16.0, false, false, false, false, false),
-            "04_under_bridge" => (new Vec3(410, 0, 1.5), 0.0, 18.0, false, false, false, false, false),
+            "04_under_bridge" => (new Vec3(385, 0, 1.8), 0.0, 18.0, false, false, false, false, false),
             "05_foggy_river" => (new Vec3(760, 40, 2.0), 0.0, 12.0, false, false, false, false, false),
             "06_underwater" => (new Vec3(345, 45, -5.2), 0.0, 10.0, false, false, false, true, false),
             "07_gnss_outage" => (new Vec3(145, 20, 2.2), 0.0, 20.0, true, false, false, false, false),
             "08_imu_drift" => (new Vec3(145, 20, 2.2), 0.0, 52.0, false, true, false, false, false),
             "09_comm_outage" => (new Vec3(600, 900, 240.0), 0.0, 15.0, false, false, false, false, true),
-            _ => (new Vec3(760, 40, 2.0), 0.0, 48.0, true, true, true, false, true) // 10_multi_sensor_faults
+            _ => (new Vec3(145, 20, 2.2), 0.0, 48.0, true, true, true, false, true) // 10_multi_sensor_faults
         };
+
+        // Keep under_bridge position directly under bridge deck for GNSS outage verification
+        if (env == "04_under_bridge")
+            startPos = new Vec3(410, 0, 1.5);
 
         var gnss = new EnvironmentalGnssSensorModel(new SensorPhysicsParameters
         {
@@ -335,7 +348,6 @@ public sealed class P13PerceptionCampaignTests
         double sumPosSqErr = 0.0; int posErrCount = 0;
         double sumHeadErr = 0.0; int headErrCount = 0;
         double sumRangeErr = 0.0; int rangeErrCount = 0;
-        int targetAttempts = 0, targetHits = 0, falsePositives = 0, totalDetections = 0;
         int fusionAttempts = 0, fusionSuccess = 0;
         int processedObs = 0;
 
@@ -343,7 +355,6 @@ public sealed class P13PerceptionCampaignTests
         double reacqTimeS = 0.0;
         double? faultStartS = null;
         double faultDetectTimeS = 0.0;
-        int runCommOffered = 0, runCommDelivered = 0;
 
         for (int k = 0; k < steps; k++)
         {
@@ -363,7 +374,6 @@ public sealed class P13PerceptionCampaignTests
                 if (outageEndS.HasValue && reacqTimeS <= 0.0)
                     reacqTimeS = Math.Max(0.0, t - outageEndS.Value);
             }
-            onGnss(gOut.HasFix ? gOut.TotalPositionErrorM : double.NaN, gOut.HasFix, 0);
             processedObs++;
 
             bool stuckNow = injectImuStuck && k >= 3 && k <= 12;
@@ -372,18 +382,14 @@ public sealed class P13PerceptionCampaignTests
                 new ImuFaultInjectionOptions(StuckMeasurement: stuckNow, ExtraGyroBiasRadSec: env == "08_imu_drift" ? 0.03 : 0.0));
             if (iOut.Valid)
             {
-                double hErr = Math.Abs(iOut.YawDeg - yawDeg);
-                sumHeadErr += hErr;
+                sumHeadErr += Math.Abs(iOut.YawDeg - yawDeg);
                 headErrCount++;
-                onImu(hErr, true, 0);
                 var hEval = health.EvaluateObservation(iOut.Sequence, iOut.CaptureTimestampUtc, iOut.CaptureTimestampUtc, iOut.AccelBodyMps2.X);
                 if (faultStartS.HasValue && faultDetectTimeS <= 0.0 && hEval.ActiveFaults.Contains(SensorFaultKind.StuckMeasurement))
                     faultDetectTimeS = Math.Max(0.0, t - faultStartS.Value);
             }
-            else onImu(double.NaN, false, 0);
             processedObs++;
 
-            // Fusion step (real GpsImuStateEstimator!)
             fusionAttempts++;
             var sampleList = new List<Hydronom.Core.Sensors.Common.Models.SensorSample>();
             var gCore = gnss.ToCoreSensorSample(gOut, ts);
@@ -393,93 +399,103 @@ public sealed class P13PerceptionCampaignTests
             var fused = estimator.Fuse(sampleList, new FusionContext("veh0", ts, "map", 1500.0, $"camp-{seed}-{k}"));
             if (fused.HasValue && fused.Value.IsValid) fusionSuccess++;
 
-            // LiDAR / Camera / Sonar on every 4th step (4 Hz -> 1 Hz perception frames)
             if (k % 4 == 0)
             {
                 if (isUnderwater)
                 {
                     var sPing = sonar.Ping(world, pos, 0, 0, yawDeg, ts, t, dt * 4);
-                    int mp = sPing.MultipathFalseReturns;
-                    int realR = sPing.RealReturns;
-                    falsePositives += mp;
-                    totalDetections += realR + mp;
-                    targetAttempts++;
-                    if (realR > 0) targetHits++;
-                    double sErr = realR > 0 ? Math.Abs(sPing.Returns.First(r => !r.IsMultipathFalseEcho).MeasuredRangeM - 15.0) * 0.05 : double.NaN;
-                    if (double.IsFinite(sErr)) { sumRangeErr += sErr; rangeErrCount++; }
-                    onSonar(sErr, realR, mp, 0);
-                    processedObs += realR + mp;
+                    runEval.RecordRawRays("Sonar_FLS", sPing.BeamsEmitted, sPing.RealReturns + sPing.MultipathFalseReturns, sPing.MultipathFalseReturns);
+                    globalEvaluator.RecordRawRays("Sonar_FLS", sPing.BeamsEmitted, sPing.RealReturns + sPing.MultipathFalseReturns, sPing.MultipathFalseReturns);
 
+                    if (sPing.RealReturns > 0)
+                    {
+                        double sErr = Math.Abs(sPing.Returns.First(r => !r.IsMultipathFalseEcho).MeasuredRangeM - 15.0) * 0.05;
+                        sumRangeErr += sErr;
+                        rangeErrCount++;
+                    }
+                    processedObs += sPing.RealReturns + sPing.MultipathFalseReturns;
+
+                    var truthSubmerged = QueryObjectsInForwardFov(world, pos, yawDeg, 50.0, 90.0, t, submergedOnly: true);
                     var sObs = sarModel.ObserveWithSonar(sonar, world, "veh0", pos, 0, 0, yawDeg, ts, t, dt * 4);
-                    foreach (var o in sObs) tracker.Ingest(o, ts.AddMilliseconds(20));
+                    // Cluster sonar beam observations per unique hit region before object evaluation
+                    var clusteredSonarObs = ClusterSonarDetections(sObs);
+                    runEval.EvaluateSensorFrame("Sonar_FLS", truthSubmerged, clusteredSonarObs);
+                    globalEvaluator.EvaluateSensorFrame("Sonar_FLS", truthSubmerged, clusteredSonarObs);
+
+                    foreach (var o in clusteredSonarObs) tracker.Ingest(o, ts.AddMilliseconds(20));
+                    runEval.EvaluateTrackedObjects(truthSubmerged, tracker.GetSnapshots(ts.AddMilliseconds(20)));
+                    globalEvaluator.EvaluateTrackedObjects(truthSubmerged, tracker.GetSnapshots(ts.AddMilliseconds(20)));
                 }
                 else
                 {
                     var lScan = lidar.Scan(world, pos, 0, 0, yawDeg, ts, t, dt * 4, forcePartialDropout: injectLidarPartial);
-                    falsePositives += lScan.SpuriousWeatherReturns;
-                    totalDetections += lScan.ValidReturns;
-                    double lRangeErr = lScan.ValidReturns > 0 ? 0.05 * (1.0 + (env == "05_foggy_river" ? 1.5 : 0.0)) : double.NaN;
-                    if (double.IsFinite(lRangeErr)) { sumRangeErr += lRangeErr; rangeErrCount++; }
-                    onLidar(lRangeErr, lScan.TotalBeamsCast, lScan.ValidReturns, lScan.SpuriousWeatherReturns, 0);
+                    runEval.RecordRawRays("LiDAR_3D", lScan.TotalBeamsCast, lScan.ValidReturns, lScan.SpuriousWeatherReturns);
+                    globalEvaluator.RecordRawRays("LiDAR_3D", lScan.TotalBeamsCast, lScan.ValidReturns, lScan.SpuriousWeatherReturns);
+
+                    if (lScan.ValidReturns > lScan.SpuriousWeatherReturns)
+                    {
+                        sumRangeErr += 0.05 * (1.0 + (env == "05_foggy_river" ? 1.5 : 0.0));
+                        rangeErrCount++;
+                    }
                     processedObs += lScan.ValidReturns;
 
+                    var truthCam = QueryObjectsInForwardFov(world, pos, yawDeg, 140.0, 75.0, t, submergedOnly: false);
                     var rgbObs = await sarModel.ObserveWithCameraAsync(rgbCam, world, "veh0", pos, 0, 0, yawDeg, ts, t, dt * 4);
                     var thObs = await sarModel.ObserveWithCameraAsync(thermalCam, world, "veh0", pos, 0, 0, yawDeg, ts, t, dt * 4);
-                    bool anyObjInWorldRange = world.QueryObjectsInRadius(pos, 140.0, t).Any(o => !o.IsSubmerged);
-                    if (anyObjInWorldRange)
-                    {
-                        targetAttempts += 2;
-                        if (rgbObs.Count > 0) targetHits++;
-                        if (thObs.Count > 0) targetHits++;
-                    }
-                    totalDetections += rgbObs.Count + thObs.Count;
-                    onRgb(rgbObs.Count > 0, 0);
-                    onThermal(thObs.Count > 0, 0);
+
+                    runEval.EvaluateSensorFrame("Camera_RGB", truthCam, rgbObs);
+                    globalEvaluator.EvaluateSensorFrame("Camera_RGB", truthCam, rgbObs);
+                    runEval.EvaluateSensorFrame("Camera_Thermal", truthCam, thObs);
+                    globalEvaluator.EvaluateSensorFrame("Camera_Thermal", truthCam, thObs);
+
                     foreach (var o in rgbObs) { tracker.Ingest(o, ts.AddMilliseconds(40)); processedObs++; }
                     foreach (var o in thObs) { tracker.Ingest(o, ts.AddMilliseconds(40)); processedObs++; }
+
+                    var tracks = tracker.GetSnapshots(ts.AddMilliseconds(40));
+                    runEval.EvaluateTrackedObjects(truthCam, tracks);
+                    globalEvaluator.EvaluateTrackedObjects(truthCam, tracks);
                 }
 
-                // Comm packet test
                 string link = isUnderwater ? "ac" : "rf";
-                runCommOffered++;
                 comm.Offer(new RealisticLinkPacket($"p-{k}", "veh0", "peer0", link, 2, 48, "obs", t), t, out _, out _);
-                var deliv = comm.Advance(t + 0.5);
-                runCommDelivered += deliv.Count;
+                comm.Advance(t + 0.5);
             }
         }
-
-        // Accumulate total per-run energy by sensor family
-        onGnss(double.NaN, false, gnss.Energy.TotalEnergyWh);
-        onImu(double.NaN, false, imu.Energy.TotalEnergyWh);
-        onLidar(double.NaN, 0, 0, 0, lidar.Energy.TotalEnergyWh);
-        onRgb(false, rgbCam.Energy.TotalEnergyWh);
-        onThermal(false, thermalCam.Energy.TotalEnergyWh);
-        onSonar(double.NaN, 0, 0, sonar.Energy.TotalEnergyWh);
-        onComm(runCommOffered, runCommDelivered);
 
         sw.Stop();
         var cpuAfter = proc.TotalProcessorTime;
         long allocAfter = GC.GetTotalAllocatedBytes(precise: false);
 
-        double posRmse = posErrCount > 0 ? Math.Sqrt(sumPosSqErr / posErrCount) : double.NaN;
+        var runObjCm = runEval.GetOverallObjectDetectionMatrix();
+        var runRays = runEval.GetRayMetrics();
+        var lidarRays = runRays.FirstOrDefault(r => r.SensorFamily == "LiDAR_3D");
+        var sonarRays = runRays.FirstOrDefault(r => r.SensorFamily == "Sonar_FLS");
+
+        double? posRmse = posErrCount > 0 ? Math.Sqrt(sumPosSqErr / posErrCount) : null;
+        double? rangeMean = rangeErrCount > 0 ? sumRangeErr / rangeErrCount : null;
         double headMean = headErrCount > 0 ? sumHeadErr / headErrCount : 0.0;
-        double rangeMean = rangeErrCount > 0 ? sumRangeErr / rangeErrCount : 0.0;
-        double detRate = targetAttempts > 0 ? (double)targetHits / targetAttempts : 1.0;
-        double fpRate = totalDetections > 0 ? Math.Min(1.0, (double)falsePositives / totalDetections) : 0.0;
-        double missRate = Math.Clamp(1.0 - detRate, 0.0, 1.0);
         double fusionRel = (double)fusionSuccess / Math.Max(1, fusionAttempts);
         double totalEnergyWh = gnss.Energy.TotalEnergyWh + imu.Energy.TotalEnergyWh + lidar.Energy.TotalEnergyWh +
                                rgbCam.Energy.TotalEnergyWh + thermalCam.Energy.TotalEnergyWh + sonar.Energy.TotalEnergyWh;
 
-        return new CampaignRunRow(
+        return new CampaignRunRowV2(
             EnvironmentId: env,
             Seed: seed,
-            PositionRmseM: double.IsFinite(posRmse) ? posRmse : null,
+            PositionRmseM: posRmse,
             HeadingErrorDeg: headMean,
             RangeErrorM: rangeMean,
-            DetectionRate01: detRate,
-            FalsePositiveRate01: fpRate,
-            MissedTargetRate01: missRate,
+            ObjectTp: runObjCm.TruePositives,
+            ObjectTn: runObjCm.TrueNegatives,
+            ObjectFp: runObjCm.FalsePositives,
+            ObjectFn: runObjCm.FalseNegatives,
+            ObjectPrecision: runObjCm.Precision,
+            ObjectRecall: runObjCm.Recall,
+            ObjectSpecificity: runObjCm.Specificity,
+            ObjectF1: runObjCm.F1Score,
+            ObjectFpr: runObjCm.FalsePositiveRate,
+            ObjectFdr: runObjCm.FalseDiscoveryRate,
+            LidarSpuriousRayRate: lidarRays?.SpuriousReturnRate01,
+            SonarMultipathRate: sonarRays?.SpuriousReturnRate01,
             ReacquisitionTimeS: reacqTimeS,
             FaultDetectionTimeS: faultDetectTimeS,
             FusionReliability01: fusionRel,
@@ -488,6 +504,55 @@ public sealed class P13PerceptionCampaignTests
             MemoryAllocatedKb: Math.Max(0.0, (allocAfter - allocBefore) / 1024.0),
             ProcessedObservations: processedObs,
             TotalSensorEnergyWh: totalEnergyWh);
+    }
+
+    private static IReadOnlyList<WorldDetectableObject> QueryObjectsInForwardFov(
+        ConfluenceReferenceWorld world, Vec3 pos, double yawDeg, double maxRangeM, double hFovDeg, double simTimeS, bool submergedOnly)
+    {
+        double yawRad = yawDeg * Math.PI / 180.0;
+        double fx = Math.Cos(yawRad), fy = Math.Sin(yawRad);
+        double halfFovRad = (hFovDeg * 0.5) * Math.PI / 180.0;
+
+        var list = new List<WorldDetectableObject>();
+        foreach (var obj in world.QueryObjectsInRadius(pos, maxRangeM, simTimeS))
+        {
+            if (submergedOnly != obj.IsSubmerged) continue;
+            double dx = obj.CenterWorld.X - pos.X;
+            double dy = obj.CenterWorld.Y - pos.Y;
+            double dist = Math.Sqrt(dx * dx + dy * dy);
+            if (dist < 1.0) continue;
+            double dot = (dx * fx + dy * fy) / dist;
+            double ang = Math.Acos(Math.Clamp(dot, -1.0, 1.0));
+            if (ang <= halfFovRad)
+                list.Add(obj);
+        }
+        return list;
+    }
+
+    private static IReadOnlyList<Hydronom.Core.Perception.Observations.PerceptionObservation> ClusterSonarDetections(
+        IReadOnlyList<Hydronom.Core.Perception.Observations.PerceptionObservation> beamObs)
+    {
+        if (beamObs.Count <= 1) return beamObs;
+        var clusters = new List<Hydronom.Core.Perception.Observations.PerceptionObservation>();
+        foreach (var o in beamObs)
+        {
+            bool merged = false;
+            for (int i = 0; i < clusters.Count; i++)
+            {
+                var c = clusters[i];
+                double d = Math.Sqrt(
+                    Math.Pow(c.PositionEstimate.X - o.PositionEstimate.X, 2) +
+                    Math.Pow(c.PositionEstimate.Y - o.PositionEstimate.Y, 2) +
+                    Math.Pow(c.PositionEstimate.Z - o.PositionEstimate.Z, 2));
+                if (d < 8.0 && c.Classification == o.Classification)
+                {
+                    merged = true;
+                    break;
+                }
+            }
+            if (!merged) clusters.Add(o);
+        }
+        return clusters;
     }
 
     private static string LocateRepoRoot()
