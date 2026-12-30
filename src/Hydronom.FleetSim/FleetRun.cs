@@ -17,7 +17,7 @@ using Hydronom.Simulation.Fleet;
 namespace Hydronom.FleetSim;
 
 internal sealed record RunOptions(string ScenarioPath, int Seed, string TwinMode, string LearningMode, string OutFolder, double RecordHz, double? StopAtS, string RuntimePath, string HydRustPath,
-    string ProfilesRoot, string RunId, string ExperimentId, Dictionary<string, Dictionary<string, string>> VehicleSettings, FleetEvent[] ExtraEvents, string[] SkipEvents, bool RecordMessages, bool AuthorizeNext = false);
+    string ProfilesRoot, string RunId, string ExperimentId, Dictionary<string, Dictionary<string, string>> VehicleSettings, FleetEvent[] ExtraEvents, string[] SkipEvents, bool RecordMessages, bool AuthorizeNext = false, bool NearestFirst = false);
 
 /// <summary>
 /// One operation: three Runtime processes in lock step with one shared world, one channel and one station. The step is always 50 ms; only the speed at which
@@ -115,7 +115,7 @@ internal sealed class FleetRun : IAsyncDisposable
         }
         _operation = new(new(_scenario.Id, [.. _scenario.Vehicles.Select(v => v.Id)], _scenario.NominalSeconds, _scenario.MaxSeconds - 480, [.. _scenario.Zones.Select(z => new SurveyArea(z.Id, z.X, z.Y, z.WidthM, z.HeightM))], 40,
             V(_scenario.SurfaceStage), V(_scenario.UnderwaterStage), V(_scenario.RecoveryPoint), Chart)
-        { AuthorizeNext = options.AuthorizeNext, EndSeconds = _scenario.MaxSeconds, Homes = _members.ToDictionary(m => m.Spec.Id, m => new Vec3(m.Process.Config.Home.X, m.Process.Config.Home.Y, m.Process.Config.Home.Z)) }, DeterministicSimulationClock.DefaultEpochUtc, Ground);
+        { AuthorizeNext = options.AuthorizeNext, PlanWholeTour = !options.NearestFirst, EndSeconds = _scenario.MaxSeconds, Homes = _members.ToDictionary(m => m.Spec.Id, m => new Vec3(m.Process.Config.Home.X, m.Process.Config.Home.Y, m.Process.Config.Home.Z)) }, DeterministicSimulationClock.DefaultEpochUtc, Ground);
         _conversation = new(options.RunId);
         _channel.Trace = (what, f, to) =>
         {
@@ -500,7 +500,7 @@ internal sealed class FleetRun : IAsyncDisposable
         var stats = _channel.Stats;
         return new
         {
-            _o.ExperimentId, _o.RunId, ScenarioId = _scenario.Id, GitCommit = _commit, _o.Seed, DigitalTwinMode = _o.TwinMode, _o.LearningMode, _o.AuthorizeNext, TerminalStatus = ResultClass, OperationOutcome = _operation.Outcome, Evaluation, Failure,
+            _o.ExperimentId, _o.RunId, ScenarioId = _scenario.Id, GitCommit = _commit, _o.Seed, DigitalTwinMode = _o.TwinMode, _o.LearningMode, _o.AuthorizeNext, Order = _o.NearestFirst ? "nearest" : "tour", TerminalStatus = ResultClass, OperationOutcome = _operation.Outcome, Evaluation, Failure,
             SimSeconds = Math.Round(Time, 2), WallSeconds = Math.Round(_wall.Elapsed.TotalSeconds, 1), StepSeconds = StepS, Phase = _operation.Phase,
             Phases = _operation.Events.Where(e => e.Kind == "phase").Select(e => new { e.Subject, e.AtS }).ToArray(),
             Vehicles = _members.Select(m => new

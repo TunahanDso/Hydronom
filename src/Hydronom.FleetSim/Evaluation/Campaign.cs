@@ -57,10 +57,30 @@ public static class Campaign
             ("as-planned", []),
             ("wind-east-6", [new("w", "Wind", home, 0, 400, null, 6)]), ("wind-north-6", [new("w", "Wind", home, 0, 400, null, 0, 6)]), ("wind-10", [new("w", "Wind", home, 0, 400, null, 7, 7)]),
             ("satellites-poor", [new("g", "GnssDegraded", home, 0, 400, "bh-demirag", 2.5)]), ("satellites-lost", [new("g", "GnssLost", home, 30, 45, "bh-demirag")]),
-            ("radio-lost", [new("r", "RfOutage", home, 0, 400)]), ("battery-low", [new("e", "EnergyDrop", home, 0, 10, "bh-demirag", 60)]),
+            ("radio-lost", [new("r", "RfOutage", home, 0, 400, null, 1)]), ("battery-low", [new("e", "EnergyDrop", home, 0, 10, "bh-demirag", 60)]),
             ("wind-10-satellites-poor", [new("w", "Wind", home, 0, 400, null, 7, 7), new("g", "GnssDegraded", home, 0, 400, "bh-demirag", 2.5)])
         ];
         return [.. from c in cases from seed in seeds select new CampaignRun($"{c.Name}-s{seed}", seed, "Disabled", "Fixed", c.Events, 900, Lands: true)];
+    }
+
+    /// <summary>Whole missions in which one battery loses more and more. Whether the rest of the work is still possible is for the vehicles to find out.</summary>
+    public static CampaignRun[] Energy(IEnumerable<int> seeds) =>
+    [
+        .. from c in ((string Vehicle, string When, double[] Wh)[])[("bh-derun", "phase:UnderwaterInspection", [15, 30, 45]), ("bh-mavera", "phase:SurfaceVerification", [30, 60, 90]), ("bh-demirag", "time", [60, 120])]
+           from wh in c.Wh from seed in seeds
+           select new CampaignRun($"{c.Vehicle[3..]}-loses-{wh}wh-s{seed}", seed, "Disabled", "Fixed", [new("e", "EnergyDrop", c.When, 200, 120, c.Vehicle, wh)])
+    ];
+
+    /// <summary>Whole missions in which one sensor fails for five minutes, or satellites for two.</summary>
+    public static CampaignRun[] Sensors(IEnumerable<int> seeds)
+    {
+        (string Name, FleetEvent Event)[] cases =
+        [
+            ("lidar-lost", new("s", "SensorLost", "progress:0.3", 0, 300, "bh-mavera/lidar")), ("boat-satellites-lost", new("s", "GnssLost", "task-completed:verify", 0, 120, "bh-mavera")),
+            ("diver-camera-lost", new("s", "SensorLost", "task-active:inspect", 0, 300, "bh-derun/underwater-camera")), ("diver-sensors-late", new("s", "DelayedSensor", "task-active:inspect", 0, 300, "bh-derun", 1.2)),
+            ("aircraft-satellites-poor", new("s", "GnssDegraded", "time", 90, 600, "bh-demirag", 3))
+        ];
+        return [.. from c in cases from seed in seeds select new CampaignRun($"{c.Name}-s{seed}", seed, "Disabled", "Fixed", [c.Event])];
     }
 
     public static async Task<int> FlyAsync(CampaignRun[] runs, string output, int parallel, string[] passOn, TextWriter to)

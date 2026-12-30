@@ -17,6 +17,17 @@ public sealed class CampaignTests
     }
 
     [Fact]
+    public void Each_trouble_has_a_strength_that_does_something()
+    {
+        // A radio outage of strength 0 loses no message, so a case would look passed without having been flown.
+        var events = Campaign.Landings([1]).Concat(Campaign.Energy([1])).Concat(Campaign.Sensors([1])).SelectMany(r => r.Events).ToArray();
+        Assert.All(events.Where(e => e.Kind is "RfOutage" or "EnergyDrop" or "GnssDegraded" or "DelayedSensor"), e => Assert.True(e.A > 0, e.Kind));
+        Assert.All(events.Where(e => e.Kind == "Wind"), e => Assert.True(e.A + e.B > 0));
+        Assert.All(events, e => Assert.True(e.DurationS > 0));
+        Assert.All(events.Where(e => e.Kind == "SensorLost"), e => Assert.Contains('/', e.Target!));
+    }
+
+    [Fact]
     public void Drive_faults_hit_both_sides_in_the_same_way()
     {
         var runs = Campaign.DriveFaults([3, 5]);

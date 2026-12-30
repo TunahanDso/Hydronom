@@ -19,7 +19,9 @@ if (args.Length == 0 || args[0] is not ("run" or "serve" or "evaluate" or "compa
         Hydronom.FleetSim campaign missions --out <folder> [--seeds 1,2,3] [--twins Disabled,Shadow] [--groups nominal] [--learning <mode>] [--models <folder>] [--parallel 4]
         Hydronom.FleetSim campaign drive-faults --out <folder> [--seeds 3,5]   one drive of the boat fails in each way; writes drive-faults.csv
         Hydronom.FleetSim campaign landings --out <folder> [--seeds 1,2,3,4,5]   the aircraft lands in wind, without satellites, radio or energy; writes landings.csv
+        Hydronom.FleetSim campaign energy|sensors --out <folder> [--seeds 3,5]   whole missions with one battery loss, or with one failed sensor
         Hydronom.FleetSim trace <record> --vehicle <id> --at <s> --seconds <s>   the chain from the sensors to the drives
+          --order <tour|nearest>  marks are visited by the cost of the whole tour (default), or always the nearest first
           --scenario <file>    default Scenarios/operation_blue_horizon_v1.json; evaluate takes the map that each record names
           --seed <n>           default 1
           --twin <mode>        Disabled, Shadow or PredictiveAdvisory
@@ -76,13 +78,16 @@ try
             "missions" => Campaign.Missions(Path.Combine(home, "Scenarios"), seeds.Length > 0 ? seeds : [1, 2, 3, 4, 5], Opt("--learning") ?? "Fixed", Names("--twins"), Names("--groups"), Opt("--models")),
             "drive-faults" => Campaign.DriveFaults(seeds.Length > 0 ? seeds : [3, 5]),
             "landings" => Campaign.Landings(seeds.Length > 0 ? seeds : [1, 2, 3, 4, 5]),
-            _ => throw new ArgumentException("campaign needs a plan: missions, drive-faults or landings")
+            "energy" => Campaign.Energy(seeds.Length > 0 ? seeds : [3, 5]),
+            "sensors" => Campaign.Sensors(seeds.Length > 0 ? seeds : [3, 5]),
+            _ => throw new ArgumentException("campaign needs a plan: missions, drive-faults, landings, energy or sensors")
         };
-        string[] passOn = [.. ((string[])["--runtime", "--hydrust", "--profiles", "--record-hz", "--scenario"]).Where(o => Opt(o) is not null).SelectMany(o => new[] { o, Opt(o)! })];
+        string[] passOn = [.. ((string[])["--runtime", "--hydrust", "--profiles", "--record-hz", "--scenario", "--order"]).Where(o => Opt(o) is not null).SelectMany(o => new[] { o, Opt(o)! })];
         int bad = await Campaign.FlyAsync(runs, goal, (int)Num("--parallel", 4), passOn, Console.Out);
-        if (plan == "missions") RecordedRuns.Evaluate(goal, Path.Combine(home, "Scenarios"), Opt("--scenario"), null);
+        if (plan is not ("drive-faults" or "landings")) RecordedRuns.Evaluate(goal, Path.Combine(home, "Scenarios"), Opt("--scenario"), null);
         return bad > 0 ? 1 : 0;
     }
+    bool Order() => (Opt("--order") ?? "tour") switch { "tour" => false, "nearest" => true, var o => throw new ArgumentException($"--order is tour or nearest, not {o}") };
     int seed = (int)Num("--seed", 1);
     string twin = Opt("--twin") ?? "Shadow", learning = Opt("--learning") ?? "Fixed";
     if (learning is not ("Fixed" or "Passive" or "Active")) throw new ArgumentException($"Unknown learning mode {learning}");
@@ -101,7 +106,7 @@ try
         Find(Opt("--hydrust"), "hydrust-host", "../sil/hydrust-host.exe", "hydrust/hydrust-host.exe", "hydrust/hydrust-host", repo + "hydrust/target/release/hydrust-host.exe", repo + "hydrust/target/release/hydrust-host", repo + "hydrust/target/debug/hydrust-host.exe", repo + "hydrust/target/debug/hydrust-host"),
         Path.GetFullPath(Opt("--profiles") ?? Path.Combine(home, "Profiles")), runId, Opt("--experiment") ?? "adhoc",
         settings,
-        Opt("--events") is { } e ? JsonSerializer.Deserialize<FleetEvent[]>(File.ReadAllText(e), json)! : [], (Opt("--skip-events") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries), !args.Contains("--no-messages"), args.Contains("--authorize-next"));
+        Opt("--events") is { } e ? JsonSerializer.Deserialize<FleetEvent[]>(File.ReadAllText(e), json)! : [], (Opt("--skip-events") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries), !args.Contains("--no-messages"), args.Contains("--authorize-next"), Order());
     string? port = Opt("--publish") ?? Environment.GetEnvironmentVariable("HYDRONOM_FLEET_PUBLISH");
     using var publisher = string.IsNullOrEmpty(port) ? null : new FleetPublisher(int.Parse(port, CultureInfo.InvariantCulture));
     if (args[0] == "scene")
