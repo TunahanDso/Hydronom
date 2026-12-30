@@ -34,7 +34,8 @@ public sealed record GnssSensorOutput(
     string? OutageReason,
     SensorModelFidelity PrimaryFidelity,
     double CumulativeEnergyWh,
-    long Sequence);
+    long Sequence,
+    bool HadSuddenMultipathJump = false);
 
 /// <summary>
 /// P13 Section 5: Realistic GNSS simulation coupled to IWorldGeometryQuery.
@@ -81,7 +82,9 @@ public sealed class EnvironmentalGnssSensorModel
         DateTime simCaptureUtc,
         double simTimeSeconds,
         double dtSeconds,
-        bool forcedOutage = false)
+        bool forcedOutage = false,
+        double gradualDegradationMultiplier = 1.0,
+        double suddenMultipathJumpMeters = 0.0)
     {
         _sequence++;
         _energy.RecordStep(dtSeconds, producedSample: true);
@@ -201,15 +204,15 @@ public sealed class EnvironmentalGnssSensorModel
             _wasInOutage = false;
         }
 
-        // Physical-geometric DOP inflation from sky geometry
-        double hdop = SensorGeometryMath.Clamp(0.75 / Math.Max(0.12, sky.SkyViewFactor01), 0.75, 12.0);
+        // Physical-geometric DOP inflation from sky geometry + optional gradual environmental degradation ramp
+        double hdop = SensorGeometryMath.Clamp((0.75 / Math.Max(0.12, sky.SkyViewFactor01)) * Math.Max(1.0, gradualDegradationMultiplier), 0.75, 16.0);
         double geomSigmaM = _cfg.BaseUncertainty * hdop;
         var geomErr = new Vec3(
             _rng.NextGaussian(0.0, geomSigmaM),
             _rng.NextGaussian(0.0, geomSigmaM),
             _rng.NextGaussian(0.0, geomSigmaM * 1.6));
 
-        // Phenomenological multipath random walk driven by terrain mask / canopy reflection
+        // Phenomenological multipath random walk + optional sudden canyon/bridge multipath step jump
         double multipathScale =
             (sky.HorizonElevationMaskDeg > 20.0 ? (sky.HorizonElevationMaskDeg - 20.0) * 0.08 : 0.0) +
             sky.ForestCanopyDensity01 * 2.8 +
@@ -222,9 +225,10 @@ public sealed class EnvironmentalGnssSensorModel
             _multipathBiasM.Y * decay + _rng.NextGaussian(0.0, drive),
             _multipathBiasM.Z * decay + _rng.NextGaussian(0.0, drive * 1.3));
 
+        bool hadJump = Math.Abs(suddenMultipathJumpMeters) > 1e-3;
         var phenomErr = new Vec3(
-            _multipathBiasM.X + _rng.NextGaussian(0.0, _cfg.NoiseStd),
-            _multipathBiasM.Y + _rng.NextGaussian(0.0, _cfg.NoiseStd),
+            _multipathBiasM.X + _rng.NextGaussian(0.0, _cfg.NoiseStd) + suddenMultipathJumpMeters,
+            _multipathBiasM.Y + _rng.NextGaussian(0.0, _cfg.NoiseStd) + (hadJump ? suddenMultipathJumpMeters * 0.4 : 0.0),
             _multipathBiasM.Z + _rng.NextGaussian(0.0, _cfg.NoiseStd * 1.4));
 
         var totalErr = new Vec3(
@@ -267,7 +271,8 @@ public sealed class EnvironmentalGnssSensorModel
             OutageReason: null,
             PrimaryFidelity: SensorModelFidelity.PhysicalGeometricModel,
             CumulativeEnergyWh: _energy.TotalEnergyWh,
-            Sequence: _sequence);
+            Sequence: _sequence,
+            HadSuddenMultipathJump: hadJump);
     }
 
     /// <summary>

@@ -12,7 +12,15 @@ public readonly record struct LidarReturnPoint(
     double ElevationDeg,
     double Intensity01,
     WorldSurfaceMaterial Material,
-    bool IsWeatherSpuriousReturn);
+    bool IsWeatherSpuriousReturn,
+    int ReturnIndex = 1);
+
+public sealed record LidarMotionAndRealismOptions(
+    Vec3? VehicleVelocityWorldMps = null,
+    double VehicleYawRateDegSec = 0.0,
+    double ScanSweepDurationSeconds = 0.1,
+    double MinWaterGrazingAngleDeg = 18.0,
+    bool EnableMultiReturn = true);
 
 public sealed record LidarScanOutput(
     string SensorId,
@@ -74,7 +82,8 @@ public sealed class PhysicalLidarSensorModel
         double simTimeSeconds,
         double dtSeconds,
         bool forceEmptyFault = false,
-        bool forcePartialDropout = false)
+        bool forcePartialDropout = false,
+        LidarMotionAndRealismOptions? realism = null)
     {
         _sequence++;
         _energy.RecordStep(dtSeconds, producedSample: true);
@@ -125,31 +134,51 @@ public sealed class PhysicalLidarSensorModel
                 double azDeg = startAz + i * azStep;
                 double azRad = azDeg * Math.PI / 180.0;
 
+                // Motion-induced point-cloud skew over scan sweep duration (P13.3 Section 3)
+                double frac = _horizontalBeams > 1 ? (double)i / (_horizontalBeams - 1) : 0.0;
+                double beamTimeOffsetS = (realism?.ScanSweepDurationSeconds ?? 0.0) * frac;
+                var velW = realism?.VehicleVelocityWorldMps ?? Vec3.Zero;
+                var beamOrigin = new Vec3(
+                    originWorld.X + velW.X * beamTimeOffsetS,
+                    originWorld.Y + velW.Y * beamTimeOffsetS,
+                    originWorld.Z + velW.Z * beamTimeOffsetS);
+                double beamYawDeg = yawDeg + (realism?.VehicleYawRateDegSec ?? 0.0) * beamTimeOffsetS;
+
                 // Sensor body-frame ray direction -> vehicle body -> world
                 var dirSensor = new Vec3(cosEl * Math.Cos(azRad), cosEl * Math.Sin(azRad), sinEl);
                 var dirBody = SensorGeometryMath.RotateEulerDeg(
                     dirSensor, _cfg.MountRotationDeg.X, _cfg.MountRotationDeg.Y, _cfg.MountRotationDeg.Z);
                 var dirWorld = SensorGeometryMath.NormalizeOrDefault(
-                    SensorGeometryMath.RotateEulerDeg(dirBody, rollDeg, pitchDeg, yawDeg),
+                    SensorGeometryMath.RotateEulerDeg(dirBody, rollDeg, pitchDeg, beamYawDeg),
                     new Vec3(1, 0, 0));
 
-                // Weather backscatter false return in front of true hit
+                // Weather backscatter false return in front of true hit (plus multi-return behind rain droplet!)
                 if (spuriousProb > 0 && _rng.NextBernoulli(spuriousProb))
                 {
                     double falseRange = _rng.NextRange(Math.Max(_cfg.MinRangeM, 1.5), Math.Min(_cfg.MaxRangeM * 0.35, 18.0));
                     var fp = new Vec3(
-                        originWorld.X + dirWorld.X * falseRange,
-                        originWorld.Y + dirWorld.Y * falseRange,
-                        originWorld.Z + dirWorld.Z * falseRange);
-                    points.Add(new LidarReturnPoint(fp, falseRange, azDeg, elDeg, 0.14, WorldSurfaceMaterial.Unknown, IsWeatherSpuriousReturn: true));
+                        beamOrigin.X + dirWorld.X * falseRange,
+                        beamOrigin.Y + dirWorld.Y * falseRange,
+                        beamOrigin.Z + dirWorld.Z * falseRange);
+                    points.Add(new LidarReturnPoint(fp, falseRange, azDeg, elDeg, 0.14, WorldSurfaceMaterial.Unknown, IsWeatherSpuriousReturn: true, ReturnIndex: 1));
                     spuriousCount++;
-                    continue;
+                    if (!(realism?.EnableMultiReturn ?? false))
+                        continue;
                 }
 
                 // Physical-geometric raycast: STOPS AT FIRST OCCLUDER!
-                var hit = world.RayCast(originWorld, dirWorld, _cfg.MaxRangeM, includeWaterSurface: true, includeUnderwaterOnly: false);
+                var hit = world.RayCast(beamOrigin, dirWorld, _cfg.MaxRangeM, includeWaterSurface: true, includeUnderwaterOnly: false);
                 if (!hit.Hit || hit.DistanceM < _cfg.MinRangeM || hit.DistanceM > _cfg.MaxRangeM)
                     continue;
+
+                // Fresnel water-surface grazing dropout: shallow incidence beams reflect specularly away from receiver!
+                if (!_cfg.IdealReferenceMode && hit.Material == WorldSurfaceMaterial.Water)
+                {
+                    double sinGrazing = Math.Abs(dirWorld.Z);
+                    double grazingDeg = Math.Asin(Math.Clamp(sinGrazing, 0.0, 1.0)) * 180.0 / Math.PI;
+                    if (grazingDeg < (realism?.MinWaterGrazingAngleDeg ?? 18.0))
+                        continue;
+                }
 
                 // Two-way atmospheric attenuation + 1/r^2 reflectivity drop-off
                 double attenuation = Math.Exp(-2.0 * totalAlpha * hit.DistanceM);
@@ -163,12 +192,28 @@ public sealed class PhysicalLidarSensorModel
                     : _rng.NextGaussian(_cfg.InitialBias, _cfg.NoiseStd * (1.0 + hit.DistanceM * 0.005));
                 double measuredRange = SensorGeometryMath.Clamp(hit.DistanceM + rangeNoise, _cfg.MinRangeM, _cfg.MaxRangeM);
                 var measuredPt = new Vec3(
-                    originWorld.X + dirWorld.X * measuredRange,
-                    originWorld.Y + dirWorld.Y * measuredRange,
-                    originWorld.Z + dirWorld.Z * measuredRange);
+                    beamOrigin.X + dirWorld.X * measuredRange,
+                    beamOrigin.Y + dirWorld.Y * measuredRange,
+                    beamOrigin.Z + dirWorld.Z * measuredRange);
 
                 points.Add(new LidarReturnPoint(
-                    measuredPt, measuredRange, azDeg, elDeg, receivedIntensity, hit.Material, IsWeatherSpuriousReturn: false));
+                    measuredPt, measuredRange, azDeg, elDeg, receivedIntensity, hit.Material, IsWeatherSpuriousReturn: false, ReturnIndex: 1));
+
+                // Multi-return: translucent forest canopy permits a weaker second return from terrain/obstacle behind it
+                if ((realism?.EnableMultiReturn ?? false) && hit.Material == WorldSurfaceMaterial.ForestCanopy && hit.DistanceM + 2.0 < _cfg.MaxRangeM)
+                {
+                    var behindOrigin = new Vec3(
+                        hit.HitPointWorld.X + dirWorld.X * 1.2,
+                        hit.HitPointWorld.Y + dirWorld.Y * 1.2,
+                        hit.HitPointWorld.Z + dirWorld.Z * 1.2);
+                    var hit2 = world.RayCast(behindOrigin, dirWorld, _cfg.MaxRangeM - hit.DistanceM - 1.2, includeWaterSurface: true, includeUnderwaterOnly: false);
+                    if (hit2.Hit)
+                    {
+                        double r2 = hit.DistanceM + 1.2 + hit2.DistanceM;
+                        var pt2 = new Vec3(beamOrigin.X + dirWorld.X * r2, beamOrigin.Y + dirWorld.Y * r2, beamOrigin.Z + dirWorld.Z * r2);
+                        points.Add(new LidarReturnPoint(pt2, r2, azDeg, elDeg, receivedIntensity * 0.55, hit2.Material, false, ReturnIndex: 2));
+                    }
+                }
             }
         }
 
