@@ -1,0 +1,86 @@
+{
+  "package": "HYDRONOM-P10",
+  "title": "Communication, Sensor Interoperability and Hardware Readiness",
+  "generatedUtc": "2026-12-30T13:30:00Z",
+  "repository": "https://github.com/TunahanDso/Hydronom",
+  "baseBranch": "development/crosscurrent-studio-p08",
+  "baseCommitSha": "a1138b83b386d02acfb5bbf86e0d239b80ac1c97",
+  "branch": "development/hardware-communications-p10",
+  "commits": [
+    { "sha": "de502e8d", "summary": "Common hardware adapter, transports (L2/L3/L4-guarded), NMEA 0183 GNSS, WitMotion WT901, BNO085 UART-RVC" },
+    { "sha": "ab269ad0", "summary": "Discovery (USB VID/PID + byte protocol recognizer), calibration + rollback + device-swap guard, 9-fault time synchronizer" },
+    { "sha": "91c0a2c7", "summary": "HMAC-SHA256 authenticated fleet envelope + realistic RF/underwater acoustic link physics" },
+    { "sha": "c76d40b0", "summary": "P07/PR#44 Gateway/Runtime command bridge, auth, lease, audit, and actuator integrity integrated cleanly onto PR#46 base" },
+    { "sha": "f20e8b89", "summary": "L0-L6 HardwareBenchRunner, HardwareSensorTelemetryV1 contract + Studio.Client adapter, comprehensive P10 & Windows HydRust IPC tests" }
+  ],
+  "safetyInvariants": {
+    "physicalMotorsDriven": 0,
+    "physicalActuatorCommandsIssued": 0,
+    "unapprovedSerialPortsOpened": 0,
+    "productionSecretsCommitted": 0,
+    "simulationMarkedAsPhysical": false,
+    "hydRustReadTimeoutMs": 1500,
+    "hydRustTimeoutRelaxed": false
+  },
+  "solutionBuild": {
+    "solution": "Hydronom.sln",
+    "configuration": "Release",
+    "treatWarningsAsErrors": true,
+    "projectsBuilt": 56,
+    "warnings": 0,
+    "errors": 0
+  },
+  "automatedTests": {
+    "totalPassed": 797,
+    "totalFailed": 0,
+    "totalSkipped": 0,
+    "suites": {
+      "Hydronom.Architecture.Tests": { "passed": 32, "failed": 0, "skipped": 0 },
+      "Hydronom.Core.Tests": { "passed": 201, "failed": 0, "skipped": 0 },
+      "Hydronom.Simulation.Tests": { "passed": 77, "failed": 0, "skipped": 0 },
+      "Hydronom.Runtime.Tests": { "passed": 103, "failed": 0, "skipped": 0 },
+      "Hydronom.Security.Tests": { "passed": 14, "failed": 0, "skipped": 0 },
+      "Hydronom.Studio.Tests": { "passed": 182, "failed": 0, "skipped": 0 },
+      "Hydronom.Data.Tests": { "passed": 7, "failed": 0, "skipped": 0 },
+      "Hydronom.FleetSim.Tests": { "passed": 129, "failed": 0, "skipped": 0 },
+      "Hydronom.Autonomy.AcceptanceTests.ProcessEndToEndTests": { "passed": 13, "failed": 0, "skipped": 0 },
+      "Hydronom.Autonomy.AcceptanceTests.P10HydRustWindowsIpcBenchmarkTests": { "passed": 1, "failed": 0, "skipped": 0 },
+      "HydRust.CargoTest": { "passed": 38, "failed": 0, "skipped": 0 }
+    },
+    "smokeTests": {
+      "Hydronom.Runtime.SensorSmokeTest": "PASSED",
+      "Hydronom.Runtime.LifecycleSmokeTest": "PASSED",
+      "Hydronom.Core.CommunicationPipelineSmokeTest": "PASSED",
+      "Hydronom.HydRust.ContractSmokeTest": "PASSED",
+      "Hydronom.Communication.SerialRfSmokeTest": "NOT_RUN_REQUIRES_PHYSICAL_COM_PORT"
+    }
+  },
+  "hardwareBenchMaturityMatrix": {
+    "L0_Contract": "PASSED",
+    "L1_Synthetic": "PASSED",
+    "L2_RecordedData": "PASSED",
+    "L3_VirtualTransport": "PASSED",
+    "L4_PhysicalSensorBench": "NOT_VERIFIED",
+    "L5_HardwareInTheLoop": "NOT_VERIFIED",
+    "L6_FieldValidation": "NOT_VERIFIED"
+  },
+  "hydRustWindowsIpcBenchmark": {
+    "os": "Microsoft Windows NT 10.0.26340.0",
+    "dotnetVersion": "8.0.34",
+    "processorCount": 16,
+    "readTimeoutBudgetMs": 1500,
+    "scenarios": [
+      { "scenario": "single_host_mavera", "vehicleId": "mavera-usv-2026", "n": 120, "p50Ms": 0.146, "p95Ms": 0.470, "p99Ms": 1.099, "maxMs": 1.374, "meanMs": 0.198, "timeouts": 0, "faults": 0, "cleanShutdown": true },
+      { "scenario": "concurrent_3host_demirag", "vehicleId": "hydronom-vtol-demirag-01", "n": 80, "p50Ms": 0.149, "p95Ms": 0.367, "p99Ms": 0.636, "maxMs": 1.445, "meanMs": 0.189, "timeouts": 0, "faults": 0, "cleanShutdown": true },
+      { "scenario": "concurrent_3host_mavera", "vehicleId": "mavera-usv-2026", "n": 80, "p50Ms": 0.130, "p95Ms": 0.368, "p99Ms": 1.180, "maxMs": 1.365, "meanMs": 0.190, "timeouts": 0, "faults": 0, "cleanShutdown": true },
+      { "scenario": "concurrent_3host_derun", "vehicleId": "hydronom-uuv-main", "n": 80, "p50Ms": 0.129, "p95Ms": 0.469, "p99Ms": 0.793, "maxMs": 1.078, "meanMs": 0.179, "timeouts": 0, "faults": 0, "cleanShutdown": true },
+      { "scenario": "restart_after_clean_shutdown_mavera", "vehicleId": "mavera-usv-2026", "n": 40, "p50Ms": 0.124, "p95Ms": 0.281, "p99Ms": 0.523, "maxMs": 0.543, "meanMs": 0.157, "timeouts": 0, "faults": 0, "cleanShutdown": true }
+    ]
+  },
+  "inventorySummary": {
+    "sensorsTotal": 22,
+    "linksTotal": 16,
+    "hardwareVerifiedCount": 0,
+    "note": "No physical hardware device was attached during this software/virtual-bench delivery; all L4-L6 physical checks are explicitly marked NOT_VERIFIED."
+  }
+}
