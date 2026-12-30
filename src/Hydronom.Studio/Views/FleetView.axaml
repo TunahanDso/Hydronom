@@ -46,6 +46,7 @@
           <ComboBox ItemsSource="{Binding TwinModes}" SelectedItem="{Binding Twin}" IsEnabled="{Binding CanConfigure}" MinWidth="130"/>
           <TextBlock Classes="tag" Text="{c:Tr fleet.learningLabel}" VerticalAlignment="Center"/>
           <ComboBox ItemsSource="{Binding LearningModes}" SelectedItem="{Binding Learning}" IsEnabled="{Binding CanConfigure}" MinWidth="110"/>
+          <CheckBox Content="P11" IsChecked="{Binding Advanced}" IsEnabled="{Binding CanConfigure}" MinHeight="0"/>
           <CheckBox Content="{c:Tr fleet.authorizeNext}" IsChecked="{Binding AuthorizeNext}" IsEnabled="{Binding CanConfigure}" ToolTip.Tip="{c:Tr fleet.authorizeNextTip}" MinHeight="0" VerticalAlignment="Center"/>
           <TextBlock Text="{Binding StateText}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="10,0,0,0" MaxWidth="700" TextTrimming="CharacterEllipsis"/>
         </WrapPanel>
@@ -169,7 +170,22 @@
             <TextBlock Classes="section" Text="{c:Tr fleet.talk.title}" VerticalAlignment="Center" Margin="0"/>
             <ComboBox Name="PersonBox" ItemsSource="{Binding People}" SelectedItem="{Binding Person}" MinWidth="130" ToolTip.Tip="{c:Tr fleet.talk.who}"/>
             <ComboBox Name="ChannelBox" ItemsSource="{Binding Channels}" SelectedItem="{Binding Channel}" MinWidth="130" ToolTip.Tip="{c:Tr fleet.talk.link}"/>
-            <TextBlock Classes="tag" Text="{c:Tr fleet.talk.hint}" VerticalAlignment="Center"/>
+            <TextBox Width="138" Text="{Binding TalkQuery, Mode=TwoWay}" ToolTip.Tip="{c:Tr fleet.talk.query}"/>
+            <CheckBox Content="{c:Tr fleet.talk.aid}" IsChecked="{Binding AidOnly}"/>
+            <CheckBox Content="{c:Tr fleet.talk.bad}" IsChecked="{Binding CriticalOnly}"/>
+            <CheckBox Name="FollowTalk" Content="{c:Tr fleet.talk.follow}"/>
+            <ToggleButton Name="NetworkButton" Content="{c:Tr fleet.talk.network}"/>
+            <CheckBox Content="{c:Tr fleet.talk.thread}" IsChecked="{Binding ThreadOnly, Mode=TwoWay}"/>
+            <Button Content="{c:Tr fleet.talk.filters}">
+              <Button.Flyout><Flyout><StackPanel Width="270" Spacing="5">
+                <TextBlock Text="{c:Tr fleet.talk.from}"/><ComboBox ItemsSource="{Binding People}" SelectedItem="{Binding SenderFilter, Mode=TwoWay}"/>
+                <TextBlock Text="{c:Tr fleet.talk.to}"/><ComboBox ItemsSource="{Binding People}" SelectedItem="{Binding ReceiverFilter, Mode=TwoWay}"/>
+                <TextBlock Text="{c:Tr fleet.talk.type}"/><ComboBox ItemsSource="{Binding TalkTypes}" SelectedItem="{Binding TypeFilter, Mode=TwoWay}"/>
+              </StackPanel></Flyout></Button.Flyout>
+            </Button>
+            <Button Content="{c:Tr fleet.talk.detail}">
+              <Button.Flyout><Flyout><ScrollViewer MaxHeight="320" Width="440"><SelectableTextBlock Text="{Binding SelectedTalk.Tip}" TextWrapping="Wrap"/></ScrollViewer></Flyout></Button.Flyout>
+            </Button>
           </WrapPanel>
           <Grid Grid.Row="1" ColumnDefinitions="44,150,130,64,150,52,2*,*" ColumnSpacing="6" Margin="8,4,20,2">
             <TextBlock Classes="tag" Text="{c:Tr fleet.talk.time}"/><TextBlock Grid.Column="1" Classes="tag" Text="{c:Tr fleet.talk.from}"/><TextBlock Grid.Column="2" Classes="tag" Text="{c:Tr fleet.talk.to}"/>
@@ -188,6 +204,15 @@
                 <TextBlock Grid.Column="7" Classes="small" Text="{Binding State}" Foreground="{Binding StateColor}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
               </Grid></DataTemplate></ListBox.ItemTemplate>
           </ListBox>
+          <Border Grid.Row="1" Grid.RowSpan="2" Background="{StaticResource HsSurface}" IsVisible="{Binding #NetworkButton.IsChecked}">
+            <Grid ColumnDefinitions="2*,3*" Margin="6">
+              <Canvas Name="LinkDiagram" ClipToBounds="True"/>
+              <Grid Grid.Column="1" RowDefinitions="Auto,*">
+                <TextBlock Classes="tag" Text="{c:Tr fleet.talk.legend}" TextWrapping="Wrap"/>
+                <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto"><ItemsControl ItemsSource="{Binding Routes}"/></ScrollViewer>
+              </Grid>
+            </Grid>
+          </Border>
         </Grid>
       </Grid>
     </Border>

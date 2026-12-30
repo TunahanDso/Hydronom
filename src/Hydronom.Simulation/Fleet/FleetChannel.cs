@@ -19,7 +19,20 @@ public sealed class FleetChannelStats
 public sealed class FleetChannel(IReadOnlyDictionary<string, FleetLinkSpec> links, int seed)
 {
     private const int QueueLimit = 40;
+    private readonly int _seed = seed;
     private readonly Random _random = new(seed);
+    public bool PairedNoise { get; init; }
+
+    // A common random field indexed by transmission slot, route and message family.
+    // Changing traffic still changes queueing, but cannot shift the next unrelated draw.
+    private Random Noise(FleetFrame frame, string receiver, double start)
+    {
+        if (!PairedNoise) return _random;
+        int key = _seed;
+        foreach (char c in $"{frame.From}/{receiver}/{frame.Link}/{frame.Type}")
+            key = unchecked(key * 31 + c);
+        return new Random(unchecked(key * 31 + (int)Math.Round(start * 1000)));
+    }
     private readonly Dictionary<string, (Vec3 Position, string[] Links)> _nodes = [];
     private readonly HashSet<string> _sendOnly = new(StringComparer.Ordinal);
     private readonly Dictionary<(string, string), (double FreeAt, List<FleetFrame> Queue)> _senders = [];
@@ -110,8 +123,9 @@ public sealed class FleetChannel(IReadOnlyDictionary<string, FleetLinkSpec> link
             double extra = Math.Max(Disturbance.GetValueOrDefault(frame.Link), Math.Max(Disturbance.GetValueOrDefault($"{frame.Link}/{id}"), Disturbance.GetValueOrDefault($"{frame.Link}/{frame.From}")));
             // Loss grows with the fourth power of the distance and is total at the edge of the range.
             double loss = 1 - (1 - link.BaseLoss) * (1 - Math.Min(1, Math.Pow(d / link.RangeM, 4))) * (1 - extra);
-            bool lost = _random.NextDouble() < loss, twice = _random.NextDouble() < link.DuplicateShare;
-            double jitter = -Math.Log(1 - _random.NextDouble()) * link.JitterS, again = 0.2 + _random.NextDouble() * 1.5;
+            var noise = Noise(frame, id, start);
+            bool lost = noise.NextDouble() < loss, twice = noise.NextDouble() < link.DuplicateShare;
+            double jitter = -Math.Log(1 - noise.NextDouble()) * link.JitterS, again = 0.2 + noise.NextDouble() * 1.5;
             if (lost)
             {
                 if (id == frame.To || frame.To == "BROADCAST") { Stats.Lost++; Trace?.Invoke("lost", frame, id); }

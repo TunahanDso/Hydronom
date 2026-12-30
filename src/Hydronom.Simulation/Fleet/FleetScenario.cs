@@ -70,6 +70,8 @@ public sealed record FleetScenario(string Id, string Name, int Version, double N
 
     public void Validate()
     {
+        if (Shadows.Any(s => !(s.RadiusM > 0 && s.Loss is >= 0 and <= 1) || !double.IsFinite(s.X + s.Y + s.RadiusM)))
+            throw new InvalidDataException("Invalid RF shadow");
         if (Version != 1) throw new InvalidDataException($"Unknown scenario version {Version}");
         if (string.IsNullOrWhiteSpace(Id) || NominalSeconds <= 0 || MaxSeconds < NominalSeconds) throw new InvalidDataException("Scenario needs an id and valid times");
         if (Vehicles.Length == 0 || Vehicles.Select(v => v.Id).Distinct(StringComparer.Ordinal).Count() != Vehicles.Length) throw new InvalidDataException("Vehicle ids must be unique");
@@ -94,6 +96,8 @@ public sealed record FleetScenario(string Id, string Name, int Version, double N
     /// <summary>The landing pad is a platform of this size, also where it reaches over the water's edge: the landing tolerance and the radius of the aircraft. A scenario may name another.</summary>
     public double PadRadiusM { get; init; } = 5;
 
+    public FleetShadow[] Shadows { get; init; } = [];
+
     /// <summary>True where an aircraft that comes down meets the sea and neither land nor its pad.</summary>
     public bool IsSea(double x, double y) => GroundZ(x, y) < -0.05 && Math.Sqrt(Math.Pow(x - Pad[0], 2) + Math.Pow(y - Pad[1], 2)) > PadRadiusM;
 
@@ -111,6 +115,8 @@ public sealed record FleetScenario(string Id, string Name, int Version, double N
         return Math.Min(z, d < 25 ? -0.05 * d : -1.2);
     }
 }
+
+public sealed record FleetShadow(double X, double Y, double RadiusM, double Loss);
 
 /// <summary>Properties of one kind of link. All values are assumptions of the scenario and are written down in it.</summary>
 /// <param name="Medium">"air" needs both antennas above the surface, "water" needs both transducers in the water.</param>

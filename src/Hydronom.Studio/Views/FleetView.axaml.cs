@@ -30,8 +30,10 @@ public sealed partial class FleetView : UserControl, IDisposable
     public FleetView()
     {
         InitializeComponent();
+        NetworkButton.IsCheckedChanged += (_, _) => { if (_fleet is { } model) PaintNetwork(model); };
+        LinkDiagram.SizeChanged += (_, _) => { if (_fleet is { } model) PaintNetwork(model); };
         // On a small screen the map and the foot give room, never the list of events: an alarm must be in sight.
-        SizeChanged += (_, e) => (TalkPanel.Height, Charts.Height) = e.NewSize.Height < 800 ? (150, 110) : (214, 150);
+        SizeChanged += (_, e) => (TalkPanel.Height, Charts.Height) = e.NewSize.Height < 800 ? (242, 110) : (305, 150);
         RightSide.SizeChanged += (_, e) => RightRows.RowDefinitions[0].Height = new(Math.Clamp(e.NewSize.Height - 260, 80, 320));
         Timeline.Seek += t => _fleet?.Seek(t);
         foreach (var metric in new[] { FleetMetric.Energy, FleetMetric.Speed, FleetMetric.Height, FleetMetric.EstimateError })
@@ -259,6 +261,92 @@ public sealed partial class FleetView : UserControl, IDisposable
     // ---- Clock -----------------------------------------------------------------------------------------------------
 
     /// <summary>Moves a replay on and draws the plots again when their data changed.</summary>
+    internal async Task<bool> ValidateReplayAsync(FleetViewModel model)
+    {
+        if (!model.IsReplay || model.History is not { } history) return false;
+        model.Conversation = true;
+        foreach (var language in new[] { "tr", "en" })
+        {
+            Localizer.Instance.Use(language);
+            model.Seek(0);
+            int initial = model.Talks.Count;
+            // Use a real delivery, even when the operation ends in radio silence.
+            var last = history.Events.LastOrDefault(e => e.Talk is { State: "delivered" });
+            if (last is null) return false;
+            model.Seek(Math.Min(history.EndSeconds, last.T + 1));
+            NetworkButton.IsChecked = true;
+            await Task.Delay(1200);
+            PaintNetwork(model);
+            Console.WriteLine($"P11 {language} rows={TalkList.ItemCount} links={model.Traffic.Length} shapes={LinkDiagram.Children.Count}");
+            if (TalkList.ItemCount <= initial || model.Traffic.Length == 0 || LinkDiagram.Children.Count == 0) return false;
+            NetworkButton.IsChecked = false;
+            var aid = history.Events.FirstOrDefault(e => e.Talk is { Type: "AidRequest", MessageId.Length: > 0 });
+            if (aid?.Talk is { } request)
+            {
+                model.Seek(Math.Min(history.EndSeconds, aid.T + 1));
+                model.TypeFilter = model.TalkTypes.First(t => t.Value == request.Type);
+                bool matched = model.Talks.Any(row => row.Exchange == request.Exchange &&
+                    row.Key.StartsWith(request.MessageId + "/", StringComparison.Ordinal));
+                Console.WriteLine($"P11 {language} {request.MessageId} exchange={request.Exchange} matched={matched}");
+                model.TypeFilter = null;
+                if (!matched) return false;
+            }
+            model.Seek(0);
+            if (model.Talks.Count != initial) return false;
+        }
+        return true;
+    }
+
+    private void PaintNetwork(FleetViewModel model)
+    {
+        var canvas = LinkDiagram;
+        canvas.Children.Clear();
+        if (NetworkButton.IsChecked != true || model.Scene is not { } scene) return;
+        double w = canvas.Bounds.Width, h = canvas.Bounds.Height;
+        if (w < 120 || h < 65) return;
+        var names = scene.Vehicles.ToDictionary(v => v.Id, v => v.Name);
+        names["GROUND"] = Localizer.Instance["fleet.source.operation"];
+        names.TryAdd("Gateway", "Gateway");
+        foreach (var edge in model.Traffic) { names.TryAdd(edge.From, edge.From); names.TryAdd(edge.To, edge.To); }
+        var nodes = new Dictionary<string, Point>();
+        int i = 0;
+        foreach (var id in names.Keys)
+        {
+            double theta = i++ * 2 * Math.PI / names.Count - Math.PI / 2;
+            nodes[id] = new(w / 2 + (w / 2 - 58) * Math.Cos(theta), h / 2 + (h / 2 - 18) * Math.Sin(theta));
+        }
+        void Line(Point a, Point b, IBrush color) =>
+            canvas.Children.Add(new Avalonia.Controls.Shapes.Line { StartPoint = a, EndPoint = b, Stroke = color, StrokeThickness = 2 });
+        foreach (var edge in model.Traffic)
+        {
+            Point a = nodes[edge.From], b = nodes[edge.To];
+            double dx = b.X - a.X, dy = b.Y - a.Y, length = Math.Sqrt(dx * dx + dy * dy);
+            if (length < 1) continue;
+            dx /= length;
+            dy /= length;
+            double shift = edge.Link == "acoustic" ? 7 : 2;
+            Point At(double k, double off) => new(a.X + k * dx - off * dy, a.Y + k * dy + off * dx);
+            var color = edge.Delivered == 0 ? Brushes.OrangeRed : edge.Link == "acoustic" ? Brushes.Gold : Brushes.Turquoise;
+            Line(At(0, shift), At(length, shift), color);
+            double tip = length * .61;
+            Line(At(tip, shift), At(tip - 7, shift + 4), color);
+            Line(At(tip, shift), At(tip - 7, shift - 4), color);
+        }
+        foreach (var (id, p) in nodes)
+        {
+            bool observed = model.Traffic.Any(e => e.From == id || e.To == id);
+            var label = new Border
+            {
+                Background = Brushes.MidnightBlue, CornerRadius = new CornerRadius(5), Width = 110,
+                Child = new TextBlock { Text = names[id] + (observed ? "" : " · —"), FontSize = 11,
+                    TextAlignment = TextAlignment.Center, Foreground = observed ? Brushes.White : Brushes.LightGray }
+            };
+            Canvas.SetLeft(label, p.X - 55);
+            Canvas.SetTop(label, p.Y - 9);
+            canvas.Children.Add(label);
+        }
+    }
+
     private void Tick()
     {
         double seconds = _clock.Elapsed.TotalSeconds;
@@ -270,6 +358,8 @@ public sealed partial class FleetView : UserControl, IDisposable
         else if (Scene is { } s) FrameText.Text = string.Join(" · ", _panes.Select(p => Localizer.Instance.Format("status.fps", p.View.FramesPerSecond, p.View.RenderMilliseconds))) + $" · {s.RenderSize.Width}×{s.RenderSize.Height}";
         if (ReferenceEquals(f.Frame, _shownFrame) && f.HeadSeconds == _shownHead) return;
         (_shownFrame, _shownHead) = (f.Frame, f.HeadSeconds);
+        if (f.Conversation && NetworkButton.IsChecked == true) PaintNetwork(f);
+        if (f.Conversation && FollowTalk.IsChecked == true && f.Talks.Count > 0) TalkList.ScrollIntoView(0);
         if (Environment.TickCount64 - _plotsAt < 100 && (f.IsPlaying || f.State == FleetState.Running)) return;
         _plotsAt = Environment.TickCount64;
         Map.InvalidateVisual();

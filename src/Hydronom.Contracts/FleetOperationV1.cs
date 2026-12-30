@@ -52,6 +52,8 @@ public sealed record FleetEventV1(double T, string Source, string Kind, string S
 public sealed record FleetTalkV1(string MessageId, string Type, string From, string To, string Link, string State, string About)
 {
     /// <summary>The same for a request and its answer: run, who asked, who was asked, sequence. For an order: run and order.</summary>
+    public int? WireBytes { get; init; }
+    public string? AidPayload { get; init; }
     public string? Exchange { get; init; }
     public long? Sequence { get; init; }
     /// <summary>The node that passed the message on, when it did not come from the speaker directly.</summary>

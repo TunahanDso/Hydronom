@@ -64,6 +64,12 @@ public sealed partial class MainWindow : Window
         }
         if (start.Replay is { } folder) await _studio.Fleet.OpenAsync(Path.GetFullPath(folder));
         else await _studio.Fleet.PrepareAsync(startAtOnce: false);
+        if (start.Replay is not null && Environment.GetEnvironmentVariable("HYDRONOM_P11_REPLAY_CHECK") == "1")
+        {
+            bool ok = await Fleet.ValidateReplayAsync(_studio.Fleet);
+            await CloseStudioAsync();
+            return ok ? 0 : 1;
+        }
         return null;
     }
 

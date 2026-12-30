@@ -21,6 +21,8 @@ public sealed record OperationPlan(string OperationId, string[] ExpectedVehicles
     /// A vehicle under water gets the next inspection before the present one ends, so that a lost link does not leave it idle. Off by default.
     /// The authority comes from here alone, ends by itself and is never renewed by the vehicle.
     /// </summary>
+    public bool Independent { get; init; }
+    public bool Advanced { get; init; }
     public bool AuthorizeNext { get; init; }
     /// <summary>How long an authority holds. The vehicle must have begun by then.</summary>
     public double AuthoritySeconds { get; init; } = 900;
@@ -103,6 +105,9 @@ public sealed class CooperativeOperation
     private const double RadioTimeoutS = 20, AcousticTimeoutS = 90, RefusalPauseS = 45;
     private readonly GroundStationEngine _ground;
     private readonly FleetCoordinationEngine _fleet = new();
+    private readonly Dictionary<string, FleetHeartbeat> _status = new(StringComparer.Ordinal);
+    private readonly ExecutionWindows _windows = new();
+    private readonly Dictionary<string, double> _published = new(StringComparer.Ordinal);
     private readonly OperationPlan _plan;
     private readonly ObservationStore _knowledge;
     private readonly List<OperationTask> _tasks = [];
@@ -141,6 +146,7 @@ public sealed class CooperativeOperation
     public GroundStationEngine Ground => _ground;
     public int Reassignments { get; private set; }
     public int Refusals { get; private set; }
+    // Legacy station sample count, not a measurement of concurrent Runtime execution.
     public int DuplicateOwnershipCount { get; private set; }
 
     private DateTimeOffset Utc => new(_epoch.AddSeconds(_now), TimeSpan.Zero);
@@ -170,19 +176,26 @@ public sealed class CooperativeOperation
         switch (envelope.Payload)
         {
             case FleetHeartbeat h: Hear(envelope with { Payload = h }, h); break;
-            case FleetCommandResult r: _ground.HandleEnvelope(envelope); Answer(r); break;
-            case FleetTaskReport t:
+            case FleetCommandResult r when !_plan.Advanced || envelope.SourceNodeId == r.SourceNodeId: _ground.HandleEnvelope(envelope); Answer(r); break;
+            case FleetTaskReport t when !_plan.Advanced || envelope.SourceNodeId == t.VehicleId:
                 Report(t);
                 if (t.Outcome is not null) // The vehicle repeats the end of a task until it knows that it arrived.
                     _out.Add(FleetWire.Envelope(_ground.Identity.NodeId, t.VehicleId, new TaskReceipt(t.TaskId, t.Revision), Utc.UtcDateTime, MessagePriority.High, $"{_plan.OperationId}-receipt-{++_commands}"));
                 break;
-            case SharedObservation o: _knowledge.Add(o, now); break;
+            case SharedObservation o when !_plan.Independent: _knowledge.Add(o, now); break;
         }
     }
 
     private void Hear(HydronomEnvelope envelope, FleetHeartbeat h)
     {
         string id = h.Identity.NodeId;
+        if (_plan.Advanced)
+        {
+            if (envelope.SourceNodeId != id || !_plan.ExpectedVehicles.Contains(id) ||
+                !double.TryParse(h.Metadata.GetValueOrDefault("t"), NumberStyles.Float, CultureInfo.InvariantCulture, out var at) ||
+                !double.IsFinite(at) || at > _now + 0.01 || _now - at > AcousticTimeoutS ||
+                at <= _published.GetValueOrDefault(id, double.NegativeInfinity)) return;
+        }
         // A heartbeat over the slow link leaves out what does not change. The registration keeps it.
         if (h.Capabilities.Count > 0 && h.Metadata.ContainsKey("domains")) _abilities[id] = h;
         else if (_abilities.TryGetValue(id, out var full))
@@ -194,6 +207,17 @@ public sealed class CooperativeOperation
         else return; // Abilities are not known yet. Without them it cannot get a task.
         double sent = Value(h, "t");
         if (_ground.FleetRegistry.TryGet(id, out var before) && before is not null && Meta(before, "t") > sent) return; // Overtaken by a newer one.
+        _published[id] = sent;
+        _status[id] = h;
+        if (_plan.Advanced)
+        {
+            if (h.Health is "Critical" or "Fault")
+            {
+                if (_faults.Add(id))
+                    Tell("recovery-support", id, $"RecoverySupport {h.Health} {h.ActiveMissionId} physical recovery unavailable");
+            }
+            else if (h.Health == "OK") _faults.Remove(id);
+        }
         _ground.HandleEnvelope(envelope with { Payload = h });
         bool fresh = !_heard.ContainsKey(id), back = false;
         _heard[id] = _now;
@@ -228,7 +252,7 @@ public sealed class CooperativeOperation
         var task = _tasks.Find(t => t.Id == h.ActiveMissionId);
         if (task is { State: OperationTaskState.Offered or OperationTaskState.Active or OperationTaskState.Reporting } && task.Owner == id && task.Revision == revision) return;
         if (task is { State: OperationTaskState.Authorized } && task.Owner == id && task.Revision == revision) { Begun(task); return; }
-        if (task is { State: OperationTaskState.Ready } && task.Revision == revision + 1 && Can(id, task) &&
+        if (!_plan.Advanced && task is { State: OperationTaskState.Ready } && task.Revision == revision + 1 && Can(id, task) &&
             _fleet.AssignTaskByCapability(new(task.Id, task.Domain, task.Target, 0, task.Revision), _now, 60, v => v.VehicleId == id).Assigned)
         {
             // Nobody else has begun, and the vehicle went on with it. It keeps the task.
@@ -237,7 +261,7 @@ public sealed class CooperativeOperation
             return;
         }
         Tell("stale-task", id, $"{h.ActiveMissionId} r{revision} is no longer valid");
-        Cancel(id, h.ActiveMissionId, Math.Max(revision, task?.Revision ?? revision));
+        Cancel(id, h.ActiveMissionId, _plan.Advanced ? revision : Math.Max(revision, task?.Revision ?? revision));
     }
 
     private void Cancel(string vehicle, string task, long revision)
@@ -255,6 +279,7 @@ public sealed class CooperativeOperation
     {
         var task = _tasks.Find(t => t.Offer?.Payload is FleetCommand c && c.CommandId == r.CommandId);
         if (task is not { State: OperationTaskState.Offered or OperationTaskState.Authorized }) return;
+        if (_plan.Advanced && task.Owner != r.SourceNodeId) return;
         if (r.Success && task.State == OperationTaskState.Authorized)
         {
             if (!task.AuthorityHeard) Tell("authorized", task.Id, $"{Name(r.SourceNodeId)} may begin {task.Id} by itself until {task.AuthorityUntilS:F0} s");
@@ -267,6 +292,7 @@ public sealed class CooperativeOperation
             Tell("accepted", task.Id, $"{Name(r.SourceNodeId)} takes {task.Id}");
             return;
         }
+        if (_plan.Advanced) _windows.Closed(task.Id, task.Revision, _now);
         Refusals++;
         // It is only somewhere else in its work than the station thought. That is over when its next result is here.
         task.RefusedUntil[r.SourceNodeId] = _now + (r.FailureReason == "NOT_AT_THAT_TASK" ? 10 : RefusalPauseS * Math.Min(8, ++task.Attempts));
@@ -279,8 +305,18 @@ public sealed class CooperativeOperation
 
     private string Name(string id) => _abilities.TryGetValue(id, out var h) ? h.Identity.DisplayName : id;
 
+    private readonly Dictionary<string, (string Vehicle, string Reason)> _supportNeeded = new();
+    private readonly HashSet<string> _faults = [];
+
     private void Free(OperationTask t, string reason)
     {
+        if (_plan.Advanced && t.Owner is { } owner && !t.Yields && t.Kind is not ("return" or "recover") &&
+            (reason.StartsWith("ENERGY", StringComparison.Ordinal) || reason == "LOCAL_ENERGY_RETURN" || reason == "OWNER_LOST"))
+        {
+            string kind = reason == "OWNER_LOST" ? "TaskHandover" : "EnergyAwareRelief";
+            _supportNeeded[t.Id] = (owner, kind);
+            Tell("support-needed", t.Id, $"{kind} {owner} r{t.Revision} {reason}");
+        }
         _fleet.Release(t.Id);
         (t.State, t.Owner, t.Offer, t.Reason, t.AuthorityUntilS, t.AuthorityHeard) = (OperationTaskState.Ready, null, null, reason, null, false);
         t.Revision++;
@@ -293,7 +329,7 @@ public sealed class CooperativeOperation
         if (task.Owner != r.VehicleId || task.Revision != r.Revision)
         {
             // The result of a task that went to another vehicle does not count twice, but a finished one is worth taking while nobody else has begun.
-            if (r.Outcome == "Completed" && task.State == OperationTaskState.Ready && r.Revision == task.Revision - 1) (task.Owner, task.Revision) = (r.VehicleId, r.Revision);
+            if (!_plan.Advanced && r.Outcome == "Completed" && task.State == OperationTaskState.Ready && r.Revision == task.Revision - 1) (task.Owner, task.Revision) = (r.VehicleId, r.Revision);
             else return;
         }
         if (task.State == OperationTaskState.Offered) (task.State, task.StartedS) = (OperationTaskState.Active, _now); // The answer was lost, the work shows it.
@@ -303,15 +339,19 @@ public sealed class CooperativeOperation
         if (task.State == OperationTaskState.Reporting && r.Outcome is null) return; // Overtaken by what came after it.
         task.Progress = r.Progress01;
         if (r.Outcome is null || !task.IsOpen) return;
+        if (_plan.Advanced && r.Outcome is "Completed" or "Cancelled" or "Failed") _windows.Closed(task.Id, r.Revision, _now);
         task.TakenRevision = r.Revision;
         (task.EndedS, task.Reason, task.Result) = (_now, r.Reason, r.Result ?? new Dictionary<string, string>());
         _fleet.Release(task.Id);
         if (r.Outcome == "Completed")
         {
+            if (_supportNeeded.Remove(task.Id, out var need) && need.Vehicle != r.VehicleId)
+                Tell("support-completed", task.Id, $"{need.Reason} {need.Vehicle} -> {r.VehicleId} r{r.Revision}");
             task.State = OperationTaskState.Completed;
-            if (task.Kind == "survey") Surveyed(task, r.VehicleId);
+            if (!_plan.Independent && task.Kind == "survey") Surveyed(task, r.VehicleId);
             Tell("completed", task.Id, $"{Name(r.VehicleId)} completed {task.Id}: {r.Reason}");
-            Conclude(task);
+            if (_plan.Independent) RecordIndependent(task, r.VehicleId);
+            else Conclude(task);
         }
         else if (r.Outcome == "Cancelled") { if (task.State != OperationTaskState.Cancelled) Free(task, r.Reason); }
         else
@@ -425,12 +465,13 @@ public sealed class CooperativeOperation
             // Everybody first. After a minute the operation begins with those who are there.
             if (_plan.ExpectedVehicles.Any(v => !_heard.ContainsKey(v)) && now < 60) return;
             _planned = true;
-            foreach (var a in _plan.Areas)
+            if (_plan.Independent) PlanIndependent();
+            else foreach (var a in _plan.Areas)
                 Add(new() { Id = "survey:" + a.Id, Kind = "survey", Domain = "air", Needs = ["aerial-survey"], Priority = 8, Target = new(a.X, a.Y, _plan.SurveyAltitudeM), WidthM = a.WidthM, HeightM = a.HeightM, WorkSeconds = 180 });
         }
         WatchSessions();
-        if (!_recalled && (now > _plan.RecallSeconds || _abilities.Keys.Any(v => MustLeave(v) && !_tasks.Exists(t => t.OnlyVehicle == v && t.Kind is "return" or "recover" && t.OnlyVehicle == v)))) Recall("TIME_LIMIT");
-        if (!_recalled) { FollowMarks(); Revisit(); }
+        if (!_recalled && (now > _plan.RecallSeconds || !_plan.Independent && _abilities.Keys.Any(v => MustLeave(v) && !_tasks.Exists(t => t.OnlyVehicle == v && t.Kind is "return" or "recover" && t.OnlyVehicle == v)))) Recall("TIME_LIMIT");
+        if (!_recalled && !_plan.Independent) { FollowMarks(); Revisit(); }
         foreach (var t in _tasks.Where(t => t.State == OperationTaskState.Waiting))
         {
             var before = t.DependsOn.Select(d => _tasks.Find(x => x.Id == d)).ToArray();
@@ -440,7 +481,7 @@ public sealed class CooperativeOperation
         Resend();
         Assign();
         if (_plan.AuthorizeNext && !_recalled) AuthorizeNext();
-        Position();
+        if (!_plan.Independent) Position();
         SendHome();
         UpdatePhase();
         // One task, one owner. This is counted, not assumed.
@@ -485,6 +526,49 @@ public sealed class CooperativeOperation
             Reassignments++;
             Tell("handover", t.Id, $"{t.Id} is free again: {Name(owner)} is lost");
         }
+    }
+
+    // Only the public survey grid and the initial capability announcements are inputs.
+    // Fixed cyclic allocation. No cross-vehicle replanning, mark forwarding or target truth.
+    // Results go to the evaluator only. They never generate orders in this mode.
+    private void RecordIndependent(OperationTask task, string vehicle)
+    {
+        if (task.Kind is not ("verify" or "inspect")) return;
+        var verdict = task.Result.GetValueOrDefault("verdict");
+        if (verdict is not ("confirmed" or "refuted")) return;
+        bool Number(string key, out double value) =>
+            double.TryParse(task.Result.GetValueOrDefault(key), NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+            && double.IsFinite(value);
+        if (!Number("x", out var x) || !Number("y", out var y) || !Number("std", out var sigma) || sigma < 0) return;
+        string? kind = task.Result.GetValueOrDefault("kind");
+        string status = task.Kind == "verify" ? (verdict == "confirmed" ? "Confirmed" : "FalsePositive")
+            : verdict == "refuted" ? "NothingBelow" : string.IsNullOrWhiteSpace(kind) || kind == "unclear" ? "Unresolved" : "Inspected";
+        _candidates.Add(new() { Id = "solo-" + task.Id, FirstSeenBy = vehicle, FirstSeenS = _now,
+            Position = new(x, y, 0), StdM = sigma, Status = status, ObjectKind = kind });
+    }
+
+    private void PlanIndependent()
+    {
+        void Grid(string kind, string domain, string need, double seconds)
+        {
+            var ids = _abilities.Where(p => p.Value.Capabilities.Any(c => c.Name == need && c.IsEnabled))
+                .Select(p => p.Key).Order(StringComparer.Ordinal).ToArray();
+            if (ids.Length == 0) { Tell("unavailable", domain, need); return; }
+            int index = 0;
+            foreach (var area in _plan.Areas)
+            {
+                double z = kind == "survey" ? _plan.SurveyAltitudeM :
+                    kind == "inspect" ? _plan.ChartGroundZ(area.X, area.Y) + 2.4 : 0;
+                Add(new() { Id = $"{kind}:{area.Id}", Kind = kind, Domain = domain, Needs = [need],
+                    OnlyVehicle = ids[index % ids.Length], Priority = 10 + _plan.Areas.Length - index,
+                    Target = new(area.X, area.Y, z), WidthM = area.WidthM, HeightM = area.HeightM,
+                    WorkSeconds = seconds });
+                index++;
+            }
+        }
+        Grid("survey", "air", "aerial-survey", 180);
+        Grid("verify", "surface_water", "surface-verification", 90);
+        Grid("inspect", "underwater", "underwater-inspection", 240);
     }
 
     private void FollowMarks()
@@ -617,28 +701,63 @@ public sealed class CooperativeOperation
     }
 
     // A vehicle that turned back for its energy takes nothing but the way home, which it is on already.
-    private bool Can(string vehicle, OperationTask t) => (!_homeward.Contains(vehicle) || t.Kind is "return" or "recover") &&
+    private bool Can(string vehicle, OperationTask t) =>
+        (!_plan.Advanced || _published.TryGetValue(vehicle, out double stamp) && _now - stamp <= (Submerged(vehicle) ? AcousticTimeoutS : RadioTimeoutS) &&
+            _abilities.TryGetValue(vehicle, out var full) && _now - Value(full, "t") <= 150) && (!_homeward.Contains(vehicle) || t.Kind is "return" or "recover") &&
         (t.OnlyVehicle is null || t.OnlyVehicle == vehicle) && _abilities.TryGetValue(vehicle, out var h) && t.Needs.All(n => h.Capabilities.Any(c => c.Name == n && c.IsEnabled));
+
+    // Screen by energy, time and availability first. Rank survivors by predicted seconds.
+    // This lower bound never authorizes motion: Judge still checks charted travel and return.
+    private double Bid(FleetVehicleRegistration v, OperationTask t)
+    {
+        if (!_status.TryGetValue(v.VehicleId, out var h) || h.Health != "OK" || v.IsLocalEmergencyActive ||
+            !Can(v.VehicleId, t) || Busy(v.VehicleId, t) || t.RefusedUntil.GetValueOrDefault(v.VehicleId) > _now ||
+            !(h.Metadata.GetValueOrDefault("domains") ?? "").Split(',').Contains(t.Domain)) return double.PositiveInfinity;
+        foreach (var key in new[] { "cruise", "watts", "wh", "backWh", "reserveWh", "std", "backS" })
+            if (!double.TryParse(h.Metadata.GetValueOrDefault(key), NumberStyles.Float, CultureInfo.InvariantCulture, out var x)
+                || !double.IsFinite(x) || x < 0) return double.PositiveInfinity;
+        double speed = Value(h, "cruise"), watts = Value(h, "watts");
+        if (speed <= 0 || watts <= 0) return double.PositiveInfinity;
+        double seconds = (Flat(v.PositionWorldM - t.Target) + 2 * Value(h, "std")) / speed + t.WorkSeconds;
+        if (_now + seconds + Value(h, "backS") * 1.25 + 90 > HomeByS ||
+            Value(h, "wh") < Value(h, "backWh") + Value(h, "reserveWh") + ReliefPolicy.BufferWh(Value(h, "backWh"), watts) + seconds * watts / 3600)
+            return double.PositiveInfinity;
+        return seconds;
+    }
 
     private void Assign()
     {
         foreach (var t in _tasks.Where(t => t.State == OperationTaskState.Ready).Select(t => (Task: t, D: DistanceTo(t))).Where(x => double.IsFinite(x.D))
             .OrderByDescending(x => x.Task.Priority).ThenBy(x => x.D).ThenBy(x => x.Task.Id, StringComparer.Ordinal).Select(x => x.Task).ToArray())
         {
+            bool fenced = _plan.Advanced && t.Kind is not ("return" or "recover");
+            if (fenced && (!_windows.Available(t.Id, _now) || _now >= HomeByS - 1)) continue;
             double timeout = _fleet.RegisteredVehicles.Any(v => Submerged(v.VehicleId) && Can(v.VehicleId, t)) ? AcousticTimeoutS : RadioTimeoutS;
+            string? winner = null;
+            if (fenced)
+            {
+                winner = _fleet.RegisteredVehicles.Select(v => (v.VehicleId, Cost: Bid(v, t)))
+                    .Where(x => double.IsFinite(x.Cost)).OrderBy(x => x.Cost).ThenBy(x => x.VehicleId, StringComparer.Ordinal)
+                    .Select(x => x.VehicleId).FirstOrDefault();
+                if (winner is null) continue;
+            }
             var lease = _fleet.AssignTaskByCapability(new(t.Id, t.Domain, t.Target, 0, t.Revision), _now, timeout,
-                v => Can(v.VehicleId, t) && !Busy(v.VehicleId, t) && t.RefusedUntil.GetValueOrDefault(v.VehicleId) <= _now);
+                v => (!fenced || v.VehicleId == winner) && Can(v.VehicleId, t) && !Busy(v.VehicleId, t) && t.RefusedUntil.GetValueOrDefault(v.VehicleId) <= _now);
             if (!lease.Assigned || lease.AssignedVehicleId is not { } vehicle) continue;
+            Dictionary<string, string> metadata;
             var request = new MissionRequest
             {
                 MissionId = t.Id, Name = t.Id, MissionType = t.Kind, RequiredCapabilities = t.Needs, Priority = t.Priority, TargetX = Math.Round(t.Target.X, 1), TargetY = Math.Round(t.Target.Y, 1),
                 RelatedWorldObjectId = t.CandidateId ?? "",
-                Metadata = new Dictionary<string, string>
+                Metadata = metadata = new Dictionary<string, string>
                 {
                     ["z"] = N(t.Target.Z), ["domain"] = t.Domain, ["needs"] = string.Join(',', t.Needs), ["revision"] = t.Revision.ToString(CultureInfo.InvariantCulture),
                     ["width"] = N(t.WidthM), ["height"] = N(t.HeightM), ["workSeconds"] = N(t.WorkSeconds), ["homeByS"] = N(HomeByS)
                 }
             };
+            // Simulated seconds. Allow travel and retries, but never extend authority on a resend.
+            double until = Math.Min(HomeByS, Math.Ceiling(_now + 480 + 2 * t.WorkSeconds));
+            if (fenced) metadata["executeUntil"] = N(until);
             var order = _ground.CoordinateMission(request, Utc, vehicle, $"{_plan.OperationId}-{++_commands}", TimeSpan.FromSeconds(240), isOperatorIssued: false);
             if (!order.Success || order.Envelope is null)
             {
@@ -647,6 +766,13 @@ public sealed class CooperativeOperation
                 if (t.Reason != order.Reason) Tell("not-assigned", t.Id, $"{t.Id}: {order.Reason}");
                 t.Reason = order.Reason;
                 continue;
+            }
+            if (fenced)
+            {
+                if (_supportNeeded.TryGetValue(t.Id, out var need) && need.Vehicle != vehicle)
+                    Tell("support-offered", t.Id, $"{need.Reason} {need.Vehicle} -> {vehicle} r{t.Revision} {((FleetCommand)order.Envelope.Payload!).CommandId}");
+                _windows.Issue(t.Id, t.Revision, _now, until);
+                Tell("execution-window", t.Id, $"{vehicle} r{t.Revision} until {N(until)} s, forecast {N(Bid(_fleet.RegisteredVehicles.Single(x => x.VehicleId == vehicle), t))} s");
             }
             // What the vehicle was waiting at ends with the new order.
             foreach (var idle in _tasks.Where(x => x.Yields && x.IsOpen && x.Owner == vehicle && x != t)) { idle.State = OperationTaskState.Cancelled; idle.EndedS = _now; _fleet.Release(idle.Id); }
@@ -706,7 +832,7 @@ public sealed class CooperativeOperation
         if (!_planned) return;
         bool Open(string kind) => _tasks.Any(t => t.Kind == kind && t.IsOpen && Possible(t));
         bool survey = Open("survey"), verify = Open("verify"), inspect = Open("inspect");
-        bool revisitDue = _plan.Revisit && !_recalled && !_tasks.Exists(t => t.Id.EndsWith("#2", StringComparison.Ordinal)) && _tasks.Any(t => t.Kind == "verify");
+        bool revisitDue = !_plan.Independent && _plan.Revisit && !_recalled && !_tasks.Exists(t => t.Id.EndsWith("#2", StringComparison.Ordinal)) && _tasks.Any(t => t.Kind == "verify");
         foreach (var v in _abilities.Keys.Order(StringComparer.Ordinal).ToArray())
         {
             var h = _abilities[v];
@@ -715,8 +841,10 @@ public sealed class CooperativeOperation
             if (homeward is { IsOpen: true }) continue;
             bool below = _tasks.Any(t => t.Kind == "recover" && t.IsOpen);
             bool done = _recalled || MustLeave(v) || (air ? !survey : under ? !survey && !verify && !inspect && !revisitDue : !survey && !verify && !inspect && !revisitDue && _abilities.Keys.All(o => !IsUnder(o) || _tasks.Any(t => t.OnlyVehicle == o && t.Kind == "recover" && !t.IsOpen)));
+            if (_plan.Independent)
+                done = _recalled || MustLeave(v) || !_tasks.Any(t => t.OnlyVehicle == v && t.IsOpen && Possible(t));
             if (!done || (homeward is { State: OperationTaskState.Completed } && _tasks.FindLastIndex(t => t.Owner == v && !t.Yields) <= _tasks.IndexOf(homeward))) continue;
-            if (!air && !under && below && _recalled && !MustLeave(v)) continue; // The relay stays until the submerged vehicle is up, as long as its own way home allows.
+            if (!_plan.Independent && !air && !under && below && _recalled && !MustLeave(v)) continue; // The relay stays until the submerged vehicle is up, as long as its own way home allows.
             if (homeward is { State: OperationTaskState.Failed } && homeward.EndedS > _now - 60) continue;
             int n = _tasks.Count(t => t.OnlyVehicle == v && t.Kind is "return" or "recover" && t.OnlyVehicle == v);
             Add(new()
@@ -726,7 +854,7 @@ public sealed class CooperativeOperation
             });
         }
         // Finished when nothing is open and everybody is home.
-        if (!_abilities.Keys.All(v => _tasks.LastOrDefault(t => t.OnlyVehicle == v && !t.Yields) is { State: OperationTaskState.Completed })) return;
+        if (!_abilities.Keys.All(v => _tasks.LastOrDefault(t => t.OnlyVehicle == v && !t.Yields && (!_plan.Independent || t.Kind is "return" or "recover")) is { State: OperationTaskState.Completed })) return;
         if (_tasks.Any(t => t.IsOpen && !t.Yields && Possible(t)) || revisitDue) return;
         Finished = true;
         foreach (var t in _tasks.Where(t => t.IsOpen)) { t.State = OperationTaskState.Cancelled; t.EndedS = _now; }

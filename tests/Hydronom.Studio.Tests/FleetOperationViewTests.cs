@@ -63,6 +63,23 @@ public sealed class FleetOperationViewTests : IDisposable
     private static FleetEventV1 Step(double t, string id, string type, string from, string to, string state, string about = "", string? exchange = null, string? at = null, string? verdict = null, string link = "acoustic", long? n = null, string? via = null) =>
         new(t, from, "message", to, $"{type} {state}") { Talk = new(id, type, from, to, link, state, about) { Exchange = exchange, At = at, Verdict = verdict, Sequence = n, Via = via } };
 
+    [Fact]
+    public void NetworkCountsOnlyObservedOutcomesInsideReplayWindow()
+    {
+        var talk = new FleetTalkV1("q", "AidRequest", "A", "B", "acoustic", "delivered", "") { WireBytes = 73, At = "B", Via = "C", LatencyMs = 250 };
+        FleetEventV1[] records = [
+            new(10, "A", "message", "B", "") { Talk = talk },
+            new(12, "A", "message", "B", "") { Talk = talk with { MessageId = "q2", State = "lost" } }
+        ];
+        var early = Assert.Single(FleetTraffic.Edges(records, 2, 10));
+        Assert.True(early.Relay);
+        Assert.Equal("C", early.From);
+        Assert.Equal(73L, early.ReceivedBytes!.Value);
+        Assert.Equal(0, early.Lost);
+        Assert.Equal(.5, Assert.Single(FleetTraffic.Edges(records, 2, 12)).Loss!.Value);
+        Assert.Empty(FleetTraffic.Edges(records, 2, 133));
+    }
+
     private static IReadOnlyList<FleetTalkRow> Talks(FleetEventV1[] events, int? until = null, string who = "", string channel = "", string language = "en")
     {
         var text = new Localizer();

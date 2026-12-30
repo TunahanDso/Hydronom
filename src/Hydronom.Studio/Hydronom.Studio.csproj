@@ -11,7 +11,8 @@
     <PackageReference Include="Avalonia" Version="11.3.9" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.9" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.9" />
-    <PackageReference Include="Tmds.DBus.Protocol" Version="0.95.2" />
+    <!-- Avalonia 11 uses the Connection API. Keep the patched 0.21 line until migrating the desktop backend. -->
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3" />
     <ProjectReference Include="../Hydronom.Studio.Client/Hydronom.Studio.Client.csproj" />
   </ItemGroup>
   <ItemGroup><None Include="Samples/*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>

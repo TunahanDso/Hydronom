@@ -26,6 +26,37 @@ public class LiveFleetTests
         return (JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "summary.json"))).RootElement, File.ReadAllLines(Path.Combine(folder, "events.jsonl")), folder);
     }
 
+    [Theory]
+    [InlineData("A")]
+    [InlineData("B")]
+    [InlineData("C")]
+    public async Task Lifeline_emits_mode_specific_runtime_evidence(string mode)
+    {
+        var map = Path.Combine(ChannelAndWorldTests.Repo, "src", "Hydronom.FleetSim", "Scenarios", "operation_lifeline_v1.json");
+        var args = new List<string> { "--scenario", map, "--seed", "1" };
+        if (mode == "A") args.Add("--independent");
+        if (mode == "C") args.Add("--advanced");
+        var (s, events, _) = await RunAsync("lifeline-" + mode, 35, args.ToArray());
+        Assert.Equal(3, s.GetProperty("Vehicles").GetArrayLength());
+        foreach (var v in s.GetProperty("Vehicles").EnumerateArray())
+        {
+            Assert.Equal(0L, v.GetProperty("PhysicalOutputCount").GetInt64());
+            Assert.Equal(0L, v.GetProperty("DecisionTruthReadCount").GetInt64());
+            Assert.True(v.GetProperty("HydRustSucceeded").GetInt64() > 0);
+        }
+        var counts = s.GetProperty("RuntimeMessages");
+        Assert.True(counts.GetProperty("VehicleTrack").GetInt32() > 0);
+        var tasks = s.GetProperty("Tasks").EnumerateArray().Select(t => t.GetProperty("Id").GetString()).ToArray();
+        if (mode == "A")
+        {
+            Assert.Contains("inspect:A", tasks);
+            Assert.DoesNotContain(counts.EnumerateObject(), p => p.Name is "SharedObservation" or "AidRequest" or "NavigationFix" or "HazardNotice");
+        }
+        else Assert.DoesNotContain("inspect:A", tasks);
+        Assert.Equal(mode == "C", s.GetProperty("WindowedExecutionSteps").GetInt64() > 0);
+        Assert.NotEmpty(events);
+    }
+
     private static bool Gone(int pid)
     {
         try { using var p = Process.GetProcessById(pid); return p.WaitForExit(5000); }

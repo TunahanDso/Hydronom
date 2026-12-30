@@ -6,7 +6,10 @@ using Hydronom.Contracts;
 
 namespace Hydronom.Studio.Client.Fleet;
 
-public sealed record FleetRunRequest(int Seed, string TwinMode, string LearningMode, double Speed, string OutFolder, double RecordHz = 20, string? Scenario = null, string? Events = null, string? RunId = null, bool AuthorizeNext = false);
+public sealed record FleetRunRequest(int Seed, string TwinMode, string LearningMode, double Speed, string OutFolder, double RecordHz = 20, string? Scenario = null, string? Events = null, string? RunId = null, bool AuthorizeNext = false)
+{
+    public bool Advanced { get; init; }
+}
 
 /// <summary>
 /// Runs the shared world with its Runtime and HydRust processes and reads the frames that it reports.
@@ -69,7 +72,7 @@ public sealed class FleetSimLink : IAsyncDisposable
         [
             "serve", "--seed", Number(request.Seed), "--twin", request.TwinMode, "--learning", request.LearningMode, "--speed", Number(request.Speed),
             "--out", request.OutFolder, "--record-hz", Number(request.RecordHz),
-            .. request.Scenario is { } s ? new[] { "--scenario", s } : [], .. request.Events is { } e ? new[] { "--events", e } : [], .. request.RunId is { } r ? new[] { "--run-id", r } : [], .. request.AuthorizeNext ? new[] { "--authorize-next" } : []
+            .. request.Scenario is { } s ? new[] { "--scenario", s } : [], .. request.Events is { } e ? new[] { "--events", e } : [], .. request.RunId is { } r ? new[] { "--run-id", r } : [], .. request.Advanced ? new[] { "--advanced" } : [], .. request.AuthorizeNext ? new[] { "--authorize-next" } : []
         ];
         foreach (string? option in options) info.ArgumentList.Add(option!);
         var process = Process.Start(info) ?? throw new InvalidOperationException("The fleet simulator did not start");

@@ -104,8 +104,10 @@ public sealed class FleetVehicleAgent
     {
         (_body, _ability, _config) = (body, ability, config);
         _knowledge = new(config.VehicleId);
-        _peerAssistance = config.Settings is null || !config.Settings.TryGetValue("Fleet:PeerAssistance", out var enabled)
-            || bool.Parse(enabled);
+        _independent = config.Settings?.GetValueOrDefault("Fleet:Independent") == "true";
+        _advanced = config.Settings?.GetValueOrDefault("Fleet:Advanced") == "true";
+        _peerAssistance = !_independent && (config.Settings is null || !config.Settings.TryGetValue("Fleet:PeerAssistance", out var enabled)
+            || bool.Parse(enabled));
         _identity = new(new NodeIdentity
         {
             NodeId = config.VehicleId, DisplayName = config.DisplayName, NodeType = "Vehicle", VehicleType = ability.Platform, Role = "Member",
@@ -118,6 +120,8 @@ public sealed class FleetVehicleAgent
     public ObservationStore Knowledge => _knowledge;
     public string Activity { get; private set; } = "Ready";
     public string? TaskId => _work?.Id;
+    public FleetExecutionV1? Execution => _work is { } w
+        ? new(_config.VehicleId, w.Id, w.Revision, Now, double.IsFinite(_executionEnd) ? _executionEnd : null) : null;
     public long TaskRevision => _work?.Revision ?? 0;
     public double Progress { get; private set; }
     /// <summary>True when measured rates and the forecast of the twin may change decisions.</summary>
@@ -156,7 +160,13 @@ public sealed class FleetVehicleAgent
             _trail.Add((Now, _body.Position, _body.YawDeg));
             if (_trail.Count > 240) _trail.RemoveRange(0, 60);
         }
+        if (_advanced && Now >= _executionEnd && _work is not null)
+            EndWork("Cancelled", "EXECUTION_WINDOW_ENDED");
         foreach (var m in step.Inbox ?? []) Receive(m);
+        if (_advanced && step.Swept is not null && step.SensedAt <= Now)
+            foreach (string sensor in step.Swept)
+                if (!_sensors.TryGetValue(sensor, out var oldSensor) || oldSensor.LastSweepS is null || oldSensor.LastSweepS < step.SensedAt)
+                    _sensors[sensor] = new(sensor, SensorEvidence.Sweep(step.SensedAt, Now), step.SensedAt);
         if (step.Swept is { Length: > 0 } swept) Sense(step.Returns ?? [], swept, step.SensedAt);
         if (Math.Round(Now * 20) % 4 != 0) return; // The rest runs at 5 Hz.
         CloseLooks();
@@ -230,8 +240,8 @@ public sealed class FleetVehicleAgent
                 || string.IsNullOrWhiteSpace(envelope.SourceNodeId) || envelope.SourceNodeId == _config.GroundId) return;
             if (envelope.Payload is TrackQuery q) Assist(envelope.SourceNodeId, q);
             else if (envelope.Payload is TrackAnswer reply) ReceiveAnswer(envelope.SourceNodeId, reply);
-            else if (envelope.Payload is AidRequest a) Help(envelope.SourceNodeId, a);
-            else if (envelope.Payload is AidAnswer said && _aid is { } asked && asked.Peer == envelope.SourceNodeId && asked.Sequence == said.Sequence && !asked.Answered)
+            else if (envelope.Payload is AidRequest a) Help(envelope.SourceNodeId, a, envelope.MessageId);
+            else if (envelope.Payload is AidAnswer said && _aid is { } asked && asked.Peer == envelope.SourceNodeId && asked.Sequence == said.Sequence && !asked.Answered && (!_advanced || Now - asked.At < AidEveryS))
             {
                 _aid = asked with { Answered = true };
                 Note(said.Reason.Length == 0 ? $"{asked.Peer} comes to help, {said.ArrivesInS:F0} s" : $"{asked.Peer} cannot help: {said.Reason}");
@@ -241,24 +251,38 @@ public sealed class FleetVehicleAgent
         // A relayed message arrives over the link of the relay. It says nothing about a direct link to its source.
         _heard[envelope.SourceNodeId] = (Now, message.Link);
         if (message.Link != "acoustic") _radioHeard = Now;
-        if (Relays) Relay(envelope, message.Link);
+        // In A the surface modem is only a transport for Ground messages.
+        if (Relays && (!_independent || envelope.SourceNodeId == _config.GroundId || envelope.TargetNodeId == _config.GroundId))
+            Relay(envelope, message.Link);
         if (envelope.TargetNodeId != _config.VehicleId && !envelope.IsBroadcast) return;
         switch (envelope.Payload)
         {
             case FleetCommand command: Obey(command); break;
             case TaskReceipt done when envelope.SourceNodeId == _config.GroundId: _unconfirmed.RemoveAll(f => f.Report.TaskId == done.TaskId && f.Report.Revision <= done.Revision); break;
             case HazardNotice h when _peerAssistance: Warned(h); break;
-            case SharedObservation o:
+            case SharedObservation o when !_independent:
                 var (track, reason) = _knowledge.Add(o, Now);
                 if (reason == "ADDED" && track!.EvidenceCount == 1) Note($"learned of {track.Id} at ({o.Position.X:F0},{o.Position.Y:F0}) from {o.SourceVehicleId}");
                 break;
             // The sonar of a peer sees this vehicle too and cannot always tell who it is. Nobody has to make way for itself.
             case VehicleTrack t when t.VehicleId.Contains("-echo-", StringComparison.Ordinal) && _body.HasEstimate && Flat(t.At(Now) - _body.Position) < 4 + t.PositionStdM + _body.PositionStdM: break;
             case VehicleTrack t when t.VehicleId != _config.VehicleId:
+                if (_advanced && t.VehicleId == envelope.SourceNodeId &&
+                    t.SensorReport is { Sensors.Length: <= 64 } report && Now - report.PublishedS is >= 0 and < 45 &&
+                    report.Sensors.All(s => s is not null && !string.IsNullOrWhiteSpace(s.Kind)) &&
+                    (!_peerSensors.TryGetValue(t.VehicleId, out var prior) || prior.PublishedS < report.PublishedS))
+                    _peerSensors[t.VehicleId] = report;
                 if (!_peers.TryGetValue(t.VehicleId, out var old) || old.Track.AtSeconds < t.AtSeconds) _peers[t.VehicleId] = (t, Now, message.Link, envelope.SourceNodeId == t.VehicleId);
                 break;
-            case NavigationFix f when f.SubjectVehicleId == _config.VehicleId:
+            case NavigationFix f when !_independent && f.SubjectVehicleId == _config.VehicleId:
                 var result = _body.Fix(new(_body.NowUtc.AddSeconds(f.CaptureSeconds - Now), f.X, f.Y, f.StdM, f.MeasuredBy));
+                if (_aid is { } pending && pending.Peer == envelope.SourceNodeId && f.MeasuredBy == pending.Peer &&
+                    f.CaptureSeconds >= pending.At && Now - pending.At < AidEveryS)
+                {
+                    RecordAid(_config.VehicleId, pending.Peer, pending.Sequence, result.Accepted ? "FixAccepted" : "FixRejected",
+                        result.Reason ?? "", envelope.MessageId, before: result.StdBeforeM, after: result.StdAfterM);
+                    Note(FormattableString.Invariant($"aid {pending.Peer} #{pending.Sequence} fix={f.FixId} accepted={result.Accepted} beforeM={result.StdBeforeM:F2} afterM={result.StdAfterM:F2}"));
+                }
                 Note($"position fix from {f.MeasuredBy}: {(result.Accepted ? "accepted" : result.Reason)} innovation {result.InnovationM:F1} m, std {result.StdBeforeM:F1} to {result.StdAfterM:F1} m");
                 break;
         }
@@ -286,6 +310,23 @@ public sealed class FleetVehicleAgent
     // An acoustic broadcast is normally sent every 8 s. Ask a known surface peer
     // after two missed updates. Only one exchange can be outstanding per diver.
     private (string Peer, long Sequence, double SentS)? _waiting;
+    private readonly bool _advanced, _independent;
+    private readonly Dictionary<string, SensorEvidence> _sensors = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, SensorBulletin> _peerSensors = new(StringComparer.Ordinal);
+    public IReadOnlyDictionary<string, SensorBulletin> PeerSensors => _peerSensors;
+    public void UpdateSensors(IEnumerable<(string Kind, bool Enabled)> profile, IEnumerable<(string Kind, string State)> runtime)
+    {
+        if (!_advanced) return;
+        foreach (var (kind, enabled) in profile)
+            _sensors[kind] = new(kind, enabled ? FleetSensorState.Available : FleetSensorState.Unavailable, null);
+        foreach (var (kind, state) in runtime)
+            _sensors[kind] = new(kind, SensorEvidence.Parse(state), null);
+        foreach (var (kind, sensor) in _sensors.ToArray())
+            if (sensor.LastSweepS is not null) _sensors[kind] = sensor with { State = SensorEvidence.Sweep(sensor.LastSweepS, Now) };
+    }
+    private readonly AssistanceInbox _inbox = new();
+    private double _executionEnd = double.PositiveInfinity;
+    private (string Peer, long Sequence, double StartWh, double StartS)? _helping;
     private readonly bool _peerAssistance;
     private long _querySequence;
     private double _lastQuery = double.NegativeInfinity;
@@ -330,41 +371,108 @@ public sealed class FleetVehicleAgent
     private (string Peer, long Sequence, double At, bool Answered)? _aid;
     private double _unsureSince = -1, _lastHelp = double.NegativeInfinity;
     private long _aidSequence;
+    private readonly List<FleetAidV1> _aidEvents = [];
+    public FleetAidV1[]? DrainAid()
+    {
+        if (_aidEvents.Count == 0) return null;
+        var events = _aidEvents.ToArray();
+        _aidEvents.Clear();
+        return events;
+    }
+
+    private void RecordAid(string requester, string helper, long sequence, string state, string why,
+        string? messageId = null, double? until = null, double? forecast = null, double? eta = null,
+        double? elapsed = null, double? drawn = null, double? before = null, double? after = null)
+    {
+        _aidEvents.Add(new FleetAidV1("PositionAssistance", requester, helper, sequence, Now, state, why,
+            TaskId, messageId, until, forecast, eta, elapsed, drawn, before, after).WithFiniteEstimates());
+    }
 
     private void AskForHelp()
     {
+        if (_advanced && _aid is { } previous && Now - previous.At >= AidEveryS)
+        {
+            RecordAid(_config.VehicleId, previous.Peer, previous.Sequence, previous.Answered ? "WindowClosed" : "Expired", previous.Answered ? "ANSWERED" : "NO_REPLY");
+            Note($"aid {previous.Peer} #{previous.Sequence} observation window closed, answered={previous.Answered}");
+            _aid = null;
+        }
         if (!Submerged || !_body.HasEstimate || _emergency is not null || _surfacing || !(_body.PositionStdM > AidStdM))
         {
-            if (_aid is { } done && _body.PositionStdM < AidStdM * 0.7) { Note($"position is good again, {_body.PositionStdM:F1} m, after asking {done.Peer}"); _aid = null; }
+            if (_aid is { } done && _body.PositionStdM < AidStdM * 0.7) {
+                RecordAid(_config.VehicleId, done.Peer, done.Sequence, "WindowClosed", "POSITION_RECOVERED", after: _body.PositionStdM);
+                Note($"position is good again, {_body.PositionStdM:F1} m, after asking {done.Peer}"); _aid = null; }
             _unsureSince = -1;
             return;
         }
         if (_unsureSince < 0) _unsureSince = Now;
         if (Now - _unsureSince < 10 || !LinksNow.Contains("acoustic") || _aid is { } last && Now - last.At < AidEveryS) return;
         var near = _peers.Where(p => p.Value.Direct && p.Value.Link == "acoustic" && p.Value.Track.Medium == "surface" && Now - p.Value.Track.AtSeconds < 120)
-            .OrderBy(p => Flat(p.Value.Track.At(Now) - _body.Position)).ThenBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key).FirstOrDefault();
+            .Where(p => !_advanced || _peerSensors.TryGetValue(p.Key, out var bulletin) && bulletin.Permits("transponder", Now))
+            .Select(p => (p.Key, Score: _advanced
+                ? AssistanceInbox.Bid(p.Value.Track.Offer, Flat(p.Value.Track.At(Now) - _body.Position), p.Value.Track.PositionStdM, Now - p.Value.Track.AtSeconds)
+                : Flat(p.Value.Track.At(Now) - _body.Position)))
+            .Where(p => double.IsFinite(p.Score)).OrderBy(p => p.Score).ThenBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key).FirstOrDefault();
         if (near is null) return;
         _aid = (near, ++_aidSequence, Now, false);
+        RecordAid(_config.VehicleId, near, _aidSequence, "Requested", "POSITION_UNCERTAIN",
+            $"{_config.VehicleId}-{_messageNumber + 1}", Now + 60, before: _body.PositionStdM);
         Note($"asks {near} for help: position known to {_body.PositionStdM:F1} m");
         Send(near, new AidRequest(_aidSequence, Math.Round(Now, 1), Math.Round(_body.Position.X, 1), Math.Round(_body.Position.Y, 1), Math.Round(_body.PositionStdM, 1)), MessagePriority.High, "acoustic");
     }
 
     /// <summary>The boat helps when that costs nobody else: without an order of the station it goes, otherwise it says why not.</summary>
-    private void Help(string from, AidRequest a)
+    private void Help(string from, AidRequest a, string messageId)
     {
-        if (!Relays || !LinksNow.Contains("acoustic") || a.Sequence <= 0 || !(Now - a.AtSeconds is >= 0 and < 60) || !double.IsFinite(a.X + a.Y + a.StdM)) return;
+        if (!Relays || !LinksNow.Contains("acoustic") || a.Sequence <= 0 || !double.IsFinite(a.X + a.Y + a.StdM + a.AtSeconds)) return;
+        if (!(Now - a.AtSeconds is >= 0 and < 60))
+        {
+            RecordAid(from, _config.VehicleId, a.Sequence, "Expired", "REQUEST_TTL", messageId, a.AtSeconds + 60);
+            return;
+        }
+        if (_advanced)
+        {
+            bool known = _peers.TryGetValue(from, out var peer) && peer.Direct && peer.Link == "acoustic" &&
+                Now - peer.Track.AtSeconds is >= 0 and < 60;
+            if (_inbox.Check(from, a.Sequence, a.AtSeconds, Now, known) is { } reason)
+            {
+                RecordAid(from, _config.VehicleId, a.Sequence, "Ignored", reason, messageId);
+                Note($"aid {from} #{a.Sequence} ignored {reason}");
+                return;
+            }
+        }
+        if (_advanced && (Math.Abs(a.X) > _config.AreaHalfM || Math.Abs(a.Y) > _config.AreaHalfM || a.StdM < 0))
+        {
+            RecordAid(from, _config.VehicleId, a.Sequence, "Rejected", "INVALID_POSITION", messageId);
+            Send(from, new AidAnswer(a.Sequence, "INVALID_POSITION", 0), MessagePriority.High, "acoustic");
+            return;
+        }
         var target = new Vec3(a.X, a.Y, 0);
         double d = Math.Max(1, Flat(_body.Position - target)), reach = Math.Max(0, d - AidOffsetM);
         var goal = new Vec3(a.X + (_body.Position.X - a.X) * AidOffsetM / d, a.Y + (_body.Position.Y - a.Y) * AidOffsetM / d, 0);
         var cost = Energy.Way(reach + Math.Sqrt(Math.Pow(goal.X - _config.Home.X, 2) + Math.Pow(goal.Y - _config.Home.Y, 2)), 120, RatesAct);
+        if (_advanced && _body.KnowsPlace) cost = Energy.Way(WayBetween(goal, _body.Position) + WayHome(goal), 120, RatesAct);
         string no = _emergency is not null ? $"LOCAL_{_emergency}" : !_body.KnowsPlace || _body.PositionStdM > AidStdM ? "NO_POSITION" : _recalled ? "RECALLED" : _work is { Kind: not ("station" or "local") } w ? $"AT_WORK {w.Id}"
-            : _body.RemainingWh - cost.EnergyWh < ReserveWh ? "ENERGY" : reach > 0 && !HasWater(goal) ? "TOO_SHALLOW" : "";
+            : _body.RemainingWh - cost.EnergyWh < PlanningReserve(_advanced ? Energy.Way(WayHome(goal), 0, RatesAct).EnergyWh : 0) ? "ENERGY" : reach > 0 && !HasWater(goal) ? "TOO_SHALLOW" : "";
+        if (_advanced && no.Length == 0)
+        {
+            no = _work is { Kind: "local" } ? "BUSY" : reach < 5 || a.StdM < AidStdM ? "NOT_NEEDED"
+                : Math.Abs(goal.X) > _config.AreaHalfM || Math.Abs(goal.Y) > _config.AreaHalfM ? "OUTSIDE_AREA"
+                : Now - _started + cost.Seconds > _ability.MaxOperatingS ? "OPERATING_TIME" : "";
+            Note(FormattableString.Invariant($"aid {from} #{a.Sequence} forecastWithReturnWh={cost.EnergyWh:F2}"));
+        }
+        double eta = reach / Math.Max(0.1, _ability.CruiseMps);
+        RecordAid(from, _config.VehicleId, a.Sequence, "Evaluated", no.Length > 0 ? no : "FEASIBLE", messageId,
+            a.AtSeconds + 60, cost.EnergyWh, eta);
+        if (no.Length == 0) RecordAid(from, _config.VehicleId, a.Sequence, "Offered", "APPROACH", messageId, eta: eta);
+        RecordAid(from, _config.VehicleId, a.Sequence, no.Length == 0 ? "Accepted" : "Rejected", no.Length == 0 ? "APPROACH" : no, messageId);
         Send(from, new AidAnswer(a.Sequence, no, no.Length > 0 ? 0 : Math.Round(reach / Math.Max(0.1, _ability.CruiseMps))), MessagePriority.High, "acoustic");
         if (no.Length > 0) { Note($"cannot help {from}: {no}"); return; }
         if (reach < 5 || Now - _lastHelp < 45 && _work?.Id == "local:assist") return; // Near enough: the next pings do it.
         _lastHelp = Now;
         Note($"goes to help {from}: {reach:F0} m");
         if (_work is not null) EndWork("Cancelled", "ASSISTS_PEER");
+        _helping = (from, a.Sequence, _body.DrawnWh, Now);
+        RecordAid(from, _config.VehicleId, a.Sequence, "Executing", "APPROACH", messageId);
         Local("assist", () => PlanStation(goal));
     }
 
@@ -478,7 +586,14 @@ public sealed class FleetVehicleAgent
         }
         Vec3 R(Vec3 v, int d) => new(Math.Round(v.X, d), Math.Round(v.Y, d), Math.Round(v.Z, d));
         return new(_config.VehicleId, Math.Round(Now, 2), R(_body.Position, 1), R(_body.Velocity, 2), _ability.RadiusM, _ability.HalfHeightM, Math.Round(_body.PositionStdM, 1),
-            FleetSeparation.RankOf(_ability.ControlsHeight, _ability.PoweredLift), Submerged ? "water" : _ability.PoweredLift ? "air" : "surface", Activity, [.. way]);
+            FleetSeparation.RankOf(_ability.ControlsHeight, _ability.PoweredLift), Submerged ? "water" : _ability.PoweredLift ? "air" : "surface", Activity, [.. way])
+        {
+            SensorReport = _advanced && _sensors.Count > 0
+                ? new(Now, [.. _sensors.Values.OrderBy(s => s.Kind, StringComparer.Ordinal).Take(64)]) : null,
+            Offer = !_advanced ? null : new(Relays && LinksNow.Contains("acoustic"),
+                _body.RemainingWh - ReserveWh - ReturnForecast(RatesAct).EnergyWh, _ability.CruiseMps, TaskId,
+                _emergency ?? (_recalled || !_body.KnowsPlace || _work is { Kind: not "station" } ? "UNAVAILABLE" : null))
+        };
     }
 
     // ---- Orders ----
@@ -489,6 +604,8 @@ public sealed class FleetVehicleAgent
         string? refusal;
         long revision = long.TryParse(c.Args.GetValueOrDefault("meta.revision"), NumberStyles.Integer, CultureInfo.InvariantCulture, out long r) ? r : 0;
         string task = c.Args.GetValueOrDefault("missionId") ?? "";
+        double until = Arg(c, "meta.executeUntil", double.NaN);
+        if (_advanced && (c.SourceNodeId != _config.GroundId || c.TargetNodeId != _config.VehicleId)) return;
         if (c.IsExpired(new DateTimeOffset(_body.NowUtc, TimeSpan.Zero))) refusal = "EXPIRED";
         else if (c.CommandType == "CancelMission")
         {
@@ -501,9 +618,18 @@ public sealed class FleetVehicleAgent
                 EndWork("Cancelled", "CANCELLED_BY_COORDINATOR");
             }
         }
+        else if (_advanced && c.CommandType == "AuthorizeNext") refusal = "INCOMPATIBLE_AUTHORITY";
         else if (c.CommandType == "AuthorizeNext") refusal = Reserve(c, task, revision);
         else if (c.CommandType != "AssignMission") refusal = "UNKNOWN_COMMAND";
-        else refusal = Judge(c, revision) ?? Accept(c, task, revision);
+        else if (_advanced && (revision <= _over.GetValueOrDefault(task) || (_work?.Id == task && revision <= TaskRevision))) refusal = "STALE_REVISION";
+        else if (_advanced && c.Args.GetValueOrDefault("missionType") is not ("return" or "recover") &&
+            (!double.IsFinite(until) || until <= Now)) refusal = "EXECUTION_WINDOW_ENDED";
+        else
+        {
+            refusal = Judge(c, revision) ?? Accept(c, task, revision);
+            if (_advanced && refusal is null)
+                _executionEnd = c.Args.GetValueOrDefault("missionType") is "return" or "recover" ? double.PositiveInfinity : until;
+        }
         var result = new FleetCommandResult
         {
             ResultId = $"{_config.VehicleId}:{c.CommandId}", CommandId = c.CommandId, SourceNodeId = _config.VehicleId, TargetNodeId = c.SourceNodeId, Success = refusal is null,
@@ -538,7 +664,8 @@ public sealed class FleetVehicleAgent
         var from = after ?? _body.Position;
         double way = WayBetween(new(x, y, 0), from) + (after is null ? 0 : WayBetween(from, _body.Position)), home = WayHome(new(x, y, 0));
         var need_ = Energy.Way(way + home, Arg(c, "meta.workSeconds", 60) + workBefore, RatesAct);
-        if (_body.RemainingWh - need_.EnergyWh < ReserveWh) return $"ENERGY_{N(_body.RemainingWh, "0")}_NEEDS_{N(need_.EnergyWh + ReserveWh, "0")}";
+        double required = PlanningReserve(_advanced ? Energy.Way(home, 0, RatesAct).EnergyWh : 0);
+        if (_body.RemainingWh - need_.EnergyWh < required) return $"ENERGY_{N(_body.RemainingWh, "0")}_NEEDS_{N(need_.EnergyWh + required, "0")}";
         if (Now - _started + need_.Seconds > _ability.MaxOperatingS) return "OPERATING_TIME";
         // The station says until when everybody must be home. Whether that is enough is for the one who knows the way. The margin on the way back is the station's own.
         double homeBy = Arg(c, "meta.homeByS", double.PositiveInfinity);
@@ -609,7 +736,7 @@ public sealed class FleetVehicleAgent
     {
         if (_next is not { } n) return;
         _next = null;
-        string? no = Now > n.UntilS ? "AUTHORITY_EXPIRED" : n.Revision <= _over.GetValueOrDefault(n.Task) ? "STALE_REVISION" : _emergency is not null || _surfacing || _recalled ? "NOT_FREE"
+        string? no = Now >= n.UntilS ? "AUTHORITY_EXPIRED" : n.Revision <= _over.GetValueOrDefault(n.Task) ? "STALE_REVISION" : _emergency is not null || _surfacing || _recalled ? "NOT_FREE"
             : !(_body.PositionStdM <= n.MaxStdM) ? "POSITION_UNCERTAIN" : Judge(n.Command, n.Revision);
         no ??= Accept(n.Command, n.Task, n.Revision);
         if (no is not null)
@@ -679,6 +806,14 @@ public sealed class FleetVehicleAgent
     private void EndWork(string outcome, string reason, Dictionary<string, string>? result = null)
     {
         if (_work is not { } w) return;
+        _executionEnd = double.PositiveInfinity;
+        if (w.Id == "local:assist" && _helping is { } help)
+        {
+            Note(FormattableString.Invariant($"aid {help.Peer} #{help.Sequence} {outcome} {reason} elapsedS={Now-help.StartS:F1} drawnWh={_body.DrawnWh-help.StartWh:F3}"));
+            RecordAid(help.Peer, _config.VehicleId, help.Sequence, outcome, reason,
+                elapsed: Now - help.StartS, drawn: _body.DrawnWh - help.StartWh);
+            _helping = null;
+        }
         ReportWork("Ended", reason, outcome, result);
         Note($"task {w.Id} ended: {outcome} {reason}");
         // The end of a task must arrive. It is repeated, also beside new work, until the station confirms it.
@@ -1086,7 +1221,7 @@ public sealed class FleetVehicleAgent
             {
                 case "obstacle": Track(r, pose, at); break;
                 case "mark" or "object": Observe(r, Place(r), pose, at); break;
-                case "transponder" when r.Label is { } peer:
+                case "transponder" when !_independent && r.Label is { } peer:
                     var p = Place(r);
                     double std = Math.Sqrt(Math.Pow(_body.PositionStdM, 2) + Math.Pow(0.6 + 0.004 * r.RangeM, 2) + Math.Pow(r.RangeM * 0.021, 2));
                     if (_body.PositionStdM < 3) Send(peer, new NavigationFix($"{_config.VehicleId}:fix:{Math.Round(at, 2)}", peer, _config.VehicleId, Math.Round(at, 2), Math.Round(p.X, 2), Math.Round(p.Y, 2), Math.Round(std, 2)), MessagePriority.High, "acoustic");
@@ -1318,6 +1453,7 @@ public sealed class FleetVehicleAgent
         var (track, reason) = _knowledge.Add(o, Now);
         if (reason != "ADDED" || track is null) return;
         if (track.EvidenceCount == 1) Note($"found {track.Id} at ({o.Position.X:F0},{o.Position.Y:F0}) with {o.SensorKind}");
+        if (_independent) return;
         // Under water each word is dear.
         if (Every($"share:{track.Id}:{o.SensorKind}", LinksNow is ["acoustic"] ? 6 : 0.45)) Send("BROADCAST", o, MessagePriority.Normal, LinksNow.Length > 0 ? LinksNow[0] : null, o.ObservationId);
     }
@@ -1473,6 +1609,9 @@ public sealed class FleetVehicleAgent
     public string? Emergency => _emergency;
     public double ReserveWh => _ability.ReserveShare * _body.InitialWh;
 
+    private double PlanningReserve(double returnWh) => !_advanced ? ReserveWh :
+        ReserveWh + ReliefPolicy.BufferWh(returnWh, RatesAct ? Energy.MeasuredMovingW : Energy.NominalMovingW);
+
     public EnergyForecast ReturnForecast(bool measured)
     {
         // Climb down and settle, or come up.
@@ -1484,7 +1623,7 @@ public sealed class FleetVehicleAgent
         if (!_body.HasEstimate) return;
         var back = ReturnForecast(RatesAct);
         bool home = _recalled && (_work is null || _work.Kind is "return" or "recover");
-        if (_emergency is null && !home && !AtHome && _body.RemainingWh - back.EnergyWh < ReserveWh)
+        if (_emergency is null && !home && !AtHome && _body.RemainingWh - back.EnergyWh < PlanningReserve(back.EnergyWh))
         {
             _emergency = "ENERGY_RETURN";
             Note($"returns on its own: {_body.RemainingWh:F1} Wh left, the way back takes {back.EnergyWh:F1} Wh, reserve {ReserveWh:F1} Wh");

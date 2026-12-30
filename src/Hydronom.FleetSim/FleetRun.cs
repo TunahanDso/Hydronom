@@ -41,6 +41,12 @@ internal sealed class FleetRun : IAsyncDisposable
     private readonly Stopwatch _wall = Stopwatch.StartNew();
     private readonly string _commit;
     private readonly Random _ais;
+    private readonly Dictionary<string, int> _wireCounts = new(StringComparer.Ordinal);
+    private readonly List<FleetAidV1> _aidEvidence = [];
+    private readonly SensorRecoveryAudit _recovery = new();
+    private readonly ExecutionAudit _execution = new();
+    private readonly HashSet<string> _reconnected = [];
+    private long _windowedSteps;
     private long _tick;
     private int _contactsSeen;
     private double _cpuAt, _cpuBefore, _cpuPercent, _runtimeMb;
@@ -84,7 +90,18 @@ internal sealed class FleetRun : IAsyncDisposable
         _commit = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+') is { Length: > 1 } v ? v[1] : "unknown";
         _world = new(_scenario, options.Seed);
         _ais = new(options.Seed * 7 + 5);
-        _channel = new(_scenario.Links, options.Seed * 31 + 7);
+        bool Enabled(FleetVehicleSpec vehicle, string key) => options.VehicleSettings.GetValueOrDefault(vehicle.Id)?.GetValueOrDefault(key) == "true";
+        bool independent = _scenario.Vehicles.All(v => Enabled(v, "Fleet:Independent"));
+        if (independent != _scenario.Vehicles.Any(v => Enabled(v, "Fleet:Independent")) ||
+            independent && (options.AuthorizeNext || _scenario.Vehicles.Any(v => Enabled(v, "Fleet:Advanced"))))
+            throw new InvalidDataException("Independent requires a homogeneous fleet without advance authorization.");
+        bool advanced = _scenario.Vehicles.All(v => Enabled(v, "Fleet:Advanced"));
+        if (advanced != _scenario.Vehicles.Any(v => Enabled(v, "Fleet:Advanced")) || advanced && options.AuthorizeNext)
+            throw new InvalidDataException("Advanced requires all nodes and excludes advance authorization.");
+        _channel = new(_scenario.Links, options.Seed * 31 + 7)
+        {
+            PairedNoise = _scenario.Vehicles.All(v => Enabled(v, "Fleet:PairedNoise"))
+        };
         StreamWriter Open(string name) => new(Path.Combine(options.OutFolder, name), false, new UTF8Encoding(false), 1 << 16);
         (_frames, _events, _messages) = (Open("frames.jsonl"), Open("events.jsonl"), Open("messages.jsonl"));
         var profiles = new VehicleProfileJsonLoader().LoadProfilesFromRoot(options.ProfilesRoot, failOnInvalid: true);
@@ -115,7 +132,7 @@ internal sealed class FleetRun : IAsyncDisposable
         }
         _operation = new(new(_scenario.Id, [.. _scenario.Vehicles.Select(v => v.Id)], _scenario.NominalSeconds, _scenario.MaxSeconds - 480, [.. _scenario.Zones.Select(z => new SurveyArea(z.Id, z.X, z.Y, z.WidthM, z.HeightM))], 40,
             V(_scenario.SurfaceStage), V(_scenario.UnderwaterStage), V(_scenario.RecoveryPoint), Chart)
-        { AuthorizeNext = options.AuthorizeNext, EndSeconds = _scenario.MaxSeconds, Homes = _members.ToDictionary(m => m.Spec.Id, m => new Vec3(m.Process.Config.Home.X, m.Process.Config.Home.Y, m.Process.Config.Home.Z)) }, DeterministicSimulationClock.DefaultEpochUtc, Ground);
+        { Independent = independent, Advanced = advanced, AuthorizeNext = options.AuthorizeNext, EndSeconds = _scenario.MaxSeconds, Homes = _members.ToDictionary(m => m.Spec.Id, m => new Vec3(m.Process.Config.Home.X, m.Process.Config.Home.Y, m.Process.Config.Home.Z)) }, DeterministicSimulationClock.DefaultEpochUtc, Ground);
         _conversation = new(options.RunId);
         _channel.Trace = (what, f, to) =>
         {
@@ -209,6 +226,9 @@ internal sealed class FleetRun : IAsyncDisposable
             if (!m.GoneOnPurpose) Failure ??= m.Gone;
         }
         if (_members.All(m => m.Gone is not null)) Finish("RuntimeFailure");
+        _windowedSteps += _members.Count(m => m.Gone is null && m.Report.Execution?.UntilS is not null);
+        _execution.Sample(t, StepS, _members.Where(m => m.Gone is null).Select(m => m.Report.Execution).OfType<FleetExecutionV1>(),
+            _operation.Tasks.ToDictionary(q => q.Id, q => (q.Owner, q.Revision)), _reconnected);
         WatchWorld(t);
         double ms = Stopwatch.GetElapsedTime(began).TotalMilliseconds;
         _stepMs.Add(ms);
@@ -223,6 +243,14 @@ internal sealed class FleetRun : IAsyncDisposable
     private void ApplyDisturbances()
     {
         _channel.Disturbance.Clear();
+        foreach (var shadow in _scenario.Shadows)
+            foreach (var member in _members)
+            {
+                var p = member.Report.TruePosition;
+                if (Math.Pow(p.X - shadow.X, 2) + Math.Pow(p.Y - shadow.Y, 2) > shadow.RadiusM * shadow.RadiusM) continue;
+                string route = $"rf/{member.Spec.Id}";
+                _channel.Disturbance[route] = Math.Max(_channel.Disturbance.GetValueOrDefault(route), shadow.Loss);
+            }
         foreach (var e in _world.Active)
             if (e.Event.Kind is "RfOutage" or "AcousticNoise")
             {
@@ -237,7 +265,11 @@ internal sealed class FleetRun : IAsyncDisposable
         foreach (var m in _members)
         {
             _channel.Place(m.Spec.Id, V3(m.Report.TruePosition), m.Spec.Links);
-            foreach (var f in m.Report.Outbox ?? []) _channel.Send(new(m.Spec.Id, f.To, f.Link, f.Priority, f.Bytes, f.Text, t, f.Id, f.Type));
+            foreach (var f in m.Report.Outbox ?? [])
+            {
+                _wireCounts[f.Type] = _wireCounts.GetValueOrDefault(f.Type) + 1;
+                _channel.Send(new(m.Spec.Id, f.To, f.Link, f.Priority, f.Bytes, f.Text, t, f.Id, f.Type));
+            }
         }
         // Boats with a transponder broadcast their own position. The small ones have none: only a sensor finds them.
         foreach (var b in _scenario.Boats)
@@ -252,6 +284,8 @@ internal sealed class FleetRun : IAsyncDisposable
         }
         _operation.Tick(t);
         var (messages, events) = _operation.Drain();
+        _reconnected.Clear();
+        foreach (var e in events.Where(e => e.Kind == "reconnected")) _reconnected.Add(e.Subject);
         foreach (var e in events) Log(new(e.AtS, "operation", e.Kind, e.Subject, e.Text));
         foreach (var envelope in messages)
         {
@@ -318,6 +352,11 @@ internal sealed class FleetRun : IAsyncDisposable
     private void Account(Member m, double t)
     {
         var r = m.Report;
+        foreach (var aid in r.Assistance ?? [])
+        {
+            _aidEvidence.Add(aid);
+            Log(new(t, m.Spec.Id, "assistance", $"{aid.Requester}>{aid.Helper}#{aid.Sequence}", $"{aid.State} {aid.Reason}"));
+        }
         double v = Math.Sqrt(r.TrueVelocity.X * r.TrueVelocity.X + r.TrueVelocity.Y * r.TrueVelocity.Y + r.TrueVelocity.Z * r.TrueVelocity.Z);
         if (!double.IsFinite(v) || !double.IsFinite(r.TruePosition.X + r.TruePosition.Y + r.TruePosition.Z)) { Failure = $"{m.Spec.Id} has a state that is not a number"; Finish("InvalidExperiment"); return; }
         m.Distance += v * StepS;
@@ -325,6 +364,7 @@ internal sealed class FleetRun : IAsyncDisposable
         foreach (string line in r.Log ?? []) Log(new(Math.Round(t, 2), m.Spec.Id, "vehicle", m.Spec.Name, line) { Talk = _conversation.Of(m.Spec.Id, line) });
         if (r.Detail is not { } d) return;
         double span = StepS * m.Process.Config.DetailEvery;
+        if (d.SensorHealth is { } sensors) _recovery.Observe(m.Spec.Id, t, sensors);
         m.Detail = d;
         m.DetailCount++;
         m.ActivityS[d.Activity] = m.ActivityS.GetValueOrDefault(d.Activity) + span;
@@ -510,6 +550,12 @@ internal sealed class FleetRun : IAsyncDisposable
                 MeanComputeMsPerStep = Mean(m.ComputeSum, m.DetailCount * m.Process.Config.DetailEvery), ActivityS = m.ActivityS.ToDictionary(a => a.Key, a => Math.Round(a.Value, 1)),
                 FinalPosition = m.Report.TruePosition, TasksCompleted = _operation.Tasks.Count(q => q.Owner == m.Spec.Id && q.State == OperationTaskState.Completed && !q.Yields)
             }).ToArray(),
+            WindowedExecutionSteps = _windowedSteps,
+            RuntimeMessages = _wireCounts,
+            SupportEvents = _operation.Events.Where(e => e.Kind.StartsWith("support-", StringComparison.Ordinal) || e.Kind == "recovery-support").ToArray(),
+            Assistance = _aidEvidence,
+            SensorOutages = _recovery.Episodes,
+            ExecutionIncidents = _execution.Incidents,
             Tasks = _operation.Tasks.Select(q => new { q.Id, State = q.State.ToString(), q.Owner, q.Revision, q.Reason, q.CreatedS, q.StartedS, q.EndedS, q.Handovers, q.Result }).ToArray(),
             Fleet = new
             {
@@ -522,7 +568,7 @@ internal sealed class FleetRun : IAsyncDisposable
             {
                 stats.Offered, stats.Transmitted, stats.Delivered, stats.Lost, stats.OutOfRange, stats.Duplicates, stats.QueueDrops, stats.OutOfOrder, stats.BytesSent,
                 LossShare = Math.Round(stats.Lost / Math.Max(1.0, stats.Lost + stats.Delivered), 4),
-                LatencyMs = stats.LatencyS.ToDictionary(l => l.Key, l => new { Mean = Math.Round(l.Value.Average() * 1000, 1), P95 = Math.Round(Pct(l.Value, 0.95) * 1000, 1), Max = Math.Round(l.Value.Max() * 1000, 1), Count = l.Value.Count })
+                LatencyMs = stats.LatencyS.ToDictionary(l => l.Key, l => new { Mean = Math.Round(l.Value.Average() * 1000, 1), P50 = Math.Round(Pct(l.Value, 0.50) * 1000, 1), P95 = Math.Round(Pct(l.Value, 0.95) * 1000, 1), P99 = Math.Round(Pct(l.Value, 0.99) * 1000, 1), Max = Math.Round(l.Value.Max() * 1000, 1), Count = l.Value.Count })
             },
             WorldEvents = _world.Started.Select(e => new { e.Event.Id, e.Event.Kind, e.Event.Target, e.StartS, EndS = double.IsFinite(e.EndS) ? e.EndS : (double?)null }).ToArray(),
             Performance = new { StepWallMeanMs = _stepMs.Count == 0 ? 0 : Math.Round(_stepMs.Average(), 3), StepWallP95Ms = Pct(_stepMs, 0.95), StepWallP99Ms = Pct(_stepMs, 0.99), StepWallMaxMs = Pct(_stepMs, 1), RealTimeFactor = Math.Round(Time / Math.Max(0.01, _wall.Elapsed.TotalSeconds), 2), CpuPercent = Math.Round(_cpuPercent, 1), RuntimeMb = Math.Round(_runtimeMb, 1) }
