@@ -1,0 +1,35 @@
+name: P11 Lifeline SIL
+on:
+  push:
+    branches: [development/cooperative-intelligence-p11]
+    paths:
+      - '.github/workflows/p11-sil.yml'
+      - 'research/intelligence-lab/hydronom_intelligence/p11.py'
+permissions:
+  contents: read
+jobs:
+  lifeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build simulation dependencies
+        run: |
+          cargo build --manifest-path hydrust/Cargo.toml --locked --release -p hydrust-host
+          dotnet build src/Hydronom.Runtime -c Release
+          dotnet build src/Hydronom.FleetSim -c Release
+      - name: Verify channel and ownership
+        run: dotnet test tests/Hydronom.FleetSim.Tests -c Release --filter 'FullyQualifiedName~P11'
+      - name: Three complete isolated missions
+        run: |
+          python3 research/intelligence-lab/hydronom_intelligence/p11.py --smoke --sim src/Hydronom.FleetSim/bin/Release/net8.0/Hydronom.FleetSim.dll --out "$RUNNER_TEMP/lifeline"
+      - name: Show compact results
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/lifeline/p11.csv"; then cat "$RUNNER_TEMP/lifeline/p11.csv"; fi
+          for log in "$RUNNER_TEMP"/lifeline/*.log; do if test -f "$log"; then tail -c 1000 "$log"; fi; done

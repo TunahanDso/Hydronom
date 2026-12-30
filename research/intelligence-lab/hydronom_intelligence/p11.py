@@ -11,7 +11,11 @@ Path = pathlib.Path
 MAPS = ("blue_horizon", "broken_strait", "lifeline")
 
 
-def plan(full=False):
+def plan(full=False, smoke=False):
+    if smoke:
+        for mode in "ABC":
+            yield "lifeline", "native", 1, mode
+        return
     conditions = ("nominal", "hard-environment", "comms-degraded", "sensor-faults", "energy-actuator")
     for name in (("lifeline",) if full else MAPS):
         for condition in (conditions if full else ("native",)):
@@ -24,14 +28,14 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
-def run(sim, out, full):
+def run(sim, out, full, smoke=False):
     scenarios = sim.parent / "Scenarios"
     out.mkdir(parents=True, exist_ok=False)
-    for name, condition, seed, mode in plan(full):
+    for name, condition, seed, mode in plan(full, smoke):
         label = f"{name}-{condition}-{seed}-{mode}"
         folder = out / label
         scenario = scenarios / f"operation_{name}_v1.json"
-        keys = {v["Id"]: {"Fleet:PeerAssistance": str(mode != "A").lower(),
+        keys = {v["Id"]: {"Fleet:Independent": str(mode == "A").lower(), "Fleet:PeerAssistance": str(mode != "A").lower(),
                           "Fleet:PairedNoise": "true", "Fleet:Advanced": str(mode == "C").lower()}
                 for v in read(scenario)["Vehicles"]}
         settings = out / (label + ".json")
@@ -42,22 +46,36 @@ def run(sim, out, full):
         if full:
             cmd.extend(["--skip-events", "*", "--events", str(scenarios / "campaign" / (condition + ".json"))])
         with (out / (label + ".log")).open("w", encoding="utf-8") as log:
-            subprocess.run(cmd, check=True, stdout=log, stderr=subprocess.STDOUT)
+            try:
+                result = subprocess.run(cmd, check=False, stdout=log, stderr=subprocess.STDOUT, timeout=1800)
+                status = str(result.returncode)
+            except subprocess.TimeoutExpired:
+                status = "process-timeout"
+        (out / (label + ".status")).write_text(status, encoding="utf-8")
+        if not (folder / "summary.json").is_file():
+            print(label, "missing summary", status, flush=True)
+            continue
         summary = read(folder / "summary.json")
         if any(v["DecisionTruthReadCount"] or v["PhysicalOutputCount"] for v in summary["Vehicles"]):
             raise RuntimeError("Isolation failed: " + label)
 
 
-def analyze(out, full):
+def analyze(out, full, smoke=False):
     rows, pairs = [], {}
-    for name, condition, seed, mode in plan(full):
+    for name, condition, seed, mode in plan(full, smoke):
         label = f"{name}-{condition}-{seed}-{mode}"
         folder = out / label
+        status_file = out / (label + ".status")
+        exit_status = status_file.read_text().strip() if status_file.exists() else "unknown"
+        base_row = dict(scenario=name, condition=condition, seed=seed, mode=mode, success=0, exit=exit_status)
+        if not (folder / "summary.json").exists() or not (folder / "manifest.json").exists():
+            rows.append(dict(base_row, terminal="missing-record"))
+            continue
         m, s = read(folder / "manifest.json"), read(folder / "summary.json")
         assert_id = (m["ScenarioId"], m["Seed"], m["RunId"])
-        if assert_id != ("operation_" + name + "_v1", seed, label) or s["RunId"] != label or not s["Evaluation"]:
+        if assert_id != ("operation_" + name + "_v1", seed, label) or s["RunId"] != label :
             raise ValueError("Missing or mismatched evidence: " + label)
-        if not m["Settings"] or any(k["Fleet:Advanced"] != str(mode == "C").lower()
+        if not m["Settings"] or any(k.get("Fleet:Independent") != str(mode == "A").lower() or k["Fleet:Advanced"] != str(mode == "C").lower()
                 or k["Fleet:PeerAssistance"] != str(mode != "A").lower() or k["Fleet:PairedNoise"] != "true"
                 for k in m["Settings"].values()):
             raise ValueError("Mode mismatch: " + label)
@@ -69,22 +87,57 @@ def analyze(out, full):
         vehicles = s["Vehicles"]
         if any(v["DecisionTruthReadCount"] or v["PhysicalOutputCount"] for v in vehicles):
             raise ValueError("Isolation failed: " + label)
-        rows.append(dict(scenario=name, condition=condition, seed=seed, mode=mode,
-                         success=int(s["Evaluation"]["Result"] == "MissionCompleted"),
-                         seconds=s["SimSeconds"], bytes=s["Communication"]["BytesSent"],
-                         energyWh=sum(v["Energy"]["InitialWh"] - v["Energy"]["RemainingWh"] for v in vehicles),
-                         idleS=sum(v["IdleS"] for v in vehicles), near=s["Fleet"]["NearMisses"],
-                         collisions=s["Fleet"]["Collisions"], conflicts=s["Fleet"]["DuplicateOwnershipCount"]))
+        ev = s.get("Evaluation") or {}
+        metrics = ev.get("Metrics") or {}
+        counts = s.get("RuntimeMessages", {})
+        incidents = s.get("ExecutionIncidents", [])
+        comm = s["Communication"]
+        base_row.update(terminal=s["TerminalStatus"], reason=s.get("Failure") or ev.get("FailedCriteria"),
+                        success=int(exit_status == "0" and ev.get("Result") == "MissionCompleted" and not s.get("Failure")),
+                        objectives=metrics.get("CorrectObjectives"), seconds=s["SimSeconds"],
+                        windowSteps=s.get("WindowedExecutionSteps"), tracks=counts.get("VehicleTrack", 0),
+                        marks=counts.get("SharedObservation", 0), aidTransmissions=counts.get("AidRequest", 0),
+                        bytes=comm["BytesSent"], losses=comm["Lost"], latency=comm["LatencyMs"],
+                        lossShare=comm["LossShare"], queueDrops=comm["QueueDrops"],
+                        distanceM=sum(v["DistanceM"] for v in vehicles), idleS=sum(v["IdleS"] for v in vehicles),
+                        near=metrics.get("NearMisses"), collisions=metrics.get("Collisions"),
+                        separation=s["Fleet"]["MinVehicleSeparationM"],
+                        stationSamples=s["Fleet"]["DuplicateOwnershipCount"])
+        for kind in ("MultipleVehicles", "MultipleTasks", "PastDeadline", "StaleOnReconnect",
+                     "RevisionRegression", "GroundMismatch", "Handover"):
+            base_row[kind] = sum(x["Kind"] == kind for x in incidents)
+        if vehicles and all(v.get("Energy") for v in vehicles):
+            energy = {v["VehicleId"]: v["Energy"]["InitialWh"] - v["Energy"]["RemainingWh"] for v in vehicles}
+            base_row.update(perVehicleWh=energy, energyWh=sum(energy.values()))
+        base_row["verifiedMode"] = bool(vehicles and all(v["HydRustSucceeded"] > 0 for v in vehicles)
+            and base_row["tracks"] > 0 and (base_row["windowSteps"] > 0) == (mode == "C")
+            and (any(t["Id"].startswith("inspect:") and t["Id"][8:] in "ABCDEF" for t in s["Tasks"])
+                 == (mode == "A") if name == "lifeline" else True)
+            and (mode != "A" or not any(counts.get(k) for k in
+                 ("AidRequest", "SharedObservation", "NavigationFix", "HazardNotice"))))
+        rows.append(base_row)
     with (out / "p11.csv").open("w", newline="", encoding="utf-8") as dest:
-        writer = csv.DictWriter(dest, fieldnames=list(rows[0]))
+        writer = csv.DictWriter(dest, fieldnames=list(dict.fromkeys(k for row in rows for k in row)))
         writer.writeheader()
         writer.writerows(rows)
+    print("attempted", len(rows), "completed", sum(r["success"] for r in rows))
+    if smoke:
+        for row in rows:
+            print(json.dumps(row, ensure_ascii=False), flush=True)
+    if any(not r.get("verifiedMode") or r["exit"] != "0" or r["terminal"] in
+           ("RuntimeFailure", "InvalidExperiment", "Unevaluated") for r in rows):
+        raise RuntimeError("Technical gate failed. All planned rows retained, inference blocked.")
+    if smoke:
+        return
     for name, condition in sorted({(r["scenario"], r["condition"]) for r in rows}):
         group = [r for r in rows if (r["scenario"], r["condition"]) == (name, condition)]
         for base in "AB":
             aligned = [(a, c) for a in group for c in group
                        if a["mode"] == base and c["mode"] == "C" and a["seed"] == c["seed"]]
-            for metric in list(rows[0])[4:]:
+            for metric in ("success", "seconds", "bytes", "energyWh", "near", "collisions", "idleS"):
+                if any(r.get(metric) is None for r in group):
+                    print("INCONCLUSIVE", metric, "missing data")
+                    continue
                 diffs = [c[metric] - a[metric] for a, c in aligned]
                 print(name, condition, "C-" + base, metric, "n", len(diffs),
                       "mean", statistics.mean(diffs), "SE", statistics.stdev(diffs) / math.sqrt(len(diffs)),
@@ -93,13 +146,16 @@ def analyze(out, full):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--smoke", action="store_true", help="One full Lifeline mission per mode")
     parser.add_argument("--full", action="store_true", help="Only after pilot review")
     parser.add_argument("--sim", type=Path, help="Release Hydronom.FleetSim.dll")
     parser.add_argument("--out", type=Path, help="Fresh external folder, or existing records without --sim")
     args = parser.parse_args()
+    if args.smoke and args.full:
+        parser.error("Choose one stage")
     if args.out is None:
-        print("Planned only:", len(list(plan(args.full))))
+        print("Planned only:", len(list(plan(args.full, args.smoke))))
     else:
         if args.sim:
-            run(args.sim.resolve(strict=True), args.out.resolve(), args.full)
-        analyze(args.out.resolve(), args.full)
+            run(args.sim.resolve(strict=True), args.out.resolve(), args.full, args.smoke)
+        analyze(args.out.resolve(), args.full, args.smoke)
