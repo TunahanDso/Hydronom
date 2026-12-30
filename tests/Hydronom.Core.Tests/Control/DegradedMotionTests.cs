@@ -73,6 +73,50 @@ public sealed class DegradedMotionTests(ITestOutputHelper output)
         return (s, least);
     }
 
+    /// <summary>The state in which the boat of the matrix ran onto the islet: it drifted for minutes, grazing the shore, and its place lay far to the side.</summary>
+    [Theory]
+    [InlineData(0, 76)]
+    [InlineData(1, 76)]
+    [InlineData(0, 50)]
+    [InlineData(1, 50)]
+    public void Boat_with_one_thruster_does_not_graze_the_islet_beside_its_drift(int dead, double metresBefore)
+    {
+        double[] shares = [1, 1];
+        shares[dead] = 0;
+        var wind = new PlanarDisturbance(6, 6);
+        var planner = new DegradedMotionPlanner(Hull, Pair) { ThrustPerS = 40 };
+        var s = new PlanarState(-0.454 * metresBefore, -0.891 * metresBefore, 1.85, 0.25, 0.1, 0);
+        double least = double.PositiveInfinity;
+        for (double t = 0; t < 4 * metresBefore; t += DegradedMotionPlanner.SegmentS)
+        {
+            double gx = -195 - s.X, gy = 17 - s.Y, far = Math.Sqrt(gx * gx + gy * gy) / 25;
+            planner.Plan(t, s, s.X + gx / far, s.Y + gy / far, [new(0, 0, 0, 0, 14.8)], shares, wind);
+            for (int i = 0; i < 10; i++)
+            {
+                var (fx, fy, m) = planner.Advance(0.05, shares);
+                s = Hull.Step(s, fx, fy, m, wind, 0.05);
+            }
+            least = Math.Min(least, Math.Sqrt(s.X * s.X + s.Y * s.Y) - 14.8);
+        }
+        output.WriteLine($"dead {dead} from {metresBefore} m: {least:F1} m");
+        Assert.True(least > 2, $"{least}");
+    }
+
+    [Fact]
+    public void Drift_follows_the_length_of_the_hull()
+    {
+        var planner = new DegradedMotionPlanner(Hull, Pair);
+        foreach (double yaw in new[] { 0, 0.8, 1.6, 3 })
+        {
+            // The same as letting the hull go for a while.
+            var s = new PlanarState(0, 0, yaw, 0, 0, 0);
+            for (int i = 0; i < 1200; i++) s = Hull.Step(s, 0, 0, 0, new(6, 6), 0.05);
+            var (x, y) = planner.DriftOf(new(0, 0, yaw, 0, 0, 0), new(6, 6));
+            Assert.Equal(s.Vx, x, 3);
+            Assert.Equal(s.Vy, y, 3);
+        }
+    }
+
     [Fact]
     public void The_order_never_changes_faster_than_the_limiter_allows_and_always_fits_the_drive_that_is_left()
     {

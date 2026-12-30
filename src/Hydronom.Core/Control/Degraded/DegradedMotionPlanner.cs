@@ -28,7 +28,6 @@ public sealed class DegradedMotionPlanner
     private readonly double[][] _samples;
     private Random _random = new(1);
     private double _at = double.NegativeInfinity;
-    private (double X, double Y) _drift;
 
     public DegradedMotionPlanner(PlanarHull hull, IReadOnlyList<LevelThruster> thrusters)
     {
@@ -98,10 +97,12 @@ public sealed class DegradedMotionPlanner
             }
         }
         (off, end) = (sumOff / Segments, s);
+        // Wind carries a hull more along its length than across it. The heading at the end of the way so chooses where the drift goes, and it costs hardly any thrust.
         double beyond = 0;
+        var (driftX, driftY) = threats.IsEmpty ? default : DriftOf(s, d);
         foreach (var o in threats)
         {
-            double t = HorizonS, x = o.X + o.Vx * t - s.X, y = o.Y + o.Vy * t - s.Y, vx = o.Vx - _drift.X, vy = o.Vy - _drift.Y, v2 = vx * vx + vy * vy;
+            double t = HorizonS, x = o.X + o.Vx * t - s.X, y = o.Y + o.Vy * t - s.Y, vx = o.Vx - driftX, vy = o.Vy - driftY, v2 = vx * vx + vy * vy;
             double least = v2 < 1e-4 ? 0 : Math.Clamp(-(x * vx + y * vy) / v2, 0, o.Vx == 0 && o.Vy == 0 ? DriftAheadS : BoatAheadS);
             double gap = Math.Sqrt((x + vx * least) * (x + vx * least) + (y + vy * least) * (y + vy * least)) - o.RadiusM;
             if (gap < DriftClearanceM) beyond = Math.Max(beyond, 8 * (DriftClearanceM - gap) * (DriftClearanceM - gap));
@@ -130,14 +131,20 @@ public sealed class DegradedMotionPlanner
         return s;
     }
 
-    /// <summary>Speed over ground at which wind, current and stuck drives carry the hull when nothing else pushes it.</summary>
+    /// <summary>Speed over ground at which wind, current and stuck drives carry the hull when nothing else pushes it: where drag and push are equal, with the heading it has.</summary>
     public (double X, double Y) DriftOf(in PlanarState state, in PlanarDisturbance disturbance)
     {
-        var s = state;
-        for (int i = 0; i < 300; i++) s = _hull.Step(s, 0, 0, 0, disturbance, StepS);
-        double x = s.X, y = s.Y;
-        for (int i = 0; i < 200; i++) s = _hull.Step(s, 0, 0, 0, disturbance, StepS);
-        return ((s.X - x) / (200 * StepS), (s.Y - y) / (200 * StepS));
+        // The turn that is left dies away with the drag of the hull.
+        var (sin, cos) = Math.SinCos(state.Yaw + state.Rate * _hull.InertiaKgM2 / (_hull.YawLinear + _hull.YawQuadratic * Math.Abs(state.Rate)));
+        double u = SpeedAt(cos * disturbance.WorldX + sin * disturbance.WorldY + disturbance.BodyX, _hull.SurgeLinear, _hull.SurgeQuadratic),
+            v = SpeedAt(-sin * disturbance.WorldX + cos * disturbance.WorldY + disturbance.BodyY, _hull.SwayLinear, _hull.SwayQuadratic);
+        return (cos * u - sin * v, sin * u + cos * v);
+    }
+
+    private static double SpeedAt(double force, double linear, double quadratic)
+    {
+        double f = Math.Abs(force);
+        return Math.CopySign(quadratic < 1e-9 ? f / linear : (Math.Sqrt(linear * linear + 4 * quadratic * f) - linear) / (2 * quadratic), force);
     }
 
     private const int SeedCourses = 12;
@@ -179,7 +186,6 @@ public sealed class DegradedMotionPlanner
         }
         if (moved != 0) _at = nowS;
         for (int i = 0; i < _spread.Length; i++) _spread[i] = shares[i % n] <= 0.02 ? 0 : 0.35 * (_thrusters[i % n].MaxN - _thrusters[i % n].MinN);
-        _drift = threats.IsEmpty ? default : DriftOf(state, disturbance);
         var costs = new double[Samples];
         var order = new int[Samples];
         double best = Cost(_mean, state, goalX, goalY, threats, shares, disturbance, out _, out _, out _);
