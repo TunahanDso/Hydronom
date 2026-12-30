@@ -560,10 +560,13 @@ public sealed class FleetVehicleAgent
         if (!double.IsFinite(until) || !(std > 0)) return "AUTHORITY_INCOMPLETE";
         if (until <= Now) return "AUTHORITY_EXPIRED";
         if (revision <= _over.GetValueOrDefault(task) || (_next is { } known && known.Task == task && known.Revision > revision)) return "STALE_REVISION";
-        if (_work is not { } w || w.Id != (c.Args.GetValueOrDefault("after") ?? "")) return "NOT_AT_THAT_TASK";
-        if (w.Id == task) return "SAME_TASK";
-        if (Judge(c, revision, w.Target, 240) is { } no) return no; // From where the present work ends, after that work.
-        _next = (c, task, revision, w.Id, until, std);
+        string after = c.Args.GetValueOrDefault("after") ?? "";
+        if (after == task) return "SAME_TASK";
+        // The end of the task before may still be on its way to the station. Then this one can begin at once.
+        bool over = _work is null && _over.ContainsKey(after);
+        if (!over && _work?.Id != after) return "NOT_AT_THAT_TASK";
+        if ((over ? Judge(c, revision) : Judge(c, revision, _work!.Target, 240)) is { } no) return no; // From where the present work ends, after that work.
+        _next = (c, task, revision, after, until, std);
         (_authorityUntil, _authorityMaxStd) = (until, std);
         return null;
     }
@@ -1470,7 +1473,7 @@ public sealed class FleetVehicleAgent
                 _steps.Add(Height("SurfaceToReconnect", () => -0.12, 240));
             });
         }
-        else if (_surfacing && !Submerged && silent < 5)
+        else if (_surfacing && silent < 5 && (!Submerged || _work is not { Id: "local:surface-reconnect" })) // Also when an order reached it on the way up.
         {
             _surfacing = false;
             Note("contact is back");

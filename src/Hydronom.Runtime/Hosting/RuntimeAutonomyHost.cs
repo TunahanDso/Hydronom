@@ -106,6 +106,7 @@ public sealed class RuntimeAutonomyHost : IAsyncDisposable
     public RuntimeAutonomyStepResult? LastStepResult => _engine.LastStepResult;
     public long CSharpAllocatorCallCount => _engine.CSharpAllocatorCallCount;
     public long ExternalHydRustCommandCount => _engine.ExternalHydRustCommandCount;
+    public long ExternalHydRustFailedCount => _engine.ExternalHydRustFailedCount;
     public long PhysicalOutputCount => _engine.PhysicalOutputCount;
     public int? ExternalHydRustHostPid => _engine.ExternalHydRustHostPid;
     public double? AdvisedSpeedLimitMps { set => _engine.AdvisedSpeedLimitMps = value; }

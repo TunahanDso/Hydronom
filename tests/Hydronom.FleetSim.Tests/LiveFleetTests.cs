@@ -43,7 +43,8 @@ public class LiveFleetTests
         {
             string id = v.GetProperty("VehicleId").GetString()!;
             Assert.Equal((0, 0, 0), (v.GetProperty("DecisionTruthReadCount").GetInt64(), v.GetProperty("PhysicalOutputCount").GetInt64(), v.GetProperty("CSharpAllocationCount").GetInt64()));
-            Assert.True(v.GetProperty("HydRustCommands").GetInt64() > 100, id);
+            Assert.True(v.GetProperty("HydRustSucceeded").GetInt64() > 100, id);
+            Assert.Equal(v.GetProperty("HydRustCommands").GetInt64(), v.GetProperty("HydRustSucceeded").GetInt64() + v.GetProperty("HydRustFailed").GetInt64());
             Assert.True(v.GetProperty("DistanceM").GetDouble() > 5, id);
             Assert.True(v.GetProperty("Energy").GetProperty("PropulsionWh").GetDouble() > 0, id);
             Assert.True(Gone(v.GetProperty("RuntimePid").GetInt32()) && Gone(v.GetProperty("HydRustPid").GetInt32()), $"a process of {id} is still there");

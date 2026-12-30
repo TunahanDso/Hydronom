@@ -192,6 +192,7 @@ partial class Program
         public RuntimeAutonomyStepResult? LastStepResult => _lastStepResult;
         public long CSharpAllocatorCallCount => _actuationGate?.CSharpAllocatorCallCount ?? 0;
         public long ExternalHydRustCommandCount => _actuationGate?.ExternalHydRustCommandCount ?? 0;
+        public long ExternalHydRustFailedCount => _actuationGate?.ExternalHydRustFailedCount ?? 0;
         public long PhysicalOutputCount => _actuationGate?.PhysicalOutputCount ?? 0;
         public Hydronom.Runtime.Execution.HydRustHostExecutionResult? LastExternalHydRustResult => _actuationGate?.LastExternalHydRustResult;
         public int? ExternalHydRustHostPid => _externalHydRustExecutor?.HostProcessId;

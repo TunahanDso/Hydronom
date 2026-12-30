@@ -395,7 +395,7 @@ partial class Program
                 Peers = [.. Agent.Peers.Select(q => q.Id)], PeersHeardS = [.. Agent.Peers.Select(q => R(q.HeardS, 1))], GroundHeardS = R(Agent.GroundHeardS, 1),
                 LocalObservations = Agent.Knowledge.LocalCount, SharedObservations = Agent.Knowledge.SharedCount, RejectedObservations = Agent.Knowledge.DuplicateCount + Agent.Knowledge.ExpiredCount + Agent.Knowledge.RejectedCount,
                 DecisionTruthReads = _host.LastDecisionStateProvenance?.DecisionTruthReadCount ?? 0, PhysicalOutputs = _host.PhysicalOutputCount, CSharpAllocations = _host.CSharpAllocatorCallCount,
-                HydRustCommands = _host.ExternalHydRustCommandCount, HydRustPid = _host.ExternalHydRustHostPid, RuntimePid = Environment.ProcessId, PowerW = R(Agent.PowerW, 1),
+                HydRustCommands = _host.ExternalHydRustCommandCount, HydRustFailed = _host.ExternalHydRustFailedCount, HydRustPid = _host.ExternalHydRustHostPid, RuntimePid = Environment.ProcessId, PowerW = R(Agent.PowerW, 1),
                 GcCollections = GC.CollectionCount(0), WorkingSetMb = R(_workingSet, 1)
             };
         }

@@ -84,7 +84,10 @@ public sealed record FleetNodeDetailV1(double TimeS, string ControlMode, string 
     public long DecisionTruthReads { get; init; }
     public long PhysicalOutputs { get; init; }
     public long CSharpAllocations { get; init; }
+    /// <summary>Commands handed to hydrust-host. It counts attempts, not successes.</summary>
     public long HydRustCommands { get; init; }
+    /// <summary>The part of them that was not carried out. Null in records of older versions, which did not count it.</summary>
+    public long? HydRustFailed { get; init; }
     public int? HydRustPid { get; init; }
     public int RuntimePid { get; init; }
     public double PowerW { get; init; }

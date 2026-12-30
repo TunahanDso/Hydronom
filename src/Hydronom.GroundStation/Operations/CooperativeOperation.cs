@@ -268,7 +268,8 @@ public sealed class CooperativeOperation
             return;
         }
         Refusals++;
-        task.RefusedUntil[r.SourceNodeId] = _now + RefusalPauseS * Math.Min(8, ++task.Attempts);
+        // It is only somewhere else in its work than the station thought. That is over when its next result is here.
+        task.RefusedUntil[r.SourceNodeId] = _now + (r.FailureReason == "NOT_AT_THAT_TASK" ? 10 : RefusalPauseS * Math.Min(8, ++task.Attempts));
         Tell("refused", task.Id, $"{Name(r.SourceNodeId)} refuses {task.Id}: {r.FailureReason}");
         Free(task, r.FailureReason);
         // What the vehicle can never do is not asked again.
@@ -297,6 +298,8 @@ public sealed class CooperativeOperation
         }
         if (task.State == OperationTaskState.Offered) (task.State, task.StartedS) = (OperationTaskState.Active, _now); // The answer was lost, the work shows it.
         if (task.State == OperationTaskState.Authorized && (r.Outcome is null or "Completed")) Begun(task); // A refusal at the start is no begin.
+        // It looks at a reserved task when the one before is over. How that ended is still on its way, also when it does not begin this one.
+        if (task.State == OperationTaskState.Authorized && r.Outcome == "Failed") Leave(task);
         if (task.State == OperationTaskState.Reporting && r.Outcome is null) return; // Overtaken by what came after it.
         task.Progress = r.Progress01;
         if (r.Outcome is null || !task.IsOpen) return;
@@ -557,15 +560,19 @@ public sealed class CooperativeOperation
         }
     }
 
-    /// <summary>The vehicle says that it has begun what it was authorized to do. From here on it is a task like any other.</summary>
-    private void Begun(OperationTask t)
+    private void Leave(OperationTask next)
     {
-        // It begins this one only when the one before is over. How that ended is still on its way.
-        foreach (var before in _tasks.Where(b => b != t && b.Owner == t.Owner && b.State is OperationTaskState.Active))
+        foreach (var before in _tasks.Where(b => b != next && b.Owner == next.Owner && b.State is OperationTaskState.Active))
         {
             (before.State, before.LeftS) = (OperationTaskState.Reporting, _now);
             _fleet.Release(before.Id);
         }
+    }
+
+    /// <summary>The vehicle says that it has begun what it was authorized to do. From here on it is a task like any other.</summary>
+    private void Begun(OperationTask t)
+    {
+        Leave(t);
         _fleet.AssignTaskByCapability(new(t.Id, t.Domain, t.Target, 0, t.Revision), _now, AcousticTimeoutS, v => v.VehicleId == t.Owner);
         (t.State, t.StartedS) = (OperationTaskState.Active, _now);
         Tell("began-by-itself", t.Id, $"{Name(t.Owner!)} began {t.Id} under its authority");

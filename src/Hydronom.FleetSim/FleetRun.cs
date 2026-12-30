@@ -62,6 +62,7 @@ internal sealed class FleetRun : IAsyncDisposable
         public int TwinRisks, TwinInterventions;
         public string? LastRisk;
         public long ErrorCount, CrossCount, TwinErrorCount, TwinForecasts, DetailCount, PhysicalOutputs, CSharpAllocations, TruthReads, HydRustCommands;
+        public long? HydRustFailed;
         public Vec3 LegFrom, LegTo;
         public double? Cross, Error;
         public GeometricReturn[] Returns = [];
@@ -329,7 +330,7 @@ internal sealed class FleetRun : IAsyncDisposable
         m.ActivityS[d.Activity] = m.ActivityS.GetValueOrDefault(d.Activity) + span;
         if (d.TaskId is not null) m.TaskS += span;
         if (d.Saturation > 0.01) m.SaturatedS += span;
-        (m.PhysicalOutputs, m.CSharpAllocations, m.HydRustCommands) = (d.PhysicalOutputs, d.CSharpAllocations, d.HydRustCommands);
+        (m.PhysicalOutputs, m.CSharpAllocations, m.HydRustCommands, m.HydRustFailed) = (d.PhysicalOutputs, d.CSharpAllocations, d.HydRustCommands, d.HydRustFailed);
         m.TruthReads += d.DecisionTruthReads;
         m.ComputeMax = Math.Max(m.ComputeMax, d.ComputeMs);
         m.ComputeSum += d.ComputeMs;
@@ -505,7 +506,7 @@ internal sealed class FleetRun : IAsyncDisposable
                 VehicleId = m.Spec.Id, m.Spec.Name, DistanceM = Math.Round(m.Distance, 1), ActiveS = Math.Round(m.ActiveS, 1), IdleS = Math.Round(m.IdleS, 1), OnTaskS = Math.Round(m.TaskS, 1),
                 Energy = m.Detail?.Energy, SaturatedS = Math.Round(m.SaturatedS, 1), MeanPositionErrorM = Mean(m.ErrorSum, m.ErrorCount), MaxPositionErrorM = Math.Round(m.ErrorMax, 3),
                 MeanCrossTrackM = Mean(m.CrossSum, m.CrossCount), MaxCrossTrackM = Math.Round(m.CrossMax, 3), TwinForecasts = m.TwinForecasts, MeanTwinErrorM = Mean(m.TwinErrorSum, m.TwinErrorCount), TwinRisks = m.TwinRisks, TwinInterventions = m.TwinInterventions,
-                DecisionTruthReadCount = m.TruthReads, PhysicalOutputCount = m.PhysicalOutputs, CSharpAllocationCount = m.CSharpAllocations, m.HydRustCommands, RuntimePid = m.Process.Pid, m.Process.HydRustPid,
+                DecisionTruthReadCount = m.TruthReads, PhysicalOutputCount = m.PhysicalOutputs, CSharpAllocationCount = m.CSharpAllocations, m.HydRustCommands, HydRustSucceeded = m.HydRustCommands - m.HydRustFailed, m.HydRustFailed, RuntimePid = m.Process.Pid, m.Process.HydRustPid,
                 MeanComputeMsPerStep = Mean(m.ComputeSum, m.DetailCount * m.Process.Config.DetailEvery), ActivityS = m.ActivityS.ToDictionary(a => a.Key, a => Math.Round(a.Value, 1)),
                 FinalPosition = m.Report.TruePosition, TasksCompleted = _operation.Tasks.Count(q => q.Owner == m.Spec.Id && q.State == OperationTaskState.Completed && !q.Yields)
             }).ToArray(),

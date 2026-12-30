@@ -513,6 +513,48 @@ public class CooperationTests
     }
 
     [Fact]
+    public void Diver_that_got_an_order_on_its_way_up_is_free_for_authorities_again_and_comes_up_at_the_next_silence()
+    {
+        var d = new Diver();
+        d.Run(1, d.Order("AssignMission", "inspect:M1", 1, 60));
+        d.Run(160);
+        Assert.Equal("local:surface-reconnect", d.Agent.TaskId);
+        d.Run(1, d.Order("AssignMission", "inspect:M1", 2, 60)); // Still under water.
+        d.Run(1, d.Order("AuthorizeNext", "inspect:M2", 1, 90, "inspect:M1"));
+        d.Work("inspect:M1");
+        d.Run(1);
+        Assert.Equal("inspect:M2", d.Agent.TaskId);
+        d.Work("inspect:M2");
+        d.Run(200);
+        Assert.Equal(2, d.Log.Count(l => l.Contains("comes up to reconnect", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void Authority_that_comes_just_after_the_end_of_the_task_before_begins_at_once()
+    {
+        var d = new Diver();
+        d.Run(1, d.Order("AssignMission", "inspect:M1", 1, 60));
+        d.Run(1, d.Order("AuthorizeNext", "inspect:M3", 1, 90, "inspect:M9"));
+        Assert.Equal("NOT_AT_THAT_TASK", d.Answers[^1].FailureReason);
+        d.Work("inspect:M1");
+        d.Run(1);
+        Assert.Null(d.Agent.TaskId);
+        d.Run(1, d.Order("AuthorizeNext", "inspect:M2", 1, 90, "inspect:M1"));
+        Assert.True(d.Answers[^1].Success, d.Answers[^1].FailureReason);
+        Assert.Equal("inspect:M2", d.Agent.TaskId);
+    }
+
+    [Fact]
+    public void Station_knows_that_the_task_before_is_over_when_the_vehicle_does_not_begin_the_next()
+    {
+        var p = TwoInspections(true);
+        var (first, next) = (p.Task("inspect:M1"), p.Task("inspect:M2"));
+        p.Say("uuv", new FleetTaskReport("inspect:M2", next.Revision, "uuv", p.Now, "Ended", 0, "POSITION_UNCERTAIN", "Failed", null));
+        Assert.Equal(OperationTaskState.Reporting, first.State);
+        Assert.NotEqual(OperationTaskState.Authorized, next.State);
+    }
+
+    [Fact]
     public void Repeated_result_counts_once_and_a_reservation_without_an_answer_stays()
     {
         var p = TwoInspections(true);
