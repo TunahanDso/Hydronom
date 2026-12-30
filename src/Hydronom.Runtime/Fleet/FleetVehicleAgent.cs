@@ -234,7 +234,7 @@ public sealed class FleetVehicleAgent
             if (envelope.Payload is TrackQuery q) Assist(envelope.SourceNodeId, q);
             else if (envelope.Payload is TrackAnswer reply) ReceiveAnswer(envelope.SourceNodeId, reply);
             else if (envelope.Payload is AidRequest a) Help(envelope.SourceNodeId, a);
-            else if (envelope.Payload is AidAnswer said && _aid is { } asked && asked.Peer == envelope.SourceNodeId && asked.Sequence == said.Sequence && !asked.Answered)
+            else if (envelope.Payload is AidAnswer said && _aid is { } asked && asked.Peer == envelope.SourceNodeId && asked.Sequence == said.Sequence && !asked.Answered && (!_advanced || Now - asked.At < AidEveryS))
             {
                 _aid = asked with { Answered = true };
                 Note(said.Reason.Length == 0 ? $"{asked.Peer} comes to help, {said.ArrivesInS:F0} s" : $"{asked.Peer} cannot help: {said.Reason}");
@@ -262,6 +262,9 @@ public sealed class FleetVehicleAgent
                 break;
             case NavigationFix f when f.SubjectVehicleId == _config.VehicleId:
                 var result = _body.Fix(new(_body.NowUtc.AddSeconds(f.CaptureSeconds - Now), f.X, f.Y, f.StdM, f.MeasuredBy));
+                if (_advanced && _aid is { } pending && pending.Peer == envelope.SourceNodeId && f.MeasuredBy == pending.Peer &&
+                    f.CaptureSeconds >= pending.At && Now - pending.At < AidEveryS)
+                    Note(FormattableString.Invariant($"aid {pending.Peer} #{pending.Sequence} fix={f.FixId} accepted={result.Accepted} beforeM={result.StdBeforeM:F2} afterM={result.StdAfterM:F2}"));
                 Note($"position fix from {f.MeasuredBy}: {(result.Accepted ? "accepted" : result.Reason)} innovation {result.InnovationM:F1} m, std {result.StdBeforeM:F1} to {result.StdAfterM:F1} m");
                 break;
         }
@@ -340,6 +343,11 @@ public sealed class FleetVehicleAgent
 
     private void AskForHelp()
     {
+        if (_advanced && _aid is { } previous && Now - previous.At >= AidEveryS)
+        {
+            Note($"aid {previous.Peer} #{previous.Sequence} observation window closed, answered={previous.Answered}");
+            _aid = null;
+        }
         if (!Submerged || !_body.HasEstimate || _emergency is not null || _surfacing || !(_body.PositionStdM > AidStdM))
         {
             if (_aid is { } done && _body.PositionStdM < AidStdM * 0.7) { Note($"position is good again, {_body.PositionStdM:F1} m, after asking {done.Peer}"); _aid = null; }
@@ -373,11 +381,16 @@ public sealed class FleetVehicleAgent
                 return;
             }
         }
+        if (_advanced && (Math.Abs(a.X) > _config.AreaHalfM || Math.Abs(a.Y) > _config.AreaHalfM || a.StdM < 0))
+        {
+            Send(from, new AidAnswer(a.Sequence, "INVALID_POSITION", 0), MessagePriority.High, "acoustic");
+            return;
+        }
         var target = new Vec3(a.X, a.Y, 0);
         double d = Math.Max(1, Flat(_body.Position - target)), reach = Math.Max(0, d - AidOffsetM);
         var goal = new Vec3(a.X + (_body.Position.X - a.X) * AidOffsetM / d, a.Y + (_body.Position.Y - a.Y) * AidOffsetM / d, 0);
         var cost = Energy.Way(reach + Math.Sqrt(Math.Pow(goal.X - _config.Home.X, 2) + Math.Pow(goal.Y - _config.Home.Y, 2)), 120, RatesAct);
-        if (_advanced) cost = Energy.Way(WayBetween(goal, _body.Position) + WayHome(goal), 120, RatesAct);
+        if (_advanced && _body.KnowsPlace) cost = Energy.Way(WayBetween(goal, _body.Position) + WayHome(goal), 120, RatesAct);
         string no = _emergency is not null ? $"LOCAL_{_emergency}" : !_body.KnowsPlace || _body.PositionStdM > AidStdM ? "NO_POSITION" : _recalled ? "RECALLED" : _work is { Kind: not ("station" or "local") } w ? $"AT_WORK {w.Id}"
             : _body.RemainingWh - cost.EnergyWh < ReserveWh ? "ENERGY" : reach > 0 && !HasWater(goal) ? "TOO_SHALLOW" : "";
         if (_advanced && no.Length == 0)
