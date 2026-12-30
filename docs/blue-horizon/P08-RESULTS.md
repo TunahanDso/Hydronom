@@ -60,16 +60,33 @@ Aynı tohum aynı kayıp paketleri vermez: araçlar başka zamanda konuşunca ra
 Boğaz'da eksik kalan hedef on görevin onunda da N1'dir: sonradan belirir ve haritanın öbür ucundadır (`assist_on`, tohum 1: Derun'un son durağından 357 m). Üç görevde Derun bu işe yetişemeyecekken çıktı ve rezervinin altında döndü.
 Dönüş hesabı sırtların içinden geçen düz çizgiyi kullanıyordu. `e8d16558` bunu düzeltir. Eşik değiştirilmedi, harita kolaylaştırılmadı.
 
-<!-- c2 -->
+### Boğaz, düzeltilmiş kodla yeniden
+
+Aynı 5 tohum × 2 kip, `434d360f`:
+
+| | Önce, kapalı | Önce, açık | Sonra, kapalı | Sonra, açık |
+|---|---|---|---|---|
+| Tamamlanan görev | 0/5 | 0/5 | 0/5 | **1/5** (tohum 2, 12/12) |
+| Doğru hedef, öteki görevler | 11/12 | 11/12 | 11/12 | 11/12 |
+| Derun rezerv üstü en düşük enerji, Wh | −1,7 | −1,3 | +12,7 | +13,0 |
+| Rezervi aşan görev | 1 | 2 | 0 | 0 |
+| Süre ortalaması, s | 3131 | 3238 | 3038 | 2922 |
+| Çarpışma, yanlış "tamamlandı" | 0 | 0 | 0 | 0 |
+| Yakın geçiş, toplam | 1 | 2 | 1 | 3 |
+
+Bu on görevde yardımlaşan filo beş çiftin beşinde daha kısa sürede döndü (ortanca −86 s) ve Mavera daha az enerji harcadı. Beş çift az olduğundan ve ilk otuz görevde böyle bir fark görülmediğinden
+bu bir eğilimdir, kanıt değildir. Yakın geçiş sayısı azalmadı.
+
+<!-- c3 -->
 
 ## Testler
 
 | Paket | Sonuç |
 |---|---|
-| Core 192 · Runtime 101 · Simulation 74 · FleetSim 122 + canlı 3 · Studio 178 · Architecture 32 · Data 7 · Security 5 | geçti |
+| Core 192 · Runtime 101 · Simulation 74 · FleetSim 126 + canlı 3 · Studio 180 · Architecture 32 · Data 7 · Security 5 | geçti |
 | Autonomy.AcceptanceTests | 108 geçti, 3 atlandı (iki uzun ölçüm ve ikiz deneyi, yalnız çıktı yolu verilince çalışır) |
 | Rust: HydRust ve `visualization` | geçti |
-| Duman programları | 34 programdan 33'ü geçti; `SerialRfSmokeTest` gerçek seri port ister, **çalıştırılmadı** |
+| Duman programları | 34 programdan 33'ü geçti; `SerialRfSmokeTest` gerçek seri port ister, port verilmediği için sınama yapılmadı |
 | `Studio.ContractSmokeTest` | Gateway ister, **çalıştırılmadı** |
 
 `Hydronom.Core.FusionSmokeTest` bu dalda bir ara kalmıştı: ölçülmeyen konumun kestirimde değer gibi durmaması gerekiyordu. Test değiştirilmedi, kod düzeltildi (`3b286ae3`).
@@ -80,12 +97,12 @@ Dönüş hesabı sırtların içinden geçen düz çizgiyi kullanıyordu. `e8d16
 dotnet build -c Release
 powershell -File scripts/blue-horizon/Run-BlueHorizonCampaign.ps1 -Output runs/on  -Scenario operation_broken_strait_v1 -Groups own -Twins Shadow
 powershell -File scripts/blue-horizon/Run-BlueHorizonCampaign.ps1 -Output runs/off -Scenario operation_broken_strait_v1 -Groups own -Twins Shadow -NoAssistance
-python scripts/blue-horizon/compare_assistance.py runs out
+dotnet src/Hydronom.FleetSim/bin/Release/net8.0/Hydronom.FleetSim.dll compare runs --out comparison
 ```
 
 ## Açık kalanlar
 
-- Boğaz haritasının üç araçla ve bu sürede tamamlanabildiği **gösterilmedi**. Harita, eksik hedefi dürüstçe bildirmenin testi olarak duruyor.
+- Boğaz haritası tamamlanabilir, ama düzeltilmiş kodla on görevin yalnız birinde tamamlandı. Ötekilerde sonradan beliren hedefe süre yetmiyor; işlerin sırasını en baştan daha iyi planlamak gerekir.
 - `StateAuthorityManager` 50 m'den uzun sıçramayı uzun bir konum kaybından sonra da reddeder. Çok uzun kayıptan sonra dönüş bu yüzden gecikebilir.
 - Filo iletileri imzasızdır; gerçek bağlantı için HydroLink'te ayrı iş gerekir. Komut yolu: [P08-ATLAS-COMPARISON.md](P08-ATLAS-COMPARISON.md).
 - Donanım: gerçek GNSS/IMU kaydı olmadığından zaman hizalaması sınanmadı. Ölçülmemiş kayma sıfır sayılmadı.

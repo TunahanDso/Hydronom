@@ -8,12 +8,13 @@ using Hydronom.FleetSim.Evaluation;
 using Hydronom.Simulation.Fleet;
 
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-if (args.Length == 0 || args[0] is not ("run" or "serve" or "evaluate" or "scene"))
+if (args.Length == 0 || args[0] is not ("run" or "serve" or "evaluate" or "compare" or "scene"))
 {
     Console.Error.WriteLine("""
         Hydronom.FleetSim run   [options]   runs one operation as fast as the computer allows
         Hydronom.FleetSim serve [options]   runs it for a viewer: commands on the input, scene and frames as JSON lines on the output
         Hydronom.FleetSim evaluate <folder> [--scenario <file>] [--out <file>]   judges the records in a folder again; writes evaluation.csv beside them
+        Hydronom.FleetSim compare <folder> --out <folder>   pairs missions with and without the vehicles helping each other: runs.csv, pairs.csv, comparison.json
         Hydronom.FleetSim scene [--scenario <file>]   prints the map and starts nothing
           --scenario <file>    default Scenarios/operation_blue_horizon_v1.json; evaluate takes the map that each record names
           --seed <n>           default 1
@@ -50,6 +51,11 @@ try
     {
         if (args.Length < 2 || !Directory.Exists(args[1])) throw new DirectoryNotFoundException("evaluate needs a folder with records");
         return RecordedRuns.Evaluate(Path.GetFullPath(args[1]), Path.Combine(home, "Scenarios"), Opt("--scenario"), Opt("--out"));
+    }
+    if (args[0] == "compare")
+    {
+        if (args.Length < 2 || !Directory.Exists(args[1])) throw new DirectoryNotFoundException("compare needs a folder with records");
+        return AssistanceComparison.Compare(Path.GetFullPath(args[1]), Path.GetFullPath(Opt("--out") ?? throw new ArgumentException("compare needs --out <folder>")));
     }
     int seed = (int)Num("--seed", 1);
     string twin = Opt("--twin") ?? "Shadow", learning = Opt("--learning") ?? "Fixed";
