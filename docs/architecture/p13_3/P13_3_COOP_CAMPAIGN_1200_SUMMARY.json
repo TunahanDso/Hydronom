@@ -1,0 +1,1613 @@
+﻿{
+  "schemaVersion": "hydronom.p13_3_cooperative_campaign.v1",
+  "generatedUtc": "2026-12-30T19:24:09.5273678Z",
+  "modes": [
+    "A_IndependentSensors",
+    "B_InVehicleFusion",
+    "C_SharedPerception",
+    "D_SharedPerceptionAndCoopLoc"
+  ],
+  "environments": [
+    "01_open_terrain",
+    "02_mountain_valley",
+    "03_dense_forest",
+    "04_foggy_river",
+    "05_under_bridge",
+    "06_night",
+    "07_heavy_rain",
+    "08_underwater",
+    "09_comm_shadow",
+    "10_mixed_sar_rescue"
+  ],
+  "seedsPerEnvironment": 30,
+  "totalRuns": 1200,
+  "byMode": [
+    {
+      "mode": "A_IndependentSensors",
+      "environment": "ALL",
+      "runs": 300,
+      "tp": 1248,
+      "tn": 300,
+      "fp": 123,
+      "fn": 3102,
+      "microPrecision": 0.9103,
+      "microRecall": 0.2869,
+      "microF1": 0.4363,
+      "localizationErrorM": {
+        "mean": 3.0507,
+        "ci95HalfWidth": 0.2986
+      },
+      "timeToFirstDetectionS": {
+        "mean": 2.0571,
+        "ci95HalfWidth": 0.2597
+      },
+      "totalTrackLossEvents": 152,
+      "totalIdentitySwitches": 10,
+      "totalFalseMerges": 786,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 5.7812,
+      "meanMemoryKb": 705.14,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 300
+      }
+    },
+    {
+      "mode": "B_InVehicleFusion",
+      "environment": "ALL",
+      "runs": 300,
+      "tp": 2744,
+      "tn": 600,
+      "fp": 240,
+      "fn": 5806,
+      "microPrecision": 0.9196,
+      "microRecall": 0.3209,
+      "microF1": 0.4758,
+      "localizationErrorM": {
+        "mean": 2.713,
+        "ci95HalfWidth": 0.2576
+      },
+      "timeToFirstDetectionS": {
+        "mean": 0.7646,
+        "ci95HalfWidth": 0.1144
+      },
+      "totalTrackLossEvents": 247,
+      "totalIdentitySwitches": 14,
+      "totalFalseMerges": 1039,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 6.0938,
+      "meanMemoryKb": 810.82,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 300
+      }
+    },
+    {
+      "mode": "C_SharedPerception",
+      "environment": "ALL",
+      "runs": 300,
+      "tp": 3492,
+      "tn": 600,
+      "fp": 261,
+      "fn": 7442,
+      "microPrecision": 0.9305,
+      "microRecall": 0.3194,
+      "microF1": 0.4755,
+      "localizationErrorM": {
+        "mean": 2.713,
+        "ci95HalfWidth": 0.2576
+      },
+      "timeToFirstDetectionS": {
+        "mean": 0.6042,
+        "ci95HalfWidth": 0.1058
+      },
+      "totalTrackLossEvents": 255,
+      "totalIdentitySwitches": 28,
+      "totalFalseMerges": 1042,
+      "meanCommWireBytes": 869.3,
+      "meanCommEnergyWh": 4.8E-05,
+      "meanCpuMs": 6.4583,
+      "meanMemoryKb": 842.3,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 300
+      }
+    },
+    {
+      "mode": "D_SharedPerceptionAndCoopLoc",
+      "environment": "ALL",
+      "runs": 300,
+      "tp": 3488,
+      "tn": 600,
+      "fp": 261,
+      "fn": 7430,
+      "microPrecision": 0.9304,
+      "microRecall": 0.3195,
+      "microF1": 0.4756,
+      "localizationErrorM": {
+        "mean": 1.6444,
+        "ci95HalfWidth": 0.1929
+      },
+      "timeToFirstDetectionS": {
+        "mean": 0.6042,
+        "ci95HalfWidth": 0.1058
+      },
+      "totalTrackLossEvents": 255,
+      "totalIdentitySwitches": 28,
+      "totalFalseMerges": 1042,
+      "meanCommWireBytes": 1484.5,
+      "meanCommEnergyWh": 0.000568,
+      "meanCpuMs": 7.9167,
+      "meanMemoryKb": 862.5,
+      "totalCoopAidAccepted": 449,
+      "totalCoopAidRejected": 120,
+      "coopErrorReductionM": {
+        "mean": 0.4135,
+        "ci95HalfWidth": 0.0997
+      },
+      "topFailureReasons": {
+        "NONE": 270,
+        "GEO_BLOCKED:BRIDGE_STRUCTURE_BLOCKED": 30
+      }
+    }
+  ],
+  "byModeAndEnvironment": [
+    {
+      "mode": "A_IndependentSensors",
+      "environment": "01_open_terrain",
+      "runs": 30,
+      "tp": 278,
+      "tn": 0,
+      "fp": 20,
+      "fn": 322,
+      "microPrecision": 0.9329,
+      "microRecall": 0.4633,
+      "microF1": 0.6192,
+      "localizationErrorM": {
+        "mean": 0.4534,
+        "ci95HalfWidth": 0.0517
+      },
+      "timeToFirstDetectionS": {
+        "mean": 1.9333,
+        "ci95HalfWidth": 0.308
+      },
+      "totalTrackLossEvents": 35,
+      "totalIdentitySwitches": 0,
+      "totalFalseMerges": 148,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 19.7917,
+      "meanMemoryKb": 942.98,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "A_IndependentSensors",
+      "environment": "02_mountain_valley",
+      "runs": 30,
+      "tp": 290,
+      "tn": 0,
+      "fp": 24,
+      "fn": 310,
+      "microPrecision": 0.9236,
+      "microRecall": 0.4833,
+      "microF1": 0.6346,
+      "localizationErrorM": {
+        "mean": 5.6455,
+        "ci95HalfWidth": 0.1998
+      },
+      "timeToFirstDetectionS": {
+        "mean": 1.6111,
+        "ci95HalfWidth": 0.3841
+      },
+      "totalTrackLossEvents": 27,
+      "totalIdentitySwitches": 6,
+      "totalFalseMerges": 146,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 6.25,
+      "meanMemoryKb": 500.76,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "A_IndependentSensors",
+      "environment": "03_dense_forest",
+      "runs": 30,
+      "tp": 275,
+      "tn": 0,
+      "fp": 26,
+      "fn": 325,
+      "microPrecision": 0.9136,
+      "microRecall": 0.4583,
+      "microF1": 0.6104,
+      "localizationErrorM": {
+        "mean": 5.5696,
+        "ci95HalfWidth": 0.2274
+      },
+      "timeToFirstDetectionS": {
+        "mean": 1.4556,
+        "ci95HalfWidth": 0.3804
+      },
+      "totalTrackLossEvents": 33,
+      "totalIdentitySwitches": 0,
+      "totalFalseMerges": 147,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 3.125,
+      "meanMemoryKb": 498.6,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "A_IndependentSensors",
+      "environment": "04_foggy_river",
+      "runs": 30,
+      "tp": 80,
+      "tn": 0,
+      "fp": 20,
+      "fn": 520,
+      "microPrecision": 0.8,
+      "microRecall": 0.1333,
+      "microF1": 0.2286,
+      "localizationErrorM": {
+        "mean": 0.4419,
+        "ci95HalfWidth": 0.039
+      },
+      "timeToFirstDetectionS": {
+        "mean": 3.0345,
+        "ci95HalfWidth": 0.7991
+      },
+      "totalTrackLossEvents": 19,
+      "totalIdentitySwitches": 0,
+      "totalFalseMerges": 112,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 6.25,
+      "meanMemoryKb": 927.81,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "A_IndependentSensors",
+      "environment": "05_under_bridge",
+      "runs": 30,
+      "tp": 0,
+      "tn": 150,
+      "fp": 0,
+      "fn": 0,
+      "microPrecision": null,
+      "microRecall": null,
+      "microF1": null,
+      "localizationErrorM": {
+        "mean": 5.6995,
+        "ci95HalfWidth": 0.1786
+      },
+      "timeToFirstDetectionS": {
+        "mean": null,
+        "ci95HalfWidth": null
+      },
+      "totalTrackLossEvents": 0,
+      "totalIdentitySwitches": 0,
+      "totalFalseMerges": 0,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 2.6042,
+      "meanMemoryKb": 461.48,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "A_IndependentSensors",
+      "environment": "06_night",
+      "runs": 30,
+      "tp": 0,
+      "tn": 0,
+      "fp": 2,
+      "fn": 600,
+      "microPrecision": 0,
+      "microRecall": 0,
+      "microF1": null,
+      "localizationErrorM": {
+        "mean": 0.435,
+        "ci95HalfWidth": 0.0466
+      },
+      "timeToFirstDetectionS": {
+        "mean": 3,
+        "ci95HalfWidth": 5.88
+      },
+      "totalTrackLossEvents": 0,
+      "totalIdentitySwitches": 0,
+      "totalFalseMerges": 0,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 6.7708,
+      "meanMemoryKb": 913.8,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "A_IndependentSensors",
+      "environment": "07_heavy_rain",
+      "runs": 30,
+      "tp": 106,
+      "tn": 0,
+      "fp": 20,
+      "fn": 494,
+      "microPrecision": 0.8413,
+      "microRecall": 0.1767,
+      "microF1": 0.292,
+      "localizationErrorM": {
+        "mean": 0.436,
+        "ci95HalfWidth": 0.0449
+      },
+      "timeToFirstDetectionS": {
+        "mean": 2.7333,
+        "ci95HalfWidth": 0.7695
+      },
+      "totalTrackLossEvents": 27,
+      "totalIdentitySwitches": 4,
+      "totalFalseMerges": 128,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 3.6458,
+      "meanMemoryKb": 930.49,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "A_IndependentSensors",
+      "environment": "08_underwater",
+      "runs": 30,
+      "tp": 150,
+      "tn": 0,
+      "fp": 0,
+      "fn": 0,
+      "microPrecision": 1,
+      "microRecall": 1,
+      "microF1": 1,
+      "localizationErrorM": {
+        "mean": 5.6791,
+        "ci95HalfWidth": 0.197
+      },
+      "timeToFirstDetectionS": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "totalTrackLossEvents": 0,
+      "totalIdentitySwitches": 0,
+      "totalFalseMerges": 0,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 2.6042,
+      "meanMemoryKb": 493.08,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "A_IndependentSensors",
+      "environment": "09_comm_shadow",
+      "runs": 30,
+      "tp": 0,
+      "tn": 150,
+      "fp": 0,
+      "fn": 0,
+      "microPrecision": null,
+      "microRecall": null,
+      "microF1": null,
+      "localizationErrorM": {
+        "mean": 0.4645,
+        "ci95HalfWidth": 0.0369
+      },
+      "timeToFirstDetectionS": {
+        "mean": null,
+        "ci95HalfWidth": null
+      },
+      "totalTrackLossEvents": 0,
+      "totalIdentitySwitches": 0,
+      "totalFalseMerges": 0,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 2.0833,
+      "meanMemoryKb": 901.12,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "A_IndependentSensors",
+      "environment": "10_mixed_sar_rescue",
+      "runs": 30,
+      "tp": 69,
+      "tn": 0,
+      "fp": 11,
+      "fn": 531,
+      "microPrecision": 0.8625,
+      "microRecall": 0.115,
+      "microF1": 0.2029,
+      "localizationErrorM": {
+        "mean": 5.6828,
+        "ci95HalfWidth": 0.1877
+      },
+      "timeToFirstDetectionS": {
+        "mean": 3.6552,
+        "ci95HalfWidth": 0.7979
+      },
+      "totalTrackLossEvents": 11,
+      "totalIdentitySwitches": 0,
+      "totalFalseMerges": 105,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 4.6875,
+      "meanMemoryKb": 481.31,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "B_InVehicleFusion",
+      "environment": "01_open_terrain",
+      "runs": 30,
+      "tp": 522,
+      "tn": 0,
+      "fp": 39,
+      "fn": 678,
+      "microPrecision": 0.9305,
+      "microRecall": 0.435,
+      "microF1": 0.5928,
+      "localizationErrorM": {
+        "mean": 0.4534,
+        "ci95HalfWidth": 0.0517
+      },
+      "timeToFirstDetectionS": {
+        "mean": 1.5833,
+        "ci95HalfWidth": 0.3463
+      },
+      "totalTrackLossEvents": 34,
+      "totalIdentitySwitches": 0,
+      "totalFalseMerges": 146,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 14.0625,
+      "meanMemoryKb": 964.91,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "B_InVehicleFusion",
+      "environment": "02_mountain_valley",
+      "runs": 30,
+      "tp": 526,
+      "tn": 0,
+      "fp": 44,
+      "fn": 674,
+      "microPrecision": 0.9228,
+      "microRecall": 0.4383,
+      "microF1": 0.5944,
+      "localizationErrorM": {
+        "mean": 4.9707,
+        "ci95HalfWidth": 0.0675
+      },
+      "timeToFirstDetectionS": {
+        "mean": 1.2444,
+        "ci95HalfWidth": 0.3151
+      },
+      "totalTrackLossEvents": 34,
+      "totalIdentitySwitches": 2,
+      "totalFalseMerges": 147,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 8.3333,
+      "meanMemoryKb": 699.32,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "B_InVehicleFusion",
+      "environment": "03_dense_forest",
+      "runs": 30,
+      "tp": 525,
+      "tn": 0,
+      "fp": 34,
+      "fn": 675,
+      "microPrecision": 0.9392,
+      "microRecall": 0.4375,
+      "microF1": 0.5969,
+      "localizationErrorM": {
+        "mean": 4.9524,
+        "ci95HalfWidth": 0.0773
+      },
+      "timeToFirstDetectionS": {
+        "mean": 0.9556,
+        "ci95HalfWidth": 0.2909
+      },
+      "totalTrackLossEvents": 41,
+      "totalIdentitySwitches": 0,
+      "totalFalseMerges": 150,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 6.7708,
+      "meanMemoryKb": 697.22,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "B_InVehicleFusion",
+      "environment": "04_foggy_river",
+      "runs": 30,
+      "tp": 243,
+      "tn": 0,
+      "fp": 34,
+      "fn": 957,
+      "microPrecision": 0.8773,
+      "microRecall": 0.2025,
+      "microF1": 0.329,
+      "localizationErrorM": {
+        "mean": 0.4419,
+        "ci95HalfWidth": 0.039
+      },
+      "timeToFirstDetectionS": {
+        "mean": 0.9,
+        "ci95HalfWidth": 0.356
+      },
+      "totalTrackLossEvents": 33,
+      "totalIdentitySwitches": 8,
+      "totalFalseMerges": 148,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 5.7292,
+      "meanMemoryKb": 950.1,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "B_InVehicleFusion",
+      "environment": "05_under_bridge",
+      "runs": 30,
+      "tp": 0,
+      "tn": 300,
+      "fp": 0,
+      "fn": 0,
+      "microPrecision": null,
+      "microRecall": null,
+      "microF1": null,
+      "localizationErrorM": {
+        "mean": 4.9997,
+        "ci95HalfWidth": 0.0676
+      },
+      "timeToFirstDetectionS": {
+        "mean": null,
+        "ci95HalfWidth": null
+      },
+      "totalTrackLossEvents": 0,
+      "totalIdentitySwitches": 0,
+      "totalFalseMerges": 0,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 3.6458,
+      "meanMemoryKb": 643.19,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "B_InVehicleFusion",
+      "environment": "06_night",
+      "runs": 30,
+      "tp": 240,
+      "tn": 0,
+      "fp": 21,
+      "fn": 960,
+      "microPrecision": 0.9195,
+      "microRecall": 0.2,
+      "microF1": 0.3285,
+      "localizationErrorM": {
+        "mean": 0.435,
+        "ci95HalfWidth": 0.0466
+      },
+      "timeToFirstDetectionS": {
+        "mean": 0.4667,
+        "ci95HalfWidth": 0.2045
+      },
+      "totalTrackLossEvents": 21,
+      "totalIdentitySwitches": 0,
+      "totalFalseMerges": 150,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 6.7708,
+      "meanMemoryKb": 947.05,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "B_InVehicleFusion",
+      "environment": "07_heavy_rain",
+      "runs": 30,
+      "tp": 282,
+      "tn": 0,
+      "fp": 37,
+      "fn": 918,
+      "microPrecision": 0.884,
+      "microRecall": 0.235,
+      "microF1": 0.3713,
+      "localizationErrorM": {
+        "mean": 0.436,
+        "ci95HalfWidth": 0.0449
+      },
+      "timeToFirstDetectionS": {
+        "mean": 0.4,
+        "ci95HalfWidth": 0.306
+      },
+      "totalTrackLossEvents": 41,
+      "totalIdentitySwitches": 3,
+      "totalFalseMerges": 149,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 5.2083,
+      "meanMemoryKb": 952.45,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "B_InVehicleFusion",
+      "environment": "08_underwater",
+      "runs": 30,
+      "tp": 150,
+      "tn": 0,
+      "fp": 0,
+      "fn": 0,
+      "microPrecision": 1,
+      "microRecall": 1,
+      "microF1": 1,
+      "localizationErrorM": {
+        "mean": 4.9895,
+        "ci95HalfWidth": 0.0836
+      },
+      "timeToFirstDetectionS": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "totalTrackLossEvents": 0,
+      "totalIdentitySwitches": 0,
+      "totalFalseMerges": 0,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 4.6875,
+      "meanMemoryKb": 668.26,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "B_InVehicleFusion",
+      "environment": "09_comm_shadow",
+      "runs": 30,
+      "tp": 0,
+      "tn": 300,
+      "fp": 0,
+      "fn": 0,
+      "microPrecision": null,
+      "microRecall": null,
+      "microF1": null,
+      "localizationErrorM": {
+        "mean": 0.4645,
+        "ci95HalfWidth": 0.0369
+      },
+      "timeToFirstDetectionS": {
+        "mean": null,
+        "ci95HalfWidth": null
+      },
+      "totalTrackLossEvents": 0,
+      "totalIdentitySwitches": 0,
+      "totalFalseMerges": 0,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 3.125,
+      "meanMemoryKb": 904.93,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "B_InVehicleFusion",
+      "environment": "10_mixed_sar_rescue",
+      "runs": 30,
+      "tp": 256,
+      "tn": 0,
+      "fp": 31,
+      "fn": 944,
+      "microPrecision": 0.892,
+      "microRecall": 0.2133,
+      "microF1": 0.3443,
+      "localizationErrorM": {
+        "mean": 4.9871,
+        "ci95HalfWidth": 0.0597
+      },
+      "timeToFirstDetectionS": {
+        "mean": 0.5667,
+        "ci95HalfWidth": 0.2429
+      },
+      "totalTrackLossEvents": 43,
+      "totalIdentitySwitches": 1,
+      "totalFalseMerges": 149,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 2.6042,
+      "meanMemoryKb": 680.8,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "C_SharedPerception",
+      "environment": "01_open_terrain",
+      "runs": 30,
+      "tp": 642,
+      "tn": 0,
+      "fp": 40,
+      "fn": 918,
+      "microPrecision": 0.9413,
+      "microRecall": 0.4115,
+      "microF1": 0.5727,
+      "localizationErrorM": {
+        "mean": 0.4534,
+        "ci95HalfWidth": 0.0517
+      },
+      "timeToFirstDetectionS": {
+        "mean": 1.5667,
+        "ci95HalfWidth": 0.3387
+      },
+      "totalTrackLossEvents": 39,
+      "totalIdentitySwitches": 0,
+      "totalFalseMerges": 146,
+      "meanCommWireBytes": 1392.3,
+      "meanCommEnergyWh": 7.7E-05,
+      "meanCpuMs": 19.2708,
+      "meanMemoryKb": 1038.23,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "C_SharedPerception",
+      "environment": "02_mountain_valley",
+      "runs": 30,
+      "tp": 648,
+      "tn": 0,
+      "fp": 46,
+      "fn": 940,
+      "microPrecision": 0.9337,
+      "microRecall": 0.4081,
+      "microF1": 0.5679,
+      "localizationErrorM": {
+        "mean": 4.9707,
+        "ci95HalfWidth": 0.0675
+      },
+      "timeToFirstDetectionS": {
+        "mean": 1.2444,
+        "ci95HalfWidth": 0.3151
+      },
+      "totalTrackLossEvents": 39,
+      "totalIdentitySwitches": 2,
+      "totalFalseMerges": 147,
+      "meanCommWireBytes": 1383.2,
+      "meanCommEnergyWh": 7.7E-05,
+      "meanCpuMs": 7.8125,
+      "meanMemoryKb": 756.36,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "C_SharedPerception",
+      "environment": "03_dense_forest",
+      "runs": 30,
+      "tp": 660,
+      "tn": 0,
+      "fp": 36,
+      "fn": 948,
+      "microPrecision": 0.9483,
+      "microRecall": 0.4104,
+      "microF1": 0.5729,
+      "localizationErrorM": {
+        "mean": 4.9524,
+        "ci95HalfWidth": 0.0773
+      },
+      "timeToFirstDetectionS": {
+        "mean": 0.9333,
+        "ci95HalfWidth": 0.2903
+      },
+      "totalTrackLossEvents": 40,
+      "totalIdentitySwitches": 0,
+      "totalFalseMerges": 150,
+      "meanCommWireBytes": 1524.3,
+      "meanCommEnergyWh": 8.5E-05,
+      "meanCpuMs": 8.8542,
+      "meanMemoryKb": 752.3,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "C_SharedPerception",
+      "environment": "04_foggy_river",
+      "runs": 30,
+      "tp": 312,
+      "tn": 0,
+      "fp": 37,
+      "fn": 1128,
+      "microPrecision": 0.894,
+      "microRecall": 0.2167,
+      "microF1": 0.3488,
+      "localizationErrorM": {
+        "mean": 0.4419,
+        "ci95HalfWidth": 0.039
+      },
+      "timeToFirstDetectionS": {
+        "mean": 0.4667,
+        "ci95HalfWidth": 0.2045
+      },
+      "totalTrackLossEvents": 32,
+      "totalIdentitySwitches": 11,
+      "totalFalseMerges": 150,
+      "meanCommWireBytes": 835.9,
+      "meanCommEnergyWh": 4.6E-05,
+      "meanCpuMs": 6.7708,
+      "meanMemoryKb": 976.33,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "C_SharedPerception",
+      "environment": "05_under_bridge",
+      "runs": 30,
+      "tp": 0,
+      "tn": 300,
+      "fp": 0,
+      "fn": 0,
+      "microPrecision": null,
+      "microRecall": null,
+      "microF1": null,
+      "localizationErrorM": {
+        "mean": 4.9997,
+        "ci95HalfWidth": 0.0676
+      },
+      "timeToFirstDetectionS": {
+        "mean": null,
+        "ci95HalfWidth": null
+      },
+      "totalTrackLossEvents": 0,
+      "totalIdentitySwitches": 0,
+      "totalFalseMerges": 0,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 3.125,
+      "meanMemoryKb": 646.95,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "C_SharedPerception",
+      "environment": "06_night",
+      "runs": 30,
+      "tp": 378,
+      "tn": 0,
+      "fp": 22,
+      "fn": 1226,
+      "microPrecision": 0.945,
+      "microRecall": 0.2357,
+      "microF1": 0.3772,
+      "localizationErrorM": {
+        "mean": 0.435,
+        "ci95HalfWidth": 0.0466
+      },
+      "timeToFirstDetectionS": {
+        "mean": 0.1333,
+        "ci95HalfWidth": 0.1237
+      },
+      "totalTrackLossEvents": 31,
+      "totalIdentitySwitches": 2,
+      "totalFalseMerges": 150,
+      "meanCommWireBytes": 1567.3,
+      "meanCommEnergyWh": 8.7E-05,
+      "meanCpuMs": 4.1667,
+      "meanMemoryKb": 986.71,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "C_SharedPerception",
+      "environment": "07_heavy_rain",
+      "runs": 30,
+      "tp": 358,
+      "tn": 0,
+      "fp": 45,
+      "fn": 1134,
+      "microPrecision": 0.8883,
+      "microRecall": 0.2399,
+      "microF1": 0.3778,
+      "localizationErrorM": {
+        "mean": 0.436,
+        "ci95HalfWidth": 0.0449
+      },
+      "timeToFirstDetectionS": {
+        "mean": 0.2556,
+        "ci95HalfWidth": 0.2117
+      },
+      "totalTrackLossEvents": 39,
+      "totalIdentitySwitches": 7,
+      "totalFalseMerges": 150,
+      "meanCommWireBytes": 936.3,
+      "meanCommEnergyWh": 5.2E-05,
+      "meanCpuMs": 5.2083,
+      "meanMemoryKb": 981.69,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "C_SharedPerception",
+      "environment": "08_underwater",
+      "runs": 30,
+      "tp": 150,
+      "tn": 0,
+      "fp": 0,
+      "fn": 0,
+      "microPrecision": 1,
+      "microRecall": 1,
+      "microF1": 1,
+      "localizationErrorM": {
+        "mean": 4.9895,
+        "ci95HalfWidth": 0.0836
+      },
+      "timeToFirstDetectionS": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "totalTrackLossEvents": 0,
+      "totalIdentitySwitches": 0,
+      "totalFalseMerges": 0,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 3.125,
+      "meanMemoryKb": 667.4,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "C_SharedPerception",
+      "environment": "09_comm_shadow",
+      "runs": 30,
+      "tp": 0,
+      "tn": 300,
+      "fp": 0,
+      "fn": 0,
+      "microPrecision": null,
+      "microRecall": null,
+      "microF1": null,
+      "localizationErrorM": {
+        "mean": 0.4645,
+        "ci95HalfWidth": 0.0369
+      },
+      "timeToFirstDetectionS": {
+        "mean": null,
+        "ci95HalfWidth": null
+      },
+      "totalTrackLossEvents": 0,
+      "totalIdentitySwitches": 0,
+      "totalFalseMerges": 0,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 2.6042,
+      "meanMemoryKb": 906.03,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "C_SharedPerception",
+      "environment": "10_mixed_sar_rescue",
+      "runs": 30,
+      "tp": 344,
+      "tn": 0,
+      "fp": 35,
+      "fn": 1148,
+      "microPrecision": 0.9077,
+      "microRecall": 0.2306,
+      "microF1": 0.3677,
+      "localizationErrorM": {
+        "mean": 4.9871,
+        "ci95HalfWidth": 0.0597
+      },
+      "timeToFirstDetectionS": {
+        "mean": 0.2333,
+        "ci95HalfWidth": 0.1804
+      },
+      "totalTrackLossEvents": 35,
+      "totalIdentitySwitches": 6,
+      "totalFalseMerges": 149,
+      "meanCommWireBytes": 1054,
+      "meanCommEnergyWh": 5.9E-05,
+      "meanCpuMs": 3.6458,
+      "meanMemoryKb": 711.02,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "D_SharedPerceptionAndCoopLoc",
+      "environment": "01_open_terrain",
+      "runs": 30,
+      "tp": 642,
+      "tn": 0,
+      "fp": 40,
+      "fn": 918,
+      "microPrecision": 0.9413,
+      "microRecall": 0.4115,
+      "microF1": 0.5727,
+      "localizationErrorM": {
+        "mean": 0.4534,
+        "ci95HalfWidth": 0.0517
+      },
+      "timeToFirstDetectionS": {
+        "mean": 1.5667,
+        "ci95HalfWidth": 0.3387
+      },
+      "totalTrackLossEvents": 39,
+      "totalIdentitySwitches": 0,
+      "totalFalseMerges": 146,
+      "meanCommWireBytes": 1392.3,
+      "meanCommEnergyWh": 7.7E-05,
+      "meanCpuMs": 17.1875,
+      "meanMemoryKb": 1028.55,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "D_SharedPerceptionAndCoopLoc",
+      "environment": "02_mountain_valley",
+      "runs": 30,
+      "tp": 646,
+      "tn": 0,
+      "fp": 46,
+      "fn": 934,
+      "microPrecision": 0.9335,
+      "microRecall": 0.4089,
+      "microF1": 0.5687,
+      "localizationErrorM": {
+        "mean": 1.4664,
+        "ci95HalfWidth": 0.0655
+      },
+      "timeToFirstDetectionS": {
+        "mean": 1.2444,
+        "ci95HalfWidth": 0.3151
+      },
+      "totalTrackLossEvents": 39,
+      "totalIdentitySwitches": 2,
+      "totalFalseMerges": 147,
+      "meanCommWireBytes": 2843.2,
+      "meanCommEnergyWh": 0.000158,
+      "meanCpuMs": 8.8542,
+      "meanMemoryKb": 819.16,
+      "totalCoopAidAccepted": 146,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0.8017,
+        "ci95HalfWidth": 0.0577
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "D_SharedPerceptionAndCoopLoc",
+      "environment": "03_dense_forest",
+      "runs": 30,
+      "tp": 656,
+      "tn": 0,
+      "fp": 36,
+      "fn": 944,
+      "microPrecision": 0.948,
+      "microRecall": 0.41,
+      "microF1": 0.5724,
+      "localizationErrorM": {
+        "mean": 1.459,
+        "ci95HalfWidth": 0.0874
+      },
+      "timeToFirstDetectionS": {
+        "mean": 0.9333,
+        "ci95HalfWidth": 0.2903
+      },
+      "totalTrackLossEvents": 39,
+      "totalIdentitySwitches": 0,
+      "totalFalseMerges": 150,
+      "meanCommWireBytes": 2984.3,
+      "meanCommEnergyWh": 0.000166,
+      "meanCpuMs": 7.8125,
+      "meanMemoryKb": 808,
+      "totalCoopAidAccepted": 146,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0.7814,
+        "ci95HalfWidth": 0.0498
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "D_SharedPerceptionAndCoopLoc",
+      "environment": "04_foggy_river",
+      "runs": 30,
+      "tp": 312,
+      "tn": 0,
+      "fp": 37,
+      "fn": 1128,
+      "microPrecision": 0.894,
+      "microRecall": 0.2167,
+      "microF1": 0.3488,
+      "localizationErrorM": {
+        "mean": 0.4419,
+        "ci95HalfWidth": 0.039
+      },
+      "timeToFirstDetectionS": {
+        "mean": 0.4667,
+        "ci95HalfWidth": 0.2045
+      },
+      "totalTrackLossEvents": 32,
+      "totalIdentitySwitches": 11,
+      "totalFalseMerges": 150,
+      "meanCommWireBytes": 835.9,
+      "meanCommEnergyWh": 4.6E-05,
+      "meanCpuMs": 13.5417,
+      "meanMemoryKb": 976.62,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "D_SharedPerceptionAndCoopLoc",
+      "environment": "05_under_bridge",
+      "runs": 30,
+      "tp": 0,
+      "tn": 300,
+      "fp": 0,
+      "fn": 0,
+      "microPrecision": null,
+      "microRecall": null,
+      "microF1": null,
+      "localizationErrorM": {
+        "mean": 4.83,
+        "ci95HalfWidth": 0.0954
+      },
+      "timeToFirstDetectionS": {
+        "mean": null,
+        "ci95HalfWidth": null
+      },
+      "totalTrackLossEvents": 0,
+      "totalIdentitySwitches": 0,
+      "totalFalseMerges": 0,
+      "meanCommWireBytes": 292,
+      "meanCommEnergyWh": 1.6E-05,
+      "meanCpuMs": 5.7292,
+      "meanMemoryKb": 671.06,
+      "totalCoopAidAccepted": 12,
+      "totalCoopAidRejected": 120,
+      "coopErrorReductionM": {
+        "mean": 1.6972,
+        "ci95HalfWidth": 0.7723
+      },
+      "topFailureReasons": {
+        "GEO_BLOCKED:BRIDGE_STRUCTURE_BLOCKED": 30
+      }
+    },
+    {
+      "mode": "D_SharedPerceptionAndCoopLoc",
+      "environment": "06_night",
+      "runs": 30,
+      "tp": 378,
+      "tn": 0,
+      "fp": 22,
+      "fn": 1226,
+      "microPrecision": 0.945,
+      "microRecall": 0.2357,
+      "microF1": 0.3772,
+      "localizationErrorM": {
+        "mean": 0.435,
+        "ci95HalfWidth": 0.0466
+      },
+      "timeToFirstDetectionS": {
+        "mean": 0.1333,
+        "ci95HalfWidth": 0.1237
+      },
+      "totalTrackLossEvents": 31,
+      "totalIdentitySwitches": 2,
+      "totalFalseMerges": 150,
+      "meanCommWireBytes": 1567.3,
+      "meanCommEnergyWh": 8.7E-05,
+      "meanCpuMs": 8.3333,
+      "meanMemoryKb": 986.76,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "D_SharedPerceptionAndCoopLoc",
+      "environment": "07_heavy_rain",
+      "runs": 30,
+      "tp": 358,
+      "tn": 0,
+      "fp": 45,
+      "fn": 1134,
+      "microPrecision": 0.8883,
+      "microRecall": 0.2399,
+      "microF1": 0.3778,
+      "localizationErrorM": {
+        "mean": 0.436,
+        "ci95HalfWidth": 0.0449
+      },
+      "timeToFirstDetectionS": {
+        "mean": 0.2556,
+        "ci95HalfWidth": 0.2117
+      },
+      "totalTrackLossEvents": 39,
+      "totalIdentitySwitches": 7,
+      "totalFalseMerges": 150,
+      "meanCommWireBytes": 936.3,
+      "meanCommEnergyWh": 5.2E-05,
+      "meanCpuMs": 4.1667,
+      "meanMemoryKb": 981.64,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "D_SharedPerceptionAndCoopLoc",
+      "environment": "08_underwater",
+      "runs": 30,
+      "tp": 150,
+      "tn": 0,
+      "fp": 0,
+      "fn": 0,
+      "microPrecision": 1,
+      "microRecall": 1,
+      "microF1": 1,
+      "localizationErrorM": {
+        "mean": 4.9895,
+        "ci95HalfWidth": 0.0836
+      },
+      "timeToFirstDetectionS": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "totalTrackLossEvents": 0,
+      "totalIdentitySwitches": 0,
+      "totalFalseMerges": 0,
+      "meanCommWireBytes": 1480,
+      "meanCommEnergyWh": 0.004933,
+      "meanCpuMs": 3.125,
+      "meanMemoryKb": 701.42,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "D_SharedPerceptionAndCoopLoc",
+      "environment": "09_comm_shadow",
+      "runs": 30,
+      "tp": 0,
+      "tn": 300,
+      "fp": 0,
+      "fn": 0,
+      "microPrecision": null,
+      "microRecall": null,
+      "microF1": null,
+      "localizationErrorM": {
+        "mean": 0.4645,
+        "ci95HalfWidth": 0.0369
+      },
+      "timeToFirstDetectionS": {
+        "mean": null,
+        "ci95HalfWidth": null
+      },
+      "totalTrackLossEvents": 0,
+      "totalIdentitySwitches": 0,
+      "totalFalseMerges": 0,
+      "meanCommWireBytes": 0,
+      "meanCommEnergyWh": 0,
+      "meanCpuMs": 5.2083,
+      "meanMemoryKb": 904.81,
+      "totalCoopAidAccepted": 0,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0,
+        "ci95HalfWidth": 0
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    },
+    {
+      "mode": "D_SharedPerceptionAndCoopLoc",
+      "environment": "10_mixed_sar_rescue",
+      "runs": 30,
+      "tp": 346,
+      "tn": 0,
+      "fp": 35,
+      "fn": 1146,
+      "microPrecision": 0.9081,
+      "microRecall": 0.2319,
+      "microF1": 0.3695,
+      "localizationErrorM": {
+        "mean": 1.4678,
+        "ci95HalfWidth": 0.081
+      },
+      "timeToFirstDetectionS": {
+        "mean": 0.2333,
+        "ci95HalfWidth": 0.1804
+      },
+      "totalTrackLossEvents": 36,
+      "totalIdentitySwitches": 6,
+      "totalFalseMerges": 149,
+      "meanCommWireBytes": 2514,
+      "meanCommEnergyWh": 0.00014,
+      "meanCpuMs": 5.2083,
+      "meanMemoryKb": 746.99,
+      "totalCoopAidAccepted": 145,
+      "totalCoopAidRejected": 0,
+      "coopErrorReductionM": {
+        "mean": 0.8552,
+        "ci95HalfWidth": 0.0751
+      },
+      "topFailureReasons": {
+        "NONE": 30
+      }
+    }
+  ]
+}
