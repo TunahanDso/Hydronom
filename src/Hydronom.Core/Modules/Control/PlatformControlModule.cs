@@ -94,7 +94,8 @@ namespace Hydronom.Core.Modules.Control
 
             var capability = CapabilityProfile.Sanitized();
             ObserveDrift(state, dt);
-            _touchesDown = InAir && intent.HoldDepth && intent.DesiredDepthMeters <= 0.05;
+            // Pressed below the ground is the order to touch down. A way that only runs at the height of the ground is none, and keeps its thrust ahead.
+            _touchesDown = InAir && intent.HoldDepth && intent.DesiredDepthMeters < -0.05;
 
             if (intent.Kind is ControlIntentKind.Idle or ControlIntentKind.EmergencyStop or ControlIntentKind.Manual)
                 _depthIntegralN = 0.0;
