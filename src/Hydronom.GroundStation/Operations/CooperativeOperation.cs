@@ -21,6 +21,7 @@ public sealed record OperationPlan(string OperationId, string[] ExpectedVehicles
     /// A vehicle under water gets the next inspection before the present one ends, so that a lost link does not leave it idle. Off by default.
     /// The authority comes from here alone, ends by itself and is never renewed by the vehicle.
     /// </summary>
+    public bool Advanced { get; init; }
     public bool AuthorizeNext { get; init; }
     /// <summary>How long an authority holds. The vehicle must have begun by then.</summary>
     public double AuthoritySeconds { get; init; } = 900;
@@ -103,6 +104,8 @@ public sealed class CooperativeOperation
     private const double RadioTimeoutS = 20, AcousticTimeoutS = 90, RefusalPauseS = 45;
     private readonly GroundStationEngine _ground;
     private readonly FleetCoordinationEngine _fleet = new();
+    private readonly ExecutionWindows _windows = new();
+    private readonly Dictionary<string, double> _published = new(StringComparer.Ordinal);
     private readonly OperationPlan _plan;
     private readonly ObservationStore _knowledge;
     private readonly List<OperationTask> _tasks = [];
@@ -183,6 +186,13 @@ public sealed class CooperativeOperation
     private void Hear(HydronomEnvelope envelope, FleetHeartbeat h)
     {
         string id = h.Identity.NodeId;
+        if (_plan.Advanced)
+        {
+            if (envelope.SourceNodeId != id || !_plan.ExpectedVehicles.Contains(id) ||
+                !double.TryParse(h.Metadata.GetValueOrDefault("t"), NumberStyles.Float, CultureInfo.InvariantCulture, out var at) ||
+                !double.IsFinite(at) || at > _now + 0.01 || _now - at > AcousticTimeoutS ||
+                at <= _published.GetValueOrDefault(id, double.NegativeInfinity)) return;
+        }
         // A heartbeat over the slow link leaves out what does not change. The registration keeps it.
         if (h.Capabilities.Count > 0 && h.Metadata.ContainsKey("domains")) _abilities[id] = h;
         else if (_abilities.TryGetValue(id, out var full))
@@ -194,6 +204,7 @@ public sealed class CooperativeOperation
         else return; // Abilities are not known yet. Without them it cannot get a task.
         double sent = Value(h, "t");
         if (_ground.FleetRegistry.TryGet(id, out var before) && before is not null && Meta(before, "t") > sent) return; // Overtaken by a newer one.
+        _published[id] = sent;
         _ground.HandleEnvelope(envelope with { Payload = h });
         bool fresh = !_heard.ContainsKey(id), back = false;
         _heard[id] = _now;
@@ -617,7 +628,9 @@ public sealed class CooperativeOperation
     }
 
     // A vehicle that turned back for its energy takes nothing but the way home, which it is on already.
-    private bool Can(string vehicle, OperationTask t) => (!_homeward.Contains(vehicle) || t.Kind is "return" or "recover") &&
+    private bool Can(string vehicle, OperationTask t) =>
+        (!_plan.Advanced || _published.TryGetValue(vehicle, out double stamp) && _now - stamp <= (Submerged(vehicle) ? AcousticTimeoutS : RadioTimeoutS) &&
+            _abilities.TryGetValue(vehicle, out var full) && _now - Value(full, "t") <= 150) && (!_homeward.Contains(vehicle) || t.Kind is "return" or "recover") &&
         (t.OnlyVehicle is null || t.OnlyVehicle == vehicle) && _abilities.TryGetValue(vehicle, out var h) && t.Needs.All(n => h.Capabilities.Any(c => c.Name == n && c.IsEnabled));
 
     private void Assign()
@@ -625,20 +638,26 @@ public sealed class CooperativeOperation
         foreach (var t in _tasks.Where(t => t.State == OperationTaskState.Ready).Select(t => (Task: t, D: DistanceTo(t))).Where(x => double.IsFinite(x.D))
             .OrderByDescending(x => x.Task.Priority).ThenBy(x => x.D).ThenBy(x => x.Task.Id, StringComparer.Ordinal).Select(x => x.Task).ToArray())
         {
+            bool fenced = _plan.Advanced && t.Kind is not ("return" or "recover");
+            if (fenced && (!_windows.Available(t.Id, _now) || _now >= HomeByS - 1)) continue;
             double timeout = _fleet.RegisteredVehicles.Any(v => Submerged(v.VehicleId) && Can(v.VehicleId, t)) ? AcousticTimeoutS : RadioTimeoutS;
             var lease = _fleet.AssignTaskByCapability(new(t.Id, t.Domain, t.Target, 0, t.Revision), _now, timeout,
                 v => Can(v.VehicleId, t) && !Busy(v.VehicleId, t) && t.RefusedUntil.GetValueOrDefault(v.VehicleId) <= _now);
             if (!lease.Assigned || lease.AssignedVehicleId is not { } vehicle) continue;
+            Dictionary<string, string> metadata;
             var request = new MissionRequest
             {
                 MissionId = t.Id, Name = t.Id, MissionType = t.Kind, RequiredCapabilities = t.Needs, Priority = t.Priority, TargetX = Math.Round(t.Target.X, 1), TargetY = Math.Round(t.Target.Y, 1),
                 RelatedWorldObjectId = t.CandidateId ?? "",
-                Metadata = new Dictionary<string, string>
+                Metadata = metadata = new Dictionary<string, string>
                 {
                     ["z"] = N(t.Target.Z), ["domain"] = t.Domain, ["needs"] = string.Join(',', t.Needs), ["revision"] = t.Revision.ToString(CultureInfo.InvariantCulture),
                     ["width"] = N(t.WidthM), ["height"] = N(t.HeightM), ["workSeconds"] = N(t.WorkSeconds), ["homeByS"] = N(HomeByS)
                 }
             };
+            // Simulated seconds. Allow travel and retries, but never extend authority on a resend.
+            double until = Math.Min(HomeByS, Math.Ceiling(_now + 480 + 2 * t.WorkSeconds));
+            if (fenced) metadata["executeUntil"] = N(until);
             var order = _ground.CoordinateMission(request, Utc, vehicle, $"{_plan.OperationId}-{++_commands}", TimeSpan.FromSeconds(240), isOperatorIssued: false);
             if (!order.Success || order.Envelope is null)
             {
@@ -648,6 +667,7 @@ public sealed class CooperativeOperation
                 t.Reason = order.Reason;
                 continue;
             }
+            if (fenced) _windows.Issue(t.Id, t.Revision, _now, until);
             // What the vehicle was waiting at ends with the new order.
             foreach (var idle in _tasks.Where(x => x.Yields && x.IsOpen && x.Owner == vehicle && x != t)) { idle.State = OperationTaskState.Cancelled; idle.EndedS = _now; _fleet.Release(idle.Id); }
             t.Offer = order.Envelope with { MessageId = $"{((FleetCommand)order.Envelope.Payload!).CommandId}/0", TimestampUtc = Utc };
