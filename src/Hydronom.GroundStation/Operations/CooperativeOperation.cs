@@ -652,12 +652,12 @@ public sealed class CooperativeOperation
         if (!_plan.PlanWholeTour || ready.Count == 0 || !_abilities.ContainsKey(vehicle) || !_ground.FleetRegistry.TryGet(vehicle, out var h) || h is null) return null;
         double speed = Meta(h, "cruise"), power = Meta(h, "planWatts"), left = Meta(h, "wh") - Meta(h, "reserveWh");
         if (!(speed > 0) || !(power > 0) || !double.IsFinite(left)) return null;
-        var stops = ready.Select(t => new TourStop(t.Id, t.Target, WorkFor("inspect", Math.Max(150, t.WorkSeconds)), freeS, 1)).ToList();
+        var stops = ready.Select(t => new TourStop(t.Id, t.Target, UsualWork("inspect", Math.Max(150, t.WorkSeconds)), freeS, 1)).ToList();
         double readyS = _now, check = UsualCheckS();
         foreach (var t in _tasks.Where(t => t.Kind == "verify" && t.IsOpen && Possible(t)).OrderBy(t => t.State != OperationTaskState.Active).ThenBy(t => t.CreatedS))
         {
             readyS = t is { State: OperationTaskState.Active, StartedS: { } since } && readyS <= _now ? Math.Max(_now + 20, since + check) : readyS + check;
-            stops.Add(new("?" + t.Id, t.Target, WorkFor("inspect", 150), Math.Max(freeS + 1, readyS), UncheckedWorth));
+            stops.Add(new("?" + t.Id, t.Target, UsualWork("inspect", 150), Math.Max(freeS + 1, readyS), UncheckedWorth));
         }
         var home = IsUnder(vehicle) ? _plan.RecoveryPoint : _plan.Homes[vehicle];
         var state = new TourVehicle(from, freeS, speed, power, left, home, HomeByS - 90);
@@ -690,6 +690,11 @@ public sealed class CooperativeOperation
 
     /// <summary>Seconds that the work of this kind took at its place so far. The first plan has nothing but a careful guess; two results are worth more than that.</summary>
     private readonly Dictionary<string, List<double>> _workSeen = new(StringComparer.Ordinal);
+    /// <summary>
+    /// What a whole tour is planned with: the usual time and a tenth more. Over several places the long ones and the short ones even out. Whether a single task leaves the
+    /// reserve alone is judged by the vehicle, with <see cref="WorkFor"/>.
+    /// </summary>
+    private double UsualWork(string kind, double guess) => _workSeen.GetValueOrDefault(kind) is { Count: >= 2 } seen ? Math.Min(guess, 1.1 * seen.Average()) : guess;
     private double WorkFor(string kind, double guess) => _workSeen.GetValueOrDefault(kind) is { Count: >= 2 } seen ? Math.Min(guess, 1.5 * seen.Max() + 15) : guess;
 
     /// <summary>Seconds in which the boat answers a question, its way included.</summary>
