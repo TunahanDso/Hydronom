@@ -92,12 +92,15 @@ public sealed class GatewayHardwareTelemetryStore : IGatewayHardwareTelemetrySto
                 }
 
                 // If DeviceId carries an explicit vehicle prefix ("vehId:sensorName"), it MUST match snapshot.VehicleId
+                // (exact match or family prefix matching "<prefix>-<instance>", never another vehicle or instance)
                 int colonIdx = s.DeviceId.IndexOf(':');
                 if (colonIdx > 0)
                 {
                     string prefix = s.DeviceId[..colonIdx].Trim();
-                    if (!string.IsNullOrEmpty(prefix) &&
-                        !string.Equals(prefix, vehicleId, StringComparison.OrdinalIgnoreCase))
+                    bool matchesVehicle =
+                        string.Equals(prefix, vehicleId, StringComparison.OrdinalIgnoreCase) ||
+                        vehicleId.StartsWith(prefix + "-", StringComparison.OrdinalIgnoreCase);
+                    if (!string.IsNullOrEmpty(prefix) && !matchesVehicle)
                     {
                         _rejectedCount++;
                         error = $"CROSS_VEHICLE_DATA_CONTAMINATION:sensor_prefix={prefix},vehicle={vehicleId}";

@@ -1,0 +1,675 @@
+﻿{
+  "schemaVersion": 1,
+  "counts": {
+    "totalSensorFamilies": 27,
+    "navigationCount": 8,
+    "environmentalPerceptionCount": 6,
+    "marineAndUnderwaterCount": 6,
+    "powerAndSystemHealthCount": 7,
+    "contractDefinedCount": 27,
+    "simulationSupportedCount": 19,
+    "driverImplementedCount": 15,
+    "replayVerifiedCount": 7,
+    "virtualTransportVerifiedCount": 15,
+    "physicalBenchVerifiedCount": 0,
+    "fieldVerifiedCount": 0,
+    "contractOnlyCount": 5,
+    "simulationWithoutDriverCount": 7
+  },
+  "entries": [
+    {
+      "sensorTypeId": "ahrs",
+      "displayName": "Attitude \u0026 Heading Reference System (AHRS)",
+      "domain": "Navigation",
+      "supportedProtocols": [
+        "WitMotion-WT901",
+        "BNO085-RVC"
+      ],
+      "busTypes": [
+        "UART",
+        "USB-Serial"
+      ],
+      "ownershipLayer": "Hydronom.Core",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": true,
+        "driverImplemented": true,
+        "replayVerified": true,
+        "virtualTransportVerified": true,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "Fused Euler roll/pitch/yaw \u0026 heading outputs decoded from WT901 (0x53) and BNO085 UART-RVC."
+    },
+    {
+      "sensorTypeId": "altimeter",
+      "displayName": "Barometric / Range Altimeter",
+      "domain": "Navigation",
+      "supportedProtocols": [
+        "BMP280-I2C",
+        "TFmini-S"
+      ],
+      "busTypes": [
+        "I2C",
+        "UART"
+      ],
+      "ownershipLayer": "Hydronom.Core \u002B Hydronom.Simulation",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": true,
+        "driverImplemented": true,
+        "replayVerified": false,
+        "virtualTransportVerified": true,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "Barometric altitude (BMP280) and laser AGL (TFmini-S) verified on virtual transports; L4 hardware NOT_VERIFIED."
+    },
+    {
+      "sensorTypeId": "barometer",
+      "displayName": "Barometric Pressure Sensor",
+      "domain": "Navigation",
+      "supportedProtocols": [
+        "BMP280-I2C"
+      ],
+      "busTypes": [
+        "I2C",
+        "SPI"
+      ],
+      "ownershipLayer": "Hydronom.Core (HAL) \u002B HydRust",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": false,
+        "driverImplemented": true,
+        "replayVerified": false,
+        "virtualTransportVerified": true,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "Bosch BMP280 compensation codec \u0026 surface pressure zero calibration verified on virtual register bus; L4 I2C hardware NOT_VERIFIED."
+    },
+    {
+      "sensorTypeId": "gnss",
+      "displayName": "GNSS Receiver",
+      "domain": "Navigation",
+      "supportedProtocols": [
+        "NMEA-0183",
+        "UBX"
+      ],
+      "busTypes": [
+        "UART",
+        "USB-Serial"
+      ],
+      "ownershipLayer": "Hydronom.Core \u002B Hydronom.Runtime",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": true,
+        "driverImplemented": true,
+        "replayVerified": true,
+        "virtualTransportVerified": true,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "NmeaGnssSensorBackend \u002B UbxGnssSensorBackend verified via L2/L3; L4 physical bench NOT_VERIFIED."
+    },
+    {
+      "sensorTypeId": "imu",
+      "displayName": "Inertial Measurement Unit (IMU)",
+      "domain": "Navigation",
+      "supportedProtocols": [
+        "WitMotion-WT901",
+        "BNO085-RVC"
+      ],
+      "busTypes": [
+        "UART",
+        "USB-Serial",
+        "I2C",
+        "SPI"
+      ],
+      "ownershipLayer": "Hydronom.Core \u002B HydRust",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": true,
+        "driverImplemented": true,
+        "replayVerified": true,
+        "virtualTransportVerified": true,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "WitMotion WT901 \u0026 BNO085 UART-RVC verified L2/L3; BNO055/MPU6050/ICM-20948 evaluated for HydRust embedded I2C/SPI HAL."
+    },
+    {
+      "sensorTypeId": "magnetometer",
+      "displayName": "3-Axis Magnetometer",
+      "domain": "Navigation",
+      "supportedProtocols": [
+        "WitMotion-WT901"
+      ],
+      "busTypes": [
+        "UART",
+        "I2C",
+        "SPI"
+      ],
+      "ownershipLayer": "Hydronom.Core \u002B HydRust",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": true,
+        "driverImplemented": true,
+        "replayVerified": true,
+        "virtualTransportVerified": true,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "WitMotion 0x54 mag decode \u002B 3D hard/soft-iron calibration verified L2/L3; L4 physical compass swing NOT_VERIFIED."
+    },
+    {
+      "sensorTypeId": "rtk_gnss",
+      "displayName": "RTK GNSS Receiver",
+      "domain": "Navigation",
+      "supportedProtocols": [
+        "UBX",
+        "NMEA-0183"
+      ],
+      "busTypes": [
+        "UART",
+        "USB-Serial",
+        "Ethernet"
+      ],
+      "ownershipLayer": "Hydronom.Core \u002B Hydronom.Runtime",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": true,
+        "driverImplemented": true,
+        "replayVerified": true,
+        "virtualTransportVerified": true,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "UBX NAV-PVT carrSoln (RTK Float/Fixed) \u0026 NMEA GGA FixQuality 4/5 verified via L2/L3; RTCM3 base correction stream not yet implemented."
+    },
+    {
+      "sensorTypeId": "wheel_encoder",
+      "displayName": "Wheel Quadrature Encoder",
+      "domain": "Navigation",
+      "supportedProtocols": [
+        "Quadrature-GPIO",
+        "CAN-Odometry"
+      ],
+      "busTypes": [
+        "GPIO",
+        "CAN"
+      ],
+      "ownershipLayer": "HydRust Embedded \u002B Hydronom.Simulation",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": true,
+        "driverImplemented": false,
+        "replayVerified": false,
+        "virtualTransportVerified": false,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "UGV wheel traction/slip modeled in simulation; physical timer/quadrature driver belongs on HydRust MCU."
+    },
+    {
+      "sensorTypeId": "camera",
+      "displayName": "Monocular Camera",
+      "domain": "EnvironmentalPerception",
+      "supportedProtocols": [
+        "USB-UVC",
+        "CSI",
+        "RTSP"
+      ],
+      "busTypes": [
+        "USB",
+        "CSI",
+        "Ethernet"
+      ],
+      "ownershipLayer": "External Perception / Studio",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": false,
+        "driverImplemented": false,
+        "replayVerified": false,
+        "virtualTransportVerified": false,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "Connection contract defined; native video capture/CV pipeline sits outside deterministic C# Core."
+    },
+    {
+      "sensorTypeId": "lidar",
+      "displayName": "2D / 1D LiDAR",
+      "domain": "EnvironmentalPerception",
+      "supportedProtocols": [
+        "TFmini-S",
+        "TCP-External",
+        "RPLIDAR-Evaluated"
+      ],
+      "busTypes": [
+        "UART",
+        "USB-Serial",
+        "Ethernet",
+        "TCP"
+      ],
+      "ownershipLayer": "Hydronom.Core \u002B Hydronom.Runtime",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": true,
+        "driverImplemented": true,
+        "replayVerified": true,
+        "virtualTransportVerified": true,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "TFmini-S 1D UART rangefinder driver verified L2/L3; 2D SimLidar \u002B TCP ingress verified; physical 2D RPLIDAR scan protocol evaluated only."
+    },
+    {
+      "sensorTypeId": "radar",
+      "displayName": "Marine / mmWave Radar",
+      "domain": "EnvironmentalPerception",
+      "supportedProtocols": [
+        "Ethernet-NMEA",
+        "CAN-Radar"
+      ],
+      "busTypes": [
+        "Ethernet",
+        "CAN"
+      ],
+      "ownershipLayer": "Hydronom.Core (Contract)",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": false,
+        "driverImplemented": false,
+        "replayVerified": false,
+        "virtualTransportVerified": false,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "Vehicle sensor profile contract defined; no radar waveform/track parser implemented."
+    },
+    {
+      "sensorTypeId": "sonar",
+      "displayName": "Underwater Sonar / Echosounder",
+      "domain": "EnvironmentalPerception",
+      "supportedProtocols": [
+        "NMEA-DBT",
+        "Ping1D-Evaluated"
+      ],
+      "busTypes": [
+        "UART",
+        "RS485",
+        "Ethernet"
+      ],
+      "ownershipLayer": "Hydronom.Simulation \u002B Hydronom.Core",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": true,
+        "driverImplemented": false,
+        "replayVerified": false,
+        "virtualTransportVerified": false,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "Acoustic obstacle/range modeled in UUV simulation; physical sonar framing not yet implemented."
+    },
+    {
+      "sensorTypeId": "stereo_camera",
+      "displayName": "Stereo Depth Camera",
+      "domain": "EnvironmentalPerception",
+      "supportedProtocols": [
+        "USB3-Depth",
+        "Ethernet-Depth"
+      ],
+      "busTypes": [
+        "USB",
+        "Ethernet"
+      ],
+      "ownershipLayer": "External Perception",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": false,
+        "driverImplemented": false,
+        "replayVerified": false,
+        "virtualTransportVerified": false,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "Contract defined only; no native stereo depth driver implemented."
+    },
+    {
+      "sensorTypeId": "ultrasonic",
+      "displayName": "Ultrasonic Rangefinder",
+      "domain": "EnvironmentalPerception",
+      "supportedProtocols": [
+        "UART-Distance",
+        "PWM-Echo"
+      ],
+      "busTypes": [
+        "UART",
+        "GPIO",
+        "I2C"
+      ],
+      "ownershipLayer": "HydRust Embedded",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": false,
+        "driverImplemented": false,
+        "replayVerified": false,
+        "virtualTransportVerified": false,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "Contract defined; physical trigger/echo timing owned by HydRust MCU."
+    },
+    {
+      "sensorTypeId": "current_meter",
+      "displayName": "Water Current Velocity Sensor",
+      "domain": "MarineAndUnderwater",
+      "supportedProtocols": [
+        "ADCP-Planned"
+      ],
+      "busTypes": [
+        "RS232",
+        "RS485"
+      ],
+      "ownershipLayer": "Hydronom.Simulation",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": true,
+        "driverImplemented": false,
+        "replayVerified": false,
+        "virtualTransportVerified": false,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "Dynamic ocean current field modeled in Simulation; physical ADCP driver not implemented."
+    },
+    {
+      "sensorTypeId": "depth_sensor",
+      "displayName": "Subsea Depth Sensor",
+      "domain": "MarineAndUnderwater",
+      "supportedProtocols": [
+        "MS5837-I2C"
+      ],
+      "busTypes": [
+        "I2C",
+        "UART"
+      ],
+      "ownershipLayer": "Hydronom.Core \u002B Hydronom.Runtime",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": true,
+        "driverImplemented": true,
+        "replayVerified": false,
+        "virtualTransportVerified": true,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "Ms5837DepthSensorBackend computes hydrostatic depth \u0026 emits DepthSampleData; SimDepth verified; L4 hardware NOT_VERIFIED."
+    },
+    {
+      "sensorTypeId": "dvl",
+      "displayName": "Doppler Velocity Log (DVL)",
+      "domain": "MarineAndUnderwater",
+      "supportedProtocols": [
+        "DVL-Serial-Planned"
+      ],
+      "busTypes": [
+        "UART",
+        "RS232",
+        "Ethernet"
+      ],
+      "ownershipLayer": "Hydronom.Runtime (Sim)",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": true,
+        "driverImplemented": false,
+        "replayVerified": false,
+        "virtualTransportVerified": false,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "SimDvlSensorBackend verified in Runtime; physical Water Linked A50 / Teledyne PD0 driver not implemented."
+    },
+    {
+      "sensorTypeId": "pressure_sensor",
+      "displayName": "Hydrostatic Pressure Sensor",
+      "domain": "MarineAndUnderwater",
+      "supportedProtocols": [
+        "MS5837-I2C"
+      ],
+      "busTypes": [
+        "I2C",
+        "SPI",
+        "ADC"
+      ],
+      "ownershipLayer": "Hydronom.Core (HAL) \u002B HydRust",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": true,
+        "driverImplemented": true,
+        "replayVerified": false,
+        "virtualTransportVerified": true,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "TE MS5837 PROM CRC-4 \u002B 2nd-order compensation verified over virtual I2C bus; physical I2C hardware NOT_VERIFIED."
+    },
+    {
+      "sensorTypeId": "water_ingress",
+      "displayName": "Hull Water Ingress / Leak Sensor",
+      "domain": "MarineAndUnderwater",
+      "supportedProtocols": [
+        "GPIO-Digital-Interrupt"
+      ],
+      "busTypes": [
+        "GPIO",
+        "CAN"
+      ],
+      "ownershipLayer": "HydRust Embedded",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": false,
+        "driverImplemented": false,
+        "replayVerified": false,
+        "virtualTransportVerified": false,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "Safety fault contract \u0026 priority shedding defined; physical moisture GPIO interrupt owned by HydRust MCU."
+    },
+    {
+      "sensorTypeId": "water_temperature",
+      "displayName": "Water Temperature Sensor",
+      "domain": "MarineAndUnderwater",
+      "supportedProtocols": [
+        "MS5837-I2C"
+      ],
+      "busTypes": [
+        "I2C",
+        "1-Wire"
+      ],
+      "ownershipLayer": "Hydronom.Core (HAL) \u002B HydRust",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": false,
+        "driverImplemented": true,
+        "replayVerified": false,
+        "virtualTransportVerified": true,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "Compensated water temperature decoded directly from MS5837-30BA/02BA; L4 physical hardware NOT_VERIFIED."
+    },
+    {
+      "sensorTypeId": "bms",
+      "displayName": "Battery Management System (BMS)",
+      "domain": "PowerAndSystemHealth",
+      "supportedProtocols": [
+        "SMBus",
+        "CAN-BMS",
+        "UART-BMS"
+      ],
+      "busTypes": [
+        "CAN",
+        "I2C",
+        "UART"
+      ],
+      "ownershipLayer": "Hydronom.Simulation \u002B HydRust",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": true,
+        "driverImplemented": false,
+        "replayVerified": false,
+        "virtualTransportVerified": false,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "BatteryModel SoC/Wh/voltage modeled in Simulation; physical Smart-BMS CAN/SMBus driver not yet implemented."
+    },
+    {
+      "sensorTypeId": "current_sensor",
+      "displayName": "Shunt Current Monitor",
+      "domain": "PowerAndSystemHealth",
+      "supportedProtocols": [
+        "INA226-I2C"
+      ],
+      "busTypes": [
+        "I2C",
+        "ADC"
+      ],
+      "ownershipLayer": "Hydronom.Core (HAL) \u002B HydRust",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": true,
+        "driverImplemented": true,
+        "replayVerified": false,
+        "virtualTransportVerified": true,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "TI INA226 shunt/current calibration register driver verified on virtual I2C bus; physical hardware NOT_VERIFIED."
+    },
+    {
+      "sensorTypeId": "esc_telemetry",
+      "displayName": "ESC Telemetry Channel",
+      "domain": "PowerAndSystemHealth",
+      "supportedProtocols": [
+        "HydroLink-HR2-Virtual",
+        "KISS-UART",
+        "CAN-ESC"
+      ],
+      "busTypes": [
+        "UART",
+        "CAN"
+      ],
+      "ownershipLayer": "HydRust Embedded \u002B Runtime",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": true,
+        "driverImplemented": false,
+        "replayVerified": false,
+        "virtualTransportVerified": false,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "Virtual ESC health mask/current/thrust verified across HydroLink HR/2; physical ESC telemetry wire parser pending on HydRust."
+    },
+    {
+      "sensorTypeId": "motor_rpm",
+      "displayName": "Motor / Thruster RPM Sensor",
+      "domain": "PowerAndSystemHealth",
+      "supportedProtocols": [
+        "HydroLink-HR2-Virtual",
+        "DShot-Telemetry-Planned"
+      ],
+      "busTypes": [
+        "UART",
+        "CAN"
+      ],
+      "ownershipLayer": "HydRust Embedded \u002B Runtime",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": true,
+        "driverImplemented": false,
+        "replayVerified": false,
+        "virtualTransportVerified": false,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "Virtual RPM telemetry verified via ActuatorManager/HydRust; physical Hall/ESC RPM capture not verified on hardware."
+    },
+    {
+      "sensorTypeId": "power_sensor",
+      "displayName": "Electrical Power Monitor",
+      "domain": "PowerAndSystemHealth",
+      "supportedProtocols": [
+        "INA226-I2C"
+      ],
+      "busTypes": [
+        "I2C"
+      ],
+      "ownershipLayer": "Hydronom.Core (HAL) \u002B HydRust",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": true,
+        "driverImplemented": true,
+        "replayVerified": false,
+        "virtualTransportVerified": true,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "TI INA226 power register \u0026 W/Wh calculation verified on virtual I2C bus; physical hardware NOT_VERIFIED."
+    },
+    {
+      "sensorTypeId": "temperature_sensor",
+      "displayName": "System / Board Temperature Sensor",
+      "domain": "PowerAndSystemHealth",
+      "supportedProtocols": [
+        "WitMotion-WT901",
+        "BMP280-I2C",
+        "MS5837-I2C",
+        "TFmini-S"
+      ],
+      "busTypes": [
+        "UART",
+        "I2C"
+      ],
+      "ownershipLayer": "Hydronom.Core",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": false,
+        "driverImplemented": true,
+        "replayVerified": true,
+        "virtualTransportVerified": true,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "Temperature decoded across WT901, BMP280, MS5837, and TFmini-S drivers; standalone thermistor ADC driver in HydRust."
+    },
+    {
+      "sensorTypeId": "voltage_sensor",
+      "displayName": "Bus Voltage Monitor",
+      "domain": "PowerAndSystemHealth",
+      "supportedProtocols": [
+        "INA226-I2C"
+      ],
+      "busTypes": [
+        "I2C",
+        "ADC"
+      ],
+      "ownershipLayer": "Hydronom.Core (HAL) \u002B HydRust",
+      "support": {
+        "contractDefined": true,
+        "simulationSupported": true,
+        "driverImplemented": true,
+        "replayVerified": false,
+        "virtualTransportVerified": true,
+        "physicalBenchVerified": false,
+        "fieldVerified": false
+      },
+      "evidenceSummary": "TI INA226 1.25 mV/LSB bus voltage register driver verified on virtual I2C bus; physical hardware NOT_VERIFIED."
+    }
+  ]
+}

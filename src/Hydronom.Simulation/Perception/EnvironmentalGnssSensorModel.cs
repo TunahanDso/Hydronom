@@ -126,13 +126,12 @@ public sealed class EnvironmentalGnssSensorModel
         else if (sky.UnderBridge)
             outageReason = "UNDER_BRIDGE_ROOF_OCCLUSION";
 
-        // Physical-geometric visible satellite model (max 14 above 10 deg elevation in open sky)
+        // Physical-geometric visible satellite model (max 14 above 10 deg elevation in open sky).
+        // Note: sky.SkyViewFactor01 already integrates terrain horizon elevation mask and forest canopy attenuation.
         int visibleSats = 0;
         if (outageReason is null)
         {
-            double elevationFactor = SensorGeometryMath.Clamp(1.0 - (sky.HorizonElevationMaskDeg / 78.0), 0.05, 1.0);
-            double canopyFactor = 1.0 - 0.55 * sky.ForestCanopyDensity01;
-            double effectiveSky = SensorGeometryMath.Clamp(sky.SkyViewFactor01 * elevationFactor * canopyFactor, 0.0, 1.0);
+            double effectiveSky = SensorGeometryMath.Clamp(sky.SkyViewFactor01, 0.0, 1.0);
             visibleSats = (int)Math.Round(14.0 * effectiveSky);
             if (visibleSats < 4)
             {
