@@ -121,3 +121,40 @@ dotnet src/Hydronom.FleetSim/bin/Release/net8.0/Hydronom.FleetSim.dll compare ru
 - Filo iletileri imzasızdır; gerçek bağlantı için HydroLink'te ayrı iş gerekir. Komut yolu: [P08-ATLAS-COMPARISON.md](P08-ATLAS-COMPARISON.md).
 - Donanım: gerçek GNSS/IMU kaydı olmadığından zaman hizalaması sınanmadı. Ölçülmemiş kayma sıfır sayılmadı.
 - `campaign-3` yayımlanan sayıları yanlıştır; doğrusu [BLUE_HORIZON_PROGRESS.md](BLUE_HORIZON_PROGRESS.md) başındadır.
+
+## 75 görevin tekrarı
+
+`operation_blue_horizon_v1`, 5 koşul grubu × 5 tohum × 3 ikiz kipi. Eski kod `82554f89` (kampanya 3), yeni kod `434d360f` (kampanya 4). İki kampanyayı da aynı bağımsız hakem (sürüm 2) aynı ölçütlerle değerlendirdi.
+Haritanın içeriği aynıdır; manifestlerdeki SHA-256 yalnız satır sonları (LF / CRLF) yüzünden farklıdır.
+
+| | Kampanya 3 | Kampanya 4 |
+|---|---|---|
+| Tamamlanan | 30/75 | **46/75** |
+| Kısmi | 28 | 25 |
+| Çarpışma | 15 | **4** |
+| Süre aşımı | 2 | 0 |
+| Yanlış "tamamlandı" | 18 | **4** |
+| Doğru hedef | 684/750 | 711/750 |
+| Enerji rezervi altında dönen araç | 6 (Derun) | 6 (Derun 4, Mavera 2) |
+
+| Grup, tamamlanan / 15 | Kampanya 3 | Kampanya 4 |
+|---|---|---|
+| Nominal | 15 | 15 |
+| Zor çevre | 15 | **13** |
+| Zayıf haberleşme | 0 | 6 |
+| Sensör arızası | 0 | 12 |
+| Enerji ve itici arızası | 0 | **0** |
+
+İkiz kapalı 16/25, gölge 15/25, öngörülü 15/25: ikizin görev sonucuna katkısı bu görevlerde de **gösterilmedi**.
+
+### Kalan hatalar
+
+1. **Üç çarpışma, tek olay** (`energy-actuator-s4`, üç kipte aynı). Mavera'nın iskele iticisi 60 s arızalanır. 38 s sonra devriye botu yaklaşır. Karar doğrudur: araç güneybatıya kaçmak ister.
+   Ama kalan itici çoğu zaman yalnız yaklaşık ±2 N verir, pruva hedefe dönmez ve tekne rüzgârla ters yöne, botun rotasına sürüklenir. "Yerinde dön" isteği tek iticiyle karşılanamaz ve itki dağıtımı isteği neredeyse sıfıra indirir.
+   Kaçış hızını ölçülen hıza bağlayan bir düzeltme denendi. Basit geometrilerde aynı tarafa kaçtı, yani nedeni gidermiyordu; **geri çekildi**. Tek iticiyle dümenleme kipi gerekir (Hydronom güdümü ve HydRust itki dağıtımı birlikte).
+2. **Bir çarpışma, iniş** (`comms-degraded-s1`, ikiz kapalı). Demirağ pedin merkezinden 5,1 m uzakta, yana 1,1 m/s kayarken yere değer ve su kenarında durur. İniş `TIMEOUT_SettleLanding` ile reddedilir, ikinci iniş başarılıdır.
+   Hakem teması karelerden bulur. Canlı dünya motoru onu **kaydetmez**, çünkü yalnız ilk temas anındaki yere bakar.
+3. **İki yanlış "tamamlandı"** (`hard-environment-s5`, kapalı ve gölge). Sonradan beliren N1, puslu havadaki ikinci taramada görülmez. Operasyon, görüşü kötü bir taramayı da tam tarama sayar.
+   Bu iki görev eski kodla tamamlanmıştı; bir gerilemedir.
+4. **İki yanlış "tamamlandı"** (`sensor-faults-s5`, kapalı ve gölge). Derun, A2'deki çapayı görmez ve "altta bir şey yok" der (log olasılık −4,5).
+5. **Enerji ve itici arızası** grubunda hiçbir görev tamamlanmaz; her birinde en az bir hedef açık kalır. Operasyon bunu doğru bildirir.

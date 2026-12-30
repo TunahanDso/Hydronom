@@ -30,6 +30,7 @@ Tam kampanya 75 koşudur: 5 koşul grubu × 5 tohum × 3 ikiz kipi. Hiçbir kay�
 | `campaign` | P0 öncesi (`cf6aa1f7`) | 30 koşuda durduruldu: 2 tamamlandı, 23 kısmen, 5 çarpışma |
 | `campaign-2` | `f6a4bd1a` | 42 tamamlandı, 33 kısmen; temas yok; 11 yanlış "tamamlandı" bildirimi yakalandı |
 | `campaign-3` | `5ca148f1` | 42 tamamlandı, 31 kısmen, 2 süre doldu; temas yok; 9 yanlış bildirim yakalandı |
+| 4 | `434d360f` | 46 tamamlandı, 25 kısmen, 4 çarpışma, 0 süre doldu; 4 yanlış "tamamlandı". Ayrıntı: `P08-RESULTS.md` |
 
 | `campaign-3` | OFF | SHADOW | PREDICTIVE |
 |---|---|---|---|
