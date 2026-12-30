@@ -95,6 +95,17 @@ namespace Hydronom.Runtime.Actuators
         /// Explicitly updates a thruster's health state and rebuilds solver/authority tables.
         /// Marking a thruster unhealthy immediately zeroes its current output so stale force never persists.
         /// </summary>
+        private double[]? _thrusterShares;
+
+        /// <summary>Share of its order that each thruster gives, as the vehicle estimates it. Null as long as nothing has been found.</summary>
+        public double[]? ThrusterShares => Volatile.Read(ref _thrusterShares);
+
+        public void SetThrusterShares(IReadOnlyList<double> shares)
+        {
+            if (shares.Count != _thrusters.Count || shares.Any(s => !(s is >= 0 and <= 1))) throw new ArgumentOutOfRangeException(nameof(shares), "One share of 0..1 for each thruster.");
+            Volatile.Write(ref _thrusterShares, [.. shares]);
+        }
+
         public bool SetThrusterHealth(int channel, bool isHealthy, ThrusterHealthFlags flags = ThrusterHealthFlags.None)
         {
             ThrowIfDisposed();

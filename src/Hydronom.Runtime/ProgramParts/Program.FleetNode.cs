@@ -73,7 +73,7 @@ partial class Program
             ["Runtime:TelemetrySummary:Enabled"] = "true", ["Runtime:TelemetrySummary:Every"] = "1", ["Runtime:TelemetrySummary:VehicleId"] = c.VehicleId, ["Runtime:TelemetrySummary:RuntimeId"] = $"runtime-{c.VehicleId}",
             ["Runtime:TelemetrySummary:RandomSeed"] = c.Seed.ToString(CultureInfo.InvariantCulture), ["Runtime:TelemetrySummary:EnableDefaultSimSensors"] = "true",
             ["Simulation:Start:Enabled"] = "true", ["Simulation:Start:X"] = N(c.Start.X), ["Simulation:Start:Y"] = N(c.Start.Y), ["Simulation:Start:Z"] = N(c.Start.Z), ["Simulation:Start:YawDeg"] = N(c.StartYawDeg),
-            ["Planning:DesiredCruiseSpeedMps"] = N(c.CruiseMps), ["Planning:MaxPlanSpeedMps"] = N(c.CruiseMps * 1.05), ["Planning:SafetyMarginMeters"] = "3.5", ["Simulation:HydrostaticRighting"] = "true", ["Control:CompensateDrift"] = "true", ["Control:SurgeForceShare"] = N(c.SurgeForceShare),
+            ["Planning:DesiredCruiseSpeedMps"] = N(c.CruiseMps), ["Planning:MaxPlanSpeedMps"] = N(c.CruiseMps * 1.05), ["Planning:SafetyMarginMeters"] = "3.5", ["Simulation:HydrostaticRighting"] = "true", ["Control:EstimateDriveHealth"] = "true", ["Control:CompensateDrift"] = "true", ["Control:SurgeForceShare"] = N(c.SurgeForceShare),
             ["ActiveDigitalTwin:Mode"] = c.TwinMode, ["ActiveDigitalTwin:SilEnergyWh"] = N(c.BatteryWh),
             // The forecast must not depend on the load of the computer that runs the simulation.
             ["ActiveDigitalTwin:RolloutDeadlineMs"] = "2000", ["ActiveDigitalTwin:AllowRolloutWithObstacles"] = "true", ["ActiveDigitalTwin:EnableEcoCruise"] = "true",
@@ -162,6 +162,7 @@ partial class Program
         public int CompletedLegs => _host.Tasks.LastReport.CompletedTaskCount;
         public string? LegName => _host.Tasks.CurrentTask?.Name;
         public double? SpeedLimitMps { set => _host.AdvisedSpeedLimitMps = value; }
+        public bool CanSteer => _host.DriveHealth?.CanSteer ?? true;
         public bool HasLeg => !_host.Tasks.IsStandby && _host.Tasks.Snapshot().HasActiveTask;
         public IReadOnlyList<Vec3> RemainingRoute
         {
@@ -194,6 +195,9 @@ partial class Program
             var p = Position;
             _host.Tasks.SetTask(new TaskDefinition(name, new Vec3(p.X, p.Y, z)) { Kind = TaskKind.DiveToDepth, Completion = TaskCompletionCriteria.ForKind(TaskKind.DiveToDepth) with { AcceptanceRadiusM = z == 0 ? 0.15 : 0.5 } });
         }
+
+        // A task that only asks for a height is over when it is reached, and then the vehicle keeps the place where it happens to be. Here the place counts all the way.
+        public void Descend(string name, Vec3 to) => _host.Tasks.SetTask(TaskDefinition.HoldStation(name, to, 7200, 0.5));
 
         public void Hold(string name, Vec3 at) => _host.Tasks.SetTask(TaskDefinition.HoldStation(name, at, 7200, 2.0));
         public void Clear() => _host.Tasks.ClearTask();
@@ -241,6 +245,14 @@ partial class Program
                 _dead[i] = dead;
                 _host.ActuatorManager.SetThrusterHealth(thrusters[i].Channel, !dead);
                 _log.Add($"thruster {thrusters[i].Id} {(dead ? "failed" : "works again")}");
+            }
+            for (int i = 0; i < thrusters.Count; i++)
+            {
+                var faults = step.DriveFaults?.Where(f => f.Channel == thrusters[i].Channel).ToArray() ?? [];
+                if (faults.Length == 0) { _host.SimulatedDrives.Clear(i); continue; }
+                var stuck = Array.Find(faults, f => f.Kind == "Stuck");
+                _host.SimulatedDrives.Set(i, faults.Where(f => f.Kind == "Weak").Select(f => f.Value ?? 0).DefaultIfEmpty(1).Min(), stuck is not null, stuck?.Value,
+                    faults.Where(f => f.Kind == "Slow").Select(f => f.Value ?? 0).DefaultIfEmpty(0).Max());
             }
             _lost += step.EnergyLossWh;
             _host.CurrentBatteryWhOverride = RemainingWh;
@@ -391,6 +403,7 @@ partial class Program
                     _forecastError is { } err ? R(err, 3) : null, _forecasts, Agent.TwinActs) { RiskWith = Agent.Foreseen?.Id, RiskInS = Agent.Foreseen?.InS, RiskDistanceM = Agent.Foreseen?.DistanceM, AdvisedPace = Agent.Foreseen?.Pace, Interventions = Agent.PaceChanges }, R(_computeMs, 3))
             {
                 Route = [.. RemainingRoute.Take(12).Select(V)], Way = Agent.OwnTrack is { } t0 ? [.. t0.Way.Select(q => new Vector3SiV1(q.X, q.Y, q.Z))] : null,
+                Drives = _host.DriveHealth is { } drives ? new([.. drives.Shares.Select(x => R(x))], [.. drives.StuckN.Select(x => R(x, 1))], drives.CanSteer, drives.ClearanceM is { } gap ? R(gap) : null) : null,
                 SensorHealth = health is null ? null : [.. health.Select(s => $"{s.DataKind}:{s.State}")],
                 Peers = [.. Agent.Peers.Select(q => q.Id)], PeersHeardS = [.. Agent.Peers.Select(q => R(q.HeardS, 1))], GroundHeardS = R(Agent.GroundHeardS, 1),
                 LocalObservations = Agent.Knowledge.LocalCount, SharedObservations = Agent.Knowledge.SharedCount, RejectedObservations = Agent.Knowledge.DuplicateCount + Agent.Knowledge.ExpiredCount + Agent.Knowledge.RejectedCount,

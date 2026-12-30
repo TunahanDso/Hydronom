@@ -114,6 +114,8 @@ partial class Program
         {
             if (_activeVehicleContext.Profile is not { } profile || profile.Simulation.Medium == Hydronom.Core.Simulation.Environment.SimMediumKind.Air) return null;
             double authority = Math.Min(_controlCapability.PositiveYawAuthority, _controlCapability.NegativeYawAuthority);
+            // With reduced drives the vehicle turns with what is left of them.
+            if (_levelAuthority is { CanSteer: true } left && Array.Exists(_driveShares, s => s < 1)) authority = Math.Min(authority, _controlCapability.SurgeNPerYawNm > 0 ? Math.Min(-left.MinMomentNm, left.MaxMomentNm) : Math.Min(left.FreeMomentPortNm, left.FreeMomentStarboardNm));
             if (AdaptiveControlActive)
             {
                 var m = ResolveActiveTwinDynamicsModel(profile);

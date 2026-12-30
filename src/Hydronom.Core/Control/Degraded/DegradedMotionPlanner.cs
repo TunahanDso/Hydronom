@@ -1,0 +1,172 @@
+namespace Hydronom.Core.Control.Degraded;
+
+/// <summary>Something to keep away from, with its course. The radius holds both hulls.</summary>
+public readonly record struct PlanarThreat(double X, double Y, double Vx, double Vy, double RadiusM);
+
+/// <param name="ClearanceM">Least distance to a threat on the way that was found. Null without threats.</param>
+/// <param name="OffM">Mean distance to the wanted place on that way.</param>
+public sealed record DegradedPlan(double ForceX, double ForceY, double MomentNm, double? ClearanceM, double OffM, PlanarState End);
+
+/// <summary>
+/// Drives a hull that cannot be steered any more, because too few thrusters work to push and to turn it independently. It searches thrust sequences of the
+/// remaining thrusters with the equations of the hull, and orders only what they can give. It keeps away from what comes near first, then near a place.
+/// The search draws its samples from a fixed seed: the same state gives the same answer.
+/// </summary>
+public sealed class DegradedMotionPlanner
+{
+    public const double HorizonS = 16, SegmentS = 0.5, WantedClearanceM = 6;
+    private const double StepS = 0.1;
+    private const int Segments = (int)(HorizonS / SegmentS), Samples = 56, Elite = 8, Rounds = 4, StepsPerSegment = (int)(SegmentS / StepS);
+    private readonly PlanarHull _hull;
+    private readonly LevelThruster[] _thrusters;
+    private readonly double[] _mean, _spread, _trial;
+    private readonly double[][] _samples;
+    private Random _random = new(1);
+    private double _at = double.NegativeInfinity;
+
+    public DegradedMotionPlanner(PlanarHull hull, IReadOnlyList<LevelThruster> thrusters)
+    {
+        ArgumentNullException.ThrowIfNull(hull);
+        ArgumentNullException.ThrowIfNull(thrusters);
+        if (!hull.IsKnown) throw new ArgumentException("The hull lacks mass or drag", nameof(hull));
+        (_hull, _thrusters) = (hull, [.. thrusters]);
+        int n = _thrusters.Length * Segments;
+        (_mean, _spread, _trial) = (new double[n], new double[n], new double[n]);
+        _samples = [.. Enumerable.Range(0, Samples).Select(_ => new double[n])];
+    }
+
+    /// <summary>Forgets the last plan. Called when the fault begins, so an old plan does not lead the search.</summary>
+    public void Reset()
+    {
+        _at = double.NegativeInfinity;
+        _random = new Random(1);
+    }
+
+    /// <summary>Way and value of one thrust sequence. Lower is better.</summary>
+    private double Cost(double[] thrust, in PlanarState start, double goalX, double goalY, ReadOnlySpan<PlanarThreat> threats, double[] shares, in PlanarDisturbance d,
+        out double clearance, out double off, out PlanarState end)
+    {
+        var s = start;
+        double cost = 0, sumOff = 0;
+        clearance = double.PositiveInfinity;
+        for (int k = 0; k < Segments; k++)
+        {
+            double fx = 0, fy = 0, m = 0, effort = 0;
+            for (int j = 0; j < _thrusters.Length; j++)
+            {
+                double given = shares[j] * thrust[k * _thrusters.Length + j];
+                fx += given * _thrusters[j].DirX;
+                fy += given * _thrusters[j].DirY;
+                m += given * _thrusters[j].ArmM;
+                effort += Math.Abs(thrust[k * _thrusters.Length + j]);
+            }
+            for (int i = 0; i < StepsPerSegment; i++) s = _hull.Step(s, fx, fy, m, d, StepS);
+            double t = (k + 1) * SegmentS, away = Math.Sqrt((s.X - goalX) * (s.X - goalX) + (s.Y - goalY) * (s.Y - goalY));
+            sumOff += away;
+            cost += away + 0.002 * effort;
+            foreach (var o in threats)
+            {
+                double dx = o.X + o.Vx * t - s.X, dy = o.Y + o.Vy * t - s.Y, gap = Math.Sqrt(dx * dx + dy * dy) - o.RadiusM;
+                clearance = Math.Min(clearance, gap);
+                if (gap < WantedClearanceM) cost += 4 * (WantedClearanceM - gap) * (WantedClearanceM - gap) + (gap < 0 ? 2000 : 0);
+            }
+        }
+        (off, end) = (sumOff / Segments, s);
+        // The least distance counts by itself as well: a boat that passes quickly would weigh little in the sum.
+        return cost + (clearance < WantedClearanceM ? 60 * (WantedClearanceM - clearance) * (WantedClearanceM - clearance) : 0);
+    }
+
+    private const int SeedCourses = 12;
+    private static readonly double[] Strengths = [1.0, 0.5];
+
+    /// <summary>
+    /// The way that sailors know for such a hull: it turns all the time, so it pushes while it points along the course, pulls back while it points against it, and
+    /// only keeps turning in between. The search begins with these, since chance alone rarely finds a rhythm.
+    /// </summary>
+    private void Pulse(double[] thrust, double course, double strength, in PlanarState start, double[] shares, in PlanarDisturbance d)
+    {
+        var s = start;
+        int n = _thrusters.Length;
+        for (int k = 0; k < Segments; k++)
+        {
+            double fx = 0, fy = 0, m = 0;
+            for (int j = 0; j < n; j++)
+            {
+                var t = _thrusters[j];
+                double ahead = Math.Cos(s.Yaw + s.Rate * SegmentS / 2 + Math.Atan2(t.DirY, t.DirX) - course);
+                double order = shares[j] <= 0.02 ? 0 : ahead > 0.25 ? strength * t.MaxN : ahead < -0.25 ? strength * t.MinN : 0.25 * t.MaxN;
+                thrust[k * n + j] = order;
+                fx += shares[j] * order * t.DirX;
+                fy += shares[j] * order * t.DirY;
+                m += shares[j] * order * t.ArmM;
+            }
+            for (int i = 0; i < StepsPerSegment; i++) s = _hull.Step(s, fx, fy, m, d, StepS);
+        }
+    }
+
+    /// <param name="shares">Share of the ordered thrust that each thruster gives.</param>
+    public DegradedPlan Plan(double nowS, in PlanarState state, double goalX, double goalY, ReadOnlySpan<PlanarThreat> threats, double[] shares, in PlanarDisturbance disturbance)
+    {
+        ArgumentNullException.ThrowIfNull(shares);
+        if (shares.Length != _thrusters.Length) throw new ArgumentException("One share for each thruster", nameof(shares));
+        int n = _thrusters.Length, moved = nowS - _at is >= 0 and < HorizonS ? (int)Math.Round((nowS - _at) / SegmentS) : -1;
+        if (moved < 0) Array.Clear(_mean);
+        else if (moved > 0)
+        {
+            Array.Copy(_mean, moved * n, _mean, 0, _mean.Length - moved * n);
+            Array.Clear(_mean, _mean.Length - moved * n, moved * n);
+        }
+        if (moved != 0) _at = nowS;
+        for (int i = 0; i < _spread.Length; i++) _spread[i] = shares[i % n] <= 0.02 ? 0 : 0.35 * (_thrusters[i % n].MaxN - _thrusters[i % n].MinN);
+        var costs = new double[Samples];
+        var order = new int[Samples];
+        double best = Cost(_mean, state, goalX, goalY, threats, shares, disturbance, out _, out _, out _);
+        Array.Copy(_mean, _trial, _mean.Length);
+        bool seeded = false;
+        for (int k = 0; k < SeedCourses; k++)
+            foreach (double strength in Strengths)
+            {
+                Pulse(_samples[0], 2 * Math.PI * k / SeedCourses, strength, state, shares, disturbance);
+                double cost = Cost(_samples[0], state, goalX, goalY, threats, shares, disturbance, out _, out _, out _);
+                if (cost < best) { (best, seeded) = (cost, true); Array.Copy(_samples[0], _trial, _trial.Length); }
+            }
+        // A clearly better way to begin with leads the search from there on.
+        if (seeded) Array.Copy(_trial, _mean, _mean.Length);
+        for (int round = 0; round < Rounds; round++)
+        {
+            for (int p = 0; p < Samples; p++)
+            {
+                var u = _samples[p];
+                for (int i = 0; i < u.Length; i++)
+                {
+                    var t = _thrusters[i % n];
+                    double gauss = Math.Sqrt(-2 * Math.Log(1 - _random.NextDouble())) * Math.Cos(2 * Math.PI * _random.NextDouble());
+                    u[i] = Math.Clamp(_mean[i] + _spread[i] * gauss, t.MinN, t.MaxN);
+                }
+                (costs[p], order[p]) = (Cost(u, state, goalX, goalY, threats, shares, disturbance, out _, out _, out _), p);
+                if (costs[p] < best) { best = costs[p]; Array.Copy(u, _trial, u.Length); }
+            }
+            Array.Sort(costs, order);
+            for (int i = 0; i < _mean.Length; i++)
+            {
+                double mean = 0, square = 0;
+                for (int e = 0; e < Elite; e++) mean += _samples[order[e]][i];
+                mean /= Elite;
+                for (int e = 0; e < Elite; e++) square += (_samples[order[e]][i] - mean) * (_samples[order[e]][i] - mean);
+                (_mean[i], _spread[i]) = (0.3 * _mean[i] + 0.7 * mean, 0.3 * _spread[i] + 0.7 * Math.Sqrt(square / Elite));
+            }
+        }
+        // The best sequence that was really tried leads, not the mean of several, which may be no way at all.
+        Array.Copy(_trial, _mean, _mean.Length);
+        Cost(_mean, state, goalX, goalY, threats, shares, disturbance, out double clearance, out double off, out var end);
+        double fx = 0, fy = 0, m = 0;
+        for (int j = 0; j < n; j++)
+        {
+            double given = shares[j] * _mean[j];
+            fx += given * _thrusters[j].DirX;
+            fy += given * _thrusters[j].DirY;
+            m += given * _thrusters[j].ArmM;
+        }
+        return new(fx, fy, m, double.IsFinite(clearance) ? clearance : null, off, end);
+    }
+}

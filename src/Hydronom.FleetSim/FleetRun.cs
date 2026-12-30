@@ -294,6 +294,8 @@ internal sealed class FleetRun : IAsyncDisposable
             Returns = returns.Length > 0 ? returns : null, Swept = swept.Length > 0 ? swept : null, SensedAt = Math.Round(at, 3), Inbox = m.Inbox.Count > 0 ? [.. m.Inbox] : null,
             GnssBlocked = gnss.Any(e => e.Event.Kind == "GnssLost"), GnssNoiseM = gnss.Where(e => e.Event.Kind == "GnssDegraded").Select(e => e.Event.A).DefaultIfEmpty(0).Max(),
             DeadThrusters = gnss.Where(e => e.Event.Kind == "ActuatorLoss").Select(e => (int)e.Event.A).ToArray() is { Length: > 0 } dead ? dead : null,
+            DriveFaults = gnss.Where(e => e.Event.Kind is "ActuatorWeak" or "ActuatorStuck" or "ActuatorSlow")
+                .Select(e => new FleetDriveFaultV1((int)e.Event.A, e.Event.Kind[8..], e.Event.Kind == "ActuatorStuck" && e.Event.C != 0 ? null : e.Event.B)).ToArray() is { Length: > 0 } faulty ? faulty : null,
             EnergyLossWh = gnss.Where(e => e.Event.Kind == "EnergyDrop").Sum(e => e.Event.A * StepS / Math.Max(1, e.EndS - e.StartS))
         };
         m.Inbox.Clear();

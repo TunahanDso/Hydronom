@@ -219,6 +219,10 @@ pub struct ConstrainedAllocator {
     thrusters: [ThrusterSpec; MAX_ACTUATOR_CHANNELS],
     axis_weights: [f64; 6],
     regularization: f64,
+    /// Thrust that each channel gives for each Newton of its order, 0..1. 1 is a drive that does what it is told.
+    share: [f64; MAX_ACTUATOR_CHANNELS],
+    /// Set once shares are reported. From then on a turn comes before thrust ahead when the drives cannot give both.
+    prefers_moment: bool,
 }
 
 const DUMMY_THRUSTER: ThrusterSpec = ThrusterSpec {
@@ -247,7 +251,38 @@ impl ConstrainedAllocator {
             thrusters: arr,
             axis_weights: [1.0; 6],
             regularization: 1e-7,
+            share: [1.0; MAX_ACTUATOR_CHANNELS],
+            prefers_moment: false,
         })
+    }
+
+    /// Sets what is left of the thrust of a channel. A channel that gives nothing is better reported as failed.
+    pub fn set_thruster_share(&mut self, index: usize, share: f64) -> bool {
+        if index >= self.count || !share.is_finite() || !(0.0..=1.0).contains(&share) {
+            return false;
+        }
+        self.share[index] = share;
+        self.prefers_moment = (0..self.count).any(|i| self.share[i] < 1.0);
+        true
+    }
+
+    pub fn thruster_share(&self, index: usize) -> Option<f64> {
+        (index < self.count).then(|| self.share[index])
+    }
+
+    /// One Newton metre is little beside one Newton for a short lever, so with equal weights a weak hull gives up its turn first and then cannot
+    /// steer. With reduced drives each moment axis counts four times as much as the thrust that makes it.
+    fn weights(&self, b: &[[f64; MAX_ACTUATOR_CHANNELS]; 6]) -> [f64; 6] {
+        let mut weights = self.axis_weights;
+        if self.prefers_moment {
+            for k in 3..6 {
+                let arm = (0..self.count).fold(0.0f64, |most, j| most.max(b[k][j].abs()));
+                if arm > 1e-6 {
+                    weights[k] = (4.0 / (arm * arm)).clamp(1.0, 400.0);
+                }
+            }
+        }
+        weights
     }
 
     pub fn set_thruster_health(&mut self, index: usize, healthy: bool) -> bool {
@@ -289,7 +324,7 @@ impl ConstrainedAllocator {
                 continue;
             }
             let col = self.thrusters[j].effectiveness_column();
-            let t = thrusts_n[j];
+            let t = thrusts_n[j] * self.share[j];
             for k in 0..6 {
                 wrench[k] += col[k] * t;
             }
@@ -317,7 +352,7 @@ impl ConstrainedAllocator {
                 healthy_count += 1;
                 let col = t.effectiveness_column();
                 for k in 0..6 {
-                    b[k][j] = col[k];
+                    b[k][j] = col[k] * self.share[j];
                 }
                 lo[j] = t.min_thrust_n();
                 hi[j] = t.max_thrust_n();
@@ -351,6 +386,7 @@ impl ConstrainedAllocator {
             }
         }
 
+        let weights = self.weights(&b);
         // Build normal equations H = B^T W B + lambda * I and g = B^T W w_des
         let mut h = [[0.0f64; MAX_ACTUATOR_CHANNELS]; MAX_ACTUATOR_CHANNELS];
         let mut g = [0.0f64; MAX_ACTUATOR_CHANNELS];
@@ -358,7 +394,7 @@ impl ConstrainedAllocator {
             for j in 0..self.count {
                 let mut sum = 0.0;
                 for k in 0..6 {
-                    sum += self.axis_weights[k] * b[k][i] * b[k][j];
+                    sum += weights[k] * b[k][i] * b[k][j];
                 }
                 if i == j {
                     sum += self.regularization;
@@ -367,7 +403,7 @@ impl ConstrainedAllocator {
             }
             let mut rhs = 0.0;
             for k in 0..6 {
-                rhs += self.axis_weights[k] * b[k][i] * desired_wrench[k];
+                rhs += weights[k] * b[k][i] * desired_wrench[k];
             }
             g[i] = rhs;
         }

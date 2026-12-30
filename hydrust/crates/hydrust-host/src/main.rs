@@ -394,9 +394,13 @@ fn main() -> ExitCode {
                         Hr2Kind::ActuatorHealth => {
                             // Feedback of the virtual drives. The next acknowledgement carries the mask in use, so no reply is needed.
                             // A report that does not fit the bound channels is dropped: the sender sees the old mask and fails closed.
-                            if bound_session.is_some() && payload.len() == 2 && payload[0] == ch_count {
-                                for i in 0..allocator.thruster_count() {
+                            // Bytes after the mask, one for each channel, give the share of its thrust that is left in 255ths. Older senders leave them out.
+                            let count = allocator.thruster_count();
+                            let shares = payload.len() == 2 + count;
+                            if bound_session.is_some() && (payload.len() == 2 || shares) && payload[0] == ch_count {
+                                for i in 0..count {
                                     allocator.set_thruster_health(i, payload[1] & (1 << i) != 0);
+                                    allocator.set_thruster_share(i, if shares { payload[2 + i] as f64 / 255.0 } else { 1.0 });
                                 }
                             }
                         }

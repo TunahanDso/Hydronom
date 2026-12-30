@@ -424,20 +424,22 @@ public sealed class HydRustHostProcessExecutor : IDisposable
     /// Passes the feedback of the virtual drives to the host, which owns the allocation. Called when a channel fails or works again.
     /// The host answers with the mask it uses in the next acknowledgement.
     /// </summary>
-    public void ReportActuatorHealth(IReadOnlyList<bool> healthy)
+    public void ReportActuatorHealth(IReadOnlyList<bool> healthy, IReadOnlyList<double>? shares = null)
     {
         ArgumentNullException.ThrowIfNull(healthy);
         if (healthy.Count is 0 or > 8)
             throw new ArgumentOutOfRangeException(nameof(healthy), "Channel count must be 1..8.");
         if (_faultLatched || _process.HasExited)
             return; // The next motion target fails closed.
+        if (shares is not null && (shares.Count != healthy.Count || shares.Any(s => !(s is >= 0 and <= 1))))
+            throw new ArgumentOutOfRangeException(nameof(shares), "One share of 0..1 for each channel.");
         byte mask = 0;
         for (int i = 0; i < healthy.Count; i++)
             if (healthy[i]) mask |= (byte)(1 << i);
         try
         {
             _txSeq++;
-            int length = HydroLinkHandshakeV2.EncodeFrame(HydroLinkV2Kind.ActuatorHealth, _txSeq, [(byte)healthy.Count, mask], _txBuf);
+            int length = HydroLinkHandshakeV2.EncodeFrame(HydroLinkV2Kind.ActuatorHealth, _txSeq, [(byte)healthy.Count, mask, .. (shares ?? []).Select(s => (byte)Math.Round(s * 255))], _txBuf);
             _stdin.Write(_txBuf, 0, length);
             _stdin.Flush();
             _healthyMask = mask;
