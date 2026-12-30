@@ -535,6 +535,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
             Builder.ProfileOf(i)?.Actuators.Select(a => a.Id).ToArray() ?? [], Builder.ProfileOf(i)?.Actuators.Select(a => a.MaxForwardThrustN).ToArray() ?? []))];
         RunText = RunLine(scene);
         Tasks = [];
+        _eventsShown = -1;
         Events = [];
         Raise(nameof(Scene));
         SceneChanged?.Invoke();
@@ -545,6 +546,24 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
     public FleetSceneBuilder? Builder { get; private set; }
 
     private int _eventsShown = -1;
+    private bool _conversation;
+    public bool Conversation
+    {
+        get => _conversation;
+        set
+        {
+            if (!Set(ref _conversation, value)) return;
+            _eventsShown = -1;
+            if (Scene is { } scene && Frame is not null) ShowPanels(scene, true);
+        }
+    }
+
+    private static bool InConversation(FleetEventV1 e) =>
+        e.Kind is "Collision" or "NearMiss" or "lost" or "no-answer" or "offered" or "accepted" or "refused"
+        || e.Kind == "vehicle" && (e.Text.StartsWith("acoustic ", StringComparison.Ordinal)
+            || e.Text.StartsWith("position fix ", StringComparison.Ordinal)
+            || e.Text.StartsWith("learned of ", StringComparison.Ordinal)
+            || e.Text.StartsWith("order ", StringComparison.Ordinal));
     private FleetTaskV1[]? _tasksShown;
     private string _language = "";
 
@@ -582,10 +601,10 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
             Tasks = [.. f.Tasks.OrderBy(t => t.State is "Active" or "Accepted" or "Offered" ? 0 : t.State is "Completed" ? 2 : t.State is "Pending" or "Waiting" or "Blocked" or "Open" ? 1 : 3).ThenByDescending(t => t.EndedS ?? t.StartedS ?? t.CreatedS).Select(Row)];
         }
         int until = Until(f.T);
-        if (other || until != _eventsShown || Events.Count == 0 && until > 0)
+        if (other || until != _eventsShown)
         {
             _eventsShown = until;
-            Events = [.. History!.Events.Take(until).Where(e => !FleetEventText.IsRoutine(e)).TakeLast(60).Reverse().Select(EventRow)];
+            Events = [.. RecentEvents(until)];
         }
     }
 
@@ -604,12 +623,25 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
             t.Reason, owner >= 0 ? FleetSceneBuilder.ColorOf(owner) : "#5B6B7C", t.State == "Active");
     }
 
+    private IEnumerable<FleetEventRow> RecentEvents(int until)
+    {
+        var events = History!.Events;
+        int remaining = 60;
+        for (int i = until - 1; i >= 0 && remaining > 0; --i)
+        {
+            var e = events[i];
+            if (Conversation ? !InConversation(e) : FleetEventText.IsRoutine(e)) continue;
+            yield return EventRow(e);
+            remaining--;
+        }
+    }
+
     private FleetEventRow EventRow(FleetEventV1 e)
     {
         int vehicle = Array.FindIndex(Scene!.Vehicles, v => v.Id == e.Source);
         string subject = vehicle >= 0 ? Scene.Vehicles[vehicle].Name : _text.Find("fleet.source." + e.Source) ?? e.Source;
         string said = FleetEventText.Of(e.Text, Scene, _text), text = _text.Find("fleet.event." + e.Kind) is { } named && e.Kind != "vehicle" ? $"{named}: {said}" : said;
-        return new(e.T, Clock(e.T), subject, text, e.Kind is "Collision" or "NearMiss" or "lost" or "no-answer", vehicle >= 0 ? FleetSceneBuilder.ColorOf(vehicle) : "#93A1B1");
+        return new(e.T, Clock(e.T), subject, Conversation ? $"{subject} · {text}" : text, e.Kind is "Collision" or "NearMiss" or "lost" or "no-answer", vehicle >= 0 ? FleetSceneBuilder.ColorOf(vehicle) : "#93A1B1");
     }
 
     public static string TaskName(string id, Localizer text)

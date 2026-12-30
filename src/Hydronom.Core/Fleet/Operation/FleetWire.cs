@@ -40,6 +40,10 @@ public sealed record VehicleTrack(string VehicleId, double AtSeconds, Vec3 Posit
 /// <summary>A position of the receiver that another vehicle measured, for example with an acoustic transponder. Valid for its capture time.</summary>
 public sealed record NavigationFix(string FixId, string SubjectVehicleId, string MeasuredBy, double CaptureSeconds, double X, double Y, double StdM);
 
+// SIL peer assistance. A reply carries the responder's own estimate, never a command.
+public sealed record TrackQuery(long Sequence, double SentS);
+public sealed record TrackAnswer(long Sequence, VehicleTrack Track);
+
 /// <summary>Ongoing work of a vehicle on one task.</summary>
 /// <param name="Outcome">Only set when the task ended: Completed, Failed or Cancelled.</param>
 public sealed record FleetTaskReport(string TaskId, long Revision, string VehicleId, double AtSeconds, string State, double Progress01, string Reason,
@@ -54,6 +58,7 @@ public static class FleetWire
     {
         ["FleetHeartbeat"] = typeof(FleetHeartbeat), ["FleetCommand"] = typeof(FleetCommand), ["FleetCommandResult"] = typeof(FleetCommandResult),
         [nameof(SharedObservation)] = typeof(SharedObservation), [nameof(VehicleTrack)] = typeof(VehicleTrack),
+        [nameof(TrackQuery)] = typeof(TrackQuery), [nameof(TrackAnswer)] = typeof(TrackAnswer),
         [nameof(NavigationFix)] = typeof(NavigationFix), [nameof(FleetTaskReport)] = typeof(FleetTaskReport)
     };
 

@@ -327,6 +327,48 @@ public class CooperationTests
         public PositionFixResult Fix(ExternalPositionFix fix) => new(true, 0, 1, 1, "OK");
     }
 
+    private static FleetInboxV1 Acoustic(string from, string to, object payload, string id) =>
+        new("acoustic", FleetWire.Encode(FleetWire.Envelope(from, to, payload, Epoch, id: id)), false);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Diver_requests_missing_surface_track_and_accepts_only_a_timely_answer(bool delay)
+    {
+        var boat = new Boat();
+        var hull = new Hull { Position = new(100, 0, -5) };
+        var diver = new FleetVehicleAgent(hull, boat.Agent.Ability with
+        {
+            VehicleId = "sub", ControlsHeight = true, MaxDepthM = 20
+        }, new("sub", "Sub", "", "p", "run", "s", 1, new(100, 0, -5), 0, 100, 1.5, 0.5, 0.3,
+            ["acoustic"], new(100, 0, -5), [], 500, "Shadow", "Fixed", "", 1, "GROUND"));
+        var surface = Track("usv", Vec3.Zero, Vec3.Zero, 2, 1);
+        diver.Update(new(1, 0, 0, new(0, 0, 0), -20) { Inbox = [Acoustic("usv", "sub", surface, "first")] });
+        Assert.DoesNotContain(diver.Drain().Outbox, o => FleetWire.Decode(o.Text)?.Payload is TrackQuery);
+        hull.NowS = 18;
+        diver.Update(new(2, 0, 0, new(0, 0, 0), -20));
+        var ask = Assert.Single(diver.Drain().Outbox, o => FleetWire.Decode(o.Text)?.Payload is TrackQuery);
+        var request = new FleetInboxV1("acoustic", ask.Text, false);
+        boat.Hull.NowS = 19;
+        var underwater = Track("sub", hull.Position, Vec3.Zero, 1, 18) with { Medium = "water" };
+        boat.Agent.Update(new(3, 0, 0, new(0, 0, 0), -20)
+        {
+            Inbox = [Acoustic("sub", "usv", underwater, "sub-track"), request, request]
+        });
+        var sent = Assert.Single(boat.Agent.Drain().Outbox, o => FleetWire.Decode(o.Text)?.Payload is TrackAnswer);
+        var answer = Assert.IsType<TrackAnswer>(FleetWire.Decode(sent.Text)!.Payload);
+        hull.NowS = 20;
+        diver.Update(new(4, 0, 0, new(0, 0, 0), -20) { Inbox = [
+            Acoustic("other", "sub", answer, "wrong-source"),
+            Acoustic("usv", "sub", answer with { Sequence = 99 }, "wrong-id")] });
+        Assert.Equal(1d, diver.Peers.Single(p => p.Id == "usv").HeardS);
+        hull.NowS = delay ? 27 : 21;
+        diver.Update(new(5, 0, 0, new(0, 0, 0), -20) { Inbox = [new("acoustic", sent.Text, false)] });
+        Assert.Equal(delay ? 1d : 21d, diver.Peers.Single(p => p.Id == "usv").HeardS);
+        Assert.Contains(diver.Drain().Log, l => l == (delay ? "acoustic expired usv 1" : "acoustic received usv 1"));
+        Assert.Null(diver.TaskId);
+    }
+
     private sealed class Boat
     {
         public readonly Hull Hull = new();
