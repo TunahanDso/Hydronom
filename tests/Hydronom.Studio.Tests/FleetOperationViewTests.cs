@@ -48,6 +48,18 @@ public sealed class FleetOperationViewTests : IDisposable
         Assert.Equal(expected, FleetEventText.Of(message, Scene, text));
     }
 
+    [Theory]
+    [InlineData("position by ridge-13 on the chart: accepted innovation 1.9 m, std 3.9 to 1.1 m", "Yerini haritadaki ridge-13 kayasından düzeltti: 1.9 m kayma, belirsizlik 3.9 → 1.1 m")]
+    [InlineData("position by ridge-13 on the chart: FIX_OUTSIDE_GATE innovation 9.0 m, std 1.0 to 1.0 m", "ridge-13 kayasına göre konum kabul edilmedi (FIX_OUTSIDE_GATE): 9.0 m kayma, belirsizlik 1.0 m")]
+    public void Fix_by_a_charted_rock_is_told_in_the_language_of_the_operator(string message, string expected)
+    {
+        var text = new Localizer();
+        text.Use("tr");
+        Assert.Equal(expected, FleetEventText.Of(message, Scene, text));
+        Assert.Equal("Kendi kararıyla dönüş", FleetViewModel.TaskName("local:return", text));
+        Assert.Equal("İnceleme M1", FleetViewModel.TaskName("inspect:M1", text));
+    }
+
     private static FleetEventV1 Step(double t, string id, string type, string from, string to, string state, string about = "", string? exchange = null, string? at = null, string? verdict = null, string link = "acoustic", long? n = null, string? via = null) =>
         new(t, from, "message", to, $"{type} {state}") { Talk = new(id, type, from, to, link, state, about) { Exchange = exchange, At = at, Verdict = verdict, Sequence = n, Via = via } };
 

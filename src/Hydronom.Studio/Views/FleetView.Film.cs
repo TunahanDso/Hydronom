@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Text.Unicode;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -157,8 +158,11 @@ public sealed partial class FleetView
     {
         Directory.CreateDirectory(plan.Output);
         string index = Path.Combine(plan.Output, "captures.jsonl");
+        var rows = TalkList.ItemsPanel;
         try
         {
+            TalkList.ItemsPanel = new FuncTemplate<Panel?>(() => new StackPanel());
+            _fleet!.TalkLimit = 12;
             foreach (var job in plan.Jobs)
             {
                 stop.ThrowIfCancellationRequested();
@@ -172,6 +176,8 @@ public sealed partial class FleetView
         finally
         {
             Stepped(false, null);
+            _fleet!.TalkLimit = int.MaxValue;
+            TalkList.ItemsPanel = rows;
             (Width, Height, HorizontalAlignment, VerticalAlignment) = (double.NaN, double.NaN, HorizontalAlignment.Stretch, VerticalAlignment.Stretch);
             Caption(null, 1);
         }

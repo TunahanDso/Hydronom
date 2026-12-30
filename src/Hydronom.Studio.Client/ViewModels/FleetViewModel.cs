@@ -651,11 +651,15 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
     public FleetTalkRow? SelectedTalk { get => _talk; set => Set(ref _talk, value); }
     public bool NoTalks => _talks.Count == 0;
 
+    /// <summary>The newest messages only. A film lays out a screen larger than its window, where a list draws just the rows inside the window.</summary>
+    public int TalkLimit { get; set; } = int.MaxValue;
+
     private void ShowTalks()
     {
         if (!_conversation || Scene is not { } scene || History is null) return;
         string? kept = _talk?.Key;
-        Talks = FleetConversationLog.At(History.Events, _frame is { } f ? Until(f.T) : 0, Person?.Value ?? "", Channel?.Value ?? "", scene, _text);
+        var talks = FleetConversationLog.At(History.Events, _frame is { } f ? Until(f.T) : 0, Person?.Value ?? "", Channel?.Value ?? "", scene, _text);
+        Talks = talks.Count > TalkLimit ? [.. talks.Take(TalkLimit)] : talks;
         SelectedTalk = kept is null ? null : Talks.FirstOrDefault(t => t.Key == kept);
     }
 
@@ -742,6 +746,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
 
     public static string TaskName(string id, Localizer text)
     {
+        if (text.Find("fleet.kind." + id) is { } own) return own; // What a vehicle gives itself to do: local:return.
         string[] parts = id.Split(':');
         string kind = text.Find("fleet.kind." + parts[0]) ?? parts[0];
         return parts.Length < 2 ? kind : parts[0] == "return" ? kind : $"{kind} {parts[1]}";
