@@ -246,3 +246,80 @@ public sealed record CommGeographyQueryResultV1(
     double CanopyPenetrationM,
     bool UnderBridge,
     bool SubmergedBlocked);
+
+/// <summary>
+/// P13.2 Section 8 (Claude P12 Integration Contract):
+/// Versioned localization health, uncertainty, and per-axis observability telemetry DTO.
+/// </summary>
+public sealed record LocalizationHealthV1(
+    string SchemaVersion,
+    string VehicleId,
+    string EstimatorName,
+    DateTimeOffset TimestampUtc,
+    string HealthMode,
+    bool EstimateAvailable,
+    double Confidence01,
+    double GnssOutageDurationSeconds,
+    bool IsReacquiringGnss,
+    double HorizontalPositionStdM,
+    double VerticalPositionStdM,
+    double VelocityStdNormMps,
+    double YawStdDeg,
+    IReadOnlyList<string> UnobservableAxes,
+    IReadOnlyList<string> ActiveAidingSensors,
+    IReadOnlyList<string> FaultedOrRejectedSensors,
+    string DiagnosticsSummary)
+{
+    public const string CurrentSchemaVersion = "hydronom.localization_health.v1";
+
+    public bool IsValid() =>
+        string.Equals(SchemaVersion, CurrentSchemaVersion, StringComparison.Ordinal) &&
+        !string.IsNullOrWhiteSpace(VehicleId) &&
+        !string.IsNullOrWhiteSpace(EstimatorName) &&
+        TimestampUtc != default &&
+        double.IsFinite(Confidence01) && Confidence01 is >= 0.0 and <= 1.0 &&
+        double.IsFinite(GnssOutageDurationSeconds) && GnssOutageDurationSeconds >= 0.0 &&
+        double.IsFinite(HorizontalPositionStdM) && HorizontalPositionStdM >= 0.0 &&
+        double.IsFinite(VerticalPositionStdM) && VerticalPositionStdM >= 0.0 &&
+        double.IsFinite(VelocityStdNormMps) && VelocityStdNormMps >= 0.0 &&
+        double.IsFinite(YawStdDeg) && YawStdDeg >= 0.0 &&
+        UnobservableAxes is not null &&
+        ActiveAidingSensors is not null &&
+        FaultedOrRejectedSensors is not null;
+}
+
+/// <summary>
+/// P13.2 Section 8 (Claude P12 Integration Contract):
+/// Snapshot of local physical sensor-environment conditions queried at a vehicle position.
+/// </summary>
+public sealed record SensorEnvironmentQueryV1(
+    string SchemaVersion,
+    string WorldId,
+    double PositionX,
+    double PositionY,
+    double PositionZ,
+    double SimTimeSeconds,
+    double TerrainElevationM,
+    bool IsInWater,
+    double WaterDepthM,
+    double SkyViewFactor01,
+    double HorizonElevationMaskDeg,
+    bool UnderBridge,
+    bool InTunnel,
+    double ForestCanopyDensity01,
+    double RainRateMmPerHr,
+    double FogVisibilityM,
+    double AmbientLightLux,
+    double WaterTurbidityNtu)
+{
+    public const string CurrentSchemaVersion = "hydronom.sensor_environment_query.v1";
+
+    public bool IsValid() =>
+        string.Equals(SchemaVersion, CurrentSchemaVersion, StringComparison.Ordinal) &&
+        !string.IsNullOrWhiteSpace(WorldId) &&
+        double.IsFinite(PositionX) && double.IsFinite(PositionY) && double.IsFinite(PositionZ) &&
+        double.IsFinite(SimTimeSeconds) && SimTimeSeconds >= 0.0 &&
+        double.IsFinite(SkyViewFactor01) && SkyViewFactor01 is >= 0.0 and <= 1.0 &&
+        double.IsFinite(ForestCanopyDensity01) && ForestCanopyDensity01 is >= 0.0 and <= 1.0 &&
+        double.IsFinite(FogVisibilityM) && FogVisibilityM > 0.0;
+}
