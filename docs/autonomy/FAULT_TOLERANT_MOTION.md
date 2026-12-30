@@ -30,7 +30,8 @@ drives it stayed above 6 m until 4 s. The boat had seen the other one 19 s befor
 4. **Usual control**, as long as `CanSteer` holds.
 5. **`DegradedMotionPlanner`**, when it does not hold or a drive is jammed. Every 0.5 s it searches thrust sequences over 16 s with the equations of the hull, first away
    from everything near, then near its place. What wind and current do after that is followed for 150 s towards fixed obstacles and for 45 s towards boats. It knows how
-   fast the limiter lets thrust change. The same state gives the same plan.
+   fast the limiter lets thrust change. The same state gives the same plan. With one drive the force ahead is bound to a turn, and while the hull drifts its heading
+   moves that drift by up to about 16 degrees: each way is judged by the drift of the heading at its end, not by the drift of now.
 6. **Way back.** A dead drive gets a trial order of 2.5 s now and then, never with something near. If the motion answers, the drive is used again.
 
 A task that the hull cannot do any more is refused with its reason. The abort goes home if the way and the energy allow it; otherwise the boat drifts under control and
@@ -49,6 +50,9 @@ it climbs and tries again while the battery allows it. The wind is held against 
 While no place is measured the descent waits. When the satellites return, the first new place is accepted if the aircraft can have drifted there: up to 10 m/s for the
 time without a measurement. A jump while the place is measured is refused as before, and a refused place no longer takes height and attitude with it.
 
+With satellites that measure 2.5 m wrong the aircraft lands up to 4.55 m from the middle of a pad of 5 m radius. That is inside, with little to spare: nothing on board
+sees the pad, so the error of the place is the error of the landing.
+
 There is no second landing place. The scenario has one charted dry surface that is known to be free, and the vehicle has no sensor that could prove another one.
 
 ## Not seen is not absent
@@ -62,7 +66,12 @@ picture is. The referee reads the truth. The vehicles never do: the count of tru
 
 `TourPlanner` compares whole orders of the known marks: how many can be done, when the vehicle is home, how late the results come, the energy with its reserve, and the
 marks that still wait for their confirmation. It plans again at each new mark, refusal and result. The vehicles forecast the way home by the power that they measured
-for that direction. A task that would leave less than the reserve is refused.
+for that direction and the usual speed over all ways so far, not the speed of the last two minutes, which a few short legs make look slow. A task that would leave less
+than the reserve is refused; the reserve and the margin for the uncertainty of the power are the same as before.
+
+The station learns from the reports how long an inspection takes. A whole tour is planned with the usual time and a tenth more, a single task is judged with the longest
+time seen and a quarter more, and before two reports the first guess holds. The diver may wait for a check that is under way close by, at most 200 s, if the tour then
+does more work or ends at least 120 s earlier.
 
 ## Commands
 

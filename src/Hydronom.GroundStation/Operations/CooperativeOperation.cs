@@ -284,6 +284,16 @@ public sealed class CooperativeOperation
             task.RefusedUntil[r.SourceNodeId] = double.PositiveInfinity;
     }
 
+    /// <summary>
+    /// Too little energy is said from one place, with what was uncertain there. After other work the vehicle is elsewhere and knows what that work took, so it may be asked
+    /// once more for each finished task. It judges by its own reserve as before.
+    /// </summary>
+    private void AskAgain(string vehicle)
+    {
+        foreach (var t in _tasks.Where(t => t.State == OperationTaskState.Ready && t.Reason?.StartsWith("ENERGY_", StringComparison.Ordinal) == true && double.IsPositiveInfinity(t.RefusedUntil.GetValueOrDefault(vehicle))))
+            t.RefusedUntil[vehicle] = _now;
+    }
+
     private string Name(string id) => _abilities.TryGetValue(id, out var h) ? h.Identity.DisplayName : id;
 
     private void Free(OperationTask t, string reason)
@@ -317,6 +327,7 @@ public sealed class CooperativeOperation
         {
             task.State = OperationTaskState.Completed;
             if (task.Kind == "survey") Surveyed(task, r.VehicleId);
+            else if (task.Kind is "inspect" or "verify") AskAgain(r.VehicleId);
             Tell("completed", task.Id, $"{Name(r.VehicleId)} completed {task.Id}: {r.Reason}");
             Conclude(task);
         }

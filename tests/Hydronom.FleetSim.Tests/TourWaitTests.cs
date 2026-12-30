@@ -52,6 +52,24 @@ public partial class CooperationTests
     }
 
     [Fact]
+    public void Work_refused_for_energy_is_asked_once_more_after_each_other_work_and_no_more_than_that()
+    {
+        var p = new Paper();
+        p.Run(10);
+        string? no = null;
+        bool Takes(string v, string id) => !id.StartsWith("inspect:", StringComparison.Ordinal) || (no ??= id) != id;
+        foreach (double x in new[] { 100.0, 140 }) { p.Mark(x); p.Run(3, Takes); p.Finish("usv", x: x); }
+        p.Run(300, Takes);
+        Assert.Single(p.Orders, o => o.Args.GetValueOrDefault("missionId") == no); // Asked for five minutes, once.
+        var other = p.Op.Tasks.Single(t => t.Kind == "inspect" && t.Id != no);
+        Assert.Equal("uuv", other.Owner);
+        p.Finish("uuv", x: other.Target.X);
+        p.Run(300, Takes);
+        Assert.Equal(2, p.Orders.Count(o => o.Args.GetValueOrDefault("missionId") == no));
+        Assert.Equal(OperationTaskState.Ready, p.Op.Tasks.Single(t => t.Id == no).State);
+    }
+
+    [Fact]
     public void Station_plans_with_the_time_that_the_work_really_took()
     {
         var p = new Paper { Wh = 150 };
