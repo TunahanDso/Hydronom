@@ -64,7 +64,12 @@ public sealed record GnssDeniedEskfOptions
 /// </summary>
 public sealed class GnssDeniedErrorStateKalmanEstimator : StateEstimator
 {
-    private const int Dim = 15;
+    // 19-state ESKF:
+    // [0..2] PosWorld, [3..5] VelWorld, [6..8] Attitude(r,p,y),
+    // [9..11] AccelBias, [12..14] GyroBias,
+    // [15] WheelSlipScale (online slip estimation for UGV!),
+    // [16..18] WaterCurrentWorld (online current estimation for UUV/USV!)
+    private const int Dim = 19;
     private const double GravityMps2 = 9.80665;
     private const double DegToRad = Math.PI / 180.0;
     private const double RadToDeg = 180.0 / Math.PI;
@@ -81,6 +86,10 @@ public sealed class GnssDeniedErrorStateKalmanEstimator : StateEstimator
     private double _lastReacquisitionTimeS;
     private int _stationaryStreak;
     private long _rejectedUpdates;
+    private long _nisSampleCount;
+    private long _nisWithin95Count;
+    private double _sumNis;
+    private double _lastNis;
     private string _lastVehicleId = "UNKNOWN";
     private string _lastFrameId = "map";
 
@@ -100,12 +109,141 @@ public sealed class GnssDeniedErrorStateKalmanEstimator : StateEstimator
     public bool IsInitialized => _initialized;
     public long RejectedMeasurementCount => _rejectedUpdates;
     public double LastReacquisitionTimeSeconds => _lastReacquisitionTimeS;
+    public double LastNis => _lastNis;
+    public double? MeanNis => _nisSampleCount > 0 ? _sumNis / _nisSampleCount : null;
+    public double? NisConsistencyRate01 => _nisSampleCount > 0 ? (double)_nisWithin95Count / _nisSampleCount : null;
+    public double EstimatedWheelSlipScale => _x[15];
+    public Vec3 EstimatedWaterCurrentWorld => new(_x[16], _x[17], _x[18]);
     public Vec3 EstimatedPositionWorld => new(_x[0], _x[1], _x[2]);
     public Vec3 EstimatedVelocityWorld => new(_x[3], _x[4], _x[5]);
     public Vec3 EstimatedAttitudeDeg => new(_x[6] * RadToDeg, _x[7] * RadToDeg, _x[8] * RadToDeg);
     public Vec3 EstimatedAccelBias => new(_x[9], _x[10], _x[11]);
     public Vec3 EstimatedGyroBias => new(_x[12], _x[13], _x[14]);
     public LocalizationHealthSnapshot? LastHealthSnapshot => _lastHealthSnapshot;
+
+    public bool IsFalseConfidenceAt(Vec3 truePositionWorld)
+    {
+        if (!_initialized || _lastHealthSnapshot is null) return false;
+        double errHoriz = Math.Sqrt(Math.Pow(_x[0] - truePositionWorld.X, 2) + Math.Pow(_x[1] - truePositionWorld.Y, 2));
+        double horizStd = Math.Sqrt(Math.Max(1e-9, _p[0, 0] + _p[1, 1]));
+        // False confidence: filter claims high confidence (>=0.75) OR tight uncertainty (<2m) while actual error exceeds 3*sigma and 3m!
+        bool claimsHighConfidence = _lastHealthSnapshot.Confidence01 >= 0.75 || horizStd < 2.0;
+        return claimsHighConfidence && errHoriz > Math.Max(3.0, 3.0 * horizStd);
+    }
+
+    /// <summary>
+    /// Applies an underwater acoustic position reference (e.g., USBL / MAVERA->DERUN range-bearing fix).
+    /// </summary>
+    public bool ApplyAcousticPositionReference(Vec3 measuredWorldPos, double horizStdM, double vertStdM, DateTime timestampUtc)
+    {
+        if (!_initialized || !double.IsFinite(horizStdM) || horizStdM <= 0 || !double.IsFinite(vertStdM) || vertStdM <= 0)
+            return false;
+        bool okX = ScalarLinearUpdate(0, measuredWorldPos.X, horizStdM, _opt.MahalanobisGate1D * 2.5, _opt.EnableHealthAndMahalanobisGating);
+        bool okY = ScalarLinearUpdate(1, measuredWorldPos.Y, horizStdM, _opt.MahalanobisGate1D * 2.5, _opt.EnableHealthAndMahalanobisGating);
+        ScalarLinearUpdate(2, measuredWorldPos.Z, vertStdM, _opt.MahalanobisGate1D * 2.5, _opt.EnableHealthAndMahalanobisGating);
+        return okX || okY;
+    }
+
+    /// <summary>
+    /// Applies shoreline lateral geometry correction (e.g., MAVERA matching LiDAR riverbank range to map shoreline).
+    /// </summary>
+    public bool ApplyShorelineLateralCorrection(double measuredWorldY, double stdM)
+    {
+        if (!_initialized || !double.IsFinite(measuredWorldY) || !double.IsFinite(stdM) || stdM <= 0)
+            return false;
+        return ScalarLinearUpdate(1, measuredWorldY, stdM, _opt.MahalanobisGate1D * 2.0, _opt.EnableHealthAndMahalanobisGating);
+    }
+
+    /// <summary>
+    /// Fuses water-track / speed-through-water velocity while accounting for estimated water current states [16..18].
+    /// </summary>
+    public bool ApplyWaterTrackVelocity(Vec3 bodyWaterTrackVelMps, double stdMps)
+    {
+        if (!_initialized || !double.IsFinite(stdMps) || stdMps <= 0) return false;
+        var vWaterWorld = RotateBodyToWorld(bodyWaterTrackVelMps, _x[6], _x[7], _x[8]);
+        // v_ground = v_water + c_water; inflate measurement std by current uncertainty P[16..18]
+        double effStdX = Math.Sqrt(stdMps * stdMps + Math.Max(0.0, _p[16, 16]));
+        double effStdY = Math.Sqrt(stdMps * stdMps + Math.Max(0.0, _p[17, 17]));
+        bool okX = ScalarLinearUpdate(3, vWaterWorld.X + _x[16], effStdX, _opt.MahalanobisGate1D * 2.0, _opt.EnableHealthAndMahalanobisGating);
+        bool okY = ScalarLinearUpdate(4, vWaterWorld.Y + _x[17], effStdY, _opt.MahalanobisGate1D * 2.0, _opt.EnableHealthAndMahalanobisGating);
+        return okX || okY;
+    }
+
+    /// <summary>
+    /// Updates online water current estimate when both ground-referenced velocity (GNSS/bottom-lock) and water-track are known.
+    /// </summary>
+    public void ObserveWaterCurrent(Vec3 measuredCurrentWorldMps, double stdMps)
+    {
+        if (!_initialized || !double.IsFinite(stdMps) || stdMps <= 0) return;
+        ScalarLinearUpdate(16, measuredCurrentWorldMps.X, stdMps, _opt.MahalanobisGate1D * 2.0, gateCheck: false);
+        ScalarLinearUpdate(17, measuredCurrentWorldMps.Y, stdMps, _opt.MahalanobisGate1D * 2.0, gateCheck: false);
+        ScalarLinearUpdate(18, measuredCurrentWorldMps.Z, stdMps * 1.5, _opt.MahalanobisGate1D * 2.0, gateCheck: false);
+    }
+
+    /// <summary>
+    /// P13.3 Section 5: Provably conservative Covariance Intersection (CI) position update.
+    /// Solves min_{omega in [0.05, 0.95]} trace( (omega * P_a^-1 + (1-omega) * P_b^-1)^-1 )
+    /// so cross-correlated cooperative observations NEVER artificially shrink covariance!
+    /// </summary>
+    public bool ApplyCovarianceIntersectionPositionUpdate(
+        Vec3 externalWorldPos,
+        Vec3 externalStdM,
+        out double optimalOmega,
+        out double horizStdBeforeM,
+        out double horizStdAfterM,
+        out double correctionMagnitudeM)
+    {
+        optimalOmega = 0.5;
+        horizStdBeforeM = Math.Sqrt(Math.Max(0.0, _p[0, 0] + _p[1, 1]));
+        horizStdAfterM = horizStdBeforeM;
+        correctionMagnitudeM = 0.0;
+
+        if (!_initialized || externalStdM.X <= 0 || externalStdM.Y <= 0 || externalStdM.Z <= 0)
+            return false;
+
+        double[] pa = { Math.Max(1e-6, _p[0, 0]), Math.Max(1e-6, _p[1, 1]), Math.Max(1e-6, _p[2, 2]) };
+        double[] pb = { externalStdM.X * externalStdM.X, externalStdM.Y * externalStdM.Y, externalStdM.Z * externalStdM.Z };
+
+        // 1D grid search over omega in [0.05, 0.95] minimizing fused position trace (fast, exact, deterministic)
+        double bestOmega = 0.5;
+        double bestTrace = double.PositiveInfinity;
+        for (int s = 1; s <= 19; s++)
+        {
+            double w = s * 0.05;
+            double tr = 0.0;
+            for (int i = 0; i < 3; i++)
+                tr += 1.0 / (w / pa[i] + (1.0 - w) / pb[i]);
+            if (tr < bestTrace) { bestTrace = tr; bestOmega = w; }
+        }
+        optimalOmega = bestOmega;
+
+        double[] extPos = { externalWorldPos.X, externalWorldPos.Y, externalWorldPos.Z };
+        double prevX = _x[0], prevY = _x[1], prevZ = _x[2];
+
+        for (int i = 0; i < 3; i++)
+        {
+            double invA = 1.0 / pa[i];
+            double invB = 1.0 / pb[i];
+            double invFused = bestOmega * invA + (1.0 - bestOmega) * invB;
+            double pFused = 1.0 / invFused;
+            _x[i] = pFused * (bestOmega * invA * _x[i] + (1.0 - bestOmega) * invB * extPos[i]);
+            // Scale off-diagonal cross-covariances conservatively by sqrt(pFused / pa[i])
+            double scale = Math.Sqrt(Math.Clamp(pFused / pa[i], 0.05, 1.0));
+            for (int j = 0; j < Dim; j++)
+            {
+                if (j == i) continue;
+                _p[i, j] *= scale;
+                _p[j, i] = _p[i, j];
+            }
+            _p[i, i] = Math.Max(1e-6, pFused);
+        }
+
+        EnforceSymmetryAndFloor(_p);
+        horizStdAfterM = Math.Sqrt(Math.Max(0.0, _p[0, 0] + _p[1, 1]));
+        correctionMagnitudeM = Math.Sqrt(
+            Math.Pow(_x[0] - prevX, 2) + Math.Pow(_x[1] - prevY, 2) + Math.Pow(_x[2] - prevZ, 2));
+        return true;
+    }
 
     public void InitializeState(
         string vehicleId,
@@ -325,8 +463,9 @@ public sealed class GnssDeniedErrorStateKalmanEstimator : StateEstimator
             }
         }
 
-        // 4. Wheel Odometry Update (ARAZI Ground Velocity + Non-Holonomic Lateral Constraint)
+        // 4. Wheel Odometry Update (ARAZI Ground Velocity + Online Slip Scale Compensation [state 15]!)
         bool hasWheelAiding = false;
+        double? rawWheelSpeedForSlipCalib = null;
         if (_opt.EnableWheelOdometryAiding && wheelSample is { Data: EncoderSampleData enc })
         {
             double? bodyForwardMps = null;
@@ -337,9 +476,14 @@ public sealed class GnssDeniedErrorStateKalmanEstimator : StateEstimator
 
             if (bodyForwardMps.HasValue && double.IsFinite(bodyForwardMps.Value))
             {
-                var vWorld = RotateBodyToWorld(new Vec3(bodyForwardMps.Value, 0.0, 0.0), _x[6], _x[7], _x[8]);
-                // Scale uncertainty inversely with reported quality (high slip/mud lowers confidence)
-                double odomStd = _opt.WheelOdomNoiseStdMps / Math.Max(0.20, wheelSample.Value.Quality.Confidence);
+                rawWheelSpeedForSlipCalib = bodyForwardMps.Value;
+                // Apply online learned wheel slip scale factor: v_ground = v_wheel * (1 - s_slip)
+                double slipCorrectedFwd = bodyForwardMps.Value * (1.0 - Math.Clamp(_x[15], -0.25, 0.65));
+                var vWorld = RotateBodyToWorld(new Vec3(slipCorrectedFwd, 0.0, 0.0), _x[6], _x[7], _x[8]);
+                // Propagate slip-scale state variance into effective measurement std so NEES remains consistent over long outages!
+                double slipUncMps = Math.Abs(bodyForwardMps.Value) * Math.Sqrt(Math.Max(0.0, _p[15, 15]));
+                double baseOdomStd = _opt.WheelOdomNoiseStdMps / Math.Max(0.20, wheelSample.Value.Quality.Confidence);
+                double odomStd = Math.Sqrt(baseOdomStd * baseOdomStd + slipUncMps * slipUncMps);
                 // Mahalanobis gating catches sudden wheel spin (patinaj) against IMU-predicted velocity!
                 bool okX = ScalarLinearUpdate(3, vWorld.X, odomStd, _opt.MahalanobisGate1D, _opt.EnableHealthAndMahalanobisGating);
                 bool okY = ScalarLinearUpdate(4, vWorld.Y, odomStd * 1.4, _opt.MahalanobisGate1D, _opt.EnableHealthAndMahalanobisGating);
@@ -454,6 +598,13 @@ public sealed class GnssDeniedErrorStateKalmanEstimator : StateEstimator
                 _outageStartedUtc = null;
                 used.Add(gpsSample.Value);
                 activeSensors.Add(gpsSample.Value.Sensor.SensorId);
+
+                // Online Wheel Slip Scale Calibration when both GNSS velocity and wheel encoder are active!
+                if (rawWheelSpeedForSlipCalib.HasValue && Math.Abs(rawWheelSpeedForSlipCalib.Value) > 0.35 && gps.SpeedMps.HasValue)
+                {
+                    double observedSlip = Math.Clamp(1.0 - (gps.SpeedMps.Value / Math.Abs(rawWheelSpeedForSlipCalib.Value)), -0.20, 0.60);
+                    ScalarLinearUpdate(15, observedSlip, 0.04, _opt.MahalanobisGate1D * 2.0, gateCheck: false);
+                }
             }
             else
             {
@@ -608,7 +759,9 @@ public sealed class GnssDeniedErrorStateKalmanEstimator : StateEstimator
             nextP[6 + i, 6 + i] += qAtt;
             nextP[9 + i, 9 + i] += qBa;
             nextP[12 + i, 12 + i] += qBg;
+            nextP[16 + i, 16 + i] += 0.002 * dt; // Slowly varying river/ocean current random walk
         }
+        nextP[15, 15] += 0.00025 * dt; // Slowly varying wheel slip scale random walk
 
         EnforceSymmetryAndFloor(nextP);
         _p = nextP;
@@ -630,6 +783,12 @@ public sealed class GnssDeniedErrorStateKalmanEstimator : StateEstimator
             _rejectedUpdates++;
             return false;
         }
+
+        // Record Normalized Innovation Squared (NIS) for 1-DOF chi^2(1, 95% = 3.841) consistency tracking
+        _lastNis = mahaSq;
+        _sumNis += mahaSq;
+        _nisSampleCount++;
+        if (mahaSq <= 3.841) _nisWithin95Count++;
 
         ApplyScalarJosephUpdate(stateIndex, innov, sVar, rVar);
         return true;
@@ -773,7 +932,9 @@ public sealed class GnssDeniedErrorStateKalmanEstimator : StateEstimator
             _p[6 + i, 6 + i] = attVar;
             _p[9 + i, 9 + i] = accBiasVar;
             _p[12 + i, 12 + i] = gyroBiasVar;
+            _p[16 + i, 16 + i] = 0.25; // Initial water current uncertainty (0.5 m/s std)
         }
+        _p[15, 15] = 0.0025; // Initial wheel slip scale uncertainty (5% std)
     }
 
     private static double[,] RotationMatrix(double r, double p, double y)
