@@ -147,7 +147,7 @@ internal sealed class FleetRun : IAsyncDisposable
         File.WriteAllText(Path.Combine(_o.OutFolder, "manifest.json"), JsonSerializer.Serialize(new
         {
             _o.ExperimentId, _o.RunId, ScenarioId = _scenario.Id, _scenario.Version, ScenarioSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(_o.ScenarioPath))), GitCommit = _commit, _o.Seed,
-            DigitalTwinMode = _o.TwinMode, _o.LearningMode, _o.AuthorizeNext, StepSeconds = StepS, _scenario.MaxSeconds, StartedUtc = DateTime.UtcNow, MissionEvaluator = MissionEvaluator.Version, _scenario.Acceptance, _scenario.Events
+            DigitalTwinMode = _o.TwinMode, _o.LearningMode, _o.AuthorizeNext, Settings = _o.VehicleSettings, StepSeconds = StepS, _scenario.MaxSeconds, StartedUtc = DateTime.UtcNow, MissionEvaluator = MissionEvaluator.Version, _scenario.Acceptance, _scenario.Events
         }, Indented));
         File.WriteAllText(Path.Combine(_o.OutFolder, "scene.json"), JsonSerializer.Serialize(Scene()));
     }

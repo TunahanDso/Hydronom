@@ -1,3 +1,5 @@
+using Hydronom.Core.Fusion.Models;
+using Hydronom.Core.Sensors.Common.Models;
 using Hydronom.Core.Domain;
 using Hydronom.Core.Modules;
 using Hydronom.Core.State.Authority;
@@ -51,6 +53,28 @@ public sealed class SafetyLimiterAndStateAuthorityTests
         Assert.False(absReport.Flags.RateLimitedFx);
         Assert.Equal(5.0, absReport.Output.Fx, 12);
         Assert.Equal(-3.0, absReport.Output.Tz, 12);
+    }
+
+    [Fact]
+    public void StateAuthorityManager_KeepsTheLastPlaceWhenNobodyMeasuresItAndTakesTheHeightThatIsMeasured()
+    {
+        var manager = new StateAuthorityManager(StateAuthorityPolicy.CSharpPrimary);
+        var initial = VehicleOperationalState.CreateInitial("vtol") with { TimestampUtc = BaseUtc.AddSeconds(-5) };
+        var current = manager.Evaluate(initial, MakeCandidate("vtol", BaseUtc, 180.0, -90.0, 40.0, VehicleStateSourceKind.CSharpFusion, 0.9, "map"), BaseUtc).StateAfter;
+
+        var at = BaseUtc.AddMilliseconds(100);
+        var seen = new FusionComponentEvidence(FusionComponentMode.Measured, new FusionObservation("s", "imu0", "imu0", SensorDataKind.Imu, at, null));
+        var blind = MakeCandidate("vtol", at, 0.0, 0.0, 39.8, VehicleStateSourceKind.CSharpFusion, 0.9, "map") with
+        {
+            TemporalEvidence = new FusionTemporalEvidence(FusionInputDomain.Physical, at, at, at, default, seen, seen, seen, seen, default, default, seen)
+        };
+        var kept = manager.Evaluate(current, blind, at);
+        Assert.True(kept.Accepted, kept.Reason);
+        Assert.Equal((180.0, -90.0, 39.8), (kept.StateAfter.Pose.X, kept.StateAfter.Pose.Y, kept.StateAfter.Pose.Z));
+
+        // The same zero with evidence is a jump, and stays refused.
+        var jump = blind with { TemporalEvidence = blind.TemporalEvidence!.Value with { HorizontalPosition = seen } };
+        Assert.Equal(StateUpdateDecision.RejectedTeleportDetected, manager.Evaluate(current, jump, at).Decision);
     }
 
     [Fact]
