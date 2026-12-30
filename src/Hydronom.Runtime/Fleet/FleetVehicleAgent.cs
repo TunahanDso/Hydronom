@@ -104,9 +104,10 @@ public sealed class FleetVehicleAgent
     {
         (_body, _ability, _config) = (body, ability, config);
         _knowledge = new(config.VehicleId);
+        _independent = config.Settings?.GetValueOrDefault("Fleet:Independent") == "true";
         _advanced = config.Settings?.GetValueOrDefault("Fleet:Advanced") == "true";
-        _peerAssistance = config.Settings is null || !config.Settings.TryGetValue("Fleet:PeerAssistance", out var enabled)
-            || bool.Parse(enabled);
+        _peerAssistance = !_independent && (config.Settings is null || !config.Settings.TryGetValue("Fleet:PeerAssistance", out var enabled)
+            || bool.Parse(enabled));
         _identity = new(new NodeIdentity
         {
             NodeId = config.VehicleId, DisplayName = config.DisplayName, NodeType = "Vehicle", VehicleType = ability.Platform, Role = "Member",
@@ -246,14 +247,16 @@ public sealed class FleetVehicleAgent
         // A relayed message arrives over the link of the relay. It says nothing about a direct link to its source.
         _heard[envelope.SourceNodeId] = (Now, message.Link);
         if (message.Link != "acoustic") _radioHeard = Now;
-        if (Relays) Relay(envelope, message.Link);
+        // In A the surface modem is only a transport for Ground messages.
+        if (Relays && (!_independent || envelope.SourceNodeId == _config.GroundId || envelope.TargetNodeId == _config.GroundId))
+            Relay(envelope, message.Link);
         if (envelope.TargetNodeId != _config.VehicleId && !envelope.IsBroadcast) return;
         switch (envelope.Payload)
         {
             case FleetCommand command: Obey(command); break;
             case TaskReceipt done when envelope.SourceNodeId == _config.GroundId: _unconfirmed.RemoveAll(f => f.Report.TaskId == done.TaskId && f.Report.Revision <= done.Revision); break;
             case HazardNotice h when _peerAssistance: Warned(h); break;
-            case SharedObservation o:
+            case SharedObservation o when !_independent:
                 var (track, reason) = _knowledge.Add(o, Now);
                 if (reason == "ADDED" && track!.EvidenceCount == 1) Note($"learned of {track.Id} at ({o.Position.X:F0},{o.Position.Y:F0}) from {o.SourceVehicleId}");
                 break;
@@ -262,7 +265,7 @@ public sealed class FleetVehicleAgent
             case VehicleTrack t when t.VehicleId != _config.VehicleId:
                 if (!_peers.TryGetValue(t.VehicleId, out var old) || old.Track.AtSeconds < t.AtSeconds) _peers[t.VehicleId] = (t, Now, message.Link, envelope.SourceNodeId == t.VehicleId);
                 break;
-            case NavigationFix f when f.SubjectVehicleId == _config.VehicleId:
+            case NavigationFix f when !_independent && f.SubjectVehicleId == _config.VehicleId:
                 var result = _body.Fix(new(_body.NowUtc.AddSeconds(f.CaptureSeconds - Now), f.X, f.Y, f.StdM, f.MeasuredBy));
                 if (_advanced && _aid is { } pending && pending.Peer == envelope.SourceNodeId && f.MeasuredBy == pending.Peer &&
                     f.CaptureSeconds >= pending.At && Now - pending.At < AidEveryS)
@@ -294,7 +297,7 @@ public sealed class FleetVehicleAgent
     // An acoustic broadcast is normally sent every 8 s. Ask a known surface peer
     // after two missed updates. Only one exchange can be outstanding per diver.
     private (string Peer, long Sequence, double SentS)? _waiting;
-    private readonly bool _advanced;
+    private readonly bool _advanced, _independent;
     private readonly AssistanceInbox _inbox = new();
     private double _executionEnd = double.PositiveInfinity;
     private (string Peer, long Sequence, double StartWh, double StartS)? _helping;
@@ -1152,7 +1155,7 @@ public sealed class FleetVehicleAgent
             {
                 case "obstacle": Track(r, pose, at); break;
                 case "mark" or "object": Observe(r, Place(r), pose, at); break;
-                case "transponder" when r.Label is { } peer:
+                case "transponder" when !_independent && r.Label is { } peer:
                     var p = Place(r);
                     double std = Math.Sqrt(Math.Pow(_body.PositionStdM, 2) + Math.Pow(0.6 + 0.004 * r.RangeM, 2) + Math.Pow(r.RangeM * 0.021, 2));
                     if (_body.PositionStdM < 3) Send(peer, new NavigationFix($"{_config.VehicleId}:fix:{Math.Round(at, 2)}", peer, _config.VehicleId, Math.Round(at, 2), Math.Round(p.X, 2), Math.Round(p.Y, 2), Math.Round(std, 2)), MessagePriority.High, "acoustic");
@@ -1384,6 +1387,7 @@ public sealed class FleetVehicleAgent
         var (track, reason) = _knowledge.Add(o, Now);
         if (reason != "ADDED" || track is null) return;
         if (track.EvidenceCount == 1) Note($"found {track.Id} at ({o.Position.X:F0},{o.Position.Y:F0}) with {o.SensorKind}");
+        if (_independent) return;
         // Under water each word is dear.
         if (Every($"share:{track.Id}:{o.SensorKind}", LinksNow is ["acoustic"] ? 6 : 0.45)) Send("BROADCAST", o, MessagePriority.Normal, LinksNow.Length > 0 ? LinksNow[0] : null, o.ObservationId);
     }

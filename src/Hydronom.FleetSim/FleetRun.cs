@@ -41,8 +41,10 @@ internal sealed class FleetRun : IAsyncDisposable
     private readonly Stopwatch _wall = Stopwatch.StartNew();
     private readonly string _commit;
     private readonly Random _ais;
+    private readonly Dictionary<string, int> _wireCounts = new(StringComparer.Ordinal);
     private readonly ExecutionAudit _execution = new();
     private readonly HashSet<string> _reconnected = [];
+    private long _windowedSteps;
     private long _tick;
     private int _contactsSeen;
     private double _cpuAt, _cpuBefore, _cpuPercent, _runtimeMb;
@@ -87,6 +89,10 @@ internal sealed class FleetRun : IAsyncDisposable
         _world = new(_scenario, options.Seed);
         _ais = new(options.Seed * 7 + 5);
         bool Enabled(FleetVehicleSpec vehicle, string key) => options.VehicleSettings.GetValueOrDefault(vehicle.Id)?.GetValueOrDefault(key) == "true";
+        bool independent = _scenario.Vehicles.All(v => Enabled(v, "Fleet:Independent"));
+        if (independent != _scenario.Vehicles.Any(v => Enabled(v, "Fleet:Independent")) ||
+            independent && (options.AuthorizeNext || _scenario.Vehicles.Any(v => Enabled(v, "Fleet:Advanced"))))
+            throw new InvalidDataException("Independent requires a homogeneous fleet without advance authorization.");
         bool advanced = _scenario.Vehicles.All(v => Enabled(v, "Fleet:Advanced"));
         if (advanced != _scenario.Vehicles.Any(v => Enabled(v, "Fleet:Advanced")) || advanced && options.AuthorizeNext)
             throw new InvalidDataException("Advanced requires all nodes and excludes advance authorization.");
@@ -124,7 +130,7 @@ internal sealed class FleetRun : IAsyncDisposable
         }
         _operation = new(new(_scenario.Id, [.. _scenario.Vehicles.Select(v => v.Id)], _scenario.NominalSeconds, _scenario.MaxSeconds - 480, [.. _scenario.Zones.Select(z => new SurveyArea(z.Id, z.X, z.Y, z.WidthM, z.HeightM))], 40,
             V(_scenario.SurfaceStage), V(_scenario.UnderwaterStage), V(_scenario.RecoveryPoint), Chart)
-        { Advanced = advanced, AuthorizeNext = options.AuthorizeNext, EndSeconds = _scenario.MaxSeconds, Homes = _members.ToDictionary(m => m.Spec.Id, m => new Vec3(m.Process.Config.Home.X, m.Process.Config.Home.Y, m.Process.Config.Home.Z)) }, DeterministicSimulationClock.DefaultEpochUtc, Ground);
+        { Independent = independent, Advanced = advanced, AuthorizeNext = options.AuthorizeNext, EndSeconds = _scenario.MaxSeconds, Homes = _members.ToDictionary(m => m.Spec.Id, m => new Vec3(m.Process.Config.Home.X, m.Process.Config.Home.Y, m.Process.Config.Home.Z)) }, DeterministicSimulationClock.DefaultEpochUtc, Ground);
         _conversation = new(options.RunId);
         _channel.Trace = (what, f, to) =>
         {
@@ -218,6 +224,7 @@ internal sealed class FleetRun : IAsyncDisposable
             if (!m.GoneOnPurpose) Failure ??= m.Gone;
         }
         if (_members.All(m => m.Gone is not null)) Finish("RuntimeFailure");
+        _windowedSteps += _members.Count(m => m.Gone is null && m.Report.Execution?.UntilS is not null);
         _execution.Sample(t, StepS, _members.Where(m => m.Gone is null).Select(m => m.Report.Execution).OfType<FleetExecutionV1>(),
             _operation.Tasks.ToDictionary(q => q.Id, q => (q.Owner, q.Revision)), _reconnected);
         WatchWorld(t);
@@ -256,7 +263,11 @@ internal sealed class FleetRun : IAsyncDisposable
         foreach (var m in _members)
         {
             _channel.Place(m.Spec.Id, V3(m.Report.TruePosition), m.Spec.Links);
-            foreach (var f in m.Report.Outbox ?? []) _channel.Send(new(m.Spec.Id, f.To, f.Link, f.Priority, f.Bytes, f.Text, t, f.Id, f.Type));
+            foreach (var f in m.Report.Outbox ?? [])
+            {
+                _wireCounts[f.Type] = _wireCounts.GetValueOrDefault(f.Type) + 1;
+                _channel.Send(new(m.Spec.Id, f.To, f.Link, f.Priority, f.Bytes, f.Text, t, f.Id, f.Type));
+            }
         }
         // Boats with a transponder broadcast their own position. The small ones have none: only a sensor finds them.
         foreach (var b in _scenario.Boats)
@@ -531,6 +542,8 @@ internal sealed class FleetRun : IAsyncDisposable
                 MeanComputeMsPerStep = Mean(m.ComputeSum, m.DetailCount * m.Process.Config.DetailEvery), ActivityS = m.ActivityS.ToDictionary(a => a.Key, a => Math.Round(a.Value, 1)),
                 FinalPosition = m.Report.TruePosition, TasksCompleted = _operation.Tasks.Count(q => q.Owner == m.Spec.Id && q.State == OperationTaskState.Completed && !q.Yields)
             }).ToArray(),
+            WindowedExecutionSteps = _windowedSteps,
+            RuntimeMessages = _wireCounts,
             ExecutionIncidents = _execution.Incidents,
             Tasks = _operation.Tasks.Select(q => new { q.Id, State = q.State.ToString(), q.Owner, q.Revision, q.Reason, q.CreatedS, q.StartedS, q.EndedS, q.Handovers, q.Result }).ToArray(),
             Fleet = new

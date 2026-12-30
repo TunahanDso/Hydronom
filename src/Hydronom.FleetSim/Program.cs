@@ -21,6 +21,7 @@ if (args.Length == 0 || args[0] is not ("run" or "serve" or "evaluate" or "compa
           --twin <mode>        Disabled, Shadow or PredictiveAdvisory
           --learning <mode>    Fixed, Passive or Active
           --models <folder>    learned models of an earlier run (learning-<vehicle>.json), used with --learning Active
+          --independent        fixed zone assignments, no shared marks or task optimization
           --advanced           enable P11 for the full fleet (incompatible with --authorize-next)
           --settings <file>    extra Runtime keys per vehicle: { "vehicle-id": { "Key": "Value" } }
           --events <file>      extra world events, a JSON array
@@ -65,13 +66,14 @@ try
     string runId = Opt("--run-id") ?? $"bh-{twin.ToLowerInvariant()}-s{seed}-{DateTime.UtcNow:yyyyMMddHHmmss}";
     const string repo = "../../../../../";
     var settings = Opt("--settings") is { } s ? JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(File.ReadAllText(s), json)! : [];
-    if (args.Contains("--advanced"))
+    if (args.Contains("--advanced") && args.Contains("--independent")) throw new ArgumentException("Incompatible fleet modes");
+    if (args.Contains("--advanced") || args.Contains("--independent"))
     {
         var mapPath = Opt("--scenario") ?? Path.Combine(home, "Scenarios", "operation_blue_horizon_v1.json");
         foreach (var vehicle in Hydronom.Simulation.Fleet.FleetScenario.Load(mapPath).Vehicles)
         {
             if (!settings.TryGetValue(vehicle.Id, out var keys)) settings[vehicle.Id] = keys = [];
-            keys["Fleet:Advanced"] = "true";
+            keys[args.Contains("--advanced") ? "Fleet:Advanced" : "Fleet:Independent"] = "true";
         }
     }
     if (Opt("--models") is { } models)
