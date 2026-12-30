@@ -27,6 +27,10 @@ public sealed class VehicleEnergyModel(double nominalMovingW, double nominalIdle
     private readonly double[] _x = [nominalMovingW, 0, 0];
     private readonly double[,] _p = Diagonal(Math.Pow(0.25 * nominalMovingW, 2), Math.Pow(0.2 * nominalMovingW, 2));
     private const double DirectionMemoryS = 3600;
+    // Way and time of all motion under way, for forecasts over a long way. The two minutes above are full of starts after a few short legs and make a long way look too long.
+    private double _sailedM, _sailedS;
+    /// <summary>Mean speed over the way sailed so far, starts and turns included.</summary>
+    public double UsualSpeedMps => _sailedS < 60 ? Math.Min(MeasuredSpeedMps, NominalSpeedMps) : _sailedM / _sailedS;
     /// <summary>Spread of the power of a single second around the mean: turns, waves, starts.</summary>
     private const double SecondSpread = 0.35, Sigmas = 1.64;
 
@@ -38,6 +42,8 @@ public sealed class VehicleEnergyModel(double nominalMovingW, double nominalIdle
     {
         Learn(seconds, powerW, speedMps, underWay);
         if (!underWay || !(seconds > 0) || !double.IsFinite(powerW + ux + uy) || !(speedMps >= 0.05)) return;
+        double keep = Math.Exp(-seconds / DirectionMemoryS);
+        (_sailedM, _sailedS) = (keep * _sailedM + speedMps * seconds, keep * _sailedS + seconds);
         // Old knowledge fades towards what the profile allows, never beyond it: a vehicle that always went east must not think that it knows the way west.
         double fade = Math.Exp(seconds / DirectionMemoryS), most = Math.Pow(0.25 * NominalMovingW, 2);
         double strongest = Math.Max(_p[0, 0], Math.Max(_p[1, 1], _p[2, 2]));
@@ -59,7 +65,7 @@ public sealed class VehicleEnergyModel(double nominalMovingW, double nominalIdle
     /// <param name="dx">Metres between the ends, east.</param>
     public EnergyForecast Cautious(double meters, double dx, double dy, double workSeconds)
     {
-        double speed = Math.Max(0.05, Math.Min(MeasuredSpeedMps, NominalSpeedMps)), straight = Math.Sqrt(dx * dx + dy * dy);
+        double speed = Math.Max(0.05, Math.Min(UsualSpeedMps, NominalSpeedMps)), straight = Math.Sqrt(dx * dx + dy * dy);
         if (straight > meters && straight > 0) (dx, dy) = (dx * meters / straight, dy * meters / straight);
         double[] h = [meters / speed + workSeconds, dx / speed, dy / speed];
         double mean = 0, variance = 0;

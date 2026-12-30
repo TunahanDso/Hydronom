@@ -695,7 +695,7 @@ public sealed class CooperativeOperation
     /// reserve alone is judged by the vehicle, with <see cref="WorkFor"/>.
     /// </summary>
     private double UsualWork(string kind, double guess) => _workSeen.GetValueOrDefault(kind) is { Count: >= 2 } seen ? Math.Min(guess, 1.1 * seen.Average()) : guess;
-    private double WorkFor(string kind, double guess) => _workSeen.GetValueOrDefault(kind) is { Count: >= 2 } seen ? Math.Min(guess, 1.5 * seen.Max() + 15) : guess;
+    private double WorkFor(string kind, double guess) => _workSeen.GetValueOrDefault(kind) is { Count: >= 2 } seen ? Math.Min(guess, 1.25 * seen.Max()) : guess;
 
     /// <summary>Seconds in which the boat answers a question, its way included.</summary>
     private double UsualCheckS()

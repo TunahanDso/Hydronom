@@ -71,6 +71,6 @@ public partial class CooperationTests
         }
         Assert.Equal(240, Planned(100));
         Assert.Equal(240, Planned(140)); // One result is no experience yet.
-        Assert.Equal(90, Planned(180)); // Half as long again as the longest so far, and a quarter of a minute.
+        Assert.Equal(62.5, Planned(180), 1); // A quarter more than the longest so far.
     }
 }

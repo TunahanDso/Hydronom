@@ -99,6 +99,18 @@ public sealed class TourPlannerTests
     }
 
     [Fact]
+    public void A_few_short_legs_do_not_make_the_long_way_home_look_longer()
+    {
+        var m = new VehicleEnergyModel(60, 12, 0.8);
+        for (int i = 0; i < 1200; i++) m.Learn(1, 100, 0.7, true, i % 2 == 0 ? 1 : -1, 0);
+        double before = m.Cautious(400, 0, -400, 0).Seconds;
+        // Two minutes of starting and stopping.
+        for (int i = 0; i < 120; i++) m.Learn(1, 100, 0.4, true, 1, 0);
+        Assert.InRange(m.Cautious(400, 0, -400, 0).Seconds / before, 1.0, 1.06);
+        Assert.True(m.MeasuredSpeedMps < 0.55);
+    }
+
+    [Fact]
     public void Direction_that_was_never_sailed_stays_uncertain()
     {
         var m = Sailed(3, 900, _ => Math.PI / 2); // Always north, with the current.
