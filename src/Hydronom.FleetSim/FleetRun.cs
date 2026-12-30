@@ -84,7 +84,14 @@ internal sealed class FleetRun : IAsyncDisposable
         _commit = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+') is { Length: > 1 } v ? v[1] : "unknown";
         _world = new(_scenario, options.Seed);
         _ais = new(options.Seed * 7 + 5);
-        _channel = new(_scenario.Links, options.Seed * 31 + 7);
+        bool Enabled(FleetVehicleSpec vehicle, string key) => options.VehicleSettings.GetValueOrDefault(vehicle.Id)?.GetValueOrDefault(key) == "true";
+        bool advanced = _scenario.Vehicles.All(v => Enabled(v, "Fleet:Advanced"));
+        if (advanced != _scenario.Vehicles.Any(v => Enabled(v, "Fleet:Advanced")) || advanced && options.AuthorizeNext)
+            throw new InvalidDataException("Advanced requires all nodes and excludes advance authorization.");
+        _channel = new(_scenario.Links, options.Seed * 31 + 7)
+        {
+            PairedNoise = _scenario.Vehicles.All(v => Enabled(v, "Fleet:PairedNoise"))
+        };
         StreamWriter Open(string name) => new(Path.Combine(options.OutFolder, name), false, new UTF8Encoding(false), 1 << 16);
         (_frames, _events, _messages) = (Open("frames.jsonl"), Open("events.jsonl"), Open("messages.jsonl"));
         var profiles = new VehicleProfileJsonLoader().LoadProfilesFromRoot(options.ProfilesRoot, failOnInvalid: true);
@@ -115,7 +122,7 @@ internal sealed class FleetRun : IAsyncDisposable
         }
         _operation = new(new(_scenario.Id, [.. _scenario.Vehicles.Select(v => v.Id)], _scenario.NominalSeconds, _scenario.MaxSeconds - 480, [.. _scenario.Zones.Select(z => new SurveyArea(z.Id, z.X, z.Y, z.WidthM, z.HeightM))], 40,
             V(_scenario.SurfaceStage), V(_scenario.UnderwaterStage), V(_scenario.RecoveryPoint), Chart)
-        { AuthorizeNext = options.AuthorizeNext, EndSeconds = _scenario.MaxSeconds, Homes = _members.ToDictionary(m => m.Spec.Id, m => new Vec3(m.Process.Config.Home.X, m.Process.Config.Home.Y, m.Process.Config.Home.Z)) }, DeterministicSimulationClock.DefaultEpochUtc, Ground);
+        { Advanced = advanced, AuthorizeNext = options.AuthorizeNext, EndSeconds = _scenario.MaxSeconds, Homes = _members.ToDictionary(m => m.Spec.Id, m => new Vec3(m.Process.Config.Home.X, m.Process.Config.Home.Y, m.Process.Config.Home.Z)) }, DeterministicSimulationClock.DefaultEpochUtc, Ground);
         _conversation = new(options.RunId);
         _channel.Trace = (what, f, to) =>
         {
