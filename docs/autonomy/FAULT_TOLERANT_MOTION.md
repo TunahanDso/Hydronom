@@ -55,6 +55,16 @@ sees the pad, so the error of the place is the error of the landing.
 
 There is no second landing place. The scenario has one charted dry surface that is known to be free, and the vehicle has no sensor that could prove another one.
 
+## Without a place, and at rest
+
+A boat with a compass only has no acceptable estimate at all while the satellites are gone: it stops its drives and drifts, because nothing on board could tell where it
+goes. Its first new place is accepted by the rule above, where the time in which no estimate came through counts as time without a measurement. Before, the place was
+refused as a jump for good and the boat drifted 1.2 km. A diver whose log has lost the ground for 20 s comes up, for the only thing that can tell it its place is there.
+
+A vehicle has arrived when it stays four seconds inside its circle and its drives have not been told to move it. A vehicle without a task keeps its place: the order to
+stay ends after ten minutes like every order and is given again. Who has been sent home stays there and gets no new waiting place, and nobody waits for a second look
+over the areas when no boat is left that could check what it finds.
+
 ## Not seen is not absent
 
 `AbsenceEvidence` keeps, for each target, the cells in which the object may be, by the uncertainty of the target and of the own place. Each look takes from a cell what

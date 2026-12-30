@@ -186,6 +186,8 @@ public sealed partial class FleetVehicleAgent
         else
         {
             RunSteps();
+            // The task authority ends every leg after ten minutes, also one that only keeps the vehicle where it is. Without a new one it would drift away.
+            if (_work is null && !_body.HasLeg && _body.KnowsPlace && !(_ability.PoweredLift && _body.Position.Z < 1.5) && Every("rest-again", 5)) Rest();
             Foresee();
         }
         if (_peerAssistance) { AskForTrack(); AskForHelp(); }
@@ -1611,6 +1613,8 @@ public sealed partial class FleetVehicleAgent
     // ---- Decisions of the vehicle itself ----
 
     private string? _emergency;
+    private const double PlaceLostS = 20;
+    private double _placeLostAt = -1;
     public string? Emergency => _emergency;
     public double ReserveWh => _ability.ReserveShare * _body.InitialWh;
 
@@ -1643,6 +1647,22 @@ public sealed partial class FleetVehicleAgent
             Note($"returns on its own: {_body.RemainingWh:F1} Wh left, the way back takes {back.EnergyWh:F1} Wh, reserve {ReserveWh:F1} Wh");
             EndWork("Failed", "ENERGY_RETURN");
             GoHome();
+            return;
+        }
+        // Under water nothing but its own log tells a vehicle where it is. When that has lost the ground, no leg can be followed any more; satellites are at the surface.
+        if (!Submerged || _body.KnowsPlace) _placeLostAt = -1;
+        else if (_placeLostAt < 0) _placeLostAt = Now;
+        else if (Now - _placeLostAt > PlaceLostS && !_surfacing && _work?.Id != "local:find-place")
+        {
+            Note($"does not know its place for {PlaceLostS} s: comes up to find it");
+            EndWork("Failed", "POSITION_LOST");
+            Local("find-place", () =>
+            {
+                _steps.Add(SurfaceClear());
+                _steps.Add(Height("SurfaceForPlace", () => -0.12, 240));
+                _steps.Add(new("FindPlace", () => { }, () => _body.KnowsPlace, 180) { NeedsLeg = false });
+                _steps.Add(new("PlaceFound", () => { if (_recalled || _emergency is not null) GoHome(); else EndWork("Completed", "PLACE_FOUND"); }, () => true));
+            });
             return;
         }
         // Without any contact a submerged vehicle comes up, where the radio works.

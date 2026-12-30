@@ -559,10 +559,14 @@ public sealed class CooperativeOperation
         }
     }
 
+    /// <summary>A second look finds marks for a boat to check. When every boat is on its way home for good, nobody could, and the others need not wait for it.</summary>
+    private bool RevisitDue => _plan.Revisit && !_tasks.Exists(t => t.Id.EndsWith("#2", StringComparison.Ordinal)) &&
+        _abilities.Any(a => !_homeward.Contains(a.Key) && a.Value.Capabilities.Any(c => c.Name == "surface-verification"));
+
     /// <summary>The sea changes. When the first pass is worked off for the greater part, the areas are looked at once more.</summary>
     private void Revisit()
     {
-        if (!_plan.Revisit || _tasks.Exists(t => t.Id.EndsWith("#2", StringComparison.Ordinal))) return;
+        if (!RevisitDue) return;
         var surveys = _tasks.Where(t => t.Kind == "survey").ToArray();
         var checks = _tasks.Where(t => t.Kind == "verify").ToArray();
         if (surveys.Any(s => s.IsOpen) || checks.Length == 0 || checks.Count(t => t.State == OperationTaskState.Completed) * 3 < checks.Length * 2) return;
@@ -649,6 +653,7 @@ public sealed class CooperativeOperation
 
     // A vehicle that turned back for its energy takes nothing but the way home, which it is on already.
     private bool Can(string vehicle, OperationTask t) => (!_homeward.Contains(vehicle) || t.Kind is "return" or "recover") &&
+        !(t.Yields && _tasks.Any(o => o.OnlyVehicle == vehicle && o.Kind is "return" or "recover")) && // Who has been sent home waits there and nowhere else.
         (t.OnlyVehicle is null || t.OnlyVehicle == vehicle) && _abilities.TryGetValue(vehicle, out var h) && t.Needs.All(n => h.Capabilities.Any(c => c.Name == n && c.IsEnabled));
 
     /// <summary>Chance that a mark which nobody has checked yet needs a look below. Two of three marks did in the missions of P08.</summary>
@@ -772,7 +777,7 @@ public sealed class CooperativeOperation
             string domain = v.SupportsUnderwaterDepth ? "underwater" : v.SupportsSurfaceWater ? "surface_water" : "air";
             if (domain == "underwater")
             {
-                var next = _tasks.Where(t => t.Kind == "verify" && t.IsOpen).OrderByDescending(t => t.State == OperationTaskState.Active).ThenBy(t => Flat(t.Target - v.PositionWorldM)).FirstOrDefault();
+                var next = _tasks.Where(t => t.Kind == "verify" && t.IsOpen && Possible(t)).OrderByDescending(t => t.State == OperationTaskState.Active).ThenBy(t => Flat(t.Target - v.PositionWorldM)).FirstOrDefault();
                 if (next is not null) goal = Beside(next.Target, _plan.UnderwaterStage, 32) with { Z = -5 };
                 else if (_now < 200) goal = _plan.UnderwaterStage;
             }
@@ -808,7 +813,7 @@ public sealed class CooperativeOperation
         if (!_planned) return;
         bool Open(string kind) => _tasks.Any(t => t.Kind == kind && t.IsOpen && Possible(t));
         bool survey = Open("survey"), verify = Open("verify"), inspect = Open("inspect");
-        bool revisitDue = _plan.Revisit && !_recalled && !_tasks.Exists(t => t.Id.EndsWith("#2", StringComparison.Ordinal)) && _tasks.Any(t => t.Kind == "verify");
+        bool revisitDue = RevisitDue && !_recalled && _tasks.Any(t => t.Kind == "verify");
         foreach (var v in _abilities.Keys.Order(StringComparer.Ordinal).ToArray())
         {
             var h = _abilities[v];

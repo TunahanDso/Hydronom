@@ -1110,6 +1110,99 @@ public partial class CooperationTests
     }
 
     [Fact]
+    public void Vessel_whose_order_to_stay_has_run_out_gets_a_new_one_for_the_same_place()
+    {
+        var b = new Boat();
+        b.Hull.Position = new(-1, 0, 0);
+        b.Order("return", x: 0, y: 0, commandId: "r");
+        for (int i = 0; i < 25; i++) b.Tick();
+        b.Hull.Legs++;
+        for (int i = 0; i < 12 * 20; i++) b.Tick();
+        Assert.Null(b.Agent.TaskId);
+        b.Hull.Goals.Clear(); // Ten minutes later the task authority ends it.
+        b.Hull.Position = new(-3, 1, 0);
+        for (int i = 0; i < 6 * 20; i++) b.Tick();
+        Assert.Equal(("FleetHold", new Vec3(0, 0, 0)), Assert.Single(b.Hull.Goals));
+        b.Hull.Goals.Clear();
+        b.Hull.KnowsPlace = false; // To where? It waits until it knows.
+        for (int i = 0; i < 6 * 20; i++) b.Tick();
+        Assert.Empty(b.Hull.Goals);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Diver_that_does_not_know_its_place_comes_up_to_find_it(bool recalled)
+    {
+        var hull = new Hull { Position = new(40, 0, -8) };
+        var diver = new FleetVehicleAgent(hull, new Boat().Agent.Ability with { VehicleId = "sub", ControlsHeight = true, MaxDepthM = 20 },
+            new("sub", "Sub", "", "p", "run", "s", 1, new(0, 0, 0), 0, 100, 1.5, 0.5, 0.3, ["acoustic"], new(0, 0, 0), [], 500, "Disabled", "Fixed", "", 1, "GROUND"));
+        void Go(double seconds) { for (int i = 0; i < seconds * 20; i++) { hull.NowS = Math.Round(hull.NowS + 0.05, 2); diver.Update(new(i, 0, 0, new(0, 0, 0), -20)); } }
+        Go(1);
+        var home = new FleetCommand
+        {
+            CommandId = "home", SourceNodeId = "GROUND", TargetNodeId = "sub", CommandType = "AssignMission", TimestampUtc = new DateTimeOffset(hull.NowUtc, TimeSpan.Zero), TimeToLive = TimeSpan.FromSeconds(60),
+            Args = new Dictionary<string, string> { ["missionId"] = "recover:sub", ["missionType"] = "recover", ["targetX"] = "0", ["targetY"] = "0", ["meta.domain"] = "surface_water", ["meta.needs"] = "surface-verification", ["meta.revision"] = "1", ["meta.workSeconds"] = "60", ["meta.homeByS"] = "1000000" }
+        };
+        if (recalled)
+        {
+            diver.Update(new(0, 0, 0, new(0, 0, 0), -20) { Inbox = [Acoustic("GROUND", "sub", home, "go")] });
+            Assert.Equal("recover:sub", diver.TaskId);
+        }
+        Go(1);
+        hull.KnowsPlace = false;
+        Go(10);
+        Assert.NotEqual("local:find-place", diver.TaskId);
+        Go(15);
+        Assert.Equal("local:find-place", diver.TaskId);
+        Assert.Equal(("FleetSurfaceForPlace", -0.12), (hull.Goals[^1].Name, hull.Goals[^1].To.Z));
+        hull.Position = new(40, 0, -0.12);
+        hull.Legs++;
+        Go(5);
+        Assert.Equal("local:find-place", diver.TaskId); // Up, but the satellites have not told it anything yet.
+        hull.KnowsPlace = true;
+        Go(2);
+        Assert.Equal(recalled ? "local:return" : null, diver.TaskId);
+    }
+
+    [Fact]
+    public void Diver_that_is_up_at_the_meeting_point_is_not_sent_to_a_waiting_place_again()
+    {
+        var p = new Paper();
+        p.Run(10);
+        p.Mark();
+        p.Run(5);
+        p.Finish("vtol");
+        p.Finish("usv");
+        p.Run(5);
+        Assert.StartsWith("inspect", p.Fleet["uuv"].Task);
+        p.Mark(-150, 150); // Seen late: a check that the boat refuses for good. The place to wait for it is far from the diver.
+        p.Run(3, (_, task) => !task.StartsWith("verify", StringComparison.Ordinal));
+        p.Finish("uuv");
+        p.Run(3, (_, task) => !task.StartsWith("verify", StringComparison.Ordinal));
+        Assert.Equal("recover:uuv", p.Fleet["uuv"].Task);
+        p.Finish("uuv");
+        int before = p.Orders.Count;
+        p.Run(120, (_, task) => !task.StartsWith("verify", StringComparison.Ordinal));
+        Assert.DoesNotContain(p.Orders.Skip(before), o => o.TargetNodeId == "uuv" && o.CommandType == "AssignMission");
+    }
+
+    [Fact]
+    public void Nobody_waits_for_a_second_look_when_no_boat_is_left_to_follow_it_up()
+    {
+        var p = new Paper(revisit: true);
+        p.Homeward.Add("usv");
+        p.Run(10);
+        p.Mark();
+        p.Run(5);
+        Assert.Null(p.Task("verify:").Owner);
+        p.Finish("vtol");
+        p.Run(20);
+        Assert.Equal("uuv", p.Task("recover:").Owner);
+        Assert.DoesNotContain(p.Op.Tasks, t => t.Id.EndsWith("#2", StringComparison.Ordinal) && t.Kind == "survey");
+    }
+
+    [Fact]
     public void Vessel_that_begins_to_turn_back_to_its_dock_does_not_rest_there()
     {
         var b = new Boat();
