@@ -24,7 +24,7 @@ public sealed class DegradedMotionPlanner
     private const int Segments = (int)(HorizonS / SegmentS), Samples = 56, Elite = 8, Rounds = 4, StepsPerSegment = (int)(SegmentS / StepS);
     private readonly PlanarHull _hull;
     private readonly LevelThruster[] _thrusters;
-    private readonly double[] _mean, _spread, _trial;
+    private readonly double[] _mean, _spread, _trial, _given, _now;
     private readonly double[][] _samples;
     private Random _random = new(1);
     private double _at = double.NegativeInfinity;
@@ -38,12 +38,38 @@ public sealed class DegradedMotionPlanner
         (_hull, _thrusters) = (hull, [.. thrusters]);
         int n = _thrusters.Length * Segments;
         (_mean, _spread, _trial) = (new double[n], new double[n], new double[n]);
+        (_given, _now) = (new double[_thrusters.Length], new double[_thrusters.Length]);
         _samples = [.. Enumerable.Range(0, Samples).Select(_ => new double[n])];
     }
 
-    /// <summary>Forgets the last plan. Called when the fault begins, so an old plan does not lead the search.</summary>
-    public void Reset()
+    /// <summary>
+    /// How fast the thrust of each drive may change. Whoever orders the thrust limits the change of force and moment. A plan that knew nothing of it would count on
+    /// a push that comes more than a second later, and force and moment, limited each on its own, would no longer fit the drive that is left.
+    /// </summary>
+    public double ThrustPerS { get; set; } = double.PositiveInfinity;
+
+    /// <summary>Moves the orders of the drives towards the plan for one control step and gives the force and the moment of them.</summary>
+    public (double ForceX, double ForceY, double MomentNm) Advance(double dt, double[] shares)
     {
+        double fx = 0, fy = 0, m = 0;
+        for (int j = 0; j < _thrusters.Length; j++)
+        {
+            _given[j] = Towards(_given[j], _mean[j], ThrustPerS * dt);
+            fx += shares[j] * _given[j] * _thrusters[j].DirX;
+            fy += shares[j] * _given[j] * _thrusters[j].DirY;
+            m += shares[j] * _given[j] * _thrusters[j].ArmM;
+        }
+        return (fx, fy, m);
+    }
+
+    private static double Towards(double from, double to, double most) => Math.Abs(to - from) <= most ? to : from + Math.CopySign(most, to - from);
+
+    /// <summary>Forgets the last plan. Called when the fault begins, so an old plan does not lead the search.</summary>
+    /// <param name="given">What the drives are told at this moment. Empty counts as nothing.</param>
+    public void Reset(ReadOnlySpan<double> given = default)
+    {
+        Array.Clear(_given);
+        if (given.Length == _given.Length) given.CopyTo(_given);
         _at = double.NegativeInfinity;
         _random = new Random(1);
     }
@@ -55,18 +81,12 @@ public sealed class DegradedMotionPlanner
         var s = start;
         double cost = 0, sumOff = 0;
         clearance = double.PositiveInfinity;
+        Array.Copy(_given, _now, _now.Length);
         for (int k = 0; k < Segments; k++)
         {
-            double fx = 0, fy = 0, m = 0, effort = 0;
-            for (int j = 0; j < _thrusters.Length; j++)
-            {
-                double given = shares[j] * thrust[k * _thrusters.Length + j];
-                fx += given * _thrusters[j].DirX;
-                fy += given * _thrusters[j].DirY;
-                m += given * _thrusters[j].ArmM;
-                effort += Math.Abs(thrust[k * _thrusters.Length + j]);
-            }
-            for (int i = 0; i < StepsPerSegment; i++) s = _hull.Step(s, fx, fy, m, d, StepS);
+            double effort = 0;
+            for (int j = 0; j < _thrusters.Length; j++) effort += Math.Abs(thrust[k * _thrusters.Length + j]);
+            s = Segment(s, thrust.AsSpan(k * _thrusters.Length, _thrusters.Length), shares, d);
             double t = (k + 1) * SegmentS, away = Math.Sqrt((s.X - goalX) * (s.X - goalX) + (s.Y - goalY) * (s.Y - goalY));
             sumOff += away;
             cost += away + 0.002 * effort;
@@ -91,6 +111,25 @@ public sealed class DegradedMotionPlanner
         return cost + (clearance < WantedClearanceM ? 60 * (WantedClearanceM - clearance) * (WantedClearanceM - clearance) : 0);
     }
 
+    /// <summary>One piece of the plan. The thrust of each drive goes from what it has now, in <see cref="_now"/>, to what is wanted as fast as it may.</summary>
+    private PlanarState Segment(PlanarState s, ReadOnlySpan<double> wanted, double[] shares, in PlanarDisturbance d)
+    {
+        double most = ThrustPerS * StepS;
+        for (int i = 0; i < StepsPerSegment; i++)
+        {
+            double fx = 0, fy = 0, m = 0;
+            for (int j = 0; j < _thrusters.Length; j++)
+            {
+                double given = shares[j] * (_now[j] = Towards(_now[j], wanted[j], most));
+                fx += given * _thrusters[j].DirX;
+                fy += given * _thrusters[j].DirY;
+                m += given * _thrusters[j].ArmM;
+            }
+            s = _hull.Step(s, fx, fy, m, d, StepS);
+        }
+        return s;
+    }
+
     /// <summary>Speed over ground at which wind, current and stuck drives carry the hull when nothing else pushes it.</summary>
     public (double X, double Y) DriftOf(in PlanarState state, in PlanarDisturbance disturbance)
     {
@@ -112,20 +151,17 @@ public sealed class DegradedMotionPlanner
     {
         var s = start;
         int n = _thrusters.Length;
+        Array.Copy(_given, _now, n);
         for (int k = 0; k < Segments; k++)
         {
-            double fx = 0, fy = 0, m = 0;
             for (int j = 0; j < n; j++)
             {
                 var t = _thrusters[j];
                 double ahead = Math.Cos(s.Yaw + s.Rate * SegmentS / 2 + Math.Atan2(t.DirY, t.DirX) - course);
                 double order = shares[j] <= 0.02 ? 0 : ahead > 0.25 ? strength * t.MaxN : ahead < -0.25 ? strength * t.MinN : 0.25 * t.MaxN;
                 thrust[k * n + j] = order;
-                fx += shares[j] * order * t.DirX;
-                fy += shares[j] * order * t.DirY;
-                m += shares[j] * order * t.ArmM;
             }
-            for (int i = 0; i < StepsPerSegment; i++) s = _hull.Step(s, fx, fy, m, d, StepS);
+            s = Segment(s, thrust.AsSpan(k * n, n), shares, d);
         }
     }
 

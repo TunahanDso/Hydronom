@@ -51,16 +51,18 @@ public sealed class DegradedMotionTests(ITestOutputHelper output)
 
     private static (PlanarState End, double Clearance) Drive(double[] shares, double goalX, double goalY, PlanarThreat? boat, PlanarDisturbance wind, double seconds, double yaw = 0)
     {
-        var planner = new DegradedMotionPlanner(Hull, Pair);
+        // The limiter of the boat lets the thrust change by 40 N in a second.
+        var planner = new DegradedMotionPlanner(Hull, Pair) { ThrustPerS = 40 };
         var s = new PlanarState(0, 0, yaw, 0, 0, 0);
         double least = double.PositiveInfinity;
         for (double t = 0; t < seconds; t += DegradedMotionPlanner.SegmentS)
         {
             PlanarThreat[] seen = boat is { } b ? [b with { X = b.X + b.Vx * t, Y = b.Y + b.Vy * t }] : [];
-            var plan = planner.Plan(t, s, goalX, goalY, seen, shares, wind);
+            planner.Plan(t, s, goalX, goalY, seen, shares, wind);
             for (int i = 0; i < 10; i++)
             {
-                s = Hull.Step(s, plan.ForceX, plan.ForceY, plan.MomentNm, wind, 0.05);
+                var (fx, fy, m) = planner.Advance(0.05, shares);
+                s = Hull.Step(s, fx, fy, m, wind, 0.05);
                 if (seen.Length > 0)
                 {
                     double dt = (i + 1) * 0.05, dx = seen[0].X + seen[0].Vx * dt - s.X, dy = seen[0].Y + seen[0].Vy * dt - s.Y;
@@ -69,6 +71,27 @@ public sealed class DegradedMotionTests(ITestOutputHelper output)
             }
         }
         return (s, least);
+    }
+
+    [Fact]
+    public void The_order_never_changes_faster_than_the_limiter_allows_and_always_fits_the_drive_that_is_left()
+    {
+        double[] shares = [0, 1];
+        var planner = new DegradedMotionPlanner(Hull, Pair) { ThrustPerS = 40 };
+        planner.Reset([12, 30]);
+        var s = new PlanarState(0, 0, 0, 1, 0, 0);
+        double last = 30;
+        for (int k = 0; k < 40; k++)
+        {
+            planner.Plan(k * 0.5, s, -20, 5, [], shares, new(6, 6));
+            for (int i = 0; i < 10; i++)
+            {
+                var (fx, fy, m) = planner.Advance(0.05, shares);
+                Assert.True(Math.Abs(fx - last) <= 40 * 0.05 + 1e-9, $"{last} -> {fx}");
+                Assert.Equal(Pair[1].ArmM * fx, m, 9);
+                (last, s) = (fx, Hull.Step(s, fx, fy, m, new(6, 6), 0.05));
+            }
+        }
     }
 
     [Theory]

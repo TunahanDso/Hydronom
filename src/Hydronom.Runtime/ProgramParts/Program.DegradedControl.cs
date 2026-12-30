@@ -16,7 +16,7 @@ partial class Program
     internal sealed partial class RuntimeHostEngine
     {
         // A drive that seems to give nothing gets a trial order now and then. Without one nobody would learn that it works again.
-        private const double TrialAfterS = 20, TrialS = 2.5, TrialShare = 0.4, TrialFreeM = 40;
+        private const double TrialAfterS = 20, TrialAtMostAfterS = 60, TrialS = 2.5, TrialShare = 0.4, TrialFreeM = 40, TrialClearM = 15;
         private readonly SimulatedDrives _simulatedDrives = new();
         private PlanarHull? _planarHull;
         private LevelThruster[] _levelThrusters = [];
@@ -25,7 +25,7 @@ partial class Program
         private DegradedPlan? _degradedPlan;
         private LevelAuthority? _levelAuthority;
         private double[] _driveShares = [], _driveStuck = [];
-        private double _degradedPlanAt = double.NegativeInfinity, _driveClock, _trialAt;
+        private double _degradedPlanAt = double.NegativeInfinity, _driveClock, _trialAt, _trialAfterS = TrialAfterS;
         private int _trialDrive = -1;
         private bool _driveHealthReady, _degradedDrives;
 
@@ -105,12 +105,15 @@ partial class Program
             }
             int dead = -1;
             for (int i = 0; i < thrusters.Count && dead < 0; i++) if (thrusters[i].IsHealthy && estimate.Of(i) is { Share: < 0.1, StuckN: 0 }) dead = i;
-            if (dead < 0) { _trialAt = _driveClock; return; }
-            if (_driveClock - _trialAt < TrialAfterS || AutonomyState is not { } here) return;
+            if (dead < 0) { (_trialAt, _trialAfterS) = (_driveClock, TrialAfterS); return; }
+            if (_driveClock - _trialAt < _trialAfterS || AutonomyState is not { } here) return;
             // Never while something is near: the plan would count on thrust that is probably not there.
+            if (_degradedPlan is { ClearanceM: < TrialClearM }) return;
             var now = NowUtc();
             if (_loopWorld.ActiveObjects.Any(o => o.BlocksWay && Moves(o) && Math.Sqrt(Math.Pow(o.PositionAt(now).X - here.Position.X, 2) + Math.Pow(o.PositionAt(now).Y - here.Position.Y, 2)) < TrialFreeM + o.FootprintRadiusM)) return;
             (_trialDrive, _trialAt) = (dead, _driveClock);
+            // In a trial the hull drives as if the drive worked, and the wind gains on it. The more of them fail, the longer the wait.
+            _trialAfterS = Math.Min(TrialAtMostAfterS, 1.4 * _trialAfterS);
             estimate.Doubt(dead);
         }
 
@@ -118,7 +121,7 @@ partial class Program
         /// The order for a hull that its drives cannot steer any more. The usual control asks for a turn and for thrust ahead as if each could be had alone. Here the
         /// way comes first: a search over what the drives can still give, away from all that comes near. Null while the usual control can drive.
         /// </summary>
-        private DecisionCommand? DriveDegraded(ControlIntent intent, VehicleState state, DateTime nowUtc)
+        private DecisionCommand? DriveDegraded(ControlIntent intent, VehicleState state, DateTime nowUtc, double dt)
         {
             if (CanSteer || _planarHull is not { } hull || _driveEstimate is not { } estimate)
             {
@@ -128,10 +131,14 @@ partial class Program
             if (!_degradedDrives)
             {
                 _degradedPlanner ??= new(hull, _levelThrusters);
-                _degradedPlanner.Reset();
+                // Force and moment of all drives together have to stay below what the limiter lets change in a second.
+                double ahead = 0, turn = 0;
+                for (int i = 0; i < _levelThrusters.Length; i++) if (_driveShares[i] > 0) (ahead, turn) = (ahead + Math.Abs(_levelThrusters[i].DirX), turn + Math.Abs(_levelThrusters[i].ArmM));
+                _degradedPlanner.ThrustPerS = Math.Min(ahead > 1e-6 ? _limiter.ThrottleRatePerSec / ahead : double.PositiveInfinity, turn > 1e-6 ? _limiter.RudderRatePerSec / turn : double.PositiveInfinity);
+                _degradedPlanner.Reset(_actuationGate.LastExternalHydRustResult is { Succeeded: true } told ? told.ThrustsNewtons : []);
                 (_degradedDrives, _degradedPlanAt) = (true, double.NegativeInfinity);
             }
-            if (_driveClock - _degradedPlanAt < DegradedMotionPlanner.SegmentS - 1e-6 && _degradedPlan is { } still) return Order(still);
+            if (_driveClock - _degradedPlanAt < DegradedMotionPlanner.SegmentS - 1e-6 && _degradedPlan is not null) return Order(dt);
             _degradedPlanAt = _driveClock;
             var s = Level(state);
             double own = _activeVehicleContext.Profile?.Physical.CollisionRadiusM ?? 0.5, reach = 25 + 6 * DegradedMotionPlanner.HorizonS;
@@ -154,10 +161,14 @@ partial class Program
             // A place far away draws no more than one at the edge of what the vehicle can reach.
             double dx = intent.TargetPosition.X - s.X, dy = intent.TargetPosition.Y - s.Y, far = Math.Max(1, Math.Sqrt(dx * dx + dy * dy) / 25);
             _degradedPlan = _degradedPlanner!.Plan(_driveClock, s, s.X + dx / far, s.Y + dy / far, threats, _driveShares, new(push.X, push.Y, fx, fy, m));
-            return Order(_degradedPlan);
+            return Order(dt);
         }
 
-        private static DecisionCommand Order(DegradedPlan p) => new() { Fx = p.ForceX, Fy = p.ForceY, Tz = p.MomentNm };
+        private DecisionCommand Order(double dt)
+        {
+            var (fx, fy, m) = _degradedPlanner!.Advance(dt, _driveShares);
+            return new() { Fx = fx, Fy = fy, Tz = m };
+        }
 
         /// <summary>Force and moment that act on the simulated hull. They differ from what the allocation reports only while a drive is faulty.</summary>
         private (Vec3 Force, Vec3 Torque) ThroughSimulatedDrives(Hydronom.Runtime.Control.SimulationActuationResult gated, double dt)

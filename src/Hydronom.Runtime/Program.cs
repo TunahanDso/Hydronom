@@ -932,7 +932,7 @@ partial class Program
                         { HorizontalVelocity.Mode: Hydronom.Core.Fusion.Models.FusionComponentMode.Unavailable };
                     var controlOutput = _controlModule.Update(intentSnapshot.Intent, controlStateInput, context.DtSeconds);
                     LastConsumedIntent = intentSnapshot.Intent;
-                    if (DriveDegraded(intentSnapshot.Intent, controlStateInput, nowUtc) is { } degraded)
+                    if (DriveDegraded(intentSnapshot.Intent, controlStateInput, nowUtc, context.DtSeconds) is { } degraded)
                         controlOutput = new(degraded, "DEGRADED_STEERING", "DRIVES_CANNOT_STEER");
                     _automaticCandidate = new AutomaticControlCandidate(
                         controlOutput.Command, authority.Epoch, _autoIntentTick, nowTick, evidence.TaskRevision, evidence.WorldRevision);
