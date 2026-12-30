@@ -27,6 +27,15 @@ public sealed class ExecutionWindows
     }
 }
 
+/// <summary>Use the same 25% return margin and 90 s delay as the mission clock.</summary>
+public static class ReliefPolicy
+{
+    public static double BufferWh(double returnWh, double movingW) =>
+        double.IsFinite(returnWh + movingW) && returnWh >= 0 && movingW > 0
+            ? 0.25 * returnWh + movingW * 90 / 3600
+            : double.PositiveInfinity;
+}
+
 public sealed class AssistanceInbox
 {
     private readonly Dictionary<string, long> _seen = new(StringComparer.Ordinal);

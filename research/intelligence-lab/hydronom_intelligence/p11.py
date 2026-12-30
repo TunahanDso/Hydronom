@@ -11,7 +11,7 @@ Path = pathlib.Path
 MAPS = ("blue_horizon", "broken_strait", "lifeline")
 
 
-def plan(full=False, smoke=False):
+def plan(full=False, smoke=False, group=None):
     if smoke:
         for mode in "ABC":
             yield "lifeline", "native", 1, mode
@@ -19,6 +19,8 @@ def plan(full=False, smoke=False):
     conditions = ("nominal", "hard-environment", "comms-degraded", "sensor-faults", "energy-actuator")
     for name in (("lifeline",) if full else MAPS):
         for condition in (conditions if full else ("native",)):
+            if group is not None and group != (condition if full else name):
+                continue
             for seed in range(1, 11 if full else 6):
                 for mode in "ABC":
                     yield name, condition, seed, mode
@@ -28,10 +30,10 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
-def run(sim, out, full, smoke=False):
+def run(sim, out, full, smoke=False, group=None):
     scenarios = sim.parent / "Scenarios"
     out.mkdir(parents=True, exist_ok=False)
-    for name, condition, seed, mode in plan(full, smoke):
+    for name, condition, seed, mode in plan(full, smoke, group):
         label = f"{name}-{condition}-{seed}-{mode}"
         folder = out / label
         scenario = scenarios / f"operation_{name}_v1.json"
@@ -60,9 +62,9 @@ def run(sim, out, full, smoke=False):
             raise RuntimeError("Isolation failed: " + label)
 
 
-def analyze(out, full, smoke=False):
+def analyze(out, full, smoke=False, group=None):
     rows, pairs = [], {}
-    for name, condition, seed, mode in plan(full, smoke):
+    for name, condition, seed, mode in plan(full, smoke, group):
         label = f"{name}-{condition}-{seed}-{mode}"
         folder = out / label
         status_file = out / (label + ".status")
@@ -106,6 +108,8 @@ def analyze(out, full, smoke=False):
         for kind in ("MultipleVehicles", "MultipleTasks", "PastDeadline", "StaleOnReconnect",
                      "RevisionRegression", "StaleRestart", "GroundMismatch", "Handover"):
             base_row[kind] = sum(x["Kind"] == kind for x in incidents)
+        base_row["supportEvents"] = s.get("SupportEvents")
+        base_row["sensorOutages"] = s.get("SensorOutages")
         events = s.get("Assistance") or []
         def exchanges(state):
             return {(x["Requester"], x["Helper"], x["Sequence"]) for x in events if x["State"] == state}
@@ -136,12 +140,14 @@ def analyze(out, full, smoke=False):
         writer.writeheader()
         writer.writerows(rows)
     print("attempted", len(rows), "completed", sum(r["success"] for r in rows))
-    if smoke:
-        for row in rows:
-            print(json.dumps(row, ensure_ascii=False), flush=True)
+    for row in rows:
+        print(json.dumps(row, ensure_ascii=False), flush=True)
     if any(not r.get("verifiedMode") or r["exit"] != "0" or r["terminal"] in
            ("RuntimeFailure", "InvalidExperiment", "Unevaluated") for r in rows):
         raise RuntimeError("Technical gate failed. All planned rows retained, inference blocked.")
+    if any(r["mode"] == "C" and any(r[k] for k in
+           ("MultipleTasks", "MultipleVehicles", "PastDeadline", "StaleRestart", "RevisionRegression")) for r in rows):
+        raise RuntimeError("Advanced execution authority violated. Inspect raw incidents.")
     if smoke:
         return
     for name, condition in sorted({(r["scenario"], r["condition"]) for r in rows}):
@@ -163,14 +169,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--smoke", action="store_true", help="One full Lifeline mission per mode")
     parser.add_argument("--full", action="store_true", help="Only after pilot review")
+    parser.add_argument("--group", help="One complete pilot map or extended condition")
     parser.add_argument("--sim", type=Path, help="Release Hydronom.FleetSim.dll")
     parser.add_argument("--out", type=Path, help="Fresh external folder, or existing records without --sim")
     args = parser.parse_args()
     if args.smoke and args.full:
         parser.error("Choose one stage")
+    if args.group and (args.smoke or not list(plan(args.full, False, args.group))):
+        parser.error("Invalid experiment group")
     if args.out is None:
-        print("Planned only:", len(list(plan(args.full, args.smoke))))
+        print("Planned only:", len(list(plan(args.full, args.smoke, args.group))))
     else:
         if args.sim:
-            run(args.sim.resolve(strict=True), args.out.resolve(), args.full, args.smoke)
-        analyze(args.out.resolve(), args.full, args.smoke)
+            run(args.sim.resolve(strict=True), args.out.resolve(), args.full, args.smoke, args.group)
+        analyze(args.out.resolve(), args.full, args.smoke, args.group)

@@ -392,13 +392,15 @@ public sealed class FleetVehicleAgent
     {
         if (_advanced && _aid is { } previous && Now - previous.At >= AidEveryS)
         {
-            RecordAid(_config.VehicleId, previous.Peer, previous.Sequence, "WindowClosed", previous.Answered ? "ANSWERED" : "NO_REPLY");
+            RecordAid(_config.VehicleId, previous.Peer, previous.Sequence, previous.Answered ? "WindowClosed" : "Expired", previous.Answered ? "ANSWERED" : "NO_REPLY");
             Note($"aid {previous.Peer} #{previous.Sequence} observation window closed, answered={previous.Answered}");
             _aid = null;
         }
         if (!Submerged || !_body.HasEstimate || _emergency is not null || _surfacing || !(_body.PositionStdM > AidStdM))
         {
-            if (_aid is { } done && _body.PositionStdM < AidStdM * 0.7) { Note($"position is good again, {_body.PositionStdM:F1} m, after asking {done.Peer}"); _aid = null; }
+            if (_aid is { } done && _body.PositionStdM < AidStdM * 0.7) {
+                RecordAid(_config.VehicleId, done.Peer, done.Sequence, "WindowClosed", "POSITION_RECOVERED", after: _body.PositionStdM);
+                Note($"position is good again, {_body.PositionStdM:F1} m, after asking {done.Peer}"); _aid = null; }
             _unsureSince = -1;
             return;
         }
@@ -450,7 +452,7 @@ public sealed class FleetVehicleAgent
         var cost = Energy.Way(reach + Math.Sqrt(Math.Pow(goal.X - _config.Home.X, 2) + Math.Pow(goal.Y - _config.Home.Y, 2)), 120, RatesAct);
         if (_advanced && _body.KnowsPlace) cost = Energy.Way(WayBetween(goal, _body.Position) + WayHome(goal), 120, RatesAct);
         string no = _emergency is not null ? $"LOCAL_{_emergency}" : !_body.KnowsPlace || _body.PositionStdM > AidStdM ? "NO_POSITION" : _recalled ? "RECALLED" : _work is { Kind: not ("station" or "local") } w ? $"AT_WORK {w.Id}"
-            : _body.RemainingWh - cost.EnergyWh < ReserveWh ? "ENERGY" : reach > 0 && !HasWater(goal) ? "TOO_SHALLOW" : "";
+            : _body.RemainingWh - cost.EnergyWh < PlanningReserve(_advanced ? Energy.Way(WayHome(goal), 0, RatesAct).EnergyWh : 0) ? "ENERGY" : reach > 0 && !HasWater(goal) ? "TOO_SHALLOW" : "";
         if (_advanced && no.Length == 0)
         {
             no = _work is { Kind: "local" } ? "BUSY" : reach < 5 || a.StdM < AidStdM ? "NOT_NEEDED"
@@ -662,7 +664,8 @@ public sealed class FleetVehicleAgent
         var from = after ?? _body.Position;
         double way = WayBetween(new(x, y, 0), from) + (after is null ? 0 : WayBetween(from, _body.Position)), home = WayHome(new(x, y, 0));
         var need_ = Energy.Way(way + home, Arg(c, "meta.workSeconds", 60) + workBefore, RatesAct);
-        if (_body.RemainingWh - need_.EnergyWh < ReserveWh) return $"ENERGY_{N(_body.RemainingWh, "0")}_NEEDS_{N(need_.EnergyWh + ReserveWh, "0")}";
+        double required = PlanningReserve(_advanced ? Energy.Way(home, 0, RatesAct).EnergyWh : 0);
+        if (_body.RemainingWh - need_.EnergyWh < required) return $"ENERGY_{N(_body.RemainingWh, "0")}_NEEDS_{N(need_.EnergyWh + required, "0")}";
         if (Now - _started + need_.Seconds > _ability.MaxOperatingS) return "OPERATING_TIME";
         // The station says until when everybody must be home. Whether that is enough is for the one who knows the way. The margin on the way back is the station's own.
         double homeBy = Arg(c, "meta.homeByS", double.PositiveInfinity);
@@ -1606,6 +1609,9 @@ public sealed class FleetVehicleAgent
     public string? Emergency => _emergency;
     public double ReserveWh => _ability.ReserveShare * _body.InitialWh;
 
+    private double PlanningReserve(double returnWh) => !_advanced ? ReserveWh :
+        ReserveWh + ReliefPolicy.BufferWh(returnWh, RatesAct ? Energy.MeasuredMovingW : Energy.NominalMovingW);
+
     public EnergyForecast ReturnForecast(bool measured)
     {
         // Climb down and settle, or come up.
@@ -1617,7 +1623,7 @@ public sealed class FleetVehicleAgent
         if (!_body.HasEstimate) return;
         var back = ReturnForecast(RatesAct);
         bool home = _recalled && (_work is null || _work.Kind is "return" or "recover");
-        if (_emergency is null && !home && !AtHome && _body.RemainingWh - back.EnergyWh < ReserveWh)
+        if (_emergency is null && !home && !AtHome && _body.RemainingWh - back.EnergyWh < PlanningReserve(back.EnergyWh))
         {
             _emergency = "ENERGY_RETURN";
             Note($"returns on its own: {_body.RemainingWh:F1} Wh left, the way back takes {back.EnergyWh:F1} Wh, reserve {ReserveWh:F1} Wh");

@@ -270,7 +270,10 @@ public sealed partial class FleetView : UserControl, IDisposable
             Localizer.Instance.Use(language);
             model.Seek(0);
             int initial = model.Talks.Count;
-            model.Seek(history.EndSeconds);
+            // Use a real delivery, even when the operation ends in radio silence.
+            var last = history.Events.LastOrDefault(e => e.Talk is { State: "delivered" });
+            if (last is null) return false;
+            model.Seek(Math.Min(history.EndSeconds, last.T + 1));
             NetworkButton.IsChecked = true;
             await Task.Delay(1200);
             PaintNetwork(model);

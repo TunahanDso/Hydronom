@@ -51,6 +51,27 @@ public class P112Tests
     }
 
     [Fact]
+    public void ReturnMarginUsesWattHoursAndRejectsInvalidPower()
+    {
+        Assert.Equal(12.5, ReliefPolicy.BufferWh(40, 100));
+        Assert.True(double.IsPositiveInfinity(ReliefPolicy.BufferWh(0, double.NaN)));
+    }
+
+    [Fact]
+    public void MissingTelemetryCannotCloseSensorLoss()
+    {
+        var a = new SensorRecoveryAudit();
+        a.Observe("boat", 1, ["Gnss:Healthy"]);
+        a.Observe("boat", 2, ["Gnss:Stale"]);
+        a.Observe("boat", 3, ["Gnss:Offline"]);
+        a.Observe("boat", 4, []);
+        a.Observe("other", 5, ["Gnss:Healthy"]);
+        Assert.Null(Assert.Single(a.Episodes).RecoveryS);
+        a.Observe("boat", 7, ["Gnss:Healthy"]);
+        Assert.Equal(5d, Assert.Single(a.Episodes).RecoveryS);
+    }
+
+    [Fact]
     public void SensorAvailabilityIsNotFreshMeasurement()
     {
         Assert.Equal(FleetSensorState.Available, SensorEvidence.Sweep(null, 0));

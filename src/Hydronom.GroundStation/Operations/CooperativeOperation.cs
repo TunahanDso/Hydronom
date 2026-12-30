@@ -209,6 +209,15 @@ public sealed class CooperativeOperation
         if (_ground.FleetRegistry.TryGet(id, out var before) && before is not null && Meta(before, "t") > sent) return; // Overtaken by a newer one.
         _published[id] = sent;
         _status[id] = h;
+        if (_plan.Advanced)
+        {
+            if (h.Health is "Critical" or "Fault")
+            {
+                if (_faults.Add(id))
+                    Tell("recovery-support", id, $"RecoverySupport {h.Health} {h.ActiveMissionId} physical recovery unavailable");
+            }
+            else if (h.Health == "OK") _faults.Remove(id);
+        }
         _ground.HandleEnvelope(envelope with { Payload = h });
         bool fresh = !_heard.ContainsKey(id), back = false;
         _heard[id] = _now;
@@ -296,8 +305,18 @@ public sealed class CooperativeOperation
 
     private string Name(string id) => _abilities.TryGetValue(id, out var h) ? h.Identity.DisplayName : id;
 
+    private readonly Dictionary<string, (string Vehicle, string Reason)> _supportNeeded = new();
+    private readonly HashSet<string> _faults = [];
+
     private void Free(OperationTask t, string reason)
     {
+        if (_plan.Advanced && t.Owner is { } owner && !t.Yields && t.Kind is not ("return" or "recover") &&
+            (reason.StartsWith("ENERGY", StringComparison.Ordinal) || reason == "LOCAL_ENERGY_RETURN" || reason == "OWNER_LOST"))
+        {
+            string kind = reason == "OWNER_LOST" ? "TaskHandover" : "EnergyAwareRelief";
+            _supportNeeded[t.Id] = (owner, kind);
+            Tell("support-needed", t.Id, $"{kind} {owner} r{t.Revision} {reason}");
+        }
         _fleet.Release(t.Id);
         (t.State, t.Owner, t.Offer, t.Reason, t.AuthorityUntilS, t.AuthorityHeard) = (OperationTaskState.Ready, null, null, reason, null, false);
         t.Revision++;
@@ -326,6 +345,8 @@ public sealed class CooperativeOperation
         _fleet.Release(task.Id);
         if (r.Outcome == "Completed")
         {
+            if (_supportNeeded.Remove(task.Id, out var need) && need.Vehicle != r.VehicleId)
+                Tell("support-completed", task.Id, $"{need.Reason} {need.Vehicle} -> {r.VehicleId} r{r.Revision}");
             task.State = OperationTaskState.Completed;
             if (!_plan.Independent && task.Kind == "survey") Surveyed(task, r.VehicleId);
             Tell("completed", task.Id, $"{Name(r.VehicleId)} completed {task.Id}: {r.Reason}");
@@ -699,7 +720,7 @@ public sealed class CooperativeOperation
         if (speed <= 0 || watts <= 0) return double.PositiveInfinity;
         double seconds = (Flat(v.PositionWorldM - t.Target) + 2 * Value(h, "std")) / speed + t.WorkSeconds;
         if (_now + seconds + Value(h, "backS") * 1.25 + 90 > HomeByS ||
-            Value(h, "wh") < Value(h, "backWh") + Value(h, "reserveWh") + seconds * watts / 3600)
+            Value(h, "wh") < Value(h, "backWh") + Value(h, "reserveWh") + ReliefPolicy.BufferWh(Value(h, "backWh"), watts) + seconds * watts / 3600)
             return double.PositiveInfinity;
         return seconds;
     }
@@ -748,6 +769,8 @@ public sealed class CooperativeOperation
             }
             if (fenced)
             {
+                if (_supportNeeded.TryGetValue(t.Id, out var need) && need.Vehicle != vehicle)
+                    Tell("support-offered", t.Id, $"{need.Reason} {need.Vehicle} -> {vehicle} r{t.Revision} {((FleetCommand)order.Envelope.Payload!).CommandId}");
                 _windows.Issue(t.Id, t.Revision, _now, until);
                 Tell("execution-window", t.Id, $"{vehicle} r{t.Revision} until {N(until)} s, forecast {N(Bid(_fleet.RegisteredVehicles.Single(x => x.VehicleId == vehicle), t))} s");
             }

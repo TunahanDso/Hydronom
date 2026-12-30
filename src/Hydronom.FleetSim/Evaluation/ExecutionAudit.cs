@@ -2,6 +2,40 @@ using Hydronom.Contracts;
 
 namespace Hydronom.FleetSim.Evaluation;
 
+/// <summary>Observed health transitions only. A missing reading cannot close an outage.</summary>
+public sealed class SensorRecoveryAudit
+{
+    public sealed record Outage(string Vehicle, string Kind, double LostS, double? RecoveryS);
+    private readonly Dictionary<(string Vehicle, string Kind), int> _open = new();
+    private readonly HashSet<(string Vehicle, string Kind)> _healthy = [];
+    public List<Outage> Episodes { get; } = [];
+
+    public void Observe(string vehicle, double now, IEnumerable<string> reports)
+    {
+        foreach (var report in reports)
+        {
+            var fields = report.Split(':', 2);
+            if (fields.Length != 2) continue;
+            var key = (vehicle, fields[0]);
+            switch (fields[1].ToLowerInvariant())
+            {
+                case "healthy":
+                    _healthy.Add(key);
+                    if (_open.Remove(key, out int index))
+                        Episodes[index] = Episodes[index] with { RecoveryS = now - Episodes[index].LostS };
+                    break;
+                case "stale": case "offline": case "faulted":
+                    if (_healthy.Remove(key))
+                    {
+                        _open[key] = Episodes.Count;
+                        Episodes.Add(new(vehicle, fields[0], now, null));
+                    }
+                    break;
+            }
+        }
+    }
+}
+
 /// <summary>Observer only. Never feeds execution telemetry into the allocation path.</summary>
 public sealed class ExecutionAudit
 {

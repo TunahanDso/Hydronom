@@ -43,6 +43,7 @@ internal sealed class FleetRun : IAsyncDisposable
     private readonly Random _ais;
     private readonly Dictionary<string, int> _wireCounts = new(StringComparer.Ordinal);
     private readonly List<FleetAidV1> _aidEvidence = [];
+    private readonly SensorRecoveryAudit _recovery = new();
     private readonly ExecutionAudit _execution = new();
     private readonly HashSet<string> _reconnected = [];
     private long _windowedSteps;
@@ -363,6 +364,7 @@ internal sealed class FleetRun : IAsyncDisposable
         foreach (string line in r.Log ?? []) Log(new(Math.Round(t, 2), m.Spec.Id, "vehicle", m.Spec.Name, line) { Talk = _conversation.Of(m.Spec.Id, line) });
         if (r.Detail is not { } d) return;
         double span = StepS * m.Process.Config.DetailEvery;
+        if (d.SensorHealth is { } sensors) _recovery.Observe(m.Spec.Id, t, sensors);
         m.Detail = d;
         m.DetailCount++;
         m.ActivityS[d.Activity] = m.ActivityS.GetValueOrDefault(d.Activity) + span;
@@ -550,7 +552,9 @@ internal sealed class FleetRun : IAsyncDisposable
             }).ToArray(),
             WindowedExecutionSteps = _windowedSteps,
             RuntimeMessages = _wireCounts,
+            SupportEvents = _operation.Events.Where(e => e.Kind.StartsWith("support-", StringComparison.Ordinal) || e.Kind == "recovery-support").ToArray(),
             Assistance = _aidEvidence,
+            SensorOutages = _recovery.Episodes,
             ExecutionIncidents = _execution.Incidents,
             Tasks = _operation.Tasks.Select(q => new { q.Id, State = q.State.ToString(), q.Owner, q.Revision, q.Reason, q.CreatedS, q.StartedS, q.EndedS, q.Handovers, q.Result }).ToArray(),
             Fleet = new

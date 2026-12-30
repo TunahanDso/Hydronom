@@ -39,3 +39,57 @@ jobs:
         run: |
           if test -f "$RUNNER_TEMP/lifeline/p11.csv"; then cat "$RUNNER_TEMP/lifeline/p11.csv"; fi
           for log in "$RUNNER_TEMP"/lifeline/*.log; do if test -f "$log"; then tail -c 1000 "$log"; fi; done
+
+  pilot:
+    needs: lifeline
+    if: startsWith(github.event.head_commit.message, 'P11 campaign |')
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [blue_horizon, broken_strait, lifeline]
+    runs-on: ubuntu-latest
+    timeout-minutes: 210
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build simulation dependencies
+        run: |
+          cargo build --manifest-path hydrust/Cargo.toml --locked --release -p hydrust-host
+          dotnet build src/Hydronom.Runtime -c Release
+          dotnet build src/Hydronom.FleetSim -c Release
+      - name: Run paired group
+        env:
+          GROUP_NAME: ${{ matrix.group }}
+        run: |
+          python3 research/intelligence-lab/hydronom_intelligence/p11.py  --group "$GROUP_NAME" --sim src/Hydronom.FleetSim/bin/Release/net8.0/Hydronom.FleetSim.dll --out "$RUNNER_TEMP/paired"
+
+  extended:
+    needs: pilot
+    if: startsWith(github.event.head_commit.message, 'P11 campaign |')
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [nominal, hard-environment, comms-degraded, sensor-faults, energy-actuator]
+    runs-on: ubuntu-latest
+    timeout-minutes: 210
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build simulation dependencies
+        run: |
+          cargo build --manifest-path hydrust/Cargo.toml --locked --release -p hydrust-host
+          dotnet build src/Hydronom.Runtime -c Release
+          dotnet build src/Hydronom.FleetSim -c Release
+      - name: Run paired group
+        env:
+          GROUP_NAME: ${{ matrix.group }}
+        run: |
+          python3 research/intelligence-lab/hydronom_intelligence/p11.py --full --group "$GROUP_NAME" --sim src/Hydronom.FleetSim/bin/Release/net8.0/Hydronom.FleetSim.dll --out "$RUNNER_TEMP/paired"
