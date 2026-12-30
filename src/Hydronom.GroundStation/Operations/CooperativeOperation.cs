@@ -26,6 +26,8 @@ public sealed record OperationPlan(string OperationId, string[] ExpectedVehicles
     public double AuthoritySeconds { get; init; } = 900;
     /// <summary>With a less certain position the vehicle must not begin.</summary>
     public double AuthorityMaxStdM { get; init; } = 6;
+    /// <summary>The order of the inspections follows the whole way of the vehicle. Off: always the nearest one, as before P09.</summary>
+    public bool PlanWholeTour { get; init; } = true;
 }
 
 /// <summary>Authorized: reserved for one vehicle, which may begin it by itself when its present task is done.
@@ -49,6 +51,8 @@ public sealed class OperationTask
     /// <summary>True for a place to wait at: any real work takes the vehicle away from it.</summary>
     public bool Yields { get; init; }
     public string? CandidateId { get; init; }
+    /// <summary>Second of the operation before which nobody is sent.</summary>
+    public double NotBeforeS { get; init; }
     public long Revision { get; internal set; } = 1;
     public OperationTaskState State { get; internal set; }
     public string? Owner { get; internal set; }
@@ -100,6 +104,9 @@ public sealed record OperationEvent(double AtS, string Kind, string Subject, str
 /// </summary>
 public sealed class CooperativeOperation
 {
+    private const int MaxGapFlights = 3;
+    /// <summary>Time that haze gets to pass before the same place is flown again.</summary>
+    private const double SightPauseS = 180;
     private const double RadioTimeoutS = 20, AcousticTimeoutS = 90, RefusalPauseS = 45;
     private readonly GroundStationEngine _ground;
     private readonly FleetCoordinationEngine _fleet = new();
@@ -277,6 +284,16 @@ public sealed class CooperativeOperation
             task.RefusedUntil[r.SourceNodeId] = double.PositiveInfinity;
     }
 
+    /// <summary>
+    /// Too little energy is said from one place, with what was uncertain there. After other work the vehicle is elsewhere and knows what that work took, so it may be asked
+    /// once more for each finished task. It judges by its own reserve as before.
+    /// </summary>
+    private void AskAgain(string vehicle)
+    {
+        foreach (var t in _tasks.Where(t => t.State == OperationTaskState.Ready && t.Reason?.StartsWith("ENERGY_", StringComparison.Ordinal) == true && double.IsPositiveInfinity(t.RefusedUntil.GetValueOrDefault(vehicle))))
+            t.RefusedUntil[vehicle] = _now;
+    }
+
     private string Name(string id) => _abilities.TryGetValue(id, out var h) ? h.Identity.DisplayName : id;
 
     private void Free(OperationTask t, string reason)
@@ -310,6 +327,7 @@ public sealed class CooperativeOperation
         {
             task.State = OperationTaskState.Completed;
             if (task.Kind == "survey") Surveyed(task, r.VehicleId);
+            else if (task.Kind is "inspect" or "verify") AskAgain(r.VehicleId);
             Tell("completed", task.Id, $"{Name(r.VehicleId)} completed {task.Id}: {r.Reason}");
             Conclude(task);
         }
@@ -327,7 +345,7 @@ public sealed class CooperativeOperation
     /// <summary>Share of an area that must have been in view. The rest is the edge of the area, where a leg turns.</summary>
     public const double MinCoverage = 0.95;
     private readonly Dictionary<string, double?> _coverage = new(StringComparer.Ordinal);
-    private readonly List<(string Vehicle, Vec3 Position, double StdM, double Odds, int Looks)> _reported = [];
+    private readonly List<(string Vehicle, Vec3 Position, double StdM, double Odds, int Looks, int Hits)> _reported = [];
 
     private static string AreaOf(string survey) => survey["survey:".Length..].Split('#', '/')[0];
 
@@ -335,8 +353,10 @@ public sealed class CooperativeOperation
     private void Surveyed(OperationTask t, string vehicle)
     {
         static double[]? Numbers(string? text) => text?.Split(',').Select(v => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) ? d : double.NaN).ToArray();
-        foreach (string mark in (t.Result.GetValueOrDefault("marks") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
-            if (Numbers(mark) is { Length: 5 } m && m.All(double.IsFinite)) _reported.Add((vehicle, new(m[0], m[1], 0), Math.Max(0.1, m[2]), m[3], (int)m[4]));
+        string[] hits = (t.Result.GetValueOrDefault("hits") ?? "").Split(';'), marks = (t.Result.GetValueOrDefault("marks") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < marks.Length; i++)
+            if (Numbers(marks[i]) is { Length: 5 } m && m.All(double.IsFinite))
+                _reported.Add((vehicle, new(m[0], m[1], 0), Math.Max(0.1, m[2]), m[3], (int)m[4], hits.Length == marks.Length && int.TryParse(hits[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) ? n : 0));
         string area = AreaOf(t.Id);
         double? seen = double.TryParse(t.Result.GetValueOrDefault("coverage"), NumberStyles.Float, CultureInfo.InvariantCulture, out double c) ? c : null;
         bool whole = seen >= MinCoverage;
@@ -344,8 +364,11 @@ public sealed class CooperativeOperation
         _coverage[area] = whole ? 1 : t.Id.Contains('/') ? _coverage.GetValueOrDefault(area) : seen;
         if (whole || _recalled) return;
         Tell("coverage", t.Id, seen is { } share ? $"{area}: only {share * 100:F0} % was in view" : $"{area}: the report does not say what was in view");
-        if (t.Id.Contains('/') || Numbers(t.Result.GetValueOrDefault("gap")) is not { Length: 4 } g || !g.All(double.IsFinite)) return;
-        Add(new() { Id = $"{t.Id}/gap", Kind = "survey", Domain = "air", Needs = ["aerial-survey"], Priority = 8, Target = new(g[0], g[1], _plan.SurveyAltitudeM), WidthM = Math.Max(30, g[2]), HeightM = Math.Max(30, g[3]), WorkSeconds = 60 });
+        // Poor sight passes. The same part is flown again later, a few times at most.
+        int flown = _tasks.Count(o => o.Id.StartsWith(t.Id.Split('/')[0] + "/gap", StringComparison.Ordinal));
+        bool sight = t.Result.GetValueOrDefault("limitedBy") == "sight" && flown < MaxGapFlights;
+        if ((t.Id.Contains('/') && !sight) || Numbers(t.Result.GetValueOrDefault("gap")) is not { Length: 4 } g || !g.All(double.IsFinite)) return;
+        Add(new() { Id = $"{t.Id.Split('/')[0]}/gap{(flown == 0 ? "" : (flown + 1).ToString(CultureInfo.InvariantCulture))}", NotBeforeS = t.Id.Contains('/') ? _now + SightPauseS : 0, Kind = "survey", Domain = "air", Needs = ["aerial-survey"], Priority = 8, Target = new(g[0], g[1], _plan.SurveyAltitudeM), WidthM = Math.Max(30, g[2]), HeightM = Math.Max(30, g[3]), WorkSeconds = 60 });
     }
 
     /// <summary>What keeps the operation from calling itself complete, in its own knowledge. Empty: nothing that it knows of.</summary>
@@ -367,7 +390,12 @@ public sealed class CooperativeOperation
     {
         if (t.CandidateId is not { } cid || _candidates.Find(c => c.Id == cid) is not { } candidate) return;
         string verdict = t.Result.GetValueOrDefault("verdict") ?? "inconclusive";
-        if (verdict == "confirmed" && double.TryParse(t.Result.GetValueOrDefault("x"), NumberStyles.Float, CultureInfo.InvariantCulture, out double x) &&
+        if (double.TryParse(t.Result.GetValueOrDefault("atPlaceS"), NumberStyles.Float, CultureInfo.InvariantCulture, out double took) && took > 0)
+        {
+            if (!_workSeen.TryGetValue(t.Kind, out var seen)) _workSeen[t.Kind] = seen = [];
+            seen.Add(took);
+        }
+        if ((verdict == "confirmed" || (verdict == "refuted" && t.Kind == "verify")) && double.TryParse(t.Result.GetValueOrDefault("x"), NumberStyles.Float, CultureInfo.InvariantCulture, out double x) &&
             double.TryParse(t.Result.GetValueOrDefault("y"), NumberStyles.Float, CultureInfo.InvariantCulture, out double y))
         {
             // A vehicle under water knows its own place less well. Its answer about the object counts, its position only when it is the better one.
@@ -434,6 +462,7 @@ public sealed class CooperativeOperation
         foreach (var t in _tasks.Where(t => t.State == OperationTaskState.Waiting))
         {
             var before = t.DependsOn.Select(d => _tasks.Find(x => x.Id == d)).ToArray();
+            if (now < t.NotBeforeS) continue;
             if (before.All(b => b is { State: OperationTaskState.Completed })) t.State = OperationTaskState.Ready;
             else if (before.Any(b => b is null or { State: OperationTaskState.Failed or OperationTaskState.Cancelled })) { t.State = OperationTaskState.Failed; t.Reason = "DEPENDENCY"; }
         }
@@ -494,7 +523,8 @@ public sealed class CooperativeOperation
             double aerial = track.LogOddsOf("aerial-camera"), surface = track.LogOddsOf("surface-camera");
             int looks = track.CountOf("aerial-camera");
             // Glint flashes once. What is there in one look after the other deserves a closer look, also when nobody can tell from up there what it is.
-            bool seen = (looks >= 2 && aerial + 0.4 * (looks - 1) >= 0.6) || (surface >= 2 && track.CountOf("surface-camera") >= 2);
+            // A mark that lasts but cannot be judged from the air is a question for the boat. Dropping it would call an area empty in which something was seen.
+            bool seen = (looks >= 2 && aerial + 0.4 * (looks - 1) >= 0.6) || track.IsLasting("aerial-camera") || (surface >= 2 && track.CountOf("surface-camera") >= 2);
             if (_candidates.Find(c => Flat(c.Position - track.Position) < 16) is { } known)
             {
                 known.Confidence = track.Confidence;
@@ -507,7 +537,7 @@ public sealed class CooperativeOperation
         }
         // Marks that a vehicle holds although its messages about them were lost. The same rule decides whether they deserve a closer look.
         foreach (var m in _reported)
-            if (m.Looks >= 2 && m.Odds + 0.4 * (m.Looks - 1) >= 0.6 && !_candidates.Exists(c => Flat(c.Position - m.Position) < 16))
+            if (m.Looks >= 2 && (m.Odds + 0.4 * (m.Looks - 1) >= 0.6 || m.Hits >= 4) && !_candidates.Exists(c => Flat(c.Position - m.Position) < 16))
                 Open(new() { Id = $"M{_candidates.Count + 1}", Position = m.Position, StdM = m.StdM, FirstSeenBy = m.Vehicle, FirstSeenS = _now, Confidence = 1 / (1 + Math.Exp(-m.Odds)) }, $"the survey report of {Name(m.Vehicle)} names a mark");
         _reported.Clear();
         // A better position is worth more than the first one, until somebody is on the way.
@@ -529,10 +559,14 @@ public sealed class CooperativeOperation
         }
     }
 
+    /// <summary>A second look finds marks for a boat to check. When every boat is on its way home for good, nobody could, and the others need not wait for it.</summary>
+    private bool RevisitDue => _plan.Revisit && !_tasks.Exists(t => t.Id.EndsWith("#2", StringComparison.Ordinal)) &&
+        _abilities.Any(a => !_homeward.Contains(a.Key) && a.Value.Capabilities.Any(c => c.Name == "surface-verification"));
+
     /// <summary>The sea changes. When the first pass is worked off for the greater part, the areas are looked at once more.</summary>
     private void Revisit()
     {
-        if (!_plan.Revisit || _tasks.Exists(t => t.Id.EndsWith("#2", StringComparison.Ordinal))) return;
+        if (!RevisitDue) return;
         var surveys = _tasks.Where(t => t.Kind == "survey").ToArray();
         var checks = _tasks.Where(t => t.Kind == "verify").ToArray();
         if (surveys.Any(s => s.IsOpen) || checks.Length == 0 || checks.Count(t => t.State == OperationTaskState.Completed) * 3 < checks.Length * 2) return;
@@ -585,7 +619,8 @@ public sealed class CooperativeOperation
             string vehicle = current.Owner!;
             if (_lost.Contains(vehicle) || _tasks.Exists(t => t.State == OperationTaskState.Authorized && t.Owner == vehicle)) continue;
             var next = _tasks.Where(t => t is { Kind: "inspect", State: OperationTaskState.Ready } && Can(vehicle, t) && t.RefusedUntil.GetValueOrDefault(vehicle) <= _now &&
-                !_fleet.RegisteredVehicles.Any(v => v.VehicleId != vehicle && Can(v.VehicleId, t) && !Busy(v.VehicleId, t))).MinBy(t => Flat(t.Target - current.Target));
+                !_fleet.RegisteredVehicles.Any(v => v.VehicleId != vehicle && Can(v.VehicleId, t) && !Busy(v.VehicleId, t))).ToArray() is { Length: > 0 } free
+                ? free.FirstOrDefault(t => t.Id == FirstOfTour(vehicle, free, current.Target, _now + current.WorkSeconds)) ?? free.MinBy(t => Flat(t.Target - current.Target)) : null;
             if (next is null) continue;
             var command = new FleetCommand
             {
@@ -593,8 +628,8 @@ public sealed class CooperativeOperation
                 Priority = MessagePriority.High, TimestampUtc = Utc, TimeToLive = TimeSpan.FromSeconds(240),
                 Args = new Dictionary<string, string>
                 {
-                    ["missionId"] = next.Id, ["missionType"] = next.Kind, ["targetX"] = N(next.Target.X), ["targetY"] = N(next.Target.Y), ["meta.z"] = N(next.Target.Z), ["meta.domain"] = next.Domain,
-                    ["meta.needs"] = string.Join(',', next.Needs), ["meta.revision"] = next.Revision.ToString(CultureInfo.InvariantCulture), ["meta.workSeconds"] = N(next.WorkSeconds), ["meta.homeByS"] = N(HomeByS),
+                    ["missionId"] = next.Id, ["missionType"] = next.Kind, ["targetX"] = N(next.Target.X), ["targetY"] = N(next.Target.Y), ["meta.std"] = N(_candidates.Find(c => c.Id == next.CandidateId)?.StdM ?? 1.5), ["meta.z"] = N(next.Target.Z), ["meta.domain"] = next.Domain,
+                    ["meta.needs"] = string.Join(',', next.Needs), ["meta.revision"] = next.Revision.ToString(CultureInfo.InvariantCulture), ["meta.workSeconds"] = N(WorkFor(next.Kind, next.WorkSeconds)), ["meta.homeByS"] = N(HomeByS),
                     ["after"] = current.Id, ["untilS"] = N(_now + _plan.AuthoritySeconds), ["maxStdM"] = N(_plan.AuthorityMaxStdM)
                 }
             };
@@ -618,16 +653,88 @@ public sealed class CooperativeOperation
 
     // A vehicle that turned back for its energy takes nothing but the way home, which it is on already.
     private bool Can(string vehicle, OperationTask t) => (!_homeward.Contains(vehicle) || t.Kind is "return" or "recover") &&
+        !(t.Yields && _tasks.Any(o => o.OnlyVehicle == vehicle && o.Kind is "return" or "recover")) && // Who has been sent home waits there and nowhere else.
         (t.OnlyVehicle is null || t.OnlyVehicle == vehicle) && _abilities.TryGetValue(vehicle, out var h) && t.Needs.All(n => h.Capabilities.Any(c => c.Name == n && c.IsEnabled));
+
+    /// <summary>Chance that a mark which nobody has checked yet needs a look below. Two of three marks did in the missions of P08.</summary>
+    private const double UncheckedWorth = 0.65, CheckS = 120;
+
+    /// <summary>
+    /// The inspection that begins the best way over all known places and home. Marks that the boat still has to check count as well, with the time at which their
+    /// result can be there. Null when nothing is known about the vehicle, or when no order fits; the nearest one is offered then, and the vehicle itself says no.
+    /// </summary>
+    private string? FirstOfTour(string vehicle, IReadOnlyList<OperationTask> ready, Vec3 from, double freeS)
+    {
+        if (!_plan.PlanWholeTour || ready.Count == 0 || !_abilities.ContainsKey(vehicle) || !_ground.FleetRegistry.TryGet(vehicle, out var h) || h is null) return null;
+        double speed = Meta(h, "cruise"), power = Meta(h, "planWatts"), left = Meta(h, "wh") - Meta(h, "reserveWh");
+        if (!(speed > 0) || !(power > 0) || !double.IsFinite(left)) return null;
+        var stops = ready.Select(t => new TourStop(t.Id, t.Target, UsualWork("inspect", Math.Max(150, t.WorkSeconds)), freeS, 1)).ToList();
+        double readyS = _now, check = UsualCheckS();
+        foreach (var t in _tasks.Where(t => t.Kind == "verify" && t.IsOpen && Possible(t)).OrderBy(t => t.State != OperationTaskState.Active).ThenBy(t => t.CreatedS))
+        {
+            readyS = t is { State: OperationTaskState.Active, StartedS: { } since } && readyS <= _now ? Math.Max(_now + 20, since + check) : readyS + check;
+            stops.Add(new("?" + t.Id, t.Target, UsualWork("inspect", 150), Math.Max(freeS + 1, readyS), UncheckedWorth));
+        }
+        var home = IsUnder(vehicle) ? _plan.RecoveryPoint : _plan.Homes[vehicle];
+        var state = new TourVehicle(from, freeS, speed, power, left, home, HomeByS - 90);
+        var plan = TourPlanner.Plan(state, stops);
+        // A mark close by whose check is nearly done may be worth a short wait. Leaving now can mean a second way out here, or none for lack of energy.
+        double waited = Waits(vehicle) ? _now - _waits[vehicle] : 0;
+        if (freeS <= _now && waited < MostWaitS && TourPlanner.Plan(state, stops, mustStartReady: false) is { } late && stops.Find(s => s.Id == late.Order[0]) is { } first && first.ReadyS > freeS &&
+            first.ReadyS - _now < MostWaitS - waited && (plan is null || late.Worth > plan.Worth + WaitGainWorth || (late.Worth > plan.Worth - 1e-9 && late.HomeS < plan.HomeS - WaitGainS)))
+        {
+            if (!Waits(vehicle)) Tell("tour", vehicle, $"{Name(vehicle)} waits for {first.Id[1..]}: {string.Join(" ", late.Order)}, home at {late.HomeS:F0} s with {late.EnergyWh:F0} of {left:F0} Wh");
+            if (!Waits(vehicle)) _waits[vehicle] = _now;
+            _tourSaid = "";
+            return null;
+        }
+        // One wait for each piece of work: the time that it took counts until the vehicle has worked again.
+        if (Waits(vehicle)) _waits[vehicle] = -1;
+        if (plan is null) return null;
+        string said = string.Join(" ", plan.Order) + (plan.Skipped.Length > 0 ? $" without {string.Join(" ", plan.Skipped)}" : "");
+        if (said != _tourSaid) Tell("tour", vehicle, $"{Name(vehicle)}: {said}, home at {plan.HomeS:F0} s with {plan.EnergyWh:F0} of {left:F0} Wh");
+        _tourSaid = said;
+        return plan.Order[0];
+    }
+
+    private string _tourSaid = "";
+
+    /// <summary>Longest wait for the result of a check, and by how much a way with a wait has to be better: work that it adds, or time that it saves.</summary>
+    private const double MostWaitS = 200, WaitGainWorth = 0.3, WaitGainS = 120;
+    private readonly Dictionary<string, double> _waits = new(StringComparer.Ordinal);
+    private bool Waits(string vehicle) => _waits.TryGetValue(vehicle, out double since) && since >= 0;
+
+    /// <summary>Seconds that the work of this kind took at its place so far. The first plan has nothing but a careful guess; two results are worth more than that.</summary>
+    private readonly Dictionary<string, List<double>> _workSeen = new(StringComparer.Ordinal);
+    /// <summary>
+    /// What a whole tour is planned with: the usual time and a tenth more. Over several places the long ones and the short ones even out. Whether a single task leaves the
+    /// reserve alone is judged by the vehicle, with <see cref="WorkFor"/>.
+    /// </summary>
+    private double UsualWork(string kind, double guess) => _workSeen.GetValueOrDefault(kind) is { Count: >= 2 } seen ? Math.Min(guess, 1.1 * seen.Average()) : guess;
+    private double WorkFor(string kind, double guess) => _workSeen.GetValueOrDefault(kind) is { Count: >= 2 } seen ? Math.Min(guess, 1.25 * seen.Max()) : guess;
+
+    /// <summary>Seconds in which the boat answers a question, its way included.</summary>
+    private double UsualCheckS()
+    {
+        var took = _tasks.Where(t => t is { Kind: "verify", State: OperationTaskState.Completed, StartedS: not null, EndedS: not null }).Select(t => t.EndedS!.Value - t.StartedS!.Value).Order().ToArray();
+        return took.Length < 2 ? CheckS : took[took.Length / 2];
+    }
 
     private void Assign()
     {
+        var first = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var v in _fleet.RegisteredVehicles.OrderBy(v => v.VehicleId, StringComparer.Ordinal))
+        {
+            var ready = _tasks.Where(t => t is { Kind: "inspect", State: OperationTaskState.Ready } && Can(v.VehicleId, t) && !Busy(v.VehicleId, t) && t.RefusedUntil.GetValueOrDefault(v.VehicleId) <= _now).ToArray();
+            if (ready.Length > 0 && FirstOfTour(v.VehicleId, ready, v.PositionWorldM, _now) is { } id) first.Add(id);
+            else if (ready.Length == 0 && Waits(v.VehicleId)) _waits[v.VehicleId] = -1;
+        }
         foreach (var t in _tasks.Where(t => t.State == OperationTaskState.Ready).Select(t => (Task: t, D: DistanceTo(t))).Where(x => double.IsFinite(x.D))
-            .OrderByDescending(x => x.Task.Priority).ThenBy(x => x.D).ThenBy(x => x.Task.Id, StringComparer.Ordinal).Select(x => x.Task).ToArray())
+            .OrderByDescending(x => x.Task.Priority).ThenBy(x => !first.Contains(x.Task.Id)).ThenBy(x => x.D).ThenBy(x => x.Task.Id, StringComparer.Ordinal).Select(x => x.Task).ToArray())
         {
             double timeout = _fleet.RegisteredVehicles.Any(v => Submerged(v.VehicleId) && Can(v.VehicleId, t)) ? AcousticTimeoutS : RadioTimeoutS;
             var lease = _fleet.AssignTaskByCapability(new(t.Id, t.Domain, t.Target, 0, t.Revision), _now, timeout,
-                v => Can(v.VehicleId, t) && !Busy(v.VehicleId, t) && t.RefusedUntil.GetValueOrDefault(v.VehicleId) <= _now);
+                v => Can(v.VehicleId, t) && !Busy(v.VehicleId, t) && t.RefusedUntil.GetValueOrDefault(v.VehicleId) <= _now && !(t.Kind == "inspect" && Waits(v.VehicleId)));
             if (!lease.Assigned || lease.AssignedVehicleId is not { } vehicle) continue;
             var request = new MissionRequest
             {
@@ -636,7 +743,7 @@ public sealed class CooperativeOperation
                 Metadata = new Dictionary<string, string>
                 {
                     ["z"] = N(t.Target.Z), ["domain"] = t.Domain, ["needs"] = string.Join(',', t.Needs), ["revision"] = t.Revision.ToString(CultureInfo.InvariantCulture),
-                    ["width"] = N(t.WidthM), ["height"] = N(t.HeightM), ["workSeconds"] = N(t.WorkSeconds), ["homeByS"] = N(HomeByS)
+                    ["std"] = N(_candidates.Find(c => c.Id == t.CandidateId)?.StdM ?? 1.5), ["width"] = N(t.WidthM), ["height"] = N(t.HeightM), ["workSeconds"] = N(WorkFor(t.Kind, t.WorkSeconds)), ["homeByS"] = N(HomeByS)
                 }
             };
             var order = _ground.CoordinateMission(request, Utc, vehicle, $"{_plan.OperationId}-{++_commands}", TimeSpan.FromSeconds(240), isOperatorIssued: false);
@@ -670,7 +777,7 @@ public sealed class CooperativeOperation
             string domain = v.SupportsUnderwaterDepth ? "underwater" : v.SupportsSurfaceWater ? "surface_water" : "air";
             if (domain == "underwater")
             {
-                var next = _tasks.Where(t => t.Kind == "verify" && t.IsOpen).OrderByDescending(t => t.State == OperationTaskState.Active).ThenBy(t => Flat(t.Target - v.PositionWorldM)).FirstOrDefault();
+                var next = _tasks.Where(t => t.Kind == "verify" && t.IsOpen && Possible(t)).OrderByDescending(t => t.State == OperationTaskState.Active).ThenBy(t => Flat(t.Target - v.PositionWorldM)).FirstOrDefault();
                 if (next is not null) goal = Beside(next.Target, _plan.UnderwaterStage, 32) with { Z = -5 };
                 else if (_now < 200) goal = _plan.UnderwaterStage;
             }
@@ -706,7 +813,7 @@ public sealed class CooperativeOperation
         if (!_planned) return;
         bool Open(string kind) => _tasks.Any(t => t.Kind == kind && t.IsOpen && Possible(t));
         bool survey = Open("survey"), verify = Open("verify"), inspect = Open("inspect");
-        bool revisitDue = _plan.Revisit && !_recalled && !_tasks.Exists(t => t.Id.EndsWith("#2", StringComparison.Ordinal)) && _tasks.Any(t => t.Kind == "verify");
+        bool revisitDue = RevisitDue && !_recalled && _tasks.Any(t => t.Kind == "verify");
         foreach (var v in _abilities.Keys.Order(StringComparer.Ordinal).ToArray())
         {
             var h = _abilities[v];

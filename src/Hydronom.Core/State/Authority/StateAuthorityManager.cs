@@ -75,6 +75,12 @@ namespace Hydronom.Core.State.Authority
             double impliedSpeedMps = !double.IsFinite(squaredDistance) ? 0.0
                 : Math.Sqrt((dx * dx + dy * dy) / (horizontalDtSeconds * horizontalDtSeconds) + dz * dz / (dtSeconds * dtSeconds));
 
+            // A vehicle whose only other sensor is a compass has no acceptable estimate at all without satellites, so nothing was committed that could count the time.
+            // Where no estimate came through for longer than one stays valid, that time was without a measured place as well. A place that is measured and refused
+            // does not get here: its height and attitude are committed without it, see StateUpdatePipeline.
+            double blindSeconds = current.HorizontalBlindS +
+                (safeCandidate.TemporalEvidence is not null && dtSeconds * 1000 > policy.MaxStateAgeMs ? dtSeconds : 0);
+
             double yawDeltaDeg = NormalizeDeg(safeCandidate.Pose.YawDeg - current.Pose.YawDeg);
             double impliedYawRateDegSec = Math.Abs(yawDeltaDeg) / dtSeconds;
 
@@ -200,7 +206,8 @@ namespace Hydronom.Core.State.Authority
 
             if (!isInitialAcquisition)
             {
-                if (positionDeltaMeters > policy.MaxTeleportDistanceMeters)
+                // After a time without any measurement a new place far from the last known one is no jump, as long as the vehicle can have drifted there.
+                if (positionDeltaMeters > policy.MaxTeleportDistanceMeters + policy.MaxUnobservedDriftMps * blindSeconds || Math.Abs(dz) > policy.MaxTeleportDistanceMeters)
                 {
                     return RejectWithClock(
                         current,
@@ -264,7 +271,9 @@ namespace Hydronom.Core.State.Authority
             {
                 TemporalEvidence = safeCandidate.TemporalEvidence,
                 HorizontalObservedUtc = safeCandidate.TemporalEvidence is not { } parts ? null
-                    : parts.HorizontalPosition.Observation?.CaptureUtc ?? current.HorizontalObservedUtc
+                    : parts.HorizontalPosition.Observation?.CaptureUtc ?? current.HorizontalObservedUtc,
+                HorizontalBlindS = safeCandidate.TemporalEvidence is not { } seenParts || seenParts.HorizontalPosition.Mode != FusionComponentMode.Unavailable ? 0
+                    : current.HorizontalBlindS + (safeCandidate.HorizontalRefused || isInitialAcquisition ? 0 : dtSeconds)
             }.Sanitized();
 
             return StateUpdateResult.Accept(

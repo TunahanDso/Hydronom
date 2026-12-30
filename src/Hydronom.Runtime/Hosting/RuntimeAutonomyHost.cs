@@ -139,6 +139,10 @@ public sealed class RuntimeAutonomyHost : IAsyncDisposable
     public bool KnowsItsPlace => _engine.KnowsItsPlace;
     public Hydronom.Runtime.Sensors.Backends.Sim.SimSurroundings SimulatedSurroundings => _engine.SimulatedSurroundings;
     public Vec3 ExternalForceWorldN { get => _engine.ExternalForceWorldN; set => _engine.ExternalForceWorldN = value; }
+    /// <inheritdoc cref="Program.RuntimeHostEngine.SimulatedDrives"/>
+    public Hydronom.Runtime.Actuators.SimulatedDrives SimulatedDrives => _engine.SimulatedDrives;
+    /// <inheritdoc cref="Program.RuntimeHostEngine.DriveHealth"/>
+    internal Program.DriveHealth? DriveHealth => _engine.DriveHealth;
     public double? DeadReckoningStdM => _engine.DeadReckoningStdM;
     public Hydronom.Core.Fusion.Estimation.PositionFixResult ApplyExternalPositionFix(Hydronom.Core.Fusion.Estimation.ExternalPositionFix fix) => _engine.ApplyExternalPositionFix(fix);
     public double DynamicGroundSlipFactor { get => _engine.DynamicGroundSlipFactor; set => _engine.DynamicGroundSlipFactor = value; }

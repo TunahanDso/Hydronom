@@ -77,6 +77,59 @@ public sealed class SafetyLimiterAndStateAuthorityTests
         Assert.Equal(StateUpdateDecision.RejectedTeleportDetected, manager.Evaluate(current, jump, at).Decision);
     }
 
+    [Theory]
+    [InlineData(45, false, 60, true)] // Drifted for 45 s without satellites: it can be there.
+    [InlineData(45, true, 60, false)] // The same, but the place was measured and refused all the time: still a jump.
+    [InlineData(1, false, 60, false)]
+    [InlineData(45, false, 900, false)] // No drift is that fast.
+    public void StateAuthorityManager_TakesTheFirstNewPlaceAfterBlindnessOnlyIfTheVehicleCanHaveDriftedThere(int blindS, bool refused, double moved, bool taken)
+    {
+        var manager = new StateAuthorityManager(StateAuthorityPolicy.CSharpPrimary);
+        var state = VehicleOperationalState.CreateInitial("vtol") with { TimestampUtc = BaseUtc.AddSeconds(-5) };
+        StateUpdateCandidate At(DateTime at, double x, bool place)
+        {
+            var seen = new FusionComponentEvidence(FusionComponentMode.Measured, new FusionObservation("s", "imu0", "imu0", SensorDataKind.Imu, at, null));
+            return MakeCandidate("vtol", at, x, 0, 40, VehicleStateSourceKind.CSharpFusion, 0.9, "map") with
+            {
+                HorizontalRefused = refused, TemporalEvidence = new FusionTemporalEvidence(FusionInputDomain.Physical, at, at, at, place ? seen : default, seen, seen, seen, seen, default, default, seen)
+            };
+        }
+        state = manager.Evaluate(state, At(BaseUtc, 0, true), BaseUtc).StateAfter;
+        var now = BaseUtc;
+        for (int i = 0; i < blindS * 10; i++)
+        {
+            now = now.AddMilliseconds(100);
+            var held = manager.Evaluate(state, At(now, 0, false), now);
+            Assert.True(held.Accepted, held.Reason);
+            state = held.StateAfter;
+        }
+        now = now.AddMilliseconds(100);
+        var back = manager.Evaluate(state, At(now, moved, true), now);
+        Assert.Equal(taken, back.Accepted);
+        if (taken) Assert.Equal((moved, 0.0), (back.StateAfter.Pose.X, back.StateAfter.HorizontalBlindS));
+    }
+
+    [Theory]
+    [InlineData(120, 75, true, true)] // A boat with a compass only: without satellites none of its estimates is good enough, and none comes through.
+    [InlineData(0.5, 75, true, false)]
+    [InlineData(120, 2000, true, false)] // No drift is that fast.
+    [InlineData(120, 75, false, false)] // Nobody can say what was measured in between.
+    public void StateAuthorityManager_TakesTheFirstPlaceAfterATimeInWhichNoEstimateCameThrough(double silentS, double moved, bool evidence, bool taken)
+    {
+        var manager = new StateAuthorityManager(StateAuthorityPolicy.CSharpPrimary);
+        StateUpdateCandidate At(DateTime at, double x)
+        {
+            var seen = new FusionComponentEvidence(FusionComponentMode.Measured, new FusionObservation("s", "gps0", "gps0", SensorDataKind.Gps, at, null));
+            return MakeCandidate("usv", at, x, 0, 0, VehicleStateSourceKind.CSharpFusion, 0.9, "map") with
+            {
+                TemporalEvidence = evidence ? new FusionTemporalEvidence(FusionInputDomain.Physical, at, at, at, seen, seen, seen, seen, seen, default, default, seen) : null
+            };
+        }
+        var state = manager.Evaluate(VehicleOperationalState.CreateInitial("usv") with { TimestampUtc = BaseUtc.AddSeconds(-5) }, At(BaseUtc, 0), BaseUtc).StateAfter;
+        var now = BaseUtc.AddSeconds(silentS);
+        Assert.Equal(taken, manager.Evaluate(state, At(now, moved), now).Accepted);
+    }
+
     [Fact]
     public void StateAuthorityManager_EnforcesSourceFreshnessMonotonicityFrameAndTeleportGuards()
     {

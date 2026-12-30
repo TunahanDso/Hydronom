@@ -20,6 +20,8 @@ public sealed class SimSurroundings(double seabedZ)
     public bool GnssBlocked { get; set; }
     /// <summary>Noise that a disturbed satellite signal adds to each position.</summary>
     public double GnssExtraNoiseM { get; set; }
+    /// <summary>What the receiver says about its own position. After a disturbance its error fades over tens of seconds, and so does this. Null before the first position.</summary>
+    public double? GnssReportedStdM { get; set; }
     /// <summary>Constant error of each position that the receiver does not know about, as a wrong datum or a reflected signal gives it.</summary>
     public Vec3 GnssOffsetM { get; set; }
     /// <summary>Constant error of the heading that the vehicle does not know about, and the noise of each reading.</summary>

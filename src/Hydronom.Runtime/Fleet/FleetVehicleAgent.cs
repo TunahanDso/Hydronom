@@ -27,6 +27,10 @@ public interface IFleetVehicleBody
     double DrawnWh { get; }
     double InitialWh { get; }
     int CompletedLegs { get; }
+    /// <summary>False while the drives that work cannot turn the vehicle without pushing it along. The control then keeps it clear by itself.</summary>
+    bool CanSteer => true;
+    /// <summary>True while the control drives the vehicle back to the place that it holds. It moves then, or is about to.</summary>
+    bool Repositions => false;
     bool HasLeg { get; }
     /// <summary>Name of the order that the task manager works on. Null without one.</summary>
     string? LegName { get; }
@@ -37,6 +41,8 @@ public interface IFleetVehicleBody
     /// <summary>Leaves a dangerous place without slowing down because of the danger.</summary>
     void Escape(Vec3 to, double speedMps);
     void Vertical(string name, double z);
+    /// <summary>Up or down to a height over a given place, and not over the one where it happens to be.</summary>
+    void Descend(string name, Vec3 to) => Vertical(name, to.Z);
     void Hold(string name, Vec3 at);
     void Clear();
     void SetObstacle(string id, string kind, double x, double y, double radiusM, bool active);
@@ -56,7 +62,7 @@ public sealed record FleetVehicleAbility(string VehicleId, string DisplayName, s
 /// legs for the task manager, keeps local and shared knowledge apart, and acts on its own when the link or the energy is gone. The behaviour follows from
 /// the ability of the vehicle, never from its name.
 /// </summary>
-public sealed class FleetVehicleAgent
+public sealed partial class FleetVehicleAgent
 {
     public const double SurfaceAntennaZ = -0.3, TransitDepthZ = -5;
     private readonly IFleetVehicleBody _body;
@@ -87,7 +93,11 @@ public sealed class FleetVehicleAgent
     private bool _recalled, _surfacing;
     private double _lastEnergy = double.NaN, _lastEnergyAt, _started = -1, _blockedSince = -1;
 
-    private sealed class Echo { public string Id = ""; public Vec3 P, V; public double R, Last, First; public int Hits; public string? Explained; public string Sensor = ""; }
+    /// <summary>A thing that never moved while it was watched stays where it is, also when the sensor that saw it fails.</summary>
+    private const double RememberS = 1800, SeenLongS = 5;
+    private const int SeenOften = 10;
+
+    private sealed class Echo { public double StdM; public string Id = ""; public Vec3 P, V; public double R, Last, First; public int Hits; public string? Explained; public string Sensor = ""; }
     /// <param name="NeedsLeg">False for a step that waits for a condition without an order to the task manager.</param>
     private sealed record Step(string Name, Action Begin, Func<bool> Done, double TimeoutS = 900, bool NeedsLeg = true);
     private sealed class Work
@@ -98,6 +108,13 @@ public sealed class FleetVehicleAgent
         public Vec3 Target;
         public string Sensor = "";
         public SurveyedArea? Area;
+        /// <summary>Spread of the place that the order names. The station says it, or a boat with satellites is assumed.</summary>
+        public double TargetStdM = 1.5;
+        public AbsenceEvidence? Absence;
+        /// <summary>Second at which the vehicle reached its place and began the work itself.</summary>
+        public double? AtPlaceS { get; set; }
+        public double AbsenceTold;
+        public int Searches;
     }
 
     public FleetVehicleAgent(IFleetVehicleBody body, FleetVehicleAbility ability, FleetNodeConfigV1 config)
@@ -157,6 +174,7 @@ public sealed class FleetVehicleAgent
             if (_trail.Count > 240) _trail.RemoveRange(0, 60);
         }
         foreach (var m in step.Inbox ?? []) Receive(m);
+        if (step.VisibilityM is { } sight and > 0) _visibilityM = _visibilityM is { } known ? known + 0.1 * (sight - known) : sight;
         if (step.Swept is { Length: > 0 } swept) Sense(step.Returns ?? [], swept, step.SensedAt);
         if (Math.Round(Now * 20) % 4 != 0) return; // The rest runs at 5 Hz.
         CloseLooks();
@@ -168,9 +186,12 @@ public sealed class FleetVehicleAgent
         else
         {
             RunSteps();
+            // The task authority ends every leg after ten minutes, also one that only keeps the vehicle where it is. Without a new one it would drift away.
+            if (_work is null && !_body.HasLeg && _body.KnowsPlace && !(_ability.PoweredLift && _body.Position.Z < 1.5) && Every("rest-again", 5)) Rest();
             Foresee();
         }
         if (_peerAssistance) { AskForTrack(); AskForHelp(); }
+        RepeatOrders();
         Talk();
     }
 
@@ -180,7 +201,9 @@ public sealed class FleetVehicleAgent
         if (seconds < 1) return;
         // A battery that loses energy makes the store smaller, but the way home no dearer.
         double power = (_body.DrawnWh - _lastEnergy) * 3600 / seconds, speed = Flat(_body.Velocity);
-        Energy.Learn(seconds, power, speed, _body.HasLeg && speed > 0.4 * _ability.CruiseMps);
+        var way = _body.Velocity * (1 / Math.Max(0.05, speed));
+        // A leg that is slow on purpose, such as a look at a mark, says nothing about the way home.
+        Energy.Learn(seconds, power, speed, _body.HasLeg && _legSpeed is null && speed > 0.4 * _ability.CruiseMps, way.X, way.Y);
         PowerW = power;
         (_lastEnergy, _lastEnergyAt) = (_body.DrawnWh, Now);
     }
@@ -266,13 +289,16 @@ public sealed class FleetVehicleAgent
 
     private void Relay(HydronomEnvelope envelope, string arrivedOn)
     {
-        if (envelope.TargetNodeId == _config.VehicleId) return;
+        if (envelope.TargetNodeId == _config.VehicleId || AnswersFor(envelope, arrivedOn)) return;
+        HearAnswer(envelope, arrivedOn);
         foreach (string link in LinksNow.Where(l => l != arrivedOn))
         {
             bool wanted = arrivedOn == "acoustic"
                 ? true // What comes out of the water is for the station and the others above it.
                 : envelope.TargetNodeId != "BROADCAST" && _heard.TryGetValue(envelope.TargetNodeId, out var h) && h.Link == link;
-            if (wanted) Forward(envelope, [link]);
+            if (!wanted) continue;
+            Forward(envelope, [link]);
+            Hold(envelope, link);
         }
     }
 
@@ -356,9 +382,9 @@ public sealed class FleetVehicleAgent
         var target = new Vec3(a.X, a.Y, 0);
         double d = Math.Max(1, Flat(_body.Position - target)), reach = Math.Max(0, d - AidOffsetM);
         var goal = new Vec3(a.X + (_body.Position.X - a.X) * AidOffsetM / d, a.Y + (_body.Position.Y - a.Y) * AidOffsetM / d, 0);
-        var cost = Energy.Way(reach + Math.Sqrt(Math.Pow(goal.X - _config.Home.X, 2) + Math.Pow(goal.Y - _config.Home.Y, 2)), 120, RatesAct);
+        var cost = Energy.Cautious(reach + Math.Sqrt(Math.Pow(goal.X - _config.Home.X, 2) + Math.Pow(goal.Y - _config.Home.Y, 2)), _config.Home.X - _body.Position.X, _config.Home.Y - _body.Position.Y, 120);
         string no = _emergency is not null ? $"LOCAL_{_emergency}" : !_body.KnowsPlace || _body.PositionStdM > AidStdM ? "NO_POSITION" : _recalled ? "RECALLED" : _work is { Kind: not ("station" or "local") } w ? $"AT_WORK {w.Id}"
-            : _body.RemainingWh - cost.EnergyWh < ReserveWh ? "ENERGY" : reach > 0 && !HasWater(goal) ? "TOO_SHALLOW" : "";
+            : _body.RemainingWh - cost.EnergyWh - WaitAtHomeWh < ReserveWh ? "ENERGY" : reach > 0 && !HasWater(goal) ? "TOO_SHALLOW" : "";
         Send(from, new AidAnswer(a.Sequence, no, no.Length > 0 ? 0 : Math.Round(reach / Math.Max(0.1, _ability.CruiseMps))), MessagePriority.High, "acoustic");
         if (no.Length > 0) { Note($"cannot help {from}: {no}"); return; }
         if (reach < 5 || Now - _lastHelp < 45 && _work?.Id == "local:assist") return; // Near enough: the next pings do it.
@@ -444,13 +470,14 @@ public sealed class FleetVehicleAgent
         var meta = new Dictionary<string, string>
         {
             ["t"] = N(Now), ["x"] = N(p.X, "0.0"), ["y"] = N(p.Y, "0.0"), ["z"] = N(p.Z, "0.0"), ["std"] = N(_body.PositionStdM, "0.0"),
-            ["wh"] = N(_body.RemainingWh, "0.0"), ["backWh"] = N(back.EnergyWh, "0.0"), ["backS"] = N(back.Seconds, "0"), ["rev"] = TaskRevision.ToString(CultureInfo.InvariantCulture)
+            ["wh"] = N(_body.RemainingWh, "0.0"), ["backWh"] = N(SafeReturn().EnergyWh, "0.0"), ["backS"] = N(back.Seconds, "0"), ["rev"] = TaskRevision.ToString(CultureInfo.InvariantCulture)
         };
         if (!brief || Every("abilities", 60))
         {
             meta["domains"] = string.Join(',', _ability.Domains);
             meta["cruise"] = N(RatesAct ? Energy.MeasuredSpeedMps : Energy.NominalSpeedMps);
             meta["watts"] = N(RatesAct ? Energy.MeasuredMovingW : Energy.NominalMovingW, "0");
+            meta["planWatts"] = N(Math.Max(Energy.NominalMovingW, Energy.MeasuredMovingW), "0");
             meta["reserveWh"] = N(ReserveWh, "0.0");
             meta["maxDepth"] = N(_ability.MaxDepthM);
         }
@@ -538,7 +565,8 @@ public sealed class FleetVehicleAgent
         var from = after ?? _body.Position;
         double way = WayBetween(new(x, y, 0), from) + (after is null ? 0 : WayBetween(from, _body.Position)), home = WayHome(new(x, y, 0));
         var need_ = Energy.Way(way + home, Arg(c, "meta.workSeconds", 60) + workBefore, RatesAct);
-        if (_body.RemainingWh - need_.EnergyWh < ReserveWh) return $"ENERGY_{N(_body.RemainingWh, "0")}_NEEDS_{N(need_.EnergyWh + ReserveWh, "0")}";
+        double costs = Energy.Cautious(way + home, _config.Home.X - _body.Position.X, _config.Home.Y - _body.Position.Y, Arg(c, "meta.workSeconds", 60) + workBefore).EnergyWh + WaitAtHomeWh;
+        if (_body.RemainingWh - costs < ReserveWh) return $"ENERGY_{N(_body.RemainingWh, "0")}_NEEDS_{N(costs + ReserveWh, "0")}";
         if (Now - _started + need_.Seconds > _ability.MaxOperatingS) return "OPERATING_TIME";
         // The station says until when everybody must be home. Whether that is enough is for the one who knows the way. The margin on the way back is the station's own.
         double homeBy = Arg(c, "meta.homeByS", double.PositiveInfinity);
@@ -650,7 +678,7 @@ public sealed class FleetVehicleAgent
         }
         string kind = c.Args.GetValueOrDefault("missionType") ?? "";
         var target = new Vec3(Arg(c, "targetX"), Arg(c, "targetY"), Arg(c, "meta.z"));
-        _work = new() { Id = task, Kind = kind, Revision = revision, AcceptedS = Now, LastReportS = Now, Target = target };
+        _work = new() { Id = task, Kind = kind, Revision = revision, AcceptedS = Now, LastReportS = Now, Target = target, TargetStdM = Math.Clamp(Arg(c, "meta.std", 1.5), 0.5, 15) };
         _steps.Clear();
         _stepBegun = false;
         _stepDone = 0;
@@ -732,10 +760,13 @@ public sealed class FleetVehicleAgent
     /// <summary>What "arrived" means for a kind of task, judged on the vehicle's own estimate. Passing by, stopping and holding a leg are the business of ArrivalRule.</summary>
     private (double Since, Vec3 At)? _rests;
 
-    /// <summary>At the place and staying there: less than 0.8 m of way in four seconds. A hull that still creeps towards its place has not arrived.</summary>
+    /// <summary>
+    /// At the place and staying there: less than 0.8 m of way in four seconds. A hull that still creeps towards its place has not arrived, and one that
+    /// has just begun to turn back to it is still slow but does not rest.
+    /// </summary>
     private bool Rests(string kind, Vec3 at, double radiusM)
     {
-        if (!Arrived(kind, at, radiusM)) { _rests = null; return false; }
+        if (!Arrived(kind, at, radiusM) || (kind != "Landing" && _body.Repositions)) { _rests = null; return false; }
         if (_rests is not { } r || Flat(_body.Position - r.At) > 0.8) { _rests = (Now, _body.Position); return false; }
         return Now - r.Since >= 4;
     }
@@ -817,7 +848,8 @@ public sealed class FleetVehicleAgent
 
     private void PlanSurvey(Vec3 c, double width, double height)
     {
-        double alt = c.Z, swath = 2 * alt * Math.Tan(33 * Math.PI / 180) * 0.9;
+        // In poor sight it flies lower, as far as the camera needs it: more legs, but each of them sees something.
+        double alt = _visibilityM is { } far ? Math.Min(c.Z, Math.Max(MinSurveyHeightM, far / SightRanges)) : c.Z, swath = 2 * alt * Math.Tan(33 * Math.PI / 180) * 0.9;
         bool alongX = width >= height;
         double length = alongX ? width : height, across = alongX ? height : width;
         int passes = Math.Max(1, (int)Math.Ceiling((across - swath * 0.3) / swath));
@@ -835,8 +867,14 @@ public sealed class FleetVehicleAgent
         if (_body.Position.Z < alt - 3) { _steps.Add(PadClear("TakeoffClear")); _steps.Add(Height("Takeoff", () => alt)); }
         _steps.Add(Leg("Survey", () => route, 9));
         _work!.Area = new(c, width, height);
-        _steps.Add(new("Surveyed", () => EndWork("Completed", "ALL_LEGS_DONE", _work!.Area!.Result(_knowledge)), () => true));
+        _steps.Add(new("Surveyed", () => EndWork("Completed", "ALL_LEGS_DONE", _work!.Area!.Result(_knowledge, _visibilityM)), () => true));
     }
+
+    /// <summary>Assumed calibration of the cameras: at this many times its distance the sight begins to cost contrast. The share of frames that show a mark is that of the aerial camera in good sight.</summary>
+    private const double SightRanges = 8, AerialFrameDetection = 0.75, MinSurveyHeightM = 15;
+    private double? _visibilityM;
+    private double SightShare(double rangeM) => _visibilityM is { } far ? Math.Clamp(far / (SightRanges * rangeM), 0.05, 1) : 1;
+    private double FrameDetection(double heightM) => AerialFrameDetection * SightShare(Math.Max(1, heightM));
 
     /// <summary>
     /// What the camera of a survey really looked at. Flying all legs is not the same as having seen the area: without a known place, or with a camera that is gone,
@@ -846,29 +884,48 @@ public sealed class FleetVehicleAgent
     {
         private const double Cell = 10, HalfViewDeg = 33;
         private readonly int _columns = Math.Max(1, (int)Math.Round(width / Cell)), _rows = Math.Max(1, (int)Math.Round(height / Cell));
-        private readonly Dictionary<int, (double First, bool Again)> _seen = [];
+        /// <summary>For each cell the look that is open, and how likely no look and exactly one look would have shown a mark there.</summary>
+        private readonly Dictionary<int, (double From, double Miss, double None, double One)> _seen = [];
+        private double _poorest = 1;
         private Vec3 Middle(int i) => new(center.X - width / 2 + (i % _columns + 0.5) * width / _columns, center.Y - height / 2 + (i / _columns + 0.5) * height / _rows, 0);
 
-        /// <summary>A mark counts from its second look on, so a place is only seen when it was in view twice.</summary>
-        public void Look(Vec3 from, double at)
+        /// <summary>A mark counts from its second look on, so a place is only seen as far as two looks would have shown a mark, with the sight there was.</summary>
+        /// <param name="detection">Chance that one frame shows a mark, from the calibration of the camera, its height and the sight that it measures.</param>
+        public void Look(Vec3 from, double at, double detection)
         {
             double radius = from.Z * Math.Tan(HalfViewDeg * Math.PI / 180);
+            _poorest = Math.Min(_poorest, detection);
             for (int i = 0; i < _columns * _rows; i++)
-                if (Flat(Middle(i) - from) <= radius) _seen[i] = _seen.TryGetValue(i, out var s) ? (s.First, s.Again || at - s.First >= LookS) : (at, false);
+            {
+                if (Flat(Middle(i) - from) > radius) continue;
+                var s = _seen.TryGetValue(i, out var known) ? known : (From: at, Miss: 1, None: 1, One: 0);
+                if (at - s.From >= LookS) s = Close(s) with { From = at };
+                _seen[i] = s with { Miss = s.Miss * (1 - detection) };
+            }
         }
 
-        public Dictionary<string, string> Result(ObservationStore knowledge)
+        private static (double From, double Miss, double None, double One) Close((double From, double Miss, double None, double One) s) =>
+            (s.From, 1, s.None * s.Miss, s.One * s.Miss + s.None * (1 - s.Miss));
+
+        /// <summary>How likely a mark in this cell would have been noticed.</summary>
+        private double Seen(int i) => _seen.TryGetValue(i, out var s) && Close(s) is var end ? 1 - end.None - end.One : 0;
+
+        public Dictionary<string, string> Result(ObservationStore knowledge, double? visibilityM)
         {
-            var gaps = Enumerable.Range(0, _columns * _rows).Where(i => !_seen.TryGetValue(i, out var s) || !s.Again).Select(Middle).ToArray();
-            var r = new Dictionary<string, string> { ["coverage"] = N(1 - (double)gaps.Length / (_columns * _rows)) };
+            var gaps = Enumerable.Range(0, _columns * _rows).Where(i => Seen(i) < 0.9).Select(Middle).ToArray();
+            var r = new Dictionary<string, string> { ["coverage"] = N(1 - (double)gaps.Length / (_columns * _rows)), ["quality"] = N(Enumerable.Range(0, _columns * _rows).Average(Seen)) };
+            if (visibilityM is { } far) r["visibility"] = N(far, "0");
+            // In view, but not well enough: another flight at another time may help.
+            if (gaps.Length > 0 && _poorest < 0.9 * AerialFrameDetection) r["limitedBy"] = "sight";
             if (gaps.Length > 0)
             {
                 double west = gaps.Min(g => g.X), east = gaps.Max(g => g.X), south = gaps.Min(g => g.Y), north = gaps.Max(g => g.Y);
                 r["gap"] = string.Join(',', new[] { (west + east) / 2, (south + north) / 2, east - west + Cell, north - south + Cell }.Select(v => N(v, "0")));
             }
             // The sights themselves were single messages, and one of them may be lost. The report is repeated until it is answered.
-            var marks = knowledge.Tracks.Where(t => t.CountOf("aerial-camera") >= 2 && t.LogOddsOf("aerial-camera") > 0).OrderByDescending(t => t.LastSeconds).Take(20);
+            var marks = knowledge.Tracks.Where(t => (t.CountOf("aerial-camera") >= 2 && t.LogOddsOf("aerial-camera") > 0) || t.IsLasting("aerial-camera")).OrderByDescending(t => t.LastSeconds).Take(20);
             r["marks"] = string.Join(';', marks.Select(t => $"{N(t.Position.X, "0.0")},{N(t.Position.Y, "0.0")},{N(t.PositionStdM, "0.0")},{N(t.LogOddsOf("aerial-camera"))},{t.CountOf("aerial-camera")}"));
+            r["hits"] = string.Join(';', marks.Select(t => t.SightsOf("aerial-camera").Hits));
             return r;
         }
     }
@@ -880,6 +937,7 @@ public sealed class FleetVehicleAgent
         _steps.Add(Leg("Approach", () => [Toward(c, ring, 0) is var q && HasWater(q) ? q : RingFromHere(c, ring, 3)[0]], 4));
         _steps.Add(new("Look", () => { _legSpeed = 1.2; _body.Go("FleetLook", RingFromHere(c, ring, 3), 3, 1.2, false); }, () => Decided(c) || _body.CompletedLegs > _legsBefore, 240));
         _steps.Add(new("LookAgain", () => { if (!Decided(c)) _body.Go("FleetLookAgain", RingFromHere(c, 9, 4), 2.5, 1.0, false); }, () => Decided(c) || _body.CompletedLegs > _legsBefore, 240));
+        _steps.Add(Search(c, 0, 2.5, 1.0));
         _steps.Add(new("Judge", () => Finish(c), () => true));
     }
 
@@ -890,10 +948,12 @@ public sealed class FleetVehicleAgent
         double inspectZ = Math.Max(c.Z, -_ability.MaxDepthM + _ability.HalfHeightM + 0.3);
         if (_body.Position.Z > TransitDepthZ + 1.5) _steps.Add(Height("Dive", () => TransitDepthZ));
         _steps.Add(Leg("Transit", () => [Toward(c, ring, TransitDepthZ)], 2.5));
+        _steps.Add(new("AtPlace", () => _work!.AtPlaceS = Now, () => true));
         _steps.Add(Height("Descend", () => inspectZ, 180));
         _steps.Add(new("Inspect", () => { _legSpeed = 0.45; _body.Go("FleetInspect", Cross(new(c.X, c.Y, inspectZ), ring), 1.2, 0.45, false); },
             () => Decided(c) || _body.CompletedLegs > _legsBefore, 300));
         _steps.Add(new("InspectAgain", () => { if (!Decided(c)) _body.Go("FleetInspectAgain", Cross(new(c.X, c.Y, inspectZ), ring + 3), 1.2, 0.45, false); }, () => Decided(c) || _body.CompletedLegs > _legsBefore, 300));
+        _steps.Add(Search(c, inspectZ, 1.5, 0.45));
         _steps.Add(new("Judge", () => Finish(c), () => true));
     }
 
@@ -916,6 +976,7 @@ public sealed class FleetVehicleAgent
                 if (_body.KnowsPlace && _body.Position.Z < 0.35 && Flat(_body.Position - c) <= 3.5)
                 {
                     // On the ground at its place, but "landed" is only said by the same rule as after a landing.
+                    _landAt = c;
                     _steps.Add(Settle("Landing", c, 3.5));
                     _steps.Add(new("Home", () => EndWork("Completed", "ALREADY_LANDED"), () => true));
                     return;
@@ -925,11 +986,7 @@ public sealed class FleetVehicleAgent
             }
             _steps.Add(Leg("Return", () => [new(c.X, c.Y, high)], 6));
             _steps.Add(Leg("AbovePad", () => [new(c.X, c.Y, high)], 1.5, 1.2, 200));
-            _steps.Add(PadClear("LandingClear"));
-            _steps.Add(Height("LandApproach", () => 2, 240));
-            _steps.Add(Height("Land", () => 0, 240));
-            _steps.Add(Settle("Landing", c, 3.5));
-            _steps.Add(new("Landed", () => EndWork("Completed", "LANDED"), () => true));
+            PlanLanding(c);
         }
         else if (_ability.ControlsHeight)
         {
@@ -1021,12 +1078,55 @@ public sealed class FleetVehicleAgent
     /// <summary>Log odds at which a vehicle stops looking (1.5 % error), and below which it does not claim an answer (5 %).</summary>
     private const double Certain = 4.2, Answer = 3.0;
 
+    /// <summary>How well the vehicle and the station together know where to look.</summary>
+    private double SearchStdM(Work w) => Math.Sqrt(Math.Pow(_body.PositionStdM, 2) + Math.Pow(w.TargetStdM, 2));
+
+    /// <summary>
+    /// "Nothing there" needs one of two things: something was seen and it is not what is looked for, or the vehicle has looked at nearly all of the places where
+    /// the object could be. Without either the answer stays open.
+    /// </summary>
+    private bool MayRefute(Work w, ObservationTrack? t)
+    {
+        if (t is not null && t.EvidenceOf(_config.VehicleId, w.Sensor).Any(e => e.IsSight)) return true;
+        return w.Absence is { } a && a.LogRatio(SearchStdM(w)) <= -Answer;
+    }
+
+    private const int MaxSearches = 8;
+    /// <summary>Time for the search. What is open after it is answered with "inconclusive", not with a failed task.</summary>
+    private const double SearchS = 240;
+
+    /// <summary>Goes to the most likely place that it has not looked at yet. False when there is none or the question is answered.</summary>
+    private bool SearchOn(Vec3 c, double z, double toleranceM, double speedMps)
+    {
+        if (_work is not { Absence: { } a } w || Decided(c) || w.Searches >= MaxSearches) return false;
+        if (Evidence(c) is { } t && OddsOf(t, w.Sensor) >= Answer) return false;
+        if (a.LogRatio(SearchStdM(w)) <= -Certain || a.NextSpot(SearchStdM(w)) is not { } spot || !HasWater(spot)) return false;
+        if (w.Searches++ == 0) Note($"looks on around {w.Id}: {Math.Exp(a.LogRatio(SearchStdM(w))) * 100:F0} % of where it may be was not seen, position known to {_body.PositionStdM:F1} m");
+        _legSpeed = speedMps;
+        _body.Go("FleetSearch", [spot with { Z = z }], toleranceM, speedMps, false);
+        return true;
+    }
+
+    private Step Search(Vec3 c, double z, double toleranceM, double speedMps)
+    {
+        int legs = 0;
+        bool goes = false;
+        double since = double.NaN;
+        void Next() => (legs, goes) = (_body.CompletedLegs, SearchOn(c, z, toleranceM, speedMps));
+        return new("Search", () => { since = Now; Next(); }, () =>
+        {
+            if (!goes || Decided(c) || Now - since > SearchS) return true;
+            if (_body.CompletedLegs > legs) Next();
+            return !goes;
+        }, 300, false);
+    }
+
     private bool Decided(Vec3 at)
     {
         if (_work is not { } w || Evidence(at) is not { } t) return false;
         double odds = OddsOf(t, w.Sensor);
         // An inspection answers what lies there, so it is not over while the object has no name.
-        return odds <= -Certain || (odds >= Certain && t.AspectSpanDeg(w.Sensor) >= 40 && (w.Kind != "inspect" || KindAt(w.Target) is not null));
+        return (odds <= -Certain && MayRefute(w, t)) || (odds >= Certain && t.AspectSpanDeg(w.Sensor) >= 40 && (w.Kind != "inspect" || KindAt(w.Target) is not null));
     }
 
     private double OddsOf(ObservationTrack t, string sensor) => sensor == "sonar" ? t.LogOddsOf("sonar") + t.LogOddsOf("underwater-camera") : t.LogOddsOf(sensor);
@@ -1042,8 +1142,13 @@ public sealed class FleetVehicleAgent
         var w = _work!;
         var t = Evidence(at);
         double odds = t is null ? 0 : OddsOf(t, w.Sensor);
-        string verdict = odds >= Answer ? "confirmed" : odds <= -Answer ? "refuted" : "inconclusive";
-        var result = new Dictionary<string, string> { ["verdict"] = verdict, ["odds"] = N(odds), ["looks"] = (t?.CountOf(w.Sensor) ?? 0).ToString(CultureInfo.InvariantCulture) };
+        string verdict = odds >= Answer ? "confirmed" : odds <= -Answer && MayRefute(w, t) ? "refuted" : "inconclusive";
+        var result = new Dictionary<string, string> { ["verdict"] = verdict, ["odds"] = N(odds), ["looks"] = (t?.CountOf(w.Sensor) ?? 0).ToString(CultureInfo.InvariantCulture), ["ownStd"] = N(_body.PositionStdM, "0.0") };
+        if (w.AtPlaceS is { } began) result["atPlaceS"] = N(Now - began, "0");
+        if (w.Absence is { } absence) result["unseen"] = N(Math.Exp(absence.LogRatio(SearchStdM(w))));
+        // A mark that turned out to be something else has a place too, and whoever stood before it knows that place best.
+        bool sighted = t is not null && t.EvidenceOf(_config.VehicleId, w.Sensor).Any(e => e.IsSight);
+        if (t is not null && verdict == "refuted" && sighted) (result["x"], result["y"], result["std"]) = (N(t.Position.X, "0.0"), N(t.Position.Y, "0.0"), N(t.PositionStdM, "0.0"));
         if (t is not null && verdict == "confirmed")
         {
             (result["x"], result["y"], result["std"]) = (N(t.Position.X, "0.0"), N(t.Position.Y, "0.0"), N(t.PositionStdM, "0.0"));
@@ -1080,7 +1185,7 @@ public sealed class FleetVehicleAgent
             double b = (pose.Yaw + r.BearingDeg) * Math.PI / 180, e = r.ElevationDeg * Math.PI / 180, flat = r.RangeM * Math.Cos(e);
             return pose.Position + new Vec3(Math.Cos(b) * flat, Math.Sin(b) * flat, r.RangeM * Math.Sin(e));
         }
-        if (_work?.Area is { } area && swept.Contains("aerial-camera")) area.Look(pose.Position, at);
+        if (_work?.Area is { } area && swept.Contains("aerial-camera")) area.Look(pose.Position, at, FrameDetection(pose.Position.Z));
         foreach (var r in returns)
             switch (r.Kind)
             {
@@ -1096,15 +1201,30 @@ public sealed class FleetVehicleAgent
         // A look at the place in question that shows nothing is evidence too. One empty frame is not: also a real object gives no return in each of them.
         if (_work is { Sensor: { Length: > 0 } sensor } w && swept.Contains(sensor))
         {
-            double dx = w.Target.X - pose.Position.X, dy = w.Target.Y - pose.Position.Y, d = Math.Sqrt(dx * dx + dy * dy), bearing = Math.Atan2(dy, dx) * 180 / Math.PI;
-            double off = Math.Abs(Norm(bearing - pose.Yaw)), depth = Math.Abs(w.Target.Z - pose.Position.Z);
-            bool good = sensor == "sonar" ? d < 12 && off < 55 && depth < 5 : d < 20 && off < 38;
-            if (!good) return;
-            if (_blank.Task != w.Id || at - _blank.From > LookS + 2) _blank = (w.Id, at, 0, false);
-            _blank = _blank with { Frames = _blank.Frames + 1, Hit = _blank.Hit || returns.Any(r => r.Sensor == sensor && r.Kind is "mark" or "object" && Flat(Place(r) - w.Target) < 10) };
+            double spread = SearchStdM(w), far = sensor == "sonar" ? 12 : Math.Min(20, 20 * SightShare(45));
+            bool InView(Vec3 spot)
+            {
+                double dx = spot.X - pose.Position.X, dy = spot.Y - pose.Position.Y, d = Math.Sqrt(dx * dx + dy * dy), off = Math.Abs(Norm(Math.Atan2(dy, dx) * 180 / Math.PI - pose.Yaw));
+                return d < far && (sensor == "sonar" ? off < 55 && Math.Abs(w.Target.Z - pose.Position.Z) < 5 : off < 38);
+            }
+            var absence = w.Absence ??= new(w.Target, spread * 1.3); // It may know its place less well before it is done.
+            if (_blank.Task != w.Id || at - _blank.From > LookS + 2)
+            {
+                if (_blank.Task == w.Id) absence.EndLook(false);
+                _blank = (w.Id, at, 0, false);
+            }
+            absence.Frame(InView);
+            _blank = _blank with { Frames = _blank.Frames + 1, Hit = _blank.Hit || returns.Any(r => r.Sensor == sensor && r.Kind is "mark" or "object" && Flat(Place(r) - w.Target) < AbsenceEvidence.ReachM(spread)) };
             if (at - _blank.From < LookS) return;
-            if (!_blank.Hit && _blank.Frames >= 3)
-                Share(new($"{_config.VehicleId}:{sensor}:{++_messageNumber}", _config.VehicleId, sensor, sensor, Math.Round(_blank.From, 2), "map", w.Target, 6, -0.7, "geometric-model/no-return", at + 1800, Norm(bearing + 180), d));
+            absence.EndLook(!_blank.Hit);
+            double said = Math.Max(-ObservationStore.MaxBeliefPerSensor, absence.LogRatio(spread)), more = said - w.AbsenceTold;
+            if (!_blank.Hit && more < -0.05)
+            {
+                w.AbsenceTold = said;
+                var from = pose.Position - w.Target;
+                Share(new($"{_config.VehicleId}:{sensor}:{++_messageNumber}", _config.VehicleId, sensor, sensor, Math.Round(_blank.From, 2), "map", w.Target, 6, Math.Round(more, 3), "geometric-model/no-return", at + 1800,
+                    Math.Atan2(from.Y, from.X) * 180 / Math.PI, Flat(from)));
+            }
             _blank = default;
         }
     }
@@ -1113,7 +1233,7 @@ public sealed class FleetVehicleAgent
 
     private const double EvadeHorizonS = 25, EvadeNearM = 35;
     private double _evadeSince = -1, _evadeQuiet = -1, _evadeChecked = -1;
-    private bool _evadeRests;
+    private bool _evadeRests, _drifts;
     private string _evading = "";
     private Vec3 _evadeGoal;
     public int Evasions { get; private set; }
@@ -1127,6 +1247,17 @@ public sealed class FleetVehicleAgent
     {
         if (!_body.HasEstimate || _ability.PoweredLift || _body.Position.Z < -3) return false;
         bool evading = _evadeSince >= 0, moving = Flat(_body.Velocity) > 0.3, near = false;
+        if (_body.CanSteer == _drifts)
+        {
+            _drifts = !_body.CanSteer;
+            Note(_drifts ? "drives cannot steer the vehicle: keeps clear with what is left" : "steers again");
+        }
+        if (_drifts)
+        {
+            // A course to a free place needs a vehicle that can hold one. The control looks for a way with the thrust that is left, against the same boats.
+            if (evading) (_evadeSince, _evadeQuiet, _stepBegun, _evadeRests) = (-1, -1, false, false);
+            return false;
+        }
         string? worst = null;
         double soonest = double.PositiveInfinity;
         List<(Vec3 P, Vec3 V, double R)> boats = [];
@@ -1309,7 +1440,7 @@ public sealed class FleetVehicleAgent
             double n = l.Count, range = l.RangeM / n, std = Math.Sqrt(Math.Pow(_body.PositionStdM, 2) + Math.Pow(0.4 + 0.02 * range, 2));
             double ratio = LogRatio(l.Sensor, l.Score / n, range, l.HeightM / n) / (CommonErrorShare + (1 - CommonErrorShare) / n);
             Share(new($"{_config.VehicleId}:{l.Sensor}:{++_messageNumber}", _config.VehicleId, l.Sensor, l.Sensor, Math.Round(l.From, 2), "map",
-                new(Math.Round(l.At.X, 1), Math.Round(l.At.Y, 1), Math.Round(l.At.Z, 1)), Math.Round(std, 2), Math.Round(ratio, 3), "geometric-model/own-estimate", Math.Round(l.From + 1800), Math.Round(l.ViewDeg), Math.Round(range, 1), l.Label));
+                new(Math.Round(l.At.X, 1), Math.Round(l.At.Y, 1), Math.Round(l.At.Z, 1)), Math.Round(std, 2), Math.Round(ratio, 3), "geometric-model/own-estimate", Math.Round(l.From + 1800), Math.Round(l.ViewDeg), Math.Round(range, 1), l.Label) { Hits = l.Count });
         }
     }
 
@@ -1328,7 +1459,10 @@ public sealed class FleetVehicleAgent
     {
         double radius = Math.Max(0.15, r.WidthM / 2), b = (pose.Yaw + r.BearingDeg) * Math.PI / 180, d = r.RangeM + radius;
         var p = pose.Position + new Vec3(Math.Cos(b) * d, Math.Sin(b) * d, 0);
-        var e = _echoes.Where(x => Math.Abs(x.R - radius) < 1 + 0.3 * radius).Select(x => (E: x, D: Flat(x.P + x.V * (at - x.Last) - p))).Where(x => x.D < 2.5 + 0.3 * radius + 1.5 * Math.Max(0, at - x.E.Last)).OrderBy(x => x.D).Select(x => x.E).FirstOrDefault();
+        // What stood still while it was watched has not wandered off since. Only the place of the vehicle has become another by its error.
+        foreach (var x in _echoes) if (at - x.Last > 2 && IsFixed(x)) x.V = Vec3.Zero;
+        double Gap(Echo x) => at - x.Last is var gap && gap > 2 && IsFixed(x) ? 2 : Math.Max(0, gap);
+        var e = _echoes.Where(x => Math.Abs(x.R - radius) < 1 + 0.3 * radius).Select(x => (E: x, D: Flat(x.P + x.V * (at - x.Last) - p))).Where(x => x.D < 2.5 + 0.3 * radius + 1.5 * Gap(x.E)).OrderBy(x => x.D).Select(x => x.E).FirstOrDefault();
         if (e is null)
         {
             _echoes.Add(e = new() { Id = $"{_config.VehicleId}-echo-{++_echoNumber}", P = p, R = radius, Last = at, First = at, Hits = 1, Sensor = r.Sensor });
@@ -1340,6 +1474,7 @@ public sealed class FleetVehicleAgent
         var miss = p - predicted;
         double alpha = Math.Max(0.35, 1.0 / (e.Hits + 1)), beta = Math.Max(0.06, 0.6 / (e.Hits + 1));
         (e.P, e.R, e.Last, e.Hits) = (predicted + miss * alpha, e.R + 0.2 * (radius - e.R), at, e.Hits + 1);
+        e.StdM = _body.PositionStdM;
         e.V += miss * (beta / Math.Max(0.05, dt));
         if (e.V.Length > 12) e.V *= 12 / e.V.Length;
         e.Explained = Explain(e);
@@ -1399,7 +1534,9 @@ public sealed class FleetVehicleAgent
 
     private void Forget(string id)
     {
-        if (_told.Remove(id)) _body.FreeObstacle(id);
+        if (!_told.Remove(id)) return;
+        _body.FreeObstacle(id);
+        _echoes.RemoveAll(e => e.Id == id && IsFixed(e) && Now - e.Last > 2);
     }
 
     private void SeeFreePlaces(FleetReturnV1[] returns, string[] swept, (Vec3 Position, double Yaw) pose)
@@ -1433,6 +1570,8 @@ public sealed class FleetVehicleAgent
         return null;
     }
 
+    private static bool IsFixed(Echo e) => e.Hits >= SeenOften && e.Last - e.First > SeenLongS && e.V.Length < 0.45;
+
     private void RefreshObstacles()
     {
         if (!_body.HasEstimate || !Every("obstacles", 1)) return;
@@ -1440,7 +1579,11 @@ public sealed class FleetVehicleAgent
         foreach (var p in _body.RemainingRoute.Take(2)) (lowest, highest) = (Math.Min(lowest, p.Z), Math.Max(highest, p.Z));
         double margin = _ability.HalfHeightM + (_ability.PoweredLift ? 4 : 1.0);
         foreach (var c in _config.Chart) _body.SetObstacle(c.Id, c.Kind, c.X, c.Y, c.RadiusM + 0.3, c.TopZ > lowest - margin && c.BottomZ < highest + margin);
-        _echoes.RemoveAll(e => Now - e.Last > 60);
+        _echoes.RemoveAll(e => Now - e.Last > (IsFixed(e) ? RememberS : 60));
+        // Seen, its place counts from the vehicle and is exact. Remembered, it is as uncertain as the place of the vehicle was then and is now.
+        foreach (var e in _echoes)
+            if (e.Explained is null && IsFixed(e) && Now - e.Last > 2 && _told.ContainsKey(e.Id) && Every("remembered:" + e.Id, 2))
+                _body.SeeObstacle(e.Id, e.P, e.R, 0.4 + Math.Min(3, Math.Sqrt(e.StdM * e.StdM + _body.PositionStdM * _body.PositionStdM) * (1 - Math.Exp(-(Now - e.Last) / 40))), Vec3.Zero, 40, true);
         // Peers on the same level are obstacles that move as they told. The one that gives way keeps a wider berth.
         if (OwnTrack is not { } own) return;
         foreach (var (id, peer) in _peers)
@@ -1470,6 +1613,8 @@ public sealed class FleetVehicleAgent
     // ---- Decisions of the vehicle itself ----
 
     private string? _emergency;
+    private const double PlaceLostS = 20;
+    private double _placeLostAt = -1;
     public string? Emergency => _emergency;
     public double ReserveWh => _ability.ReserveShare * _body.InitialWh;
 
@@ -1479,10 +1624,22 @@ public sealed class FleetVehicleAgent
         return Energy.Way(WayHome(_body.Position), 30 + Math.Abs(_body.Position.Z) / Math.Max(0.1, _ability.VerticalMps), measured);
     }
 
+    /// <summary>After the return the vehicle still waits for the others with its computer and its radio on. That comes out of the same battery.</summary>
+    private const double WaitAtHomeS = 300;
+    private double WaitAtHomeWh => WaitAtHomeS * Energy.IdleW / 3600;
+
+    /// <summary>What must be left to be home with the reserve: by the measured power in the direction of the way home, with its uncertainty, and with the wait there.</summary>
+    public EnergyForecast SafeReturn()
+    {
+        var (dx, dy) = (_config.Home.X - _body.Position.X, _config.Home.Y - _body.Position.Y);
+        var f = Energy.Cautious(WayHome(_body.Position), dx, dy, AtHome ? 0 : 30 + Math.Abs(_body.Position.Z) / Math.Max(0.1, _ability.VerticalMps));
+        return f with { EnergyWh = f.EnergyWh + (AtHome ? 0 : WaitAtHomeWh) };
+    }
+
     private void Guard()
     {
         if (!_body.HasEstimate) return;
-        var back = ReturnForecast(RatesAct);
+        var back = SafeReturn();
         bool home = _recalled && (_work is null || _work.Kind is "return" or "recover");
         if (_emergency is null && !home && !AtHome && _body.RemainingWh - back.EnergyWh < ReserveWh)
         {
@@ -1490,6 +1647,22 @@ public sealed class FleetVehicleAgent
             Note($"returns on its own: {_body.RemainingWh:F1} Wh left, the way back takes {back.EnergyWh:F1} Wh, reserve {ReserveWh:F1} Wh");
             EndWork("Failed", "ENERGY_RETURN");
             GoHome();
+            return;
+        }
+        // Under water nothing but its own log tells a vehicle where it is. When that has lost the ground, no leg can be followed any more; satellites are at the surface.
+        if (!Submerged || _body.KnowsPlace) _placeLostAt = -1;
+        else if (_placeLostAt < 0) _placeLostAt = Now;
+        else if (Now - _placeLostAt > PlaceLostS && !_surfacing && _work?.Id != "local:find-place")
+        {
+            Note($"does not know its place for {PlaceLostS} s: comes up to find it");
+            EndWork("Failed", "POSITION_LOST");
+            Local("find-place", () =>
+            {
+                _steps.Add(SurfaceClear());
+                _steps.Add(Height("SurfaceForPlace", () => -0.12, 240));
+                _steps.Add(new("FindPlace", () => { }, () => _body.KnowsPlace, 180) { NeedsLeg = false });
+                _steps.Add(new("PlaceFound", () => { if (_recalled || _emergency is not null) GoHome(); else EndWork("Completed", "PLACE_FOUND"); }, () => true));
+            });
             return;
         }
         // Without any contact a submerged vehicle comes up, where the radio works.

@@ -206,9 +206,9 @@ public sealed class FleetOperationViewTests : IDisposable
     public void Every_activity_has_a_text(string language)
     {
         using var texts = JsonDocument.Parse(File.ReadAllText(Path.Combine(Root(), "src", "Hydronom.Studio.Client", "Localization", $"strings.{language}.json")));
-        string agent = File.ReadAllText(Path.Combine(Root(), "src", "Hydronom.Runtime", "Fleet", "FleetVehicleAgent.cs"));
+        string agent = string.Concat(Directory.GetFiles(Path.Combine(Root(), "src", "Hydronom.Runtime", "Fleet"), "FleetVehicleAgent*.cs").Select(File.ReadAllText));
         string[] names = ["Ready", "Transit", "Survey", "Reposition", "Approach", "Return", "Look", "LookAgain", "ToRecovery", "ToMeetingPoint", "Inspect", "InspectAgain", "Descend", "Ascend", "Dive", "Surface", "SurfaceToReconnect",
-            "SurfacingAreaClear", "Takeoff", "TakeoffClear", "AbovePad", "Land", "LandingClear", "SettleHold", "SettleSurface", "SettleLanding", "SettleReturn"];
+            "SurfacingAreaClear", "Takeoff", "TakeoffClear", "AbovePad", "LandApproach", "Land", "LandingClear", "Search", "AtPlace", "SettleHold", "SettleSurface", "SettleLanding", "SettleReturn"];
         Assert.All(names, n => { Assert.True(texts.RootElement.TryGetProperty("fleet.activity." + n, out var t) && t.GetString() is { Length: > 0 }, n); Assert.Contains(n.StartsWith("Settle") ? "Settle" : n, agent); });
     }
 

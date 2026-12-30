@@ -18,6 +18,12 @@ namespace Hydronom.Core.State.Authority
 
         public double MaxTeleportDistanceMeters { get; init; } = 25.0;
 
+        /// <summary>
+        /// How fast a vehicle may have moved on while nobody measured its place. The first new place may be off by this much more for each second of blindness.
+        /// Wind carries an aircraft that holds only its height.
+        /// </summary>
+        public double MaxUnobservedDriftMps { get; init; } = 10.0;
+
         public double MaxPlausibleSpeedMps { get; init; } = 25.0;
 
         public double MaxPlausibleYawRateDegSec { get; init; } = 180.0;
@@ -75,6 +81,7 @@ namespace Hydronom.Core.State.Authority
                 MaxStateAgeMs = SafePositive(MaxStateAgeMs, 1_000.0),
                 MinConfidence = Clamp(MinConfidence, 0.0, 1.0),
                 MaxTeleportDistanceMeters = SafePositive(MaxTeleportDistanceMeters, 25.0),
+                MaxUnobservedDriftMps = SafePositive(MaxUnobservedDriftMps, 10.0),
                 MaxPlausibleSpeedMps = SafePositive(MaxPlausibleSpeedMps, 25.0),
                 MaxPlausibleYawRateDegSec = SafePositive(MaxPlausibleYawRateDegSec, 180.0),
                 ExplicitAllowedSources = ExplicitAllowedSources ?? new HashSet<VehicleStateSourceKind>()

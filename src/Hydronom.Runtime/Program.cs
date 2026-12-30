@@ -932,6 +932,8 @@ partial class Program
                         { HorizontalVelocity.Mode: Hydronom.Core.Fusion.Models.FusionComponentMode.Unavailable };
                     var controlOutput = _controlModule.Update(intentSnapshot.Intent, controlStateInput, context.DtSeconds);
                     LastConsumedIntent = intentSnapshot.Intent;
+                    if (DriveDegraded(intentSnapshot.Intent, controlStateInput, nowUtc, context.DtSeconds) is { } degraded)
+                        controlOutput = new(degraded, "DEGRADED_STEERING", "DRIVES_CANNOT_STEER");
                     _automaticCandidate = new AutomaticControlCandidate(
                         controlOutput.Command, authority.Epoch, _autoIntentTick, nowTick, evidence.TaskRevision, evidence.WorldRevision);
                     _automaticEvidence = evidence;
@@ -1300,8 +1302,7 @@ partial class Program
             ApplyControlGate(false, _actualLoopDt, gated =>
             {
                 var preState = _state;
-                var rawActuatorForceBody = gated.WrenchState.LinearForce;
-                var rawActuatorTorqueBody = gated.WrenchState.AngularTorque;
+                var (rawActuatorForceBody, rawActuatorTorqueBody) = ThroughSimulatedDrives(gated, _currentDtSeconds);
                 var force = rawActuatorForceBody;
                 var torque = rawActuatorTorqueBody;
                 var physics = ApplySailEnvironment(gated, ref force, ref torque, out var sailEval);
@@ -1370,6 +1371,7 @@ partial class Program
                     postTickPipeline.StateStore.Current);
             }
 
+            UpdateDriveHealth(_currentDtSeconds);
             EmitVerboseModuleReports(_runtime, _state, diagnostics);
 
             if (analysisUsable && _latestPerception.Frame is { } frameToUse)

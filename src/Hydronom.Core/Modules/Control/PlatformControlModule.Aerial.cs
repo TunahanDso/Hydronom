@@ -9,6 +9,8 @@ namespace Hydronom.Core.Modules.Control
         // Share of the possible braking that the plan uses. The rest is for estimation errors and the lag of the drives.
         private const double AirBrakingShare = 0.8;
         private const double AirYawRateGain = 2.0;
+        private const double CalmLayerM = 0.8;
+        private bool _touchesDown;
         private const double MaxAirYawRateRad = 1.0;
 
         /// <summary>
@@ -31,6 +33,8 @@ namespace Hydronom.Core.Modules.Control
                 command = command with { Tz = Math.Clamp(dynamics.AirYawInertiaKgM2 * AirYawRateGain * (wanted - rate), -momentNm, momentNm) };
             }
 
+            // Near the ground the wind falls away, and with it what the push was for. A vehicle that cannot push back must not gain speed there.
+            if (_touchesDown && state.Position.Z < CalmLayerM) (speedMps, driftAheadMps) = (0.0, 0.0);
             bool canBrake = allowReverse && capability.HasReverseAuthority && capability.NegativeSurgeAuthority > 0.05;
             if (dynamics.AirSurgeDragNPerMps > 0.0 && !canBrake)
             {

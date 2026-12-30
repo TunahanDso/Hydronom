@@ -1,0 +1,116 @@
+using System.Globalization;
+using Hydronom.Core.Domain;
+
+namespace Hydronom.Runtime.Fleet;
+
+public sealed partial class FleetVehicleAgent
+{
+    // ---- Coming down on a small place ----
+
+    /// <summary>Height at which the vehicle comes to rest over the place before it goes down, and where a landing that does not fit goes back to.</summary>
+    private const double GateHeightM = 4.0;
+    /// <summary>Off the place and speed over ground with which it may leave the gate. The gear takes a sideways speed badly, and there is no thrust backwards.</summary>
+    private const double GateOffM = 1.0, GateSpeedMps = 0.45, GateHoldS = 1.5;
+    /// <summary>Limits on the last metres. Beyond them it goes up again as long as it is high enough for that and has the energy.</summary>
+    private const double LandOffM = 2.0, LandSpeedMps = 0.9, CommitHeightM = 0.9;
+    /// <summary>A target below the ground keeps the descent going until the gear stands, instead of creeping down the last half metre.</summary>
+    private const double PressDownM = -0.4;
+    /// <summary>Height of the last look before the ground. It also keeps the vehicle from falling through the whole way at once.</summary>
+    private const double FlareHeightM = 1.2;
+    private const int MaxGoArounds = 4;
+
+    private int _goArounds;
+    private double _gateSince = -1;
+    private bool _pausesDescent;
+    private Vec3 _landAt;
+    public int GoArounds { get; private set; }
+
+    /// <summary>An attempt more costs about this much. It may use what the flight still has, never the reserve.</summary>
+    private double GoAroundWh => 60 * Math.Max(Energy.MeasuredMovingW, NominalPowerW()) / 3600;
+    private bool MayGoAround => _goArounds < MaxGoArounds && _body.RemainingWh - GoAroundWh > ReserveWh;
+
+    private void PlanLanding(Vec3 pad)
+    {
+        (_goArounds, _landAt) = (0, pad);
+        _steps.Add(PadClear("LandingClear"));
+        _steps.Add(new("LandApproach", BeginApproach, AtTheGate, 240));
+        _steps.Add(new("Land", () => { (_legSpeed, _touchesDown) = (null, false); _body.Descend("FleetLand", _landAt with { Z = FlareHeightM }); }, OnTheGround, 60));
+        _steps.Add(new("SettleLanding", _body.Clear, StandsAtPlace, 20, false));
+        _steps.Add(new("Landed", () => EndWork("Completed", "LANDED"), () => true));
+    }
+
+    private void BeginApproach()
+    {
+        (_legSpeed, _gateSince, _pausesDescent) = (null, -1, false);
+        // From the ground it goes straight up first: moving sideways there would drag the gear.
+        var p = _body.Position;
+        _body.Descend("FleetLandApproach", p.Z < 1.5 ? new(p.X, p.Y, GateHeightM) : _landAt with { Z = GateHeightM });
+        _climbsFirst = p.Z < 1.5;
+    }
+
+    private bool _climbsFirst, _touchesDown;
+
+    /// <summary>
+    /// Down a cone that ends over the place. Whoever leaves the cone stays at its height until it is back inside, so it never has to correct near the ground.
+    /// Without a position it does not go lower: the place would only be a memory.
+    /// </summary>
+    private bool AtTheGate()
+    {
+        var p = _body.Position;
+        double off = Flat(p - _landAt), speed = Flat(_body.Velocity);
+        if (_climbsFirst)
+        {
+            if (p.Z < GateHeightM - 1) return false;
+            _climbsFirst = false;
+            _body.Descend("FleetLandApproach", _landAt with { Z = GateHeightM });
+        }
+        bool outside = !_body.KnowsPlace || off > 1.5 + 0.12 * p.Z + (_pausesDescent ? 0 : 1);
+        if (outside != _pausesDescent && (p.Z > GateHeightM + 1.5 || !outside))
+        {
+            _pausesDescent = outside;
+            _body.Descend("FleetLandApproach", _landAt with { Z = outside ? p.Z : GateHeightM });
+        }
+        // With the reserve touched it takes a wider gate rather than wait for a better moment.
+        double ease = _body.RemainingWh < ReserveWh ? 1.8 : 1;
+        if (!_body.KnowsPlace || Math.Abs(p.Z - GateHeightM) > 0.8 || off > GateOffM * ease || speed > GateSpeedMps * ease) { _gateSince = -1; return false; }
+        if (_gateSince < 0) _gateSince = Now;
+        return Now - _gateSince >= GateHoldS;
+    }
+
+    private bool OnTheGround()
+    {
+        var p = _body.Position;
+        if (p.Z < 0.12 && Math.Abs(ClimbOverASecond()) < 0.15) return true;
+        if (p.Z < CommitHeightM) return false; // Too low to go up again without touching: straight down is the smaller risk.
+        double off = Flat(p - _landAt), speed = Flat(_body.Velocity);
+        if ((_body.KnowsPlace && off <= LandOffM && speed <= LandSpeedMps) || !MayGoAround)
+        {
+            if (!_touchesDown && p.Z < FlareHeightM + 0.4)
+            {
+                _touchesDown = true;
+                _body.Descend("FleetLand", _landAt with { Z = PressDownM });
+            }
+            return false;
+        }
+        GoAround(_body.KnowsPlace ? string.Create(CultureInfo.InvariantCulture, $"{off:F1} m off, {speed:F1} m/s over ground") : "no position");
+        return false;
+    }
+
+    private bool StandsAtPlace()
+    {
+        if (Rests("Landing", _landAt, 3.5)) return true;
+        // It stands, but beside the place. Saying "landed" would be wrong, and staying there helps nobody.
+        if (_body.KnowsPlace && Now - _stepStart > 6 && _body.Position.Z < 0.35 && Flat(_body.Velocity) < 0.2 && Flat(_body.Position - _landAt) > 3.5 && MayGoAround)
+            GoAround(string.Create(CultureInfo.InvariantCulture, $"stands {Flat(_body.Position - _landAt):F1} m beside the place"));
+        return false;
+    }
+
+    private void GoAround(string why)
+    {
+        _goArounds++;
+        GoArounds++;
+        Note($"goes around: {why}");
+        _stepDone = _steps.FindIndex(s => s.Name == "LandApproach");
+        (_stepBegun, _rests) = (false, null);
+    }
+}

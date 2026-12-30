@@ -42,6 +42,7 @@ public sealed class SimulationActuationGate
     private long _physicalOutputCount;
     private ulong _nextExternalCommandId;
     private bool[]? _reportedHealth;
+    private double[]? _reportedShares;
     private HydRustHostExecutionResult? _lastExternalResult;
     private VehicleState _lastExternalWrenchState = VehicleState.Zero;
     private ActuatorAllocationReport _lastExternalAllocationReport = ActuatorAllocationReport.Empty;
@@ -69,10 +70,12 @@ public sealed class SimulationActuationGate
         bool changed = false;
         for (int i = 0; i < thrusters.Count && !changed; i++)
             changed = thrusters[i].IsHealthy != (_reportedHealth is not { } old || i >= old.Length || old[i]);
-        if (!changed)
+        double[]? shares = _manager.ThrusterShares;
+        if (!changed && (shares is null || (_reportedShares is not null && shares.AsSpan().SequenceEqual(_reportedShares))))
             return;
         _reportedHealth = [.. thrusters.Select(t => t.IsHealthy)];
-        host.ReportActuatorHealth(_reportedHealth);
+        _reportedShares = shares;
+        host.ReportActuatorHealth(_reportedHealth, shares);
     }
 
     public long CSharpAllocatorCallCount => Interlocked.Read(ref _csharpAllocatorCallCount);
@@ -243,7 +246,7 @@ public sealed class SimulationActuationGate
         _lastExternalAllocationReport = ActuatorAllocationReport.Empty with { Reason = reason };
     }
 
-    private static ActuatorAllocationReport BuildExternalAllocationReport(
+    private ActuatorAllocationReport BuildExternalAllocationReport(
         DecisionCommand requested,
         HydRustHostExecutionResult rustRes)
     {
@@ -264,6 +267,7 @@ public sealed class SimulationActuationGate
         var forceErr = new Vec3(reqF.X - gotF.X, reqF.Y - gotF.Y, reqF.Z - gotF.Z);
         var torqueErr = new Vec3(reqT.X - gotT.X, reqT.Y - gotT.Y, reqT.Z - gotT.Z);
         bool hadSat = rustRes.SaturatedMask != 0;
+        int healthy = Math.Min(rustRes.ChannelCount, _manager.Thrusters.Count(t => t.IsHealthy));
         bool limited = hadSat || rustRes.ReverseClampedMask != 0 || rustRes.Neutralized;
 
         return new ActuatorAllocationReport(
@@ -278,9 +282,9 @@ public sealed class SimulationActuationGate
             NormalizedError: relErr,
             SaturationRatio: satRatio,
             ActiveThrusterCount: rustRes.ChannelCount,
-            HealthyThrusterCount: rustRes.ChannelCount,
+            HealthyThrusterCount: healthy,
             HadSaturation: hadSat,
-            HadUnhealthyThruster: false,
+            HadUnhealthyThruster: healthy < rustRes.ChannelCount,
             AuthorityLimited: limited,
             ReverseClampCount: revClamps);
     }

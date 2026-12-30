@@ -72,7 +72,12 @@ public sealed class HorizontalDeadReckoning
     {
         double std = GnssStdM * Math.Max(0.5, hdop ?? 1.0);
         if (!HasPosition || StdM > 1e6) { (_x, _y, _variance, _drift) = (x, y, std * std, 0); HasPosition = true; }
-        else Correct(x - _x, y - _y, std);
+        else
+        {
+            Correct(x - _x, y - _y, std);
+            // The slow wander of the receiver is in every one of its positions. A thousand of them know no more than that.
+            _variance = Math.Max(_variance, CommonShare * CommonShare * std * std);
+        }
         _at = at;
         Remember();
     }

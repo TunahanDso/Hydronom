@@ -30,15 +30,27 @@ public sealed record FleetNodeStepV1(long Tick, double FlowEast, double FlowNort
     public FleetReturnV1[]? Returns { get; init; }
     public string[]? Swept { get; init; }
     public double SensedAt { get; init; }
+    /// <summary>How far a camera of the vehicle can see, measured in its own picture. Null: no camera looked, or it does not measure it.</summary>
+    public double? VisibilityM { get; init; }
     public FleetInboxV1[]? Inbox { get; init; }
     public bool GnssBlocked { get; init; }
     public double GnssNoiseM { get; init; }
     /// <summary>Thruster channels that fail in the hardware of the simulation.</summary>
     public int[]? DeadThrusters { get; init; }
+    /// <summary>Drives that do not do what they are told. The vehicle gets no word of it: they stand between its orders and the physics.</summary>
+    public FleetDriveFaultV1[]? DriveFaults { get; init; }
     /// <summary>Energy that the battery loses in this step beyond the use of the vehicle.</summary>
     public double EnergyLossWh { get; init; }
     public bool Stop { get; init; }
 }
+
+/// <param name="Kind">Weak: <paramref name="Value"/> is the share of the order that is left. Stuck: the thrust in N, or none to keep the last one. Slow: seconds between order and thrust.</param>
+public sealed record FleetDriveFaultV1(int Channel, string Kind, double? Value);
+
+/// <param name="Shares">Share of its order that each drive gives, as the vehicle estimates it.</param>
+/// <param name="StuckN">Thrust that a drive gives against its order.</param>
+/// <param name="ClearanceM">Least distance on the way that the control has found while it cannot steer. Negative: it finds no way without a contact.</param>
+public sealed record FleetDrivesV1(double[] Shares, double[] StuckN, bool CanSteer, double? ClearanceM);
 
 public sealed record FleetInboxV1(string Link, string Text, bool Duplicate);
 public sealed record FleetOutboxV1(string Id, string To, string Link, int Priority, int Bytes, string Type, string Text);
@@ -73,6 +85,10 @@ public sealed record FleetNodeDetailV1(double TimeS, string ControlMode, string 
 {
     public Vector3SiV1[]? Route { get; init; }
     public Vector3SiV1[]? Way { get; init; }
+    /// <summary>What the vehicle has found out about its drives. Null where it cannot tell.</summary>
+    public FleetDrivesV1? Drives { get; init; }
+    /// <summary>The chain from the sensors to the drives. Not in each report; null in records of older versions.</summary>
+    public FleetCausalTraceV1? Trace { get; init; }
     public string[]? SensorHealth { get; init; }
     public double[]? PeersHeardS { get; init; }
     public string[]? Peers { get; init; }

@@ -79,6 +79,23 @@ public sealed class AerialHeightControlTests
         Assert.InRange(Math.Abs(rate), 0, 0.05);
     }
 
+    /// <summary>Only the order to touch down takes the thrust ahead away close to the ground. A way at the height of the ground is flown.</summary>
+    [Theory]
+    [InlineData(0.0, 0.3, true)]
+    [InlineData(-0.4, 2.0, true)]
+    [InlineData(-0.4, 0.3, false)]
+    public void Near_the_ground_only_a_touchdown_gives_up_the_way_ahead(double wantedHeight, double height, bool pushes)
+    {
+        var control = new PlatformControlModule();
+        double hover = AerialFlightPhysics.ComputeHoverThrustN(8.5);
+        control.SetDynamicsModel(ControlDynamicsAdaptation.Disabled with { HoverGravityTrimN = hover, MaxPositiveHeaveN = 2 * hover, AirSurgeDragNPerMps = 1.5, AirYawInertiaKgM2 = 0.88 });
+        control.SetCapabilityProfile(VehicleCapabilityProfile.Unknown with
+            { PositiveSurgeAuthority = 40, PositiveYawAuthority = 1.14, NegativeYawAuthority = 1.14, CanGenerateYawMoment = true, YawConfidence = 0.05 });
+        var command = control.Update(new ControlIntent(ControlIntentKind.Navigate, new Vec3(5, 0, wantedHeight), 0, 1.5, wantedHeight, 0, true, true, false, 0, "test") { DistanceToStopM = 5 },
+            VehicleState.Zero with { Position = new Vec3(0, 0, height) }, 0.05).Command;
+        Assert.Equal(pushes, command.Fx > 0.05);
+    }
+
     [Theory]
     [InlineData(0.0)]
     [InlineData(0.005)]

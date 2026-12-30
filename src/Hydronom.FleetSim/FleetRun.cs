@@ -17,7 +17,7 @@ using Hydronom.Simulation.Fleet;
 namespace Hydronom.FleetSim;
 
 internal sealed record RunOptions(string ScenarioPath, int Seed, string TwinMode, string LearningMode, string OutFolder, double RecordHz, double? StopAtS, string RuntimePath, string HydRustPath,
-    string ProfilesRoot, string RunId, string ExperimentId, Dictionary<string, Dictionary<string, string>> VehicleSettings, FleetEvent[] ExtraEvents, string[] SkipEvents, bool RecordMessages, bool AuthorizeNext = false);
+    string ProfilesRoot, string RunId, string ExperimentId, Dictionary<string, Dictionary<string, string>> VehicleSettings, FleetEvent[] ExtraEvents, string[] SkipEvents, bool RecordMessages, bool AuthorizeNext = false, bool NearestFirst = false);
 
 /// <summary>
 /// One operation: three Runtime processes in lock step with one shared world, one channel and one station. The step is always 50 ms; only the speed at which
@@ -54,6 +54,7 @@ internal sealed class FleetRun : IAsyncDisposable
         public required VehicleProfile Profile;
         public required VehicleProcess Process;
         public required string[] Sensors;
+        public bool TraceWritten;
         public required string Medium;
         public FleetNodeReportV1 Report = null!;
         public FleetNodeDetailV1? Detail;
@@ -115,7 +116,7 @@ internal sealed class FleetRun : IAsyncDisposable
         }
         _operation = new(new(_scenario.Id, [.. _scenario.Vehicles.Select(v => v.Id)], _scenario.NominalSeconds, _scenario.MaxSeconds - 480, [.. _scenario.Zones.Select(z => new SurveyArea(z.Id, z.X, z.Y, z.WidthM, z.HeightM))], 40,
             V(_scenario.SurfaceStage), V(_scenario.UnderwaterStage), V(_scenario.RecoveryPoint), Chart)
-        { AuthorizeNext = options.AuthorizeNext, EndSeconds = _scenario.MaxSeconds, Homes = _members.ToDictionary(m => m.Spec.Id, m => new Vec3(m.Process.Config.Home.X, m.Process.Config.Home.Y, m.Process.Config.Home.Z)) }, DeterministicSimulationClock.DefaultEpochUtc, Ground);
+        { AuthorizeNext = options.AuthorizeNext, PlanWholeTour = !options.NearestFirst, EndSeconds = _scenario.MaxSeconds, Homes = _members.ToDictionary(m => m.Spec.Id, m => new Vec3(m.Process.Config.Home.X, m.Process.Config.Home.Y, m.Process.Config.Home.Z)) }, DeterministicSimulationClock.DefaultEpochUtc, Ground);
         _conversation = new(options.RunId);
         _channel.Trace = (what, f, to) =>
         {
@@ -291,9 +292,11 @@ internal sealed class FleetRun : IAsyncDisposable
         var gnss = _world.Active.Where(e => e.Event.Target == id).ToArray();
         var step = new FleetNodeStepV1(_tick, Math.Round(around.FlowEastMps, 4), Math.Round(around.FlowNorthMps, 4), new(Math.Round(around.ForceWorldN.X, 3), Math.Round(around.ForceWorldN.Y, 3), 0), Math.Round(around.GroundZ, 3))
         {
-            Returns = returns.Length > 0 ? returns : null, Swept = swept.Length > 0 ? swept : null, SensedAt = Math.Round(at, 3), Inbox = m.Inbox.Count > 0 ? [.. m.Inbox] : null,
+            Returns = returns.Length > 0 ? returns : null, Swept = swept.Length > 0 ? swept : null, SensedAt = Math.Round(at, 3), VisibilityM = around.VisibilityM is { } far ? Math.Round(far) : null, Inbox = m.Inbox.Count > 0 ? [.. m.Inbox] : null,
             GnssBlocked = gnss.Any(e => e.Event.Kind == "GnssLost"), GnssNoiseM = gnss.Where(e => e.Event.Kind == "GnssDegraded").Select(e => e.Event.A).DefaultIfEmpty(0).Max(),
             DeadThrusters = gnss.Where(e => e.Event.Kind == "ActuatorLoss").Select(e => (int)e.Event.A).ToArray() is { Length: > 0 } dead ? dead : null,
+            DriveFaults = gnss.Where(e => e.Event.Kind is "ActuatorWeak" or "ActuatorStuck" or "ActuatorSlow")
+                .Select(e => new FleetDriveFaultV1((int)e.Event.A, e.Event.Kind[8..], e.Event.Kind == "ActuatorStuck" && e.Event.C != 0 ? null : e.Event.B)).ToArray() is { Length: > 0 } faulty ? faulty : null,
             EnergyLossWh = gnss.Where(e => e.Event.Kind == "EnergyDrop").Sum(e => e.Event.A * StepS / Math.Max(1, e.EndS - e.StartS))
         };
         m.Inbox.Clear();
@@ -325,7 +328,9 @@ internal sealed class FleetRun : IAsyncDisposable
         foreach (string line in r.Log ?? []) Log(new(Math.Round(t, 2), m.Spec.Id, "vehicle", m.Spec.Name, line) { Talk = _conversation.Of(m.Spec.Id, line) });
         if (r.Detail is not { } d) return;
         double span = StepS * m.Process.Config.DetailEvery;
-        m.Detail = d;
+        // A chain comes once a second. The record takes fewer reports than there are, so the chain waits for the next frame that is written.
+        m.Detail = d.Trace is null && m.Detail?.Trace is { } waiting && !m.TraceWritten ? d with { Trace = waiting } : d;
+        if (d.Trace is not null) m.TraceWritten = false;
         m.DetailCount++;
         m.ActivityS[d.Activity] = m.ActivityS.GetValueOrDefault(d.Activity) + span;
         if (d.TaskId is not null) m.TaskS += span;
@@ -390,7 +395,11 @@ internal sealed class FleetRun : IAsyncDisposable
         int tenths = (int)(Progress() * 10);
         if (_operation.Tasks.Any(q => q.Kind == "verify")) for (int i = 1; i <= tenths; i++) _world.Signal($"progress:0.{i}");
         int every = Math.Max(1, (int)Math.Round(1 / (_o.RecordHz * StepS)));
-        if (_tick % every == 0) _frames.WriteLine(JsonSerializer.Serialize(Frame(full: _tick % 20 == 0, takeEvents: false)));
+        if (_tick % every == 0)
+        {
+            _frames.WriteLine(JsonSerializer.Serialize(Frame(full: _tick % 20 == 0, takeEvents: false)));
+            foreach (var m in _members) m.TraceWritten = true;
+        }
     }
 
     /// <summary>What the vehicles and the coordinator report themselves, without anything that only the simulation knows.</summary>
@@ -498,7 +507,7 @@ internal sealed class FleetRun : IAsyncDisposable
         var stats = _channel.Stats;
         return new
         {
-            _o.ExperimentId, _o.RunId, ScenarioId = _scenario.Id, GitCommit = _commit, _o.Seed, DigitalTwinMode = _o.TwinMode, _o.LearningMode, _o.AuthorizeNext, TerminalStatus = ResultClass, OperationOutcome = _operation.Outcome, Evaluation, Failure,
+            _o.ExperimentId, _o.RunId, ScenarioId = _scenario.Id, GitCommit = _commit, _o.Seed, DigitalTwinMode = _o.TwinMode, _o.LearningMode, _o.AuthorizeNext, Order = _o.NearestFirst ? "nearest" : "tour", TerminalStatus = ResultClass, OperationOutcome = _operation.Outcome, Evaluation, Failure,
             SimSeconds = Math.Round(Time, 2), WallSeconds = Math.Round(_wall.Elapsed.TotalSeconds, 1), StepSeconds = StepS, Phase = _operation.Phase,
             Phases = _operation.Events.Where(e => e.Kind == "phase").Select(e => new { e.Subject, e.AtS }).ToArray(),
             Vehicles = _members.Select(m => new

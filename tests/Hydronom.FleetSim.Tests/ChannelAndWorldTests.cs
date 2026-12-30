@@ -195,6 +195,27 @@ public class ChannelAndWorldTests
         Assert.Equal(("bh-demirag", other, kind, down), (hit.VehicleId, hit.OtherId, hit.Kind, hit.ImpactMps!.Value));
     }
 
+    [Fact]
+    public void Aircraft_that_slides_from_its_pad_into_the_water_is_a_collision_even_after_a_soft_touchdown()
+    {
+        var w = new SharedMarineWorld(Scenario(), 1);
+        double x = w.Scenario.Pad[0], y = w.Scenario.Pad[1];
+        // The way off the pad that leads to the sea, whatever the shore looks like there.
+        var way = Enumerable.Range(0, 72).Select(k => new Vec3(Math.Cos(k * Math.PI / 36), Math.Sin(k * Math.PI / 36), 0)).First(u => w.Scenario.IsSea(x + u.X * 6, y + u.Y * 6));
+        void Step(double along, double z, Vec3 v) => w.Advance(w.Time + 0.05, new Dictionary<string, VehicleTruth>
+            { ["bh-mavera"] = At(300, 300, 0), ["bh-derun"] = At(200, 300, -5), ["bh-demirag"] = At(x + way.X * along, y + way.Y * along, z, 0, true) with { Velocity = v } });
+        for (double z = 2; z > 0; z -= 0.025) Step(4.2, z, new(0, 0, -0.5));
+        for (int i = 0; i < 40; i++) Step(4.2, 0, Vec3.Zero);
+        Assert.Empty(w.Contacts);
+        for (double a = 4.2; a < 6; a += 0.06) Step(a, 0, way * 1.2);
+        for (int i = 0; i < 400; i++) Step(6, 0, Vec3.Zero);
+        var hit = Assert.Single(w.Contacts);
+        Assert.Equal(("bh-demirag", "sea", "Collision"), (hit.VehicleId, hit.OtherId, hit.Kind));
+        // Where the water begins on this way: at the edge of the pad, or behind a strip of beach.
+        double edge = Enumerable.Range(0, 600).Select(k => k * 0.01).First(a => w.Scenario.IsSea(x + way.X * a, y + way.Y * a));
+        Assert.InRange(Math.Sqrt(Math.Pow(hit.Position.X - x, 2) + Math.Pow(hit.Position.Y - y, 2)), edge - 0.02, edge + 0.07);
+    }
+
     private static Hydronom.Core.Vehicles.VehicleProfile Profile(string id) =>
         new Hydronom.Core.Vehicles.VehicleProfileJsonLoader().LoadProfilesFromRoot(Path.Combine(Repo, "src/Hydronom.FleetSim/Profiles"), failOnInvalid: true).Single(p => p.Identity.ProfileId == id);
 
