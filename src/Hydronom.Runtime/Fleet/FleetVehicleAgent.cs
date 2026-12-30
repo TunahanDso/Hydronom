@@ -91,7 +91,11 @@ public sealed partial class FleetVehicleAgent
     private bool _recalled, _surfacing;
     private double _lastEnergy = double.NaN, _lastEnergyAt, _started = -1, _blockedSince = -1;
 
-    private sealed class Echo { public string Id = ""; public Vec3 P, V; public double R, Last, First; public int Hits; public string? Explained; public string Sensor = ""; }
+    /// <summary>A thing that never moved while it was watched stays where it is, also when the sensor that saw it fails.</summary>
+    private const double RememberS = 1800, SeenLongS = 5;
+    private const int SeenOften = 10;
+
+    private sealed class Echo { public double StdM; public string Id = ""; public Vec3 P, V; public double R, Last, First; public int Hits; public string? Explained; public string Sensor = ""; }
     /// <param name="NeedsLeg">False for a step that waits for a condition without an order to the task manager.</param>
     private sealed record Step(string Name, Action Begin, Func<bool> Done, double TimeoutS = 900, bool NeedsLeg = true);
     private sealed class Work
@@ -190,7 +194,8 @@ public sealed partial class FleetVehicleAgent
         if (seconds < 1) return;
         // A battery that loses energy makes the store smaller, but the way home no dearer.
         double power = (_body.DrawnWh - _lastEnergy) * 3600 / seconds, speed = Flat(_body.Velocity);
-        Energy.Learn(seconds, power, speed, _body.HasLeg && speed > 0.4 * _ability.CruiseMps);
+        var way = _body.Velocity * (1 / Math.Max(0.05, speed));
+        Energy.Learn(seconds, power, speed, _body.HasLeg && speed > 0.4 * _ability.CruiseMps, way.X, way.Y);
         PowerW = power;
         (_lastEnergy, _lastEnergyAt) = (_body.DrawnWh, Now);
     }
@@ -366,9 +371,9 @@ public sealed partial class FleetVehicleAgent
         var target = new Vec3(a.X, a.Y, 0);
         double d = Math.Max(1, Flat(_body.Position - target)), reach = Math.Max(0, d - AidOffsetM);
         var goal = new Vec3(a.X + (_body.Position.X - a.X) * AidOffsetM / d, a.Y + (_body.Position.Y - a.Y) * AidOffsetM / d, 0);
-        var cost = Energy.Way(reach + Math.Sqrt(Math.Pow(goal.X - _config.Home.X, 2) + Math.Pow(goal.Y - _config.Home.Y, 2)), 120, RatesAct);
+        var cost = Energy.Cautious(reach + Math.Sqrt(Math.Pow(goal.X - _config.Home.X, 2) + Math.Pow(goal.Y - _config.Home.Y, 2)), _config.Home.X - _body.Position.X, _config.Home.Y - _body.Position.Y, 120);
         string no = _emergency is not null ? $"LOCAL_{_emergency}" : !_body.KnowsPlace || _body.PositionStdM > AidStdM ? "NO_POSITION" : _recalled ? "RECALLED" : _work is { Kind: not ("station" or "local") } w ? $"AT_WORK {w.Id}"
-            : _body.RemainingWh - cost.EnergyWh < ReserveWh ? "ENERGY" : reach > 0 && !HasWater(goal) ? "TOO_SHALLOW" : "";
+            : _body.RemainingWh - cost.EnergyWh - WaitAtHomeWh < ReserveWh ? "ENERGY" : reach > 0 && !HasWater(goal) ? "TOO_SHALLOW" : "";
         Send(from, new AidAnswer(a.Sequence, no, no.Length > 0 ? 0 : Math.Round(reach / Math.Max(0.1, _ability.CruiseMps))), MessagePriority.High, "acoustic");
         if (no.Length > 0) { Note($"cannot help {from}: {no}"); return; }
         if (reach < 5 || Now - _lastHelp < 45 && _work?.Id == "local:assist") return; // Near enough: the next pings do it.
@@ -454,13 +459,14 @@ public sealed partial class FleetVehicleAgent
         var meta = new Dictionary<string, string>
         {
             ["t"] = N(Now), ["x"] = N(p.X, "0.0"), ["y"] = N(p.Y, "0.0"), ["z"] = N(p.Z, "0.0"), ["std"] = N(_body.PositionStdM, "0.0"),
-            ["wh"] = N(_body.RemainingWh, "0.0"), ["backWh"] = N(back.EnergyWh, "0.0"), ["backS"] = N(back.Seconds, "0"), ["rev"] = TaskRevision.ToString(CultureInfo.InvariantCulture)
+            ["wh"] = N(_body.RemainingWh, "0.0"), ["backWh"] = N(SafeReturn().EnergyWh, "0.0"), ["backS"] = N(back.Seconds, "0"), ["rev"] = TaskRevision.ToString(CultureInfo.InvariantCulture)
         };
         if (!brief || Every("abilities", 60))
         {
             meta["domains"] = string.Join(',', _ability.Domains);
             meta["cruise"] = N(RatesAct ? Energy.MeasuredSpeedMps : Energy.NominalSpeedMps);
             meta["watts"] = N(RatesAct ? Energy.MeasuredMovingW : Energy.NominalMovingW, "0");
+            meta["planWatts"] = N(Math.Max(Energy.NominalMovingW, Energy.MeasuredMovingW), "0");
             meta["reserveWh"] = N(ReserveWh, "0.0");
             meta["maxDepth"] = N(_ability.MaxDepthM);
         }
@@ -548,7 +554,8 @@ public sealed partial class FleetVehicleAgent
         var from = after ?? _body.Position;
         double way = WayBetween(new(x, y, 0), from) + (after is null ? 0 : WayBetween(from, _body.Position)), home = WayHome(new(x, y, 0));
         var need_ = Energy.Way(way + home, Arg(c, "meta.workSeconds", 60) + workBefore, RatesAct);
-        if (_body.RemainingWh - need_.EnergyWh < ReserveWh) return $"ENERGY_{N(_body.RemainingWh, "0")}_NEEDS_{N(need_.EnergyWh + ReserveWh, "0")}";
+        double costs = Energy.Cautious(way + home, _config.Home.X - _body.Position.X, _config.Home.Y - _body.Position.Y, Arg(c, "meta.workSeconds", 60) + workBefore).EnergyWh + WaitAtHomeWh;
+        if (_body.RemainingWh - costs < ReserveWh) return $"ENERGY_{N(_body.RemainingWh, "0")}_NEEDS_{N(costs + ReserveWh, "0")}";
         if (Now - _started + need_.Seconds > _ability.MaxOperatingS) return "OPERATING_TIME";
         // The station says until when everybody must be home. Whether that is enough is for the one who knows the way. The margin on the way back is the station's own.
         double homeBy = Arg(c, "meta.homeByS", double.PositiveInfinity);
@@ -1448,6 +1455,7 @@ public sealed partial class FleetVehicleAgent
         var miss = p - predicted;
         double alpha = Math.Max(0.35, 1.0 / (e.Hits + 1)), beta = Math.Max(0.06, 0.6 / (e.Hits + 1));
         (e.P, e.R, e.Last, e.Hits) = (predicted + miss * alpha, e.R + 0.2 * (radius - e.R), at, e.Hits + 1);
+        e.StdM = _body.PositionStdM;
         e.V += miss * (beta / Math.Max(0.05, dt));
         if (e.V.Length > 12) e.V *= 12 / e.V.Length;
         e.Explained = Explain(e);
@@ -1507,7 +1515,9 @@ public sealed partial class FleetVehicleAgent
 
     private void Forget(string id)
     {
-        if (_told.Remove(id)) _body.FreeObstacle(id);
+        if (!_told.Remove(id)) return;
+        _body.FreeObstacle(id);
+        _echoes.RemoveAll(e => e.Id == id && IsFixed(e) && Now - e.Last > 2);
     }
 
     private void SeeFreePlaces(FleetReturnV1[] returns, string[] swept, (Vec3 Position, double Yaw) pose)
@@ -1541,6 +1551,8 @@ public sealed partial class FleetVehicleAgent
         return null;
     }
 
+    private static bool IsFixed(Echo e) => e.Hits >= SeenOften && e.Last - e.First > SeenLongS && e.V.Length < 0.45;
+
     private void RefreshObstacles()
     {
         if (!_body.HasEstimate || !Every("obstacles", 1)) return;
@@ -1548,7 +1560,11 @@ public sealed partial class FleetVehicleAgent
         foreach (var p in _body.RemainingRoute.Take(2)) (lowest, highest) = (Math.Min(lowest, p.Z), Math.Max(highest, p.Z));
         double margin = _ability.HalfHeightM + (_ability.PoweredLift ? 4 : 1.0);
         foreach (var c in _config.Chart) _body.SetObstacle(c.Id, c.Kind, c.X, c.Y, c.RadiusM + 0.3, c.TopZ > lowest - margin && c.BottomZ < highest + margin);
-        _echoes.RemoveAll(e => Now - e.Last > 60);
+        _echoes.RemoveAll(e => Now - e.Last > (IsFixed(e) ? RememberS : 60));
+        // Seen, its place counts from the vehicle and is exact. Remembered, it is as uncertain as the place of the vehicle was then and is now.
+        foreach (var e in _echoes)
+            if (e.Explained is null && IsFixed(e) && Now - e.Last > 2 && _told.ContainsKey(e.Id) && Every("remembered:" + e.Id, 2))
+                _body.SeeObstacle(e.Id, e.P, e.R, 0.4 + Math.Min(3, Math.Sqrt(e.StdM * e.StdM + _body.PositionStdM * _body.PositionStdM) * (1 - Math.Exp(-(Now - e.Last) / 40))), Vec3.Zero, 40, true);
         // Peers on the same level are obstacles that move as they told. The one that gives way keeps a wider berth.
         if (OwnTrack is not { } own) return;
         foreach (var (id, peer) in _peers)
@@ -1587,10 +1603,22 @@ public sealed partial class FleetVehicleAgent
         return Energy.Way(WayHome(_body.Position), 30 + Math.Abs(_body.Position.Z) / Math.Max(0.1, _ability.VerticalMps), measured);
     }
 
+    /// <summary>After the return the vehicle still waits for the others with its computer and its radio on. That comes out of the same battery.</summary>
+    private const double WaitAtHomeS = 300;
+    private double WaitAtHomeWh => WaitAtHomeS * Energy.IdleW / 3600;
+
+    /// <summary>What must be left to be home with the reserve: by the measured power in the direction of the way home, with its uncertainty, and with the wait there.</summary>
+    public EnergyForecast SafeReturn()
+    {
+        var (dx, dy) = (_config.Home.X - _body.Position.X, _config.Home.Y - _body.Position.Y);
+        var f = Energy.Cautious(WayHome(_body.Position), dx, dy, AtHome ? 0 : 30 + Math.Abs(_body.Position.Z) / Math.Max(0.1, _ability.VerticalMps));
+        return f with { EnergyWh = f.EnergyWh + (AtHome ? 0 : WaitAtHomeWh) };
+    }
+
     private void Guard()
     {
         if (!_body.HasEstimate) return;
-        var back = ReturnForecast(RatesAct);
+        var back = SafeReturn();
         bool home = _recalled && (_work is null || _work.Kind is "return" or "recover");
         if (_emergency is null && !home && !AtHome && _body.RemainingWh - back.EnergyWh < ReserveWh)
         {

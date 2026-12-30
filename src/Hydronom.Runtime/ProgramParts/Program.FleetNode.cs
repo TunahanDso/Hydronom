@@ -154,7 +154,7 @@ partial class Program
         public Vec3 Position => Store?.Current.Pose is { } p ? new(p.X, p.Y, p.Z) : Vec3.Zero;
         public Vec3 Velocity => Store?.Current.Twist is { } t ? new(t.Vx, t.Vy, t.Vz) : Vec3.Zero;
         public double YawDeg => Store?.Current.Attitude.YawDeg ?? 0;
-        public double PositionStdM => _host.DeadReckoningStdM ?? 0.2 + _host.SimulatedSurroundings.GnssExtraNoiseM + _blindS * BlindDriftMps; // The receiver reports its own quality.
+        public double PositionStdM => _host.DeadReckoningStdM ?? 0.2 + (_host.SimulatedSurroundings.GnssReportedStdM ?? _host.SimulatedSurroundings.GnssExtraNoiseM) + _blindS * BlindDriftMps; // The receiver reports its own quality.
         public double? HeightOverGroundM { get; private set; }
         public double InitialWh => _config.BatteryWh;
         public double DrawnWh => _meter.Total.PropulsionWh + _meter.Total.ServoWh + _meter.Total.AvionicsWh + _compute + _comms + _twin + _learning;

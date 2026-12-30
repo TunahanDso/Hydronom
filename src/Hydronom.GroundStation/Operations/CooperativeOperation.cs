@@ -26,6 +26,8 @@ public sealed record OperationPlan(string OperationId, string[] ExpectedVehicles
     public double AuthoritySeconds { get; init; } = 900;
     /// <summary>With a less certain position the vehicle must not begin.</summary>
     public double AuthorityMaxStdM { get; init; } = 6;
+    /// <summary>The order of the inspections follows the whole way of the vehicle. Off: always the nearest one, as before P09.</summary>
+    public bool PlanWholeTour { get; init; } = true;
 }
 
 /// <summary>Authorized: reserved for one vehicle, which may begin it by itself when its present task is done.
@@ -597,7 +599,8 @@ public sealed class CooperativeOperation
             string vehicle = current.Owner!;
             if (_lost.Contains(vehicle) || _tasks.Exists(t => t.State == OperationTaskState.Authorized && t.Owner == vehicle)) continue;
             var next = _tasks.Where(t => t is { Kind: "inspect", State: OperationTaskState.Ready } && Can(vehicle, t) && t.RefusedUntil.GetValueOrDefault(vehicle) <= _now &&
-                !_fleet.RegisteredVehicles.Any(v => v.VehicleId != vehicle && Can(v.VehicleId, t) && !Busy(v.VehicleId, t))).MinBy(t => Flat(t.Target - current.Target));
+                !_fleet.RegisteredVehicles.Any(v => v.VehicleId != vehicle && Can(v.VehicleId, t) && !Busy(v.VehicleId, t))).ToArray() is { Length: > 0 } free
+                ? free.FirstOrDefault(t => t.Id == FirstOfTour(vehicle, free, current.Target, _now + current.WorkSeconds)) ?? free.MinBy(t => Flat(t.Target - current.Target)) : null;
             if (next is null) continue;
             var command = new FleetCommand
             {
@@ -632,10 +635,43 @@ public sealed class CooperativeOperation
     private bool Can(string vehicle, OperationTask t) => (!_homeward.Contains(vehicle) || t.Kind is "return" or "recover") &&
         (t.OnlyVehicle is null || t.OnlyVehicle == vehicle) && _abilities.TryGetValue(vehicle, out var h) && t.Needs.All(n => h.Capabilities.Any(c => c.Name == n && c.IsEnabled));
 
+    /// <summary>Chance that a mark which nobody has checked yet needs a look below. Two of three marks did in the missions of P08.</summary>
+    private const double UncheckedWorth = 0.65, CheckS = 120;
+
+    /// <summary>
+    /// The inspection that begins the best way over all known places and home. Marks that the boat still has to check count as well, with the time at which their
+    /// result can be there. Null when nothing is known about the vehicle, or when no order fits; the nearest one is offered then, and the vehicle itself says no.
+    /// </summary>
+    private string? FirstOfTour(string vehicle, IReadOnlyList<OperationTask> ready, Vec3 from, double freeS)
+    {
+        if (!_plan.PlanWholeTour || ready.Count == 0 || !_abilities.ContainsKey(vehicle) || !_ground.FleetRegistry.TryGet(vehicle, out var h) || h is null) return null;
+        double speed = Meta(h, "cruise"), power = Meta(h, "planWatts"), left = Meta(h, "wh") - Meta(h, "reserveWh");
+        if (!(speed > 0) || !(power > 0) || !double.IsFinite(left)) return null;
+        var stops = ready.Select(t => new TourStop(t.Id, t.Target, Math.Max(150, t.WorkSeconds), freeS, 1)).ToList();
+        int order = 0;
+        foreach (var t in _tasks.Where(t => t.Kind == "verify" && t.IsOpen && Possible(t)).OrderBy(t => t.State != OperationTaskState.Active).ThenBy(t => t.CreatedS))
+            stops.Add(new("?" + t.Id, t.Target, 150, Math.Max(freeS + 1, _now + ++order * CheckS), UncheckedWorth));
+        var home = IsUnder(vehicle) ? _plan.RecoveryPoint : _plan.Homes[vehicle];
+        var plan = TourPlanner.Plan(new(from, freeS, speed, power, left, home, HomeByS - 90), stops);
+        if (plan is null) return null;
+        string said = string.Join(" ", plan.Order) + (plan.Skipped.Length > 0 ? $" without {string.Join(" ", plan.Skipped)}" : "");
+        if (said != _tourSaid) Tell("tour", vehicle, $"{Name(vehicle)}: {said}, home at {plan.HomeS:F0} s with {plan.EnergyWh:F0} of {left:F0} Wh");
+        _tourSaid = said;
+        return plan.Order[0];
+    }
+
+    private string _tourSaid = "";
+
     private void Assign()
     {
+        var first = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var v in _fleet.RegisteredVehicles.OrderBy(v => v.VehicleId, StringComparer.Ordinal))
+        {
+            var ready = _tasks.Where(t => t is { Kind: "inspect", State: OperationTaskState.Ready } && Can(v.VehicleId, t) && !Busy(v.VehicleId, t) && t.RefusedUntil.GetValueOrDefault(v.VehicleId) <= _now).ToArray();
+            if (ready.Length > 0 && FirstOfTour(v.VehicleId, ready, v.PositionWorldM, _now) is { } id) first.Add(id);
+        }
         foreach (var t in _tasks.Where(t => t.State == OperationTaskState.Ready).Select(t => (Task: t, D: DistanceTo(t))).Where(x => double.IsFinite(x.D))
-            .OrderByDescending(x => x.Task.Priority).ThenBy(x => x.D).ThenBy(x => x.Task.Id, StringComparer.Ordinal).Select(x => x.Task).ToArray())
+            .OrderByDescending(x => x.Task.Priority).ThenBy(x => !first.Contains(x.Task.Id)).ThenBy(x => x.D).ThenBy(x => x.Task.Id, StringComparer.Ordinal).Select(x => x.Task).ToArray())
         {
             double timeout = _fleet.RegisteredVehicles.Any(v => Submerged(v.VehicleId) && Can(v.VehicleId, t)) ? AcousticTimeoutS : RadioTimeoutS;
             var lease = _fleet.AssignTaskByCapability(new(t.Id, t.Domain, t.Target, 0, t.Revision), _now, timeout,

@@ -364,7 +364,7 @@ public sealed class SimGpsSensor : ISensorBackend
         return (_random.NextDouble() * 2.0 - 1.0) * _options.PositionNoiseMeters;
     }
 
-    private double _wanderX, _wanderY;
+    private double _wanderX, _wanderY, _wanderVariance;
     private DateTime _wanderAt;
 
     /// <summary>The error of a satellite position does not jump from one sample to the next, it wanders over tens of seconds.</summary>
@@ -373,6 +373,8 @@ public sealed class SimGpsSensor : ISensorBackend
         if (_options.Surroundings is not { GnssExtraNoiseM: > 0 and var std }) return (OffsetM.X, OffsetM.Y);
         double Gauss() => Math.Sqrt(-2 * Math.Log(1 - _random.NextDouble())) * Math.Cos(2 * Math.PI * _random.NextDouble());
         double keep = _wanderAt == default ? 0 : Math.Exp(-Math.Max(0, (now - _wanderAt).TotalSeconds) / WanderTimeS), fresh = Math.Sqrt(1 - keep * keep) * std;
+        _wanderVariance = _wanderVariance * keep * keep + fresh * fresh;
+        _options.Surroundings.GnssReportedStdM = Math.Sqrt(_wanderVariance);
         (_wanderX, _wanderY, _wanderAt) = (_wanderX * keep + fresh * Gauss(), _wanderY * keep + fresh * Gauss(), now);
         return (_wanderX + OffsetM.X, _wanderY + OffsetM.Y);
     }
@@ -382,7 +384,7 @@ public sealed class SimGpsSensor : ISensorBackend
     private const double WanderTimeS = 40;
 
     // A receiver sees that its signal is disturbed and says so.
-    private double SimHdopNow => _options.SimHdop + (_options.Surroundings?.GnssExtraNoiseM ?? 0);
+    private double SimHdopNow => _options.SimHdop + (_options.Surroundings is { } s ? s.GnssReportedStdM ?? s.GnssExtraNoiseM : 0);
 
     private static double ComputeConfidenceFromHdop(double hdop)
     {

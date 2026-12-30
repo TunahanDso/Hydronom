@@ -55,6 +55,9 @@ partial class Program
             _levelAuthority = LevelAuthority.Of(_levelThrusters, _driveShares);
         }
 
+        private bool IsFresh(in Hydronom.Core.Fusion.Models.FusionComponentEvidence e) =>
+            e.Mode is Hydronom.Core.Fusion.Models.FusionComponentMode.Measured or Hydronom.Core.Fusion.Models.FusionComponentMode.Derived && e.Observation is { } o && (NowUtc() - o.CaptureUtc).TotalSeconds < 0.35;
+
         private static PlanarState Level(VehicleState s) => new(s.Position.X, s.Position.Y, s.Orientation.YawDeg * Math.PI / 180, s.LinearVelocity.X, s.LinearVelocity.Y, s.AngularVelocity.Z * Math.PI / 180);
 
         /// <summary>After each step: compares what the drives were told with what the vehicle measures of its own motion.</summary>
@@ -70,8 +73,10 @@ partial class Program
             {
                 bool driven = _lastForceBody != Vec3.Zero || _lastTorqueBody != Vec3.Zero;
                 double[] ordered = driven && _actuationGate.LastExternalHydRustResult is { Succeeded: true } rust && rust.ThrustsNewtons.Length == thrusters.Count ? rust.ThrustsNewtons : new double[thrusters.Count];
-                bool knowsSpeed = _runtimeTelemetryRuntime?.Pipeline.StateStore.Current.TemporalEvidence is not { HorizontalVelocity.Mode: Hydronom.Core.Fusion.Models.FusionComponentMode.Unavailable or Hydronom.Core.Fusion.Models.FusionComponentMode.Held };
-                estimate.Observe(Level(state), ordered, knowsSpeed, dt);
+                var evidence = _runtimeTelemetryRuntime?.Pipeline.StateStore.Current.TemporalEvidence;
+                // A value that nothing measures any more stays as it was. It says nothing about the drives.
+                if (evidence is { AngularVelocity: var turn } && !IsFresh(turn)) estimate.Pause();
+                else estimate.Observe(Level(state), ordered, evidence is not { HorizontalVelocity: var speed } || IsFresh(speed), dt);
             }
             bool changed = false;
             TryDrivesAgain(estimate, thrusters);

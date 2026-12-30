@@ -73,6 +73,9 @@ public sealed class ActuatorHealthEstimator
         (_reduced[j], _stuck[j], _agree[j]) = (false, false, 0);
     }
 
+    /// <summary>Nothing measures the motion now. What was collected since the last comparison is dropped.</summary>
+    public void Pause() => _begun = false;
+
     /// <param name="thrusts">Thrust that was ordered from each drive in this step, N.</param>
     /// <param name="knowsSpeed">False when nothing measures the speed over ground. The turn is used alone then, for the whole piece of time in which it was so.</param>
     public void Observe(in PlanarState s, ReadOnlySpan<double> thrusts, bool knowsSpeed, double dt)
