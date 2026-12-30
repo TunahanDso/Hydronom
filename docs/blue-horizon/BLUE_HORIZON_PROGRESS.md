@@ -24,7 +24,7 @@ Tam kampanya 75 koşudur: 5 koşul grubu × 5 tohum × 3 ikiz kipi. Hiçbir kay�
 |---|---|---|
 | `campaign` | P0 öncesi (`cf6aa1f7`) | 30 koşuda durduruldu: 2 tamamlandı, 23 kısmen, 5 çarpışma |
 | `campaign-2` | `f6a4bd1a` | 42 tamamlandı, 33 kısmen; temas yok; 11 yanlış "tamamlandı" bildirimi yakalandı |
-| `campaign-3` | `5ca148f1` (son) | 42 tamamlandı, 31 kısmen, 2 süre doldu; temas yok; 9 yanlış bildirim yakalandı |
+| `campaign-3` | `5ca148f1` | 42 tamamlandı, 31 kısmen, 2 süre doldu; temas yok; 9 yanlış bildirim yakalandı |
 
 | `campaign-3` | OFF | SHADOW | PREDICTIVE |
 |---|---|---|---|
@@ -41,33 +41,21 @@ Tam kampanya 75 koşudur: 5 koşul grubu × 5 tohum × 3 ikiz kipi. Hiçbir kay�
 
 ## Kanıt
 
-Teslim klasörü `%USERPROFILE%\Hydronom-Blue-Horizon` olacak: uygulama, senaryolar, görüntüler, filmler, kayıtlar, grafikler, raporlar ve `EVIDENCE_MANIFEST.json`. Büyük dosyalar depoya konmaz. Rapor ve grafik üreten programlar `06_Experiments\tools` altındadır.
+Teslim klasörü `%USERPROFILE%\Hydronom-Blue-Horizon`: uygulama, senaryolar, görüntüler, filmler, kayıtlar, grafikler, raporlar ve `EVIDENCE_MANIFEST.json`. Büyük dosyalar depoya konmaz. Rapor ve grafik üreten programlar `06_Experiments\tools` altındadır.
 
 PR: https://github.com/TunahanDso/Hydronom/pull/40 (merge yapılmadı).
 
-## Duraklatma noktası: 29.12.2026 akşamı
+## Gerçek zamanlı tam görev
 
-Bilgisayar kapatılacağı için iş kontrollü durduruldu.
+`20261230-022625-s1-predictiveadvisory`: Studio, film kaydı, Gateway, üç Runtime ve üç `hydrust-host` birlikte, 1 kat hızda, 54,1 dakika. Görev tamamlandı. Uçuş, aynı tohumun hızlandırılmış kampanya uçuşuyla birebir aynıdır (861 olay, 6.489 ortak an). Film yazılırken Studio ortanca 16 FPS çizdi; bellek sabit kaldı.
 
-| İş | Durum |
-|---|---|
-| Kampanya 1, 2, 3 (30 + 75 + 75 koşu) ve öğrenme deneyi (7 koşu) | Bitti, kayıtlar diskte; yeniden uçurulmaz |
-| Filmler için 20 Hz kayıtları (5 koşu) | Bitti |
-| Ekran görüntüleri (56) | Çekildi; arıza koşullarının adını gösteren düzeltmeden önce, yeniden çekilecek |
-| Grafikler (33) | Çizildi; gerçek zamanlı görevin iki grafiği (25 ve 26) eksik |
-| Filmler 02–10 | **Hiçbiri tamam değil.** Çekim yarıda durduruldu, `.partial.mp4` dosyaları sayılmaz |
-| Film 01: gerçek zamanlı tam görev ve bilgisayar yükü ölçümü | **Yapılmadı**, yalnız bir dakikalık kurulum denemesi var |
-| Paket (`01_Application`, `07eed6d0`) | Derlendi, **henüz denenmedi**; masaüstü kısayolu yok |
-| Mühendislik raporu | Son kampanyayla taslak üretildi; test ve canlı görev bölümleri boş |
-| Etkileşimli rapor, PDF, kabul matrisi, `EVIDENCE_MANIFEST.json` | Üreticileri hazır, son hâlleri üretilmedi |
-| Bütün regresyonlar | **Son kodla topluca çalıştırılmadı.** Son değişiklikten sonra yalnız Studio testleri (173) geçti |
-| PR 40 | Taslak; CI sonucu beklenmedi |
+## Kampanyadan sonraki kod değişiklikleri
 
-Kanıt klasörü şimdilik `%USERPROFILE%\Hydronom-Blue-Horizon-Evidence` adındadır; teslimde adı değişecek. Yalnız eksikleri çalıştıran komutlar oradaki `06_Experiments\resume\DEVAM.md` dosyasındadır. Filmler için:
-
-```powershell
-& "C:\Program Files\Git\bin\bash.exe" -lc "~/Hydronom-Blue-Horizon-Evidence/06_Experiments/resume/films.sh"
-```
+| Commit | Ne | Kampanyaya etkisi |
+|---|---|---|
+| `76eb5d69` | Benzetimdeki itki bekçisi benzetim saatine bakar. Duvar saati yüzünden bir CI işi kalmıştı | Yok: iki koşu yeniden uçuruldu, bütün uçuş değerleri aynı |
+| `bb31e581` | Studio geçersiz çekim planında çökmez, hata koduyla kapanır | Yok |
+| `5d23d8cc` | Biten kayıt, virüs tarayıcı dosyayı açık tutsa da kaybolmaz | Yok |
 
 ## Yeniden başlatma
 
@@ -85,7 +73,7 @@ powershell -ExecutionPolicy Bypass -File scripts\blue-horizon\Run-BlueHorizonCam
 
 ## Bilinen test durumu
 
-Resilience Lab'da 1, Intelligence Lab'da 1 test bu bilgisayarda kalıyor, CI'da geçiyor. İkisi de başka ajanların alanıdır ve değiştirilmedi.
+Çözümün bütün .NET testleri, Rust testleri, duman programları, Gateway sözleşmesi ve Web Ops geçiyor. Resilience Lab'da 1, Intelligence Lab'da 1 test bu bilgisayarda kalıyor, CI'da geçiyor. İkisi de başka ajanların alanıdır ve değiştirilmedi.
 
 ## Sıradaki adımlar
 
