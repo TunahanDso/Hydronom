@@ -95,7 +95,6 @@ public sealed class UnderwaterSonarSensorModel
         var originWorld = SensorGeometryMath.BodyToWorldPoint(
             vehicleWorldPos, rollDeg, pitchDeg, yawDeg, _cfg.MountOffsetBody);
         var water = world.GetWaterColumn(originWorld.X, originWorld.Y);
-        var weather = world.GetLocalWeather(originWorld, simTimeSeconds);
 
         // Acoustic transducer MUST be in water to couple energy
         bool submerged = water.IsInWater && originWorld.Z <= water.WaterSurfaceZ + 0.05;
@@ -169,9 +168,16 @@ public sealed class UnderwaterSonarSensorModel
             if (!hit.Hit || hit.DistanceM < _cfg.MinRangeM || hit.DistanceM > _cfg.MaxRangeM)
                 continue;
 
-            // Acoustic spreading + turbidity absorption SNR approximation
+            // P13.3 Section 3: Acoustic propagation is INDEPENDENT of optical water turbidity (NTU)!
+            // Uses freshwater/brackish acoustic absorption (~0.09 dB/m at ~300 kHz FLS) + grazing aspect angle
+            // (normal incidence returns stronger echoes than grazing hits) + spherical spreading (40 log10 R).
             double spreadingLossDb = 40.0 * Math.Log10(Math.Max(1.0, hit.DistanceM));
-            double absorptionDb = (0.08 + weather.WaterTurbidityNtu * 0.005) * hit.DistanceM;
+            double acousticAbsorptionDb = 0.09 * hit.DistanceM;
+            double aspectCos = Math.Clamp(Math.Abs(
+                dirWorld.X * hit.SurfaceNormalWorld.X +
+                dirWorld.Y * hit.SurfaceNormalWorld.Y +
+                dirWorld.Z * hit.SurfaceNormalWorld.Z), 0.15, 1.0);
+            double aspectBonusDb = 10.0 * Math.Log10(aspectCos);
             double targetStrengthDb = hit.Material switch
             {
                 WorldSurfaceMaterial.SubmergedStructure => 18.0,
@@ -179,11 +185,15 @@ public sealed class UnderwaterSonarSensorModel
                 WorldSurfaceMaterial.MetalHull => 22.0,
                 _ => 8.0
             };
-            double snrDb = 65.0 + targetStrengthDb - spreadingLossDb - absorptionDb;
+            double snrDb = 65.0 + targetStrengthDb + aspectBonusDb - spreadingLossDb - acousticAbsorptionDb;
             if (!_cfg.IdealReferenceMode && snrDb < 4.0)
                 continue;
 
-            double rangeSigma = _cfg.NoiseStd + hit.DistanceM * 0.012 + (snrDb < 12.0 ? 0.35 : 0.0);
+            // Current & vehicle motion introduces slight acoustic range/bearing broadening during ping travel time
+            double currentSpeed = Math.Sqrt(
+                water.CurrentVelocityWorldMps.X * water.CurrentVelocityWorldMps.X +
+                water.CurrentVelocityWorldMps.Y * water.CurrentVelocityWorldMps.Y);
+            double rangeSigma = _cfg.NoiseStd + hit.DistanceM * 0.012 + currentSpeed * 0.02 + (snrDb < 12.0 ? 0.35 : 0.0);
             double measuredRange = _cfg.IdealReferenceMode
                 ? hit.DistanceM
                 : SensorGeometryMath.Clamp(hit.DistanceM + _rng.NextGaussian(0.0, rangeSigma), _cfg.MinRangeM, _cfg.MaxRangeM);

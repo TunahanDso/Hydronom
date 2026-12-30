@@ -16,6 +16,13 @@ public enum TrackLifecycleState
     Reacquired = 4
 }
 
+public enum TrackMotionState
+{
+    Unknown = 0,
+    Static = 1,
+    Moving = 2
+}
+
 public sealed record MultiVehicleTrackerOptions
 {
     public double AssociationGateMeters { get; init; } = 12.0;
@@ -59,7 +66,9 @@ public sealed record TrackedObjectSnapshot(
     IReadOnlyList<string> ContributingVehicles,
     IReadOnlyList<WorldSarObjectCategory> ConflictingClassifications,
     int CorrelatedEvidenceCount = 0,
-    IReadOnlyList<string>? ObservedSharedErrorTags = null);
+    IReadOnlyList<string>? ObservedSharedErrorTags = null,
+    TrackMotionState MotionState = TrackMotionState.Unknown,
+    string? PrimaryOriginVehicleId = null);
 
 /// <summary>
 /// P13 Section 11: Multi-sensor and multi-vehicle object tracker &amp; fusion engine.
@@ -276,6 +285,113 @@ public sealed class MultiVehicleObjectTracker
             AdvanceLifecycleLocked(currentUtc);
     }
 
+    /// <summary>
+    /// P13.3 Section 6: Merges active tracks in the same coordinate frame whose predicted positions
+    /// have converged within <paramref name="mergeGateMeters"/> with compatible classifications,
+    /// preserving all contributing vehicles, sensors, and anti-echo origin keys.
+    /// </summary>
+    public int MergeConvergentTracks(DateTime currentUtc, double mergeGateMeters = 6.0)
+    {
+        lock (_sync)
+        {
+            AdvanceLifecycleLocked(currentUtc);
+            int mergedCount = 0;
+            var ids = _tracks.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
+            var removed = new HashSet<string>(StringComparer.Ordinal);
+
+            for (int i = 0; i < ids.Count; i++)
+            {
+                if (removed.Contains(ids[i])) continue;
+                var primary = _tracks[ids[i]];
+                if (primary.State == TrackLifecycleState.Lost) continue;
+                var pPos = PredictPosition(primary, currentUtc);
+
+                for (int j = i + 1; j < ids.Count; j++)
+                {
+                    if (removed.Contains(ids[j])) continue;
+                    var secondary = _tracks[ids[j]];
+                    if (secondary.State == TrackLifecycleState.Lost) continue;
+                    if (!string.Equals(primary.CoordinateFrame, secondary.CoordinateFrame, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    bool classCompatible = primary.Classification == secondary.Classification ||
+                                           primary.Classification == WorldSarObjectCategory.Unknown ||
+                                           secondary.Classification == WorldSarObjectCategory.Unknown;
+                    if (!classCompatible) continue;
+
+                    var sPos = PredictPosition(secondary, currentUtc);
+                    if (Distance3D(pPos, sPos) > mergeGateMeters) continue;
+
+                    // Fuse secondary into primary via inverse-variance weighting
+                    double v1 = Math.Max(0.04, primary.UncertaintyM * primary.UncertaintyM);
+                    double v2 = Math.Max(0.04, secondary.UncertaintyM * secondary.UncertaintyM);
+                    double w2 = v1 / (v1 + v2);
+                    double w1 = 1.0 - w2;
+                    primary.PositionWorld = new Vec3(
+                        w1 * pPos.X + w2 * sPos.X,
+                        w1 * pPos.Y + w2 * sPos.Y,
+                        w1 * pPos.Z + w2 * sPos.Z);
+                    primary.VelocityWorld = new Vec3(
+                        w1 * primary.VelocityWorld.X + w2 * secondary.VelocityWorld.X,
+                        w1 * primary.VelocityWorld.Y + w2 * secondary.VelocityWorld.Y,
+                        w1 * primary.VelocityWorld.Z + w2 * secondary.VelocityWorld.Z);
+                    primary.UncertaintyM = Math.Sqrt(1.0 / (1.0 / v1 + 1.0 / v2));
+
+                    if (primary.Classification == WorldSarObjectCategory.Unknown)
+                        primary.Classification = secondary.Classification;
+                    primary.Confidence01 = Clamp(1.0 - (1.0 - primary.Confidence01) * (1.0 - secondary.Confidence01 * 0.5), 0.05, 0.99);
+                    primary.TotalAcceptedObservations += secondary.TotalAcceptedObservations;
+                    primary.SuppressedEchoCount += secondary.SuppressedEchoCount;
+                    primary.ConflictCount += secondary.ConflictCount;
+                    primary.MismatchCount += secondary.MismatchCount;
+                    if (secondary.LastObservedUtc > primary.LastObservedUtc) primary.LastObservedUtc = secondary.LastObservedUtc;
+                    foreach (var v in secondary.ContributingVehicles) primary.ContributingVehicles.Add(v);
+                    foreach (var s in secondary.ContributingSensors) primary.ContributingSensors.Add(s);
+                    foreach (var oid in secondary.SeenObservationIds) primary.SeenObservationIds.Add(oid);
+                    foreach (var ok in secondary.SeenOriginKeys) primary.SeenOriginKeys.Add(ok);
+                    foreach (var tag in secondary.SharedErrorTags) primary.SharedErrorTags.Add(tag);
+                    if (primary.TotalAcceptedObservations >= _opt.ConfirmMinIndependentObservations)
+                        primary.State = TrackLifecycleState.Confirmed;
+
+                    _tracks.Remove(secondary.TrackId);
+                    removed.Add(secondary.TrackId);
+                    mergedCount++;
+                }
+            }
+            return mergedCount;
+        }
+    }
+
+    /// <summary>
+    /// P13.3 Section 6: Explicitly splits a track when a verified divergent observation separates
+    /// beyond <paramref name="splitThresholdMeters"/> (e.g., two nearby boats or debris separating).
+    /// </summary>
+    public string? TrySplitTrack(string sourceTrackId, PerceptionObservation divergentObservation, DateTime currentUtc, double splitThresholdMeters = 6.5)
+    {
+        if (divergentObservation is null || !divergentObservation.HasValidContract(out _))
+            return null;
+
+        lock (_sync)
+        {
+            if (!_tracks.TryGetValue(sourceTrackId, out var existing))
+                return null;
+
+            var predPos = PredictPosition(existing, divergentObservation.CaptureTimestampUtc);
+            if (Distance3D(predPos, divergentObservation.PositionEstimate) < splitThresholdMeters)
+                return null;
+
+            _nextTrackSeq++;
+            string newTrackId = $"trk-{_nextTrackSeq:D5}";
+            var splitTrack = new MutableTrack(newTrackId, divergentObservation);
+            splitTrack.SeenObservationIds.Add(divergentObservation.ObservationId);
+            splitTrack.SeenOriginKeys.Add(divergentObservation.CanonicalOriginKey);
+            _globalSeenObservationIds.Add(divergentObservation.ObservationId);
+            _globalSeenOriginKeys.Add(divergentObservation.CanonicalOriginKey);
+            _tracks[newTrackId] = splitTrack;
+            return newTrackId;
+        }
+    }
+
     public IReadOnlyList<TrackedObjectSnapshot> GetSnapshots(DateTime currentUtc)
     {
         lock (_sync)
@@ -311,6 +427,18 @@ public sealed class MultiVehicleObjectTracker
         double decayedConf = Clamp(t.Confidence01 * Math.Exp(-_opt.ConfidenceDecayPerSecond * ageS), 0.01, 0.99);
         double grownUnc = Math.Sqrt(t.UncertaintyM * t.UncertaintyM + Math.Pow(_opt.ProcessNoiseMps * ageS, 2));
 
+        double speed = Math.Sqrt(
+            t.VelocityWorld.X * t.VelocityWorld.X +
+            t.VelocityWorld.Y * t.VelocityWorld.Y +
+            t.VelocityWorld.Z * t.VelocityWorld.Z);
+        double netDisp = Distance3D(t.InitialPositionWorld, t.PositionWorld);
+        double spanS = Math.Max(0.0, (t.LastObservedUtc - t.FirstObservedUtc).TotalSeconds);
+        var motionState = (speed >= 0.30 || netDisp >= 1.8)
+            ? TrackMotionState.Moving
+            : (t.TotalAcceptedObservations >= 2 && spanS >= 1.2 && speed < 0.18 && netDisp < 1.0)
+                ? TrackMotionState.Static
+                : TrackMotionState.Unknown;
+
         return new TrackedObjectSnapshot(
             t.TrackId,
             t.CoordinateFrame,
@@ -331,7 +459,9 @@ public sealed class MultiVehicleObjectTracker
             t.ContributingVehicles.OrderBy(v => v, StringComparer.OrdinalIgnoreCase).ToArray(),
             t.ConflictingClasses.ToArray(),
             t.CorrelatedEvidenceCount,
-            t.SharedErrorTags.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToArray());
+            t.SharedErrorTags.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToArray(),
+            motionState,
+            t.PrimaryOriginVehicleId);
     }
 
     private static Vec3 PredictPosition(MutableTrack t, DateTime atUtc)
@@ -356,6 +486,8 @@ public sealed class MultiVehicleObjectTracker
     {
         public string TrackId { get; }
         public string CoordinateFrame { get; }
+        public string PrimaryOriginVehicleId { get; }
+        public Vec3 InitialPositionWorld { get; }
         public WorldSarObjectCategory Classification { get; set; }
         public Vec3 PositionWorld { get; set; }
         public Vec3 VelocityWorld { get; set; }
@@ -380,6 +512,8 @@ public sealed class MultiVehicleObjectTracker
         {
             TrackId = trackId;
             CoordinateFrame = first.CoordinateFrame;
+            PrimaryOriginVehicleId = first.SourceVehicleId;
+            InitialPositionWorld = first.PositionEstimate;
             Classification = first.Classification;
             PositionWorld = first.PositionEstimate;
             VelocityWorld = first.VelocityEstimate ?? Vec3.Zero;
