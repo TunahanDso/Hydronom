@@ -200,7 +200,8 @@ namespace Hydronom.Core.State.Authority
 
             if (!isInitialAcquisition)
             {
-                if (positionDeltaMeters > policy.MaxTeleportDistanceMeters)
+                // After a time without any measurement a new place far from the last known one is no jump, as long as the vehicle can have drifted there.
+                if (positionDeltaMeters > policy.MaxTeleportDistanceMeters + policy.MaxUnobservedDriftMps * current.HorizontalBlindS || Math.Abs(dz) > policy.MaxTeleportDistanceMeters)
                 {
                     return RejectWithClock(
                         current,
@@ -264,7 +265,9 @@ namespace Hydronom.Core.State.Authority
             {
                 TemporalEvidence = safeCandidate.TemporalEvidence,
                 HorizontalObservedUtc = safeCandidate.TemporalEvidence is not { } parts ? null
-                    : parts.HorizontalPosition.Observation?.CaptureUtc ?? current.HorizontalObservedUtc
+                    : parts.HorizontalPosition.Observation?.CaptureUtc ?? current.HorizontalObservedUtc,
+                HorizontalBlindS = safeCandidate.TemporalEvidence is not { } seenParts || seenParts.HorizontalPosition.Mode != FusionComponentMode.Unavailable ? 0
+                    : current.HorizontalBlindS + (safeCandidate.HorizontalRefused || isInitialAcquisition ? 0 : dtSeconds)
             }.Sanitized();
 
             return StateUpdateResult.Accept(
