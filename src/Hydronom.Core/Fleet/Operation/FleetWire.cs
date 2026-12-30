@@ -17,6 +17,7 @@ public readonly record struct TrackPoint(double AtSeconds, double X, double Y, d
 public sealed record VehicleTrack(string VehicleId, double AtSeconds, Vec3 Position, Vec3 Velocity, double RadiusM, double HalfHeightM, double PositionStdM,
     int Rank, string Medium, string Activity, TrackPoint[] Way)
 {
+    public SensorBulletin? SensorReport { get; init; }
     public AssistanceOffer? Offer { get; init; }
 
     /// <summary>Where the vehicle is expected at a time: on its way while that is known, otherwise straight on.</summary>

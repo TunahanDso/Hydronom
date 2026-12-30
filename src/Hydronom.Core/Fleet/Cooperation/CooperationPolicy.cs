@@ -8,6 +8,13 @@ public sealed class ExecutionWindows
 {
     private readonly Dictionary<string, (long Revision, double Until)> _windows = new(StringComparer.Ordinal);
 
+    // A terminal report or refusal for this exact issue permits immediate reassignment.
+    public void Closed(string task, long revision, double now)
+    {
+        if (_windows.TryGetValue(task, out var w) && w.Revision == revision && double.IsFinite(now))
+            _windows[task] = (revision, Math.Min(w.Until, now));
+    }
+
     public bool Available(string task, double now) =>
         !_windows.TryGetValue(task, out var w) || now > w.Until;
 

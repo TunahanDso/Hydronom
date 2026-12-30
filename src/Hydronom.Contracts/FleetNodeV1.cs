@@ -48,6 +48,7 @@ public sealed record FleetExecutionV1(string Vehicle, string Task, long Revision
 
 public sealed record FleetNodeReportV1(long Tick, Vector3SiV1 TruePosition, Vector3SiV1 TrueVelocity, double RollDeg, double PitchDeg, double YawDeg)
 {
+    public FleetAidV1[]? Assistance { get; init; }
     public FleetExecutionV1? Execution { get; init; }
     public FleetOutboxV1[]? Outbox { get; init; }
     public string[]? Log { get; init; }

@@ -1,4 +1,5 @@
 using Hydronom.Contracts;
+using Hydronom.Core.Fleet.Operation;
 using Hydronom.FleetSim.Evaluation;
 using Hydronom.Simulation.Fleet;
 using Xunit;
@@ -32,6 +33,32 @@ public class P112Tests
         Assert.Single(audit.Incidents, x => x.Kind == "RevisionRegression");
         Assert.Single(audit.Incidents, x => x.Kind == "StaleOnReconnect");
         Assert.Equal(.95, Assert.Single(audit.Incidents, x => x.Kind == "Handover").GapS!.Value, 6);
+    }
+
+    [Fact]
+    public void SensorAvailabilityIsNotFreshMeasurement()
+    {
+        Assert.Equal(FleetSensorState.Available, SensorEvidence.Sweep(null, 0));
+        Assert.Equal(FleetSensorState.Unknown, SensorEvidence.Parse("unexpected"));
+        Assert.Equal(FleetSensorState.Stale, SensorEvidence.Sweep(10, 26));
+        var report = new SensorBulletin(12, [new("transponder", FleetSensorState.Healthy, 10)]);
+        Assert.False(report.Permits("transponder", 11));
+        Assert.True(report.Permits("transponder", 15));
+        Assert.False(report.Permits("transponder", 30));
+        Assert.False(report.Permits("camera", 15));
+    }
+
+    [Fact]
+    public void OldCloseCannotReleaseNewWindow()
+    {
+        var w = new ExecutionWindows();
+        w.Issue("t", 1, 0, 80);
+        w.Closed("t", 1, 5);
+        Assert.False(w.Available("t", 5));
+        w.Issue("t", 2, 6, 90);
+        w.Closed("t", 1, 7);
+        Assert.False(w.Available("t", 89));
+        Assert.True(w.Available("t", 90.05));
     }
 
     private static FleetChannel Channel(double duplicate = 0)

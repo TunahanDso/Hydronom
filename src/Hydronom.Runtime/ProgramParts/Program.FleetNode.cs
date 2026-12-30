@@ -244,6 +244,12 @@ partial class Program
             }
             _lost += step.EnergyLossWh;
             _host.CurrentBatteryWhOverride = RemainingWh;
+            if (step.Tick == 1 || step.Tick % 20 == 0)
+            {
+                var health = _host.TelemetryPipeline?.SensorRuntime.GetHealth().Sensors;
+                Agent.UpdateSensors(_profile.Sensors.Sensors.Select(s => (s.Kind.ToString(), s.IsEnabled)),
+                    health is null ? [] : health.Select(s => (s.DataKind.ToString(), s.State.ToString())));
+            }
             Agent.Update(step);
             var execution = Agent.Execution;
             var r = _last = await _host.StepOnceAsync();
@@ -265,7 +271,7 @@ partial class Program
             bool detail = step.Tick % _config.DetailEvery == 0;
             var report = new FleetNodeReportV1(step.Tick, V(p), V(v), o.RollDeg, o.PitchDeg, o.YawDeg)
             {
-                Execution = execution,
+                Execution = execution, Assistance = Agent.DrainAid(),
                 Outbox = outbox.Length > 0 ? outbox : null, Log = log.Length > 0 ? log : null, Detail = detail ? Describe(r) : null
             };
             if (detail) _computeMs = 0;

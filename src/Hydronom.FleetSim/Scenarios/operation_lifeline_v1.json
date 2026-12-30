@@ -1333,6 +1333,17 @@
       "A": 1,
       "B": 0,
       "C": 0
+    },
+    {
+      "Id": "coastal-gnss-gap",
+      "Kind": "GnssLost",
+      "Trigger": "time",
+      "DelayS": 390,
+      "DurationS": 35,
+      "Target": "bh-mavera",
+      "A": 0,
+      "B": 0,
+      "C": 0
     }
   ],
   "Vehicles": [

@@ -42,6 +42,7 @@ internal sealed class FleetRun : IAsyncDisposable
     private readonly string _commit;
     private readonly Random _ais;
     private readonly Dictionary<string, int> _wireCounts = new(StringComparer.Ordinal);
+    private readonly List<FleetAidV1> _aidEvidence = [];
     private readonly ExecutionAudit _execution = new();
     private readonly HashSet<string> _reconnected = [];
     private long _windowedSteps;
@@ -350,6 +351,11 @@ internal sealed class FleetRun : IAsyncDisposable
     private void Account(Member m, double t)
     {
         var r = m.Report;
+        foreach (var aid in r.Assistance ?? [])
+        {
+            _aidEvidence.Add(aid);
+            Log(new(t, m.Spec.Id, "assistance", $"{aid.Requester}>{aid.Helper}#{aid.Sequence}", $"{aid.State} {aid.Reason}"));
+        }
         double v = Math.Sqrt(r.TrueVelocity.X * r.TrueVelocity.X + r.TrueVelocity.Y * r.TrueVelocity.Y + r.TrueVelocity.Z * r.TrueVelocity.Z);
         if (!double.IsFinite(v) || !double.IsFinite(r.TruePosition.X + r.TruePosition.Y + r.TruePosition.Z)) { Failure = $"{m.Spec.Id} has a state that is not a number"; Finish("InvalidExperiment"); return; }
         m.Distance += v * StepS;
@@ -544,6 +550,7 @@ internal sealed class FleetRun : IAsyncDisposable
             }).ToArray(),
             WindowedExecutionSteps = _windowedSteps,
             RuntimeMessages = _wireCounts,
+            Assistance = _aidEvidence,
             ExecutionIncidents = _execution.Incidents,
             Tasks = _operation.Tasks.Select(q => new { q.Id, State = q.State.ToString(), q.Owner, q.Revision, q.Reason, q.CreatedS, q.StartedS, q.EndedS, q.Handovers, q.Result }).ToArray(),
             Fleet = new

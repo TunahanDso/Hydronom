@@ -176,8 +176,8 @@ public sealed class CooperativeOperation
         switch (envelope.Payload)
         {
             case FleetHeartbeat h: Hear(envelope with { Payload = h }, h); break;
-            case FleetCommandResult r: _ground.HandleEnvelope(envelope); Answer(r); break;
-            case FleetTaskReport t:
+            case FleetCommandResult r when !_plan.Advanced || envelope.SourceNodeId == r.SourceNodeId: _ground.HandleEnvelope(envelope); Answer(r); break;
+            case FleetTaskReport t when !_plan.Advanced || envelope.SourceNodeId == t.VehicleId:
                 Report(t);
                 if (t.Outcome is not null) // The vehicle repeats the end of a task until it knows that it arrived.
                     _out.Add(FleetWire.Envelope(_ground.Identity.NodeId, t.VehicleId, new TaskReceipt(t.TaskId, t.Revision), Utc.UtcDateTime, MessagePriority.High, $"{_plan.OperationId}-receipt-{++_commands}"));
@@ -252,7 +252,7 @@ public sealed class CooperativeOperation
             return;
         }
         Tell("stale-task", id, $"{h.ActiveMissionId} r{revision} is no longer valid");
-        Cancel(id, h.ActiveMissionId, Math.Max(revision, task?.Revision ?? revision));
+        Cancel(id, h.ActiveMissionId, _plan.Advanced ? revision : Math.Max(revision, task?.Revision ?? revision));
     }
 
     private void Cancel(string vehicle, string task, long revision)
@@ -270,6 +270,7 @@ public sealed class CooperativeOperation
     {
         var task = _tasks.Find(t => t.Offer?.Payload is FleetCommand c && c.CommandId == r.CommandId);
         if (task is not { State: OperationTaskState.Offered or OperationTaskState.Authorized }) return;
+        if (_plan.Advanced && task.Owner != r.SourceNodeId) return;
         if (r.Success && task.State == OperationTaskState.Authorized)
         {
             if (!task.AuthorityHeard) Tell("authorized", task.Id, $"{Name(r.SourceNodeId)} may begin {task.Id} by itself until {task.AuthorityUntilS:F0} s");
@@ -282,6 +283,7 @@ public sealed class CooperativeOperation
             Tell("accepted", task.Id, $"{Name(r.SourceNodeId)} takes {task.Id}");
             return;
         }
+        if (_plan.Advanced) _windows.Closed(task.Id, task.Revision, _now);
         Refusals++;
         // It is only somewhere else in its work than the station thought. That is over when its next result is here.
         task.RefusedUntil[r.SourceNodeId] = _now + (r.FailureReason == "NOT_AT_THAT_TASK" ? 10 : RefusalPauseS * Math.Min(8, ++task.Attempts));
@@ -318,6 +320,7 @@ public sealed class CooperativeOperation
         if (task.State == OperationTaskState.Reporting && r.Outcome is null) return; // Overtaken by what came after it.
         task.Progress = r.Progress01;
         if (r.Outcome is null || !task.IsOpen) return;
+        if (_plan.Advanced && r.Outcome is "Completed" or "Cancelled" or "Failed") _windows.Closed(task.Id, r.Revision, _now);
         task.TakenRevision = r.Revision;
         (task.EndedS, task.Reason, task.Result) = (_now, r.Reason, r.Result ?? new Dictionary<string, string>());
         _fleet.Release(task.Id);
@@ -743,7 +746,11 @@ public sealed class CooperativeOperation
                 t.Reason = order.Reason;
                 continue;
             }
-            if (fenced) _windows.Issue(t.Id, t.Revision, _now, until);
+            if (fenced)
+            {
+                _windows.Issue(t.Id, t.Revision, _now, until);
+                Tell("execution-window", t.Id, $"{vehicle} r{t.Revision} until {N(until)} s, forecast {N(Bid(_fleet.RegisteredVehicles.Single(x => x.VehicleId == vehicle), t))} s");
+            }
             // What the vehicle was waiting at ends with the new order.
             foreach (var idle in _tasks.Where(x => x.Yields && x.IsOpen && x.Owner == vehicle && x != t)) { idle.State = OperationTaskState.Cancelled; idle.EndedS = _now; _fleet.Release(idle.Id); }
             t.Offer = order.Envelope with { MessageId = $"{((FleetCommand)order.Envelope.Payload!).CommandId}/0", TimestampUtc = Utc };
