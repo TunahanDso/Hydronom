@@ -384,8 +384,8 @@ public sealed class FleetVehicleAgent
         string? messageId = null, double? until = null, double? forecast = null, double? eta = null,
         double? elapsed = null, double? drawn = null, double? before = null, double? after = null)
     {
-        _aidEvents.Add(new("PositionAssistance", requester, helper, sequence, Now, state, why,
-            TaskId, messageId, until, forecast, eta, elapsed, drawn, before, after));
+        _aidEvents.Add(new FleetAidV1("PositionAssistance", requester, helper, sequence, Now, state, why,
+            TaskId, messageId, until, forecast, eta, elapsed, drawn, before, after).WithFiniteEstimates());
     }
 
     private void AskForHelp()

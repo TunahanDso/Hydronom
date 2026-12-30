@@ -55,9 +55,13 @@ def run(sim, out, full, smoke=False, group=None):
                 status = "process-timeout"
         (out / (label + ".status")).write_text(status, encoding="utf-8")
         if not (folder / "summary.json").is_file():
-            print(label, "missing summary", status, flush=True)
+            print(label, "missing summary.json", status, flush=True)
             continue
         summary = read(folder / "summary.json")
+        if status != "0":
+            failure = folder / "failure.txt"
+            print(label, status, failure.read_text(encoding="utf-8-sig")[-3500:] if failure.exists()
+                  else summary.get("Failure"), flush=True)
         if any(v["DecisionTruthReadCount"] or v["PhysicalOutputCount"] for v in summary["Vehicles"]):
             raise RuntimeError("Isolation failed: " + label)
 

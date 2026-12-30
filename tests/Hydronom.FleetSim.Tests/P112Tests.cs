@@ -51,6 +51,21 @@ public class P112Tests
     }
 
     [Fact]
+    public void RejectedFixWithMissingUncertaintySurvivesStrictJson()
+    {
+        var fix = new FleetAidV1("PositionAssistance", "u", "s", 7, 12, "FixRejected",
+            "NO_ESTIMATE", null, BeforeM: double.NaN, AfterM: double.PositiveInfinity, DrawnWh: 0);
+        var json = System.Text.Json.JsonSerializer.Serialize(fix.WithFiniteEstimates());
+        var row = System.Text.Json.JsonSerializer.Deserialize<FleetAidV1>(json)!;
+        Assert.Null(row.BeforeM);
+        Assert.Null(row.AfterM);
+        Assert.Equal(0d, row.DrawnWh);
+        Assert.Equal("FixRejected", row.State);
+        Assert.Throws<ArgumentException>(() => System.Text.Json.JsonSerializer.Serialize(
+            (fix with { AtS = double.NaN }).WithFiniteEstimates()));
+    }
+
+    [Fact]
     public void ReturnMarginUsesWattHoursAndRejectsInvalidPower()
     {
         Assert.Equal(12.5, ReliefPolicy.BufferWh(40, 100));
