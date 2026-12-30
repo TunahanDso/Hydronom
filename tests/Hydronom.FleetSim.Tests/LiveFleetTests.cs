@@ -48,6 +48,7 @@ public class LiveFleetTests
             Assert.True(v.GetProperty("DistanceM").GetDouble() > 5, id);
             Assert.True(v.GetProperty("Energy").GetProperty("PropulsionWh").GetDouble() > 0, id);
             Assert.True(Gone(v.GetProperty("RuntimePid").GetInt32()) && Gone(v.GetProperty("HydRustPid").GetInt32()), $"a process of {id} is still there");
+            Assert.DoesNotContain(Path.GetPathRoot(Path.GetFullPath(folder))!.Replace("\\", "\\\\"), await File.ReadAllTextAsync(Path.Combine(folder, $"node-{id}.json")), StringComparison.OrdinalIgnoreCase); // No place of this computer.
         }
         Assert.Equal(0, s.GetProperty("Fleet").GetProperty("Collisions").GetInt32());
         Assert.Equal(0, s.GetProperty("Fleet").GetProperty("DuplicateOwnershipCount").GetInt32());
