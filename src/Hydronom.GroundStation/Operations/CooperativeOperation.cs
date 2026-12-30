@@ -17,9 +17,19 @@ public sealed record OperationPlan(string OperationId, string[] ExpectedVehicles
     public required IReadOnlyDictionary<string, Vec3> Homes { get; init; }
     /// <summary>When everybody must be home. Null: eight minutes after the general recall.</summary>
     public double? EndSeconds { get; init; }
+    /// <summary>
+    /// A vehicle under water gets the next inspection before the present one ends, so that a lost link does not leave it idle. Off by default.
+    /// The authority comes from here alone, ends by itself and is never renewed by the vehicle.
+    /// </summary>
+    public bool AuthorizeNext { get; init; }
+    /// <summary>How long an authority holds. The vehicle must have begun by then.</summary>
+    public double AuthoritySeconds { get; init; } = 900;
+    /// <summary>With a less certain position the vehicle must not begin.</summary>
+    public double AuthorityMaxStdM { get; init; } = 6;
 }
 
-public enum OperationTaskState { Waiting, Ready, Offered, Active, Completed, Failed, Cancelled }
+/// <summary>Authorized: reserved for one vehicle, which may begin it by itself when its present task is done.</summary>
+public enum OperationTaskState { Waiting, Ready, Offered, Active, Completed, Failed, Cancelled, Authorized }
 
 public sealed class OperationTask
 {
@@ -53,8 +63,11 @@ public sealed class OperationTask
     internal HydronomEnvelope? Offer;
     internal int Resends;
     internal double NextResendS;
+    internal bool AuthorityHeard;
+    /// <summary>Until when the vehicle may begin an authorized task. Null without an authority.</summary>
+    public double? AuthorityUntilS { get; internal set; }
     internal readonly Dictionary<string, double> RefusedUntil = [];
-    public bool IsOpen => State is OperationTaskState.Waiting or OperationTaskState.Ready or OperationTaskState.Offered or OperationTaskState.Active;
+    public bool IsOpen => State is OperationTaskState.Waiting or OperationTaskState.Ready or OperationTaskState.Offered or OperationTaskState.Active or OperationTaskState.Authorized;
 }
 
 /// <summary>A mark on the sea that the operation follows from the first sight to the last word.</summary>
@@ -152,7 +165,11 @@ public sealed class CooperativeOperation
         {
             case FleetHeartbeat h: Hear(envelope with { Payload = h }, h); break;
             case FleetCommandResult r: _ground.HandleEnvelope(envelope); Answer(r); break;
-            case FleetTaskReport t: Report(t); break;
+            case FleetTaskReport t:
+                Report(t);
+                if (_plan.AuthorizeNext && t.Outcome is not null) // The vehicle goes on with other work and repeats the end of this one until it knows that it arrived.
+                    _out.Add(FleetWire.Envelope(_ground.Identity.NodeId, t.VehicleId, new TaskReceipt(t.TaskId, t.Revision), Utc.UtcDateTime, MessagePriority.High, $"{_plan.OperationId}-receipt-{++_commands}"));
+                break;
             case SharedObservation o: _knowledge.Add(o, now); break;
         }
     }
@@ -194,6 +211,7 @@ public sealed class CooperativeOperation
         long revision = (long)Value(h, "rev");
         var task = _tasks.Find(t => t.Id == h.ActiveMissionId);
         if (task is { State: OperationTaskState.Offered or OperationTaskState.Active } && task.Owner == id && task.Revision == revision) return;
+        if (task is { State: OperationTaskState.Authorized } && task.Owner == id && task.Revision == revision) { Begun(task); return; }
         if (task is { State: OperationTaskState.Ready } && task.Revision == revision + 1 && Can(id, task) &&
             _fleet.AssignTaskByCapability(new(task.Id, task.Domain, task.Target, 0, task.Revision), _now, 60, v => v.VehicleId == id).Assigned)
         {
@@ -220,7 +238,13 @@ public sealed class CooperativeOperation
     private void Answer(FleetCommandResult r)
     {
         var task = _tasks.Find(t => t.Offer?.Payload is FleetCommand c && c.CommandId == r.CommandId);
-        if (task is not { State: OperationTaskState.Offered }) return;
+        if (task is not { State: OperationTaskState.Offered or OperationTaskState.Authorized }) return;
+        if (r.Success && task.State == OperationTaskState.Authorized)
+        {
+            if (!task.AuthorityHeard) Tell("authorized", task.Id, $"{Name(r.SourceNodeId)} may begin {task.Id} by itself until {task.AuthorityUntilS:F0} s");
+            task.AuthorityHeard = true;
+            return;
+        }
         if (r.Success)
         {
             (task.State, task.StartedS) = (OperationTaskState.Active, _now);
@@ -241,7 +265,7 @@ public sealed class CooperativeOperation
     private void Free(OperationTask t, string reason)
     {
         _fleet.Release(t.Id);
-        (t.State, t.Owner, t.Offer, t.Reason) = (OperationTaskState.Ready, null, null, reason);
+        (t.State, t.Owner, t.Offer, t.Reason, t.AuthorityUntilS, t.AuthorityHeard) = (OperationTaskState.Ready, null, null, reason, null, false);
         t.Revision++;
     }
 
@@ -256,6 +280,7 @@ public sealed class CooperativeOperation
             else return;
         }
         if (task.State == OperationTaskState.Offered) (task.State, task.StartedS) = (OperationTaskState.Active, _now); // The answer was lost, the work shows it.
+        if (task.State == OperationTaskState.Authorized && (r.Outcome is null or "Completed")) Begun(task); // A refusal at the start is no begin.
         task.Progress = r.Progress01;
         if (r.Outcome is null || !task.IsOpen) return;
         (task.EndedS, task.Reason, task.Result) = (_now, r.Reason, r.Result ?? new Dictionary<string, string>());
@@ -393,6 +418,7 @@ public sealed class CooperativeOperation
         }
         Resend();
         Assign();
+        if (_plan.AuthorizeNext && !_recalled) AuthorizeNext();
         Position();
         SendHome();
         UpdatePhase();
@@ -413,6 +439,13 @@ public sealed class CooperativeOperation
         }
         _fleet.ExpireDeadSessions(_now, v => Submerged(v.VehicleId) ? AcousticTimeoutS : RadioTimeoutS);
         var live = _fleet.ActiveLeases.Select(l => l.TaskId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // A reservation outlives the silence of its owner, for that is its purpose. When its time is over nobody can begin it any more, and only then it is free.
+        foreach (var t in _tasks.Where(t => t.State == OperationTaskState.Authorized && _now > t.AuthorityUntilS + AcousticTimeoutS).ToArray())
+        {
+            Tell("authority-ended", t.Id, $"the authority of {Name(t.Owner!)} for {t.Id} ran out without a sign that it began");
+            Cancel(t.Owner!, t.Id, t.Revision);
+            Free(t, "AUTHORITY_EXPIRED");
+        }
         foreach (var t in _tasks.Where(t => t.State is OperationTaskState.Offered or OperationTaskState.Active && !live.Contains(t.Id)).ToArray())
         {
             string owner = t.Owner!;
@@ -480,7 +513,7 @@ public sealed class CooperativeOperation
 
     private void Resend()
     {
-        foreach (var t in _tasks.Where(t => t.State == OperationTaskState.Offered && _now >= t.NextResendS).ToArray())
+        foreach (var t in _tasks.Where(t => (t.State == OperationTaskState.Offered || t is { State: OperationTaskState.Authorized, AuthorityHeard: false }) && _now >= t.NextResendS).ToArray())
         {
             if (++t.Resends > 5)
             {
@@ -497,7 +530,43 @@ public sealed class CooperativeOperation
         }
     }
 
-    private bool Busy(string vehicle, OperationTask forTask) => _tasks.Any(t => t.Owner == vehicle && t.State is OperationTaskState.Offered or OperationTaskState.Active && t.Owner == vehicle && !(t.Yields && !forTask.Yields));
+    /// <summary>The vehicle says that it has begun what it was authorized to do. From here on it is a task like any other.</summary>
+    private void Begun(OperationTask t)
+    {
+        _fleet.AssignTaskByCapability(new(t.Id, t.Domain, t.Target, 0, t.Revision), _now, AcousticTimeoutS, v => v.VehicleId == t.Owner);
+        (t.State, t.StartedS) = (OperationTaskState.Active, _now);
+        Tell("began-by-itself", t.Id, $"{Name(t.Owner!)} began {t.Id} under its authority");
+    }
+
+    private void AuthorizeNext()
+    {
+        foreach (var current in _tasks.Where(t => t is { Kind: "inspect", State: OperationTaskState.Active, Owner: not null } && Submerged(t.Owner)).ToArray())
+        {
+            string vehicle = current.Owner!;
+            if (_lost.Contains(vehicle) || _tasks.Exists(t => t.State == OperationTaskState.Authorized && t.Owner == vehicle)) continue;
+            var next = _tasks.Where(t => t is { Kind: "inspect", State: OperationTaskState.Ready } && Can(vehicle, t) && t.RefusedUntil.GetValueOrDefault(vehicle) <= _now &&
+                !_fleet.RegisteredVehicles.Any(v => v.VehicleId != vehicle && Can(v.VehicleId, t) && !Busy(v.VehicleId, t))).MinBy(t => Flat(t.Target - current.Target));
+            if (next is null) continue;
+            var command = new FleetCommand
+            {
+                CommandId = $"{_plan.OperationId}-{++_commands}", SourceNodeId = _ground.Identity.NodeId, TargetNodeId = vehicle, CommandType = "AuthorizeNext", AuthorityLevel = "MissionCommand",
+                Priority = MessagePriority.High, TimestampUtc = Utc, TimeToLive = TimeSpan.FromSeconds(240),
+                Args = new Dictionary<string, string>
+                {
+                    ["missionId"] = next.Id, ["missionType"] = next.Kind, ["targetX"] = N(next.Target.X), ["targetY"] = N(next.Target.Y), ["meta.z"] = N(next.Target.Z), ["meta.domain"] = next.Domain,
+                    ["meta.needs"] = string.Join(',', next.Needs), ["meta.revision"] = next.Revision.ToString(CultureInfo.InvariantCulture), ["meta.workSeconds"] = N(next.WorkSeconds),
+                    ["after"] = current.Id, ["untilS"] = N(_now + _plan.AuthoritySeconds), ["maxStdM"] = N(_plan.AuthorityMaxStdM)
+                }
+            };
+            if (_ground.CreateTrackedCommandEnvelope(command, Utc) is not { } envelope) continue;
+            next.Offer = envelope with { MessageId = $"{command.CommandId}/0", TimestampUtc = Utc };
+            (next.State, next.Owner, next.OfferedS, next.Resends, next.NextResendS, next.AuthorityUntilS, next.AuthorityHeard) = (OperationTaskState.Authorized, vehicle, _now, 0, _now + 25, _now + _plan.AuthoritySeconds, false);
+            _out.Add(next.Offer);
+            Tell("reserved", next.Id, $"{next.Id} r{next.Revision} is reserved for {Name(vehicle)} after {current.Id}");
+        }
+    }
+
+    private bool Busy(string vehicle, OperationTask forTask) => _tasks.Any(t => t.Owner == vehicle && t.State == OperationTaskState.Authorized) || _tasks.Any(t => t.Owner == vehicle && t.State is OperationTaskState.Offered or OperationTaskState.Active && t.Owner == vehicle && !(t.Yields && !forTask.Yields));
 
     private double DistanceTo(OperationTask t)
     {
@@ -555,7 +624,7 @@ public sealed class CooperativeOperation
         foreach (var v in _fleet.RegisteredVehicles.ToArray())
         {
             string id = v.VehicleId;
-            if (_tasks.Any(t => t.Owner == id && t.State is OperationTaskState.Offered or OperationTaskState.Active && t.Owner == id && !t.Yields)) continue;
+            if (_tasks.Any(t => t.Owner == id && t.State is OperationTaskState.Offered or OperationTaskState.Active or OperationTaskState.Authorized && t.Owner == id && !t.Yields)) continue;
             if (_tasks.Any(t => t.OnlyVehicle == id && t.Kind is "return" or "recover" && t.OnlyVehicle == id)) continue;
             Vec3? goal = null;
             string domain = v.SupportsUnderwaterDepth ? "underwater" : v.SupportsSurfaceWater ? "surface_water" : "air";
@@ -632,7 +701,7 @@ public sealed class CooperativeOperation
     private bool IsUnder(string v) => _abilities[v].Capabilities.Any(c => c.Name == "underwater-inspection");
 
     /// <summary>False when every vehicle that could do it has refused for good. Such a task does not hold the others back.</summary>
-    private bool Possible(OperationTask t) => t.State is OperationTaskState.Offered or OperationTaskState.Active ||
+    private bool Possible(OperationTask t) => t.State is OperationTaskState.Offered or OperationTaskState.Active or OperationTaskState.Authorized ||
         _abilities.Keys.Any(v => Can(v, t) && !double.IsPositiveInfinity(t.RefusedUntil.GetValueOrDefault(v)));
 
     public void Recall(string reason)
@@ -642,7 +711,7 @@ public sealed class CooperativeOperation
         Tell("recall", _plan.OperationId, $"everybody returns: {reason}");
         foreach (var t in _tasks.Where(t => t.IsOpen && t.Kind is not ("return" or "recover")).ToArray())
         {
-            if (t.Owner is { } o && t.State is OperationTaskState.Offered or OperationTaskState.Active) Cancel(t.Owner!, t.Id, t.Revision);
+            if (t.Owner is not null && t.State is OperationTaskState.Offered or OperationTaskState.Active or OperationTaskState.Authorized) Cancel(t.Owner!, t.Id, t.Revision);
             (t.State, t.EndedS, t.Reason) = (OperationTaskState.Cancelled, _now, reason);
             _fleet.Release(t.Id);
         }

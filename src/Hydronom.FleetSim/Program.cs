@@ -22,6 +22,7 @@ if (args.Length == 0 || args[0] is not ("run" or "serve" or "evaluate"))
           --settings <file>    extra Runtime keys per vehicle: { "vehicle-id": { "Key": "Value" } }
           --events <file>      extra world events, a JSON array
           --skip-events <ids>  comma separated, * for all
+          --authorize-next     a vehicle under water gets its next inspection ahead and may begin it without contact; off by default
           --out <folder>       record folder
           --record-hz <n>      frames per simulated second, default 2
           --stop-at <s>        ends the run early; it then counts as stopped, not as a mission
@@ -67,7 +68,7 @@ try
         Find(Opt("--hydrust"), "hydrust-host", "../sil/hydrust-host.exe", "hydrust/hydrust-host.exe", "hydrust/hydrust-host", repo + "hydrust/target/release/hydrust-host.exe", repo + "hydrust/target/release/hydrust-host", repo + "hydrust/target/debug/hydrust-host.exe", repo + "hydrust/target/debug/hydrust-host"),
         Path.GetFullPath(Opt("--profiles") ?? Path.Combine(home, "Profiles")), runId, Opt("--experiment") ?? "adhoc",
         settings,
-        Opt("--events") is { } e ? JsonSerializer.Deserialize<FleetEvent[]>(File.ReadAllText(e), json)! : [], (Opt("--skip-events") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries), !args.Contains("--no-messages"));
+        Opt("--events") is { } e ? JsonSerializer.Deserialize<FleetEvent[]>(File.ReadAllText(e), json)! : [], (Opt("--skip-events") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries), !args.Contains("--no-messages"), args.Contains("--authorize-next"));
     string? port = Opt("--publish") ?? Environment.GetEnvironmentVariable("HYDRONOM_FLEET_PUBLISH");
     using var publisher = string.IsNullOrEmpty(port) ? null : new FleetPublisher(int.Parse(port, CultureInfo.InvariantCulture));
     return args[0] == "serve" ? await ServeAsync(options, Num("--speed", 1), publisher) : await RunAsync(options, publisher);

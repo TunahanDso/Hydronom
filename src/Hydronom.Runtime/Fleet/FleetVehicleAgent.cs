@@ -164,6 +164,7 @@ public sealed class FleetVehicleAgent
         LearnRates();
         RefreshObstacles();
         Guard();
+        if (_work is null && _next is not null) BeginNext();
         if (Evade()) SetPace(1);
         else
         {
@@ -240,6 +241,7 @@ public sealed class FleetVehicleAgent
         switch (envelope.Payload)
         {
             case FleetCommand command: Obey(command); break;
+            case TaskReceipt done when envelope.SourceNodeId == _config.GroundId: _unconfirmed.RemoveAll(f => f.Report.TaskId == done.TaskId && f.Report.Revision <= done.Revision); break;
             case SharedObservation o:
                 var (track, reason) = _knowledge.Add(o, Now);
                 if (reason == "ADDED" && track!.EvidenceCount == 1) Note($"learned of {track.Id} at ({o.Position.X:F0},{o.Position.Y:F0}) from {o.SourceVehicleId}");
@@ -345,6 +347,13 @@ public sealed class FleetVehicleAgent
         // The submerged peer hears only the acoustic modem.
         if (LinksNow.Length > 1 && _peers.Any(q => q.Value.Track.Medium == "water" && Now - q.Value.HeardS < 120) && Every("track-water", 8)) Send("BROADCAST", OwnTrack, MessagePriority.Normal, "acoustic");
         if (_work is { } w && Now - w.LastReportS >= (slow ? 25 : 8)) ReportWork("Active", Activity);
+        for (int i = 0; i < _unconfirmed.Count; i++)
+            if (Now - _unconfirmed[i].At > 30)
+            {
+                Send(_config.GroundId, _unconfirmed[i].Report, MessagePriority.High);
+                _unconfirmed[i] = (_unconfirmed[i].Report, Now);
+                break; // One at a time: under water each word is dear.
+            }
     }
 
     private static string N(double v, string format = "0.##") => v.ToString(format, CultureInfo.InvariantCulture);
@@ -405,12 +414,15 @@ public sealed class FleetVehicleAgent
         else if (c.CommandType == "CancelMission")
         {
             refusal = null;
+            _over[task] = Math.Max(_over.GetValueOrDefault(task), revision);
+            if (_next is { } n && n.Task == task && revision >= n.Revision) { _next = null; Note($"authority for {task} withdrawn"); }
             if (_work is { } w && w.Id == task && revision >= w.Revision)
             {
                 Note($"task {task} cancelled by {c.SourceNodeId}");
                 EndWork("Cancelled", "CANCELLED_BY_COORDINATOR");
             }
         }
+        else if (c.CommandType == "AuthorizeNext") refusal = Reserve(c, task, revision);
         else if (c.CommandType != "AssignMission") refusal = "UNKNOWN_COMMAND";
         else refusal = Judge(c, revision) ?? Accept(c, task, revision);
         var result = new FleetCommandResult
@@ -428,7 +440,7 @@ public sealed class FleetVehicleAgent
         double.TryParse(c.Args.GetValueOrDefault(key), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : fallback;
 
     /// <summary>The vehicle itself decides whether it can do a task. The station may be wrong about depth, energy or place.</summary>
-    private string? Judge(FleetCommand c, long revision)
+    private string? Judge(FleetCommand c, long revision, Vec3? after = null, double workBefore = 0)
     {
         var safe = FleetCoordinationEngine.ResolvePartitionConflict(_emergency is not null && c.Args.GetValueOrDefault("missionType") is not ("return" or "recover"), false,
             _work?.Id == c.Args.GetValueOrDefault("missionId") ? _work!.Revision : 0, revision, false);
@@ -444,10 +456,63 @@ public sealed class FleetVehicleAgent
         if (domain == "underwater" && z - _ability.HalfHeightM < -_ability.MaxDepthM) return "TOO_DEEP";
         if (kind == "verify" ? Ring(new(x, y, 0), LookRingM, 12, 0).All(q => !HasWater(q)) : kind == "station" && !HasWater(new(x, y, z))) return "TOO_SHALLOW";
         if (kind is "return" or "recover") return null;
-        double way = Math.Sqrt(Math.Pow(x - _body.Position.X, 2) + Math.Pow(y - _body.Position.Y, 2)), home = Math.Sqrt(Math.Pow(x - _config.Home.X, 2) + Math.Pow(y - _config.Home.Y, 2));
-        var need_ = Energy.Way(way + home, Arg(c, "meta.workSeconds", 60), RatesAct);
+        var from = after ?? _body.Position;
+        double way = Math.Sqrt(Math.Pow(x - from.X, 2) + Math.Pow(y - from.Y, 2)) + Flat(from - _body.Position), home = Math.Sqrt(Math.Pow(x - _config.Home.X, 2) + Math.Pow(y - _config.Home.Y, 2));
+        var need_ = Energy.Way(way + home, Arg(c, "meta.workSeconds", 60) + workBefore, RatesAct);
         if (_body.RemainingWh - need_.EnergyWh < ReserveWh) return $"ENERGY_{N(_body.RemainingWh, "0")}_NEEDS_{N(need_.EnergyWh + ReserveWh, "0")}";
         return Now - _started + need_.Seconds > _ability.MaxOperatingS ? "OPERATING_TIME" : null;
+    }
+
+    // ---- Work that the coordinator authorized ahead ----
+
+    private (FleetCommand Command, string Task, long Revision, string After, double UntilS, double MaxStdM)? _next;
+    /// <summary>The highest revision of each task that is over for this vehicle, done or withdrawn. Whatever comes late or twice with it opens nothing.</summary>
+    private readonly Dictionary<string, long> _over = new(StringComparer.Ordinal);
+    private readonly List<(FleetTaskReport Report, double At)> _unconfirmed = [];
+    /// <summary>Until when the vehicle may stay at its work without hearing anybody. It comes with an order and only an order can change it.</summary>
+    private double _authorityUntil = double.NegativeInfinity;
+    private double _authorityMaxStd;
+    private bool ActsUnderAuthority => _authorityUntil > Now && _body.KnowsPlace && _body.PositionStdM <= _authorityMaxStd;
+
+    private string? Reserve(FleetCommand c, string task, long revision)
+    {
+        double until = Arg(c, "untilS", double.NaN), std = Arg(c, "maxStdM", double.NaN);
+        if (c.SourceNodeId != _config.GroundId) return "NOT_THE_COORDINATOR";
+        if (!double.IsFinite(until) || !(std > 0)) return "AUTHORITY_INCOMPLETE";
+        if (until <= Now) return "AUTHORITY_EXPIRED";
+        if (revision <= _over.GetValueOrDefault(task) || (_next is { } known && known.Task == task && known.Revision > revision)) return "STALE_REVISION";
+        if (_work is not { } w || w.Id != (c.Args.GetValueOrDefault("after") ?? "")) return "NOT_AT_THAT_TASK";
+        if (w.Id == task) return "SAME_TASK";
+        if (Judge(c, revision, w.Target, 240) is { } no) return no; // From where the present work ends, after that work.
+        _next = (c, task, revision, w.Id, until, std);
+        (_authorityUntil, _authorityMaxStd) = (until, std);
+        return null;
+    }
+
+    /// <summary>The present task is done. What was true when the authority came is checked again now, by the vehicle itself.</summary>
+    private void BeginNext()
+    {
+        if (_next is not { } n) return;
+        _next = null;
+        string? no = Now > n.UntilS ? "AUTHORITY_EXPIRED" : n.Revision <= _over.GetValueOrDefault(n.Task) ? "STALE_REVISION" : _emergency is not null || _surfacing || _recalled ? "NOT_FREE"
+            : !(_body.PositionStdM <= n.MaxStdM) ? "POSITION_UNCERTAIN" : Judge(n.Command, n.Revision);
+        no ??= Accept(n.Command, n.Task, n.Revision);
+        if (no is not null)
+        {
+            Note($"does not begin {n.Task} by itself: {no}");
+            Conclude(new(n.Task, n.Revision, _config.VehicleId, Math.Round(Now, 1), "Ended", 0, no, "Failed"));
+            Rest();
+            return;
+        }
+        Note($"begins {n.Task} r{n.Revision} by itself, authorized until {n.UntilS:F0} s");
+        ReportWork("Active", "AUTHORIZED");
+    }
+
+    private void Conclude(FleetTaskReport r)
+    {
+        _over[r.TaskId] = Math.Max(_over.GetValueOrDefault(r.TaskId), r.Revision);
+        Send(_config.GroundId, r, MessagePriority.High);
+        _unconfirmed.Add((r, Now));
     }
 
     private string? Accept(FleetCommand c, string task, long revision)
@@ -492,6 +557,10 @@ public sealed class FleetVehicleAgent
         // The end of a task must arrive. Until the station answers with something new it is repeated.
         _final = (new(w.Id, w.Revision, _config.VehicleId, Math.Round(Now, 1), "Ended", 1, reason, outcome, result), Now, 0);
         Note($"task {w.Id} ended: {outcome} {reason}");
+        // With a next task ahead nobody waits here for the answer of the station. The end of this one is repeated beside the new work.
+        if (_next is not null || _authorityUntil > Now) { _over[w.Id] = Math.Max(_over.GetValueOrDefault(w.Id), w.Revision); _unconfirmed.Add((_final.Value.Report, Now)); }
+        bool goesOn = _next is { } n && outcome == "Completed" && n.After == w.Id;
+        if (_next is not null && !goesOn) { var lost = _next.Value; _next = null; Conclude(new(lost.Task, lost.Revision, _config.VehicleId, Math.Round(Now, 1), "Ended", 0, "PRESENT_TASK_NOT_DONE", "Failed")); }
         _work = null;
         _steps.Clear();
         _legSpeed = null;
@@ -1275,7 +1344,7 @@ public sealed class FleetVehicleAgent
         }
         // Without any contact a submerged vehicle comes up, where the radio works.
         double silent = Now - _heard.Where(h => !h.Key.StartsWith("contact:", StringComparison.Ordinal)).Select(h => h.Value.At).DefaultIfEmpty(_started).Max();
-        if (Submerged && silent > 150 && !_surfacing && _work?.Kind != "recover" && _emergency is null)
+        if (Submerged && silent > 150 && !(ActsUnderAuthority && (_work is not null || _next is not null)) && !_surfacing && _work?.Kind != "recover" && _emergency is null)
         {
             _surfacing = true;
             Note($"no contact for {silent:F0} s: comes up to reconnect");

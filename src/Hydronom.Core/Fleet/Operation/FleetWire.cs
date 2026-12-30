@@ -49,6 +49,9 @@ public sealed record TrackAnswer(long Sequence, VehicleTrack Track);
 public sealed record FleetTaskReport(string TaskId, long Revision, string VehicleId, double AtSeconds, string State, double Progress01, string Reason,
     string? Outcome = null, IReadOnlyDictionary<string, string>? Result = null);
 
+/// <summary>The station has the end of this task. The vehicle need not repeat it any more.</summary>
+public sealed record TaskReceipt(string TaskId, long Revision);
+
 /// <summary>
 /// Turns the typed fleet messages into bytes and back. The size is the measured size of the compressed text, so the link model works with real amounts of data.
 /// </summary>
@@ -59,7 +62,7 @@ public static class FleetWire
         ["FleetHeartbeat"] = typeof(FleetHeartbeat), ["FleetCommand"] = typeof(FleetCommand), ["FleetCommandResult"] = typeof(FleetCommandResult),
         [nameof(SharedObservation)] = typeof(SharedObservation), [nameof(VehicleTrack)] = typeof(VehicleTrack),
         [nameof(TrackQuery)] = typeof(TrackQuery), [nameof(TrackAnswer)] = typeof(TrackAnswer),
-        [nameof(NavigationFix)] = typeof(NavigationFix), [nameof(FleetTaskReport)] = typeof(FleetTaskReport)
+        [nameof(NavigationFix)] = typeof(NavigationFix), [nameof(TaskReceipt)] = typeof(TaskReceipt), [nameof(FleetTaskReport)] = typeof(FleetTaskReport)
     };
 
     private static readonly JsonSerializerOptions Options = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
