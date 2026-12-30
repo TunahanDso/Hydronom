@@ -50,7 +50,21 @@ public sealed class TcpGroundTransport : ITransport, IAsyncDisposable
             throw new ArgumentException("TCP listener host boÅŸ olamaz.", nameof(options));
 
         if (_options.ListenPort < 0 || _options.ListenPort > 65535)
-            throw new ArgumentOutOfRangeException(nameof(options), "TCP listener port 0-65535 aralÄ±ÄŸÄ±nda olmalÄ±dÄ±r.");
+            throw new ArgumentOutOfRangeException(nameof(options), "TCP listener port 0-65535 aralığında olmalıdır.");
+
+        if (_options.EnableReceiveListener && !IsLoopbackHost(_options.ListenHost) && !_options.AllowExternalBind)
+        {
+            throw new InvalidOperationException(
+                $"GROUNDSTATION_EXTERNAL_BIND_FORBIDDEN: ListenHost '{_options.ListenHost}' is non-loopback and requires AllowExternalBind=true.");
+        }
+    }
+
+    private static bool IsLoopbackHost(string host)
+    {
+        var trimmed = host.Trim();
+        if (string.Equals(trimmed, "localhost", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return IPAddress.TryParse(trimmed, out var ip) && IPAddress.IsLoopback(ip);
     }
 
     /// <summary>

@@ -2,6 +2,9 @@ namespace Hydronom.Contracts;
 
 /// <summary>
 /// Explicit machine-readable command acknowledgement outcome.
+/// Existing numeric values (0..8) are preserved for wire backward compatibility;
+/// values 9..17 distinguish Gateway admission, Runtime delivery/queue/application,
+/// unavailability, timeout, duplicate, cancellation, and target validation (P07-01).
 /// </summary>
 public enum CommandAckStatusV1
 {
@@ -13,7 +16,16 @@ public enum CommandAckStatusV1
     RejectedUnauthorized = 5,
     RejectedSafetyConstraint = 6,
     RejectedRevisionMismatch = 7,
-    RejectedInvalidContract = 8
+    RejectedInvalidContract = 8,
+    GatewayAccepted = 9,
+    RuntimeReceived = 10,
+    Queued = 11,
+    Applied = 12,
+    RuntimeUnavailable = 13,
+    Cancelled = 14,
+    TimedOut = 15,
+    Duplicate = 16,
+    InvalidTarget = 17
 }
 
 /// <summary>
@@ -41,6 +53,8 @@ public sealed record CommandAckV1
     public long? AppliedTaskRevision { get; init; }
     public long? AppliedWorldRevision { get; init; }
     public required bool ActuationAuthorityGranted { get; init; }
+    public string? RuntimeId { get; init; }
+    public string? TransactionStage { get; init; }
 
     public bool IsValid()
     {
@@ -59,7 +73,13 @@ public sealed record CommandAckV1
             return false;
         }
 
-        bool statusIndicatesAccepted = Status is CommandAckStatusV1.Accepted or CommandAckStatusV1.Completed;
+        bool statusIndicatesAccepted = Status is
+            CommandAckStatusV1.Accepted or
+            CommandAckStatusV1.Completed or
+            CommandAckStatusV1.GatewayAccepted or
+            CommandAckStatusV1.RuntimeReceived or
+            CommandAckStatusV1.Queued or
+            CommandAckStatusV1.Applied;
         if (Accepted != statusIndicatesAccepted)
         {
             return false;

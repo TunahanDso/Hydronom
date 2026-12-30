@@ -187,7 +187,7 @@ public static class CommissioningEndpointExtensions
         var nowUtc = clock.UtcNow;
 
         if (authOptions.RequireTlsOutsideLoopback &&
-            !GatewayCommandEndpointExtensions.IsLoopbackRequest(ctx) &&
+            !GatewayCommandEndpointExtensions.IsLoopbackRequest(ctx, authOptions) &&
             !ctx.Request.IsHttps)
         {
             RecordAudit(auditLog, nowUtc, ctx, actionName, "DENIED", StatusCodes.Status403Forbidden, "TLS_REQUIRED_OUTSIDE_LOOPBACK");

@@ -2,6 +2,7 @@ using HydronomOps.Gateway.BackgroundJobs;
 using HydronomOps.Gateway.Configuration;
 using HydronomOps.Gateway.Endpoints;
 using HydronomOps.Gateway.Infrastructure.Broadcast;
+using HydronomOps.Gateway.Infrastructure.CommandBridge;
 using HydronomOps.Gateway.Infrastructure.TcpIngress;
 using HydronomOps.Gateway.Infrastructure.Time;
 using HydronomOps.Gateway.Security;
@@ -58,6 +59,9 @@ public static class GatewayHostSetup
         services.Configure<RuntimeTcpOptions>(
             configuration.GetSection(RuntimeTcpOptions.SectionName));
 
+        services.Configure<GatewayCommandBridgeOptions>(
+            configuration.GetSection(GatewayCommandBridgeOptions.SectionName));
+
         services.Configure<HydronomOps.Gateway.Configuration.WebSocketOptions>(
             configuration.GetSection(HydronomOps.Gateway.Configuration.WebSocketOptions.SectionName));
 
@@ -84,6 +88,9 @@ public static class GatewayHostSetup
 
         services.AddSingleton<HydronomOps.Gateway.Infrastructure.Time.ISystemClock>(_ => new HydronomOps.Gateway.Infrastructure.Time.SystemClock());
         services.AddSingleton<IAuditLogService, AuditLogService>();
+        services.AddSingleton<IGatewayCommandRateLimiter, GatewayCommandRateLimiter>();
+        services.AddSingleton<IVehicleOperatorLeaseManager, VehicleOperatorLeaseManager>();
+        services.AddSingleton<IRuntimeCommandBridge, MultiVehicleRuntimeCommandBridge>();
 
         services
             .AddAuthentication(OperatorRolePolicy.SchemeName)
@@ -104,6 +111,7 @@ public static class GatewayHostSetup
         });
 
         services.AddSingleton<IGatewayStateStore, GatewayStateStore>();
+        services.AddSingleton<IGatewayHardwareTelemetryStore, GatewayHardwareTelemetryStore>();
         services.AddSingleton<RuntimeToGatewayMapper>();
         services.Configure<FleetTcpOptions>(configuration.GetSection(FleetTcpOptions.SectionName));
         services.AddSingleton<GatewayFleetStore>();
@@ -137,12 +145,13 @@ public static class GatewayHostSetup
         app.Use(async (ctx, next) =>
         {
             var opts = ctx.RequestServices.GetRequiredService<IOptionsMonitor<GatewayAuthOptions>>().CurrentValue;
-            bool isLoopback = GatewayCommandEndpointExtensions.IsLoopbackRequest(ctx);
+            bool isLoopback = GatewayCommandEndpointExtensions.IsLoopbackRequest(ctx, opts);
 
-            // Command, audit, and commissioning mutation endpoints handle their own detailed audit-logged auth/RBAC decisions.
+            // Command, audit, lease, and commissioning mutation endpoints handle their own detailed audit-logged auth/RBAC decisions.
             bool isCommandOrAuditPath =
                 ctx.Request.Path.StartsWithSegments(GatewayCommandEndpointExtensions.CommandsPath, StringComparison.OrdinalIgnoreCase) ||
                 ctx.Request.Path.StartsWithSegments(GatewayCommandEndpointExtensions.AuditPath, StringComparison.OrdinalIgnoreCase) ||
+                ctx.Request.Path.StartsWithSegments(GatewayCommandEndpointExtensions.LeasesPath, StringComparison.OrdinalIgnoreCase) ||
                 (ctx.Request.Path.StartsWithSegments(CommissioningEndpointExtensions.BasePath, StringComparison.OrdinalIgnoreCase) &&
                  !HttpMethods.IsGet(ctx.Request.Method));
 
@@ -182,6 +191,7 @@ public static class GatewayHostSetup
         app.MapStatusEndpoints();
         app.MapRuntimeStatusV1();
         app.MapFleetV1();
+        app.MapHardwareTelemetryEndpoints();
         app.MapSnapshotEndpoints();
         app.MapRuntimeOpsEndpoints();
         app.MapWebSocketEndpoints();

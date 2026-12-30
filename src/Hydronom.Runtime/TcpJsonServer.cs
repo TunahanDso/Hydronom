@@ -77,6 +77,15 @@ public class TcpJsonServer
         string PublishSamples
     );
 
+    private readonly bool _allowExternalBind;
+    private long _inboundErrorCount;
+    private long _outboundErrorCount;
+    private long _lastErrorLogUtcTicks;
+
+    public bool AllowExternalBind => _allowExternalBind;
+    public long InboundErrorCount => Interlocked.Read(ref _inboundErrorCount);
+    public long OutboundErrorCount => Interlocked.Read(ref _outboundErrorCount);
+
     public TcpJsonServer(
         string host,
         int port,
@@ -85,12 +94,19 @@ public class TcpJsonServer
         bool logRawFrames = true,
         bool sendDefaultSubscribe = true,
         DefaultSubscribeOptions? defaultSubscribe = null,
-        TcpJsonTransportLimits? transportLimits = null)
+        TcpJsonTransportLimits? transportLimits = null,
+        bool allowExternalBind = false)
     {
         _limits = transportLimits ?? new();
         _limits.Validate();
-        _host = host;
+        if (string.IsNullOrWhiteSpace(host))
+            throw new ArgumentException("TcpJsonServer host cannot be empty.", nameof(host));
+        if (port is < 0 or > 65535)
+            throw new ArgumentOutOfRangeException(nameof(port), "TcpJsonServer port must be in [0, 65535].");
+        var resolvedIp = ResolveBindAddress(host, allowExternalBind);
+        _host = resolvedIp.ToString();
         _port = port;
+        _allowExternalBind = allowExternalBind;
         _onFrame = onFrame;
         _onCapability = onCapability;
         _logRawFrames = logRawFrames;
@@ -104,6 +120,30 @@ public class TcpJsonServer
         );
         if (sendDefaultSubscribe)
             _defaultSubscribeFrame = EncodeFrame(BuildDefaultSubscribeLine(subscription));
+    }
+
+    private static IPAddress ResolveBindAddress(string host, bool allowExternalBind)
+    {
+        string trimmed = host.Trim();
+        if (string.Equals(trimmed, "localhost", StringComparison.OrdinalIgnoreCase))
+            return IPAddress.Loopback;
+        if (!IPAddress.TryParse(trimmed, out var ip))
+            throw new ArgumentException($"Invalid TcpJsonServer bind host '{host}'.", nameof(host));
+        if (!allowExternalBind && !IPAddress.IsLoopback(ip))
+            throw new InvalidOperationException(
+                $"TELEMETRY_EXTERNAL_BIND_FORBIDDEN: TcpJsonServer bind host '{host}' is non-loopback and requires explicit allowExternalBind=true.");
+        return ip;
+    }
+
+    private void LogRateLimitedError(string category, string message)
+    {
+        long nowTicks = DateTime.UtcNow.Ticks;
+        long prevTicks = Interlocked.Read(ref _lastErrorLogUtcTicks);
+        if (nowTicks - prevTicks >= TimeSpan.FromSeconds(1).Ticks &&
+            Interlocked.CompareExchange(ref _lastErrorLogUtcTicks, nowTicks, prevTicks) == prevTicks)
+        {
+            Console.Error.WriteLine($"[TCP-ERR] category={category} inErr={InboundErrorCount} outErr={OutboundErrorCount} msg={message}");
+        }
     }
 
     public async Task StartAsync(CancellationToken ct)
@@ -268,14 +308,18 @@ public class TcpJsonServer
             }
             catch (InvalidDataException ex)
             {
+                Interlocked.Increment(ref _inboundErrorCount);
                 peer.Stop(TcpPeerStopReason.InvalidInbound);
-                Console.WriteLine($"[TCP] Invalid inbound frame: {ex.Message}");
+                LogRateLimitedError("INVALID_INBOUND_FRAME", ex.Message);
             }
             catch (OperationCanceledException) when (peer.Token.IsCancellationRequested) { }
             catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
             {
                 if (!peer.Token.IsCancellationRequested)
-                    Console.WriteLine($"[TCP] Client IO error: {ex.Message}");
+                {
+                    Interlocked.Increment(ref _inboundErrorCount);
+                    LogRateLimitedError("CLIENT_IO_ERROR", ex.Message);
+                }
             }
             finally
             {
@@ -297,6 +341,7 @@ public class TcpJsonServer
         catch (ArgumentException)
         {
             Interlocked.Increment(ref _rejectedOutboundFrames);
+            Interlocked.Increment(ref _outboundErrorCount);
             throw;
         }
         BroadcastFrame(frame);

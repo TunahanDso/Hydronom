@@ -1,0 +1,59 @@
+{
+  "package": "HYDRONOM-P10.2",
+  "title": "Hardware Runtime Integration, Sensor Intelligence & Communication Infrastructure",
+  "generatedUtc": "2026-12-30T14:52:00Z",
+  "repository": "https://github.com/TunahanDso/Hydronom",
+  "pullRequest": 48,
+  "baseBranch": "development/crosscurrent-studio-p08",
+  "baseCommitSha": "a1138b83b386d02acfb5bbf86e0d239b80ac1c97",
+  "branch": "development/hardware-communications-p10",
+  "safetyInvariants": {
+    "physicalMotorsDriven": 0,
+    "physicalActuatorCommandsIssued": 0,
+    "unapprovedSerialPortsOpened": 0,
+    "writeCommandsSentToUnknownDevices": 0,
+    "productionSecretsCommitted": 0,
+    "syntheticMarkedAsPhysical": false,
+    "hydRustReadTimeoutMs": 1500,
+    "hydRustTimeoutRelaxed": false
+  },
+  "p10_2AuditClosures": {
+    "P10.2-01_RealL4ReadOnlyBenchRunner": "IMPLEMENTED_AND_VERIFIED_ON_VIRTUAL_TRANSPORT_L4_PHYSICAL_NOT_VERIFIED",
+    "P10.2-02_SevenLevelProvenanceAndCaptureImporter": "IMPLEMENTED_AND_VERIFIED",
+    "P10.2-03_AraziAndWindowsHydRustIpcStress": "PASSED_ZERO_TIMEOUTS_ZERO_OVERRUNS"
+  },
+  "universalSensorRegistry": {
+    "totalSensorFamilies": 27,
+    "domains": { "Navigation": 8, "EnvironmentalPerception": 6, "MarineAndUnderwater": 6, "PowerAndSystemHealth": 7 },
+    "physicalBenchVerifiedCount": 0,
+    "fieldVerifiedCount": 0
+  },
+  "communicationMatrixMediaCount": 10,
+  "hardwareBenchMaturityMatrix": {
+    "L0_Contract": "PASSED (SyntheticFixture)",
+    "L1_Synthetic": "PASSED (SyntheticFixture)",
+    "L2_RecordedData": "PASSED (SyntheticFileReplay — RecordedPhysicalCapture importer verified, no physical capture attached)",
+    "L3_VirtualTransport": "PASSED (VirtualTransport)",
+    "L4_PhysicalSensorBench": "NOT_VERIFIED (Real read-only runner ready; no physical sensor attached)",
+    "L5_HardwareInTheLoop": "NOT_VERIFIED",
+    "L6_FieldValidation": "NOT_VERIFIED"
+  },
+  "hydRustWindowsIpcStressBenchmark": {
+    "os": "Microsoft Windows NT 10.0.26340.0",
+    "dotnetVersion": "8.0.34",
+    "processorCount": 16,
+    "readTimeoutBudgetMs": 1500,
+    "originalAraziHydF05_04Test": "PASSED",
+    "unexpectedCrashFailClosedVerified": true,
+    "scenarios": [
+      { "scenario": "arazi_single_low_cpu", "n": 120, "cpuWorkers": 0, "p50Ms": 0.154, "p95Ms": 1.112, "p99Ms": 3.392, "p999Ms": 4.214, "maxMs": 4.278, "timeouts": 0, "overruns20ms": 0, "overruns2ms": 0, "workingSetMb": 81.1 },
+      { "scenario": "mavera_single_low_cpu", "n": 120, "cpuWorkers": 0, "p50Ms": 0.159, "p95Ms": 3.314, "p99Ms": 5.527, "p999Ms": 17.277, "maxMs": 18.856, "timeouts": 0, "overruns20ms": 0, "overruns2ms": 0, "workingSetMb": 82.6 },
+      { "scenario": "concurrent_3host_demirag", "n": 80, "cpuWorkers": 0, "p50Ms": 0.181, "p95Ms": 1.323, "p99Ms": 1.869, "p999Ms": 2.852, "maxMs": 2.961, "timeouts": 0, "overruns20ms": 0, "overruns2ms": 0, "workingSetMb": 85.8 },
+      { "scenario": "concurrent_3host_mavera", "n": 80, "cpuWorkers": 0, "p50Ms": 0.179, "p95Ms": 4.359, "p99Ms": 9.968, "p999Ms": 14.847, "maxMs": 15.390, "timeouts": 0, "overruns20ms": 0, "overruns2ms": 0, "workingSetMb": 85.8 },
+      { "scenario": "concurrent_3host_derun", "n": 80, "cpuWorkers": 0, "p50Ms": 0.169, "p95Ms": 3.648, "p99Ms": 5.620, "p999Ms": 7.237, "maxMs": 7.416, "timeouts": 0, "overruns20ms": 0, "overruns2ms": 0, "workingSetMb": 85.8 },
+      { "scenario": "arazi_controlled_high_cpu", "n": 120, "cpuWorkers": 8, "p50Ms": 0.935, "p95Ms": 3.163, "p99Ms": 3.950, "p999Ms": 4.391, "maxMs": 4.450, "timeouts": 0, "overruns20ms": 0, "overruns2ms": 0, "workingSetMb": 87.8 },
+      { "scenario": "arazi_sustained_1000_steps", "n": 1000, "cpuWorkers": 0, "p50Ms": 0.148, "p95Ms": 1.751, "p99Ms": 4.851, "p999Ms": 7.619, "maxMs": 8.447, "timeouts": 0, "overruns20ms": 0, "overruns2ms": 0, "workingSetMb": 88.1 },
+      { "scenario": "restart_after_clean_shutdown_arazi", "n": 40, "cpuWorkers": 0, "p50Ms": 0.130, "p95Ms": 0.550, "p99Ms": 2.103, "p999Ms": 2.126, "maxMs": 2.129, "timeouts": 0, "overruns20ms": 0, "overruns2ms": 0, "workingSetMb": 88.4 }
+    ]
+  }
+}

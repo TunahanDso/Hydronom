@@ -129,9 +129,13 @@ public sealed class HydRustHostProcessExecutor : IDisposable
 
     /// <summary>
     /// Resolves the virtual actuator channel list to bind into <c>hydrust-host</c> for any vehicle family.
-    /// For motor-propelled vehicles (USV, UUV, UGV, VTOL) uses active thrusters; for thrusterless
-    /// wind-propelled sailboats (Yelkin), binds their explicit 0.0 N control-surface channels so
-    /// HydRust enforces session/veto/guard invariants while guaranteeing strictly 0.0 N motor thrust.
+    /// Enforces strict fail-closed actuator profile integrity (P07-09):
+    /// - Motorized actuators (Thruster, Propeller, Wheel, IndustrialMotor, LinearActuator, Pump, RoboticJoint)
+    ///   MUST declare finite geometry and positive MaxForwardThrustN (and positive MaxReverseThrustN when CanReverse=true).
+    ///   Missing or zero thrust capacities NEVER fall back to silent 0.0 N channels.
+    /// - Explicit 0.0 N virtual control-surface channels are permitted ONLY for thrusterless wind/control-surface
+    ///   profiles (e.g., Yelkin sailboat) whose enabled actuators are exclusively non-propulsive control surfaces
+    ///   (Rudder, Servo, Steering, Valve).
     /// </summary>
     public static IReadOnlyList<DigitalTwinThrusterSpec> ResolveHostChannels(
         VehicleProfile profile,
@@ -140,31 +144,127 @@ public sealed class HydRustHostProcessExecutor : IDisposable
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(twin);
 
-        if (twin.LogicalThrusters.Count > 0)
-            return twin.LogicalThrusters;
-
-        if (profile.Actuation.Enabled && profile.Actuation.Thrusters.Count > 0)
+        if (!profile.Actuation.Enabled)
         {
-            var surfaceChannels = profile.Actuation.Thrusters
-                .Where(t => t.IsEnabled)
-                .Take(8)
-                .Select(t => new DigitalTwinThrusterSpec(
-                    LogicalId: t.Id.Trim(),
-                    Name: t.Name.Trim(),
-                    PositionM: t.PositionM,
-                    Direction: t.Direction,
-                    MaxForwardThrustN: 0.0,
-                    MaxReverseThrustN: 0.0,
-                    CanReverse: false))
-                .ToArray();
-
-            if (surfaceChannels.Length > 0)
-                return surfaceChannels;
+            throw new InvalidOperationException(
+                $"ACTUATION_DISABLED: Profile '{profile.ProfileId}' has actuation disabled and cannot bind channels for hydrust-host.");
         }
 
-        throw new InvalidOperationException(
-            $"Profile '{profile.ProfileId}' defines zero enabled thrusters or control-surface channels for hydrust-host.");
+        var enabledActuators = profile.Actuation.Thrusters
+            .Where(t => t is not null && t.IsEnabled)
+            .ToArray();
+
+        if (enabledActuators.Length == 0)
+        {
+            throw new InvalidOperationException(
+                $"ACTUATOR_PROFILE_INTEGRITY_ERROR: Profile '{profile.ProfileId}' defines zero enabled actuators for hydrust-host.");
+        }
+
+        var integrityErrors = new List<string>();
+        bool anyMotorized = false;
+
+        foreach (var act in enabledActuators)
+        {
+            string actId = string.IsNullOrWhiteSpace(act.Id) ? "<unnamed>" : act.Id.Trim();
+            if (string.IsNullOrWhiteSpace(act.Id))
+                integrityErrors.Add("Actuator missing required field 'Id'.");
+
+            if (!double.IsFinite(act.PositionM.X) || !double.IsFinite(act.PositionM.Y) || !double.IsFinite(act.PositionM.Z))
+                integrityErrors.Add($"Thrusters[{actId}].PositionM must be finite.");
+
+            double dirMag = Math.Sqrt(
+                act.Direction.X * act.Direction.X +
+                act.Direction.Y * act.Direction.Y +
+                act.Direction.Z * act.Direction.Z);
+            if (!double.IsFinite(dirMag) || dirMag <= 1e-6)
+                integrityErrors.Add($"Thrusters[{actId}].Direction must be finite and non-zero.");
+
+            if (IsNonPropulsiveControlSurfaceKind(act.Kind))
+            {
+                if (!double.IsFinite(act.MaxForwardThrustN) || act.MaxForwardThrustN < 0.0)
+                    integrityErrors.Add($"Thrusters[{actId}].MaxForwardThrustN must be finite and >= 0 for control surface '{act.Kind}'.");
+                if (!double.IsFinite(act.MaxReverseThrustN) || act.MaxReverseThrustN < 0.0)
+                    integrityErrors.Add($"Thrusters[{actId}].MaxReverseThrustN must be finite and >= 0 for control surface '{act.Kind}'.");
+                continue;
+            }
+
+            anyMotorized = true;
+            if (!double.IsFinite(act.MaxForwardThrustN) || act.MaxForwardThrustN <= 0.0)
+                integrityErrors.Add($"Thrusters[{actId}].MaxForwardThrustN is missing or non-positive ({act.MaxForwardThrustN} N) for motorized actuator kind '{act.Kind}'.");
+
+            if (!double.IsFinite(act.MaxReverseThrustN) || act.MaxReverseThrustN < 0.0)
+                integrityErrors.Add($"Thrusters[{actId}].MaxReverseThrustN must be finite and >= 0 (got {act.MaxReverseThrustN} N).");
+            else if (act.CanReverse && act.MaxReverseThrustN <= 0.0)
+                integrityErrors.Add($"Thrusters[{actId}].MaxReverseThrustN must be > 0 N when CanReverse=true.");
+        }
+
+        if (integrityErrors.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"ACTUATOR_PROFILE_INTEGRITY_ERROR: Profile '{profile.ProfileId}' failed actuator capacity validation for hydrust-host: {string.Join(" ; ", integrityErrors)}");
+        }
+
+        if (anyMotorized)
+        {
+            if (twin.LogicalThrusters.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    $"ACTUATOR_PROFILE_INTEGRITY_ERROR: Motorized profile '{profile.ProfileId}' projected zero LogicalThrusters in VehicleDigitalTwinView; silent 0.0 N fallback is forbidden.");
+            }
+
+            if (twin.LogicalThrusters.Count > 8)
+            {
+                throw new InvalidOperationException(
+                    $"ACTUATOR_PROFILE_INTEGRITY_ERROR: Profile '{profile.ProfileId}' defines {twin.LogicalThrusters.Count} motorized thrusters, exceeding hydrust-host wire channel capacity (8).");
+            }
+
+            foreach (var lt in twin.LogicalThrusters)
+            {
+                if (!double.IsFinite(lt.MaxForwardThrustN) || lt.MaxForwardThrustN <= 0.0)
+                {
+                    throw new InvalidOperationException(
+                        $"ACTUATOR_PROFILE_INTEGRITY_ERROR: DigitalTwin logical thruster '{lt.LogicalId}' in profile '{profile.ProfileId}' has non-positive MaxForwardThrustN ({lt.MaxForwardThrustN} N).");
+                }
+                if (!double.IsFinite(lt.MaxReverseThrustN) || lt.MaxReverseThrustN < 0.0 || (lt.CanReverse && lt.MaxReverseThrustN <= 0.0))
+                {
+                    throw new InvalidOperationException(
+                        $"ACTUATOR_PROFILE_INTEGRITY_ERROR: DigitalTwin logical thruster '{lt.LogicalId}' in profile '{profile.ProfileId}' has invalid MaxReverseThrustN ({lt.MaxReverseThrustN} N, CanReverse={lt.CanReverse}).");
+                }
+            }
+
+            return twin.LogicalThrusters;
+        }
+
+        // Non-motorized control-surface-only profile (e.g., Yelkin thrusterless sailboat)
+        if (!profile.Actuation.HasSailAuthority && !profile.Actuation.HasRudderAuthority)
+        {
+            throw new InvalidOperationException(
+                $"ACTUATOR_PROFILE_INTEGRITY_ERROR: Profile '{profile.ProfileId}' has no motorized thrusters and declares neither sail nor rudder control-surface authority.");
+        }
+
+        if (enabledActuators.Length > 8)
+        {
+            throw new InvalidOperationException(
+                $"ACTUATOR_PROFILE_INTEGRITY_ERROR: Control-surface profile '{profile.ProfileId}' defines {enabledActuators.Length} enabled channels, exceeding hydrust-host limit (8).");
+        }
+
+        return enabledActuators
+            .Select(t => new DigitalTwinThrusterSpec(
+                LogicalId: t.Id.Trim(),
+                Name: t.Name.Trim(),
+                PositionM: t.PositionM,
+                Direction: t.Direction,
+                MaxForwardThrustN: 0.0,
+                MaxReverseThrustN: 0.0,
+                CanReverse: false))
+            .ToArray();
     }
+
+    private static bool IsNonPropulsiveControlSurfaceKind(Hydronom.Core.Vehicles.Actuation.VehicleActuatorKind kind) =>
+        kind is Hydronom.Core.Vehicles.Actuation.VehicleActuatorKind.Rudder
+            or Hydronom.Core.Vehicles.Actuation.VehicleActuatorKind.Servo
+            or Hydronom.Core.Vehicles.Actuation.VehicleActuatorKind.Steering
+            or Hydronom.Core.Vehicles.Actuation.VehicleActuatorKind.Valve;
 
     public static HydRustHostProcessExecutor Start(
         string hostExecutablePath,
