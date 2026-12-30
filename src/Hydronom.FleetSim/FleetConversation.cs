@@ -31,7 +31,7 @@ public sealed class FleetConversation(string runId)
         if (frame.Type is nameof(VehicleTrack) or nameof(FleetHeartbeat) or "AisPosition") return null;
         if (FleetWire.Decode(frame.Text) is not { } e) return null;
         FleetTalkV1 Say(string about, string? exchange = null, long? sequence = null, string? verdict = null) =>
-            new(e.MessageId, e.MessageType, e.SourceNodeId, e.TargetNodeId, frame.Link, "queued", about) { WireBytes = frame.Bytes, AidPayload = e.Payload is AidRequest or AidAnswer ? System.Text.Json.JsonSerializer.Serialize(e.Payload) : null, Exchange = exchange, Sequence = sequence, Verdict = verdict };
+            new(e.MessageId, e.MessageType, e.SourceNodeId, e.TargetNodeId, frame.Link, "queued", about) { WireBytes = frame.Bytes, AidPayload = e.Payload is AidRequest or AidAnswer or TrackQuery or HazardNotice or NavigationFix or TaskReceipt or SharedObservation ? System.Text.Json.JsonSerializer.Serialize(e.Payload) : null, Exchange = exchange, Sequence = sequence, Verdict = verdict };
         return e.Payload switch
         {
             FleetCommand c => Say($"{c.CommandType} {c.Args.GetValueOrDefault("missionId")}".Trim(), $"{runId}/{c.CommandId}", long.TryParse(c.Args.GetValueOrDefault("meta.revision"), out long r) ? r : null),
@@ -39,7 +39,7 @@ public sealed class FleetConversation(string runId)
             TrackQuery q => Say("", Key(e.SourceNodeId, e.TargetNodeId, q.Sequence), q.Sequence),
             TrackAnswer a => Say(a.Track.Activity, Key(e.TargetNodeId, e.SourceNodeId, a.Sequence), a.Sequence),
             AidRequest a => Say(FormattableString.Invariant($"± {a.StdM:F1} m"), Key(e.SourceNodeId, e.TargetNodeId, a.Sequence, "aid"), a.Sequence),
-            AidAnswer a => Say("", Key(e.TargetNodeId, e.SourceNodeId, a.Sequence, "aid"), a.Sequence, a.Reason.Length == 0 ? "accepted" : a.Reason),
+            AidAnswer a => Say(a.Reason.Length == 0 ? FormattableString.Invariant($"{a.ArrivesInS:F0}") : "", Key(e.TargetNodeId, e.SourceNodeId, a.Sequence, "aid"), a.Sequence, a.Reason.Length == 0 ? "accepted" : a.Reason),
             HazardNotice h => Say(FormattableString.Invariant($"({h.X:F0}, {h.Y:F0})")),
             TaskReceipt t => Say(t.TaskId, null, t.Revision),
             FleetTaskReport { Outcome: { } outcome } t => Say(t.TaskId, null, t.Revision, outcome),

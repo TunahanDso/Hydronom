@@ -174,8 +174,17 @@
             <CheckBox Content="{c:Tr fleet.talk.aid}" IsChecked="{Binding AidOnly}"/>
             <CheckBox Content="{c:Tr fleet.talk.bad}" IsChecked="{Binding CriticalOnly}"/>
             <CheckBox Name="FollowTalk" Content="{c:Tr fleet.talk.follow}"/>
-            <Button Content="{c:Tr fleet.talk.network}">
-              <Button.Flyout><Flyout><ScrollViewer MaxHeight="300"><ItemsControl ItemsSource="{Binding Routes}"/></ScrollViewer></Flyout></Button.Flyout>
+            <ToggleButton Name="NetworkButton" Content="{c:Tr fleet.talk.network}"/>
+            <CheckBox Content="{c:Tr fleet.talk.thread}" IsChecked="{Binding ThreadOnly, Mode=TwoWay}"/>
+            <Button Content="{c:Tr fleet.talk.filters}">
+              <Button.Flyout><Flyout><StackPanel Width="270" Spacing="5">
+                <TextBlock Text="{c:Tr fleet.talk.from}"/><ComboBox ItemsSource="{Binding People}" SelectedItem="{Binding SenderFilter, Mode=TwoWay}"/>
+                <TextBlock Text="{c:Tr fleet.talk.to}"/><ComboBox ItemsSource="{Binding People}" SelectedItem="{Binding ReceiverFilter, Mode=TwoWay}"/>
+                <TextBlock Text="{c:Tr fleet.talk.type}"/><ComboBox ItemsSource="{Binding TalkTypes}" SelectedItem="{Binding TypeFilter, Mode=TwoWay}"/>
+              </StackPanel></Flyout></Button.Flyout>
+            </Button>
+            <Button Content="{c:Tr fleet.talk.detail}">
+              <Button.Flyout><Flyout><ScrollViewer MaxHeight="320" Width="440"><SelectableTextBlock Text="{Binding SelectedTalk.Tip}" TextWrapping="Wrap"/></ScrollViewer></Flyout></Button.Flyout>
             </Button>
           </WrapPanel>
           <Grid Grid.Row="1" ColumnDefinitions="44,150,130,64,150,52,2*,*" ColumnSpacing="6" Margin="8,4,20,2">
@@ -195,6 +204,15 @@
                 <TextBlock Grid.Column="7" Classes="small" Text="{Binding State}" Foreground="{Binding StateColor}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
               </Grid></DataTemplate></ListBox.ItemTemplate>
           </ListBox>
+          <Border Grid.Row="1" Grid.RowSpan="2" Background="#101D29" IsVisible="{Binding #NetworkButton.IsChecked}">
+            <Grid ColumnDefinitions="2*,3*" Margin="6">
+              <Canvas Name="LinkDiagram" ClipToBounds="True"/>
+              <Grid Grid.Column="1" RowDefinitions="Auto,*">
+                <TextBlock Classes="tag" Text="{c:Tr fleet.talk.legend}" TextWrapping="Wrap"/>
+                <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto"><ItemsControl ItemsSource="{Binding Routes}"/></ScrollViewer>
+              </Grid>
+            </Grid>
+          </Border>
         </Grid>
       </Grid>
     </Border>

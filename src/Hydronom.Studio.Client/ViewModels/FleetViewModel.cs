@@ -218,6 +218,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         _choosing = false;
         Channels = [new("", _text["fleet.talk.anyLink"]), new("acoustic", _text["fleet.talk.link.acoustic"]), new("rf", _text["fleet.talk.link.rf"])];
         Raise(nameof(Channels));
+        Raise(nameof(TalkTypes));
         Channel = Channels.FirstOrDefault(c => c.Value == _channel?.Value) ?? Channels[0];
         if (Scene is { } shown)
         {
@@ -618,6 +619,9 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         People = [new("", _text["fleet.talk.all"]), .. scene.Vehicles.Select(v => new FleetChoice(v.Id, v.Name)), new("GROUND", _text["fleet.source.operation"])];
         Raise(nameof(People));
         Person = People.FirstOrDefault(p => p.Value == Person?.Value) ?? People[0];
+        _thread = null;
+        Raise(nameof(ThreadOnly));
+        Traffic = [];
         Routes = [];
         Raise(nameof(Routes));
         Talks = [];
@@ -658,6 +662,26 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
     /// <summary>The newest messages only. A film lays out a screen larger than its window, where a list draws just the rows inside the window.</summary>
     public int TalkLimit { get; set; } = int.MaxValue;
 
+    private FleetChoice? _senderFilter, _receiverFilter, _typeFilter;
+    private string? _thread;
+    public FleetChoice? SenderFilter { get => _senderFilter; set { if (Set(ref _senderFilter, value)) ShowTalks(); } }
+    public FleetChoice? ReceiverFilter { get => _receiverFilter; set { if (Set(ref _receiverFilter, value)) ShowTalks(); } }
+    public FleetChoice? TypeFilter { get => _typeFilter; set { if (Set(ref _typeFilter, value)) ShowTalks(); } }
+    public IReadOnlyList<FleetChoice> TalkTypes => [new("", _text["fleet.talk.all"]),
+        .. new[] { "AidRequest", "AidAnswer", "TrackQuery", "TrackAnswer", "NavigationFix", "SharedObservation",
+            "HazardNotice", "FleetCommand", "FleetCommandResult", "TaskReceipt", "FleetTaskReport" }
+            .Select(id => new FleetChoice(id, _text.Find("fleet.talk.type." + id) ?? id))];
+    public bool ThreadOnly
+    {
+        get => _thread is not null;
+        set
+        {
+            _thread = value ? SelectedTalk?.Exchange : null;
+            Raise(nameof(ThreadOnly));
+            ShowTalks();
+        }
+    }
+    public TrafficEdge[] Traffic { get; private set; } = [];
     private string? _query;
     private bool _aidOnly, _criticalOnly;
     public string? TalkQuery { get => _query; set { if (Set(ref _query, value)) ShowTalks(); } }
@@ -669,8 +693,10 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
     {
         if (!_conversation || Scene is not { } scene || History is null) return;
         string? kept = _talk?.Key;
-        var talks = FleetConversationLog.At(History.Events, _frame is { } f ? Until(f.T) : 0, Person?.Value ?? "", Channel?.Value ?? "", scene, _text);
-        Routes = _frame is { } current ? FleetTraffic.Routes(History.Events, Until(current.T), current.T) : [];
+        var talks = FleetConversationLog.At(History.Events, _frame is { } f ? Until(f.T) : 0, Person?.Value ?? "", Channel?.Value ?? "", scene, _text,
+            SenderFilter?.Value ?? "", ReceiverFilter?.Value ?? "", TypeFilter?.Value ?? "", _thread);
+        Traffic = _frame is { } current ? FleetTraffic.Edges(History.Events, Until(current.T), current.T) : [];
+        Routes = [.. Traffic.Select(edge => edge.Describe(_frame?.T ?? 0))];
         Raise(nameof(Routes));
         var query = TalkQuery?.Trim() ?? "";
         talks = talks.Where(t => (!AidOnly || t.IsAid) && (!CriticalOnly || t.Tone == FleetTalkTone.Bad || t.MessageType == "HazardNotice") &&

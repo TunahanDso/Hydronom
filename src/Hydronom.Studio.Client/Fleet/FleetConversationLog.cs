@@ -10,6 +10,7 @@ public enum FleetTalkTone { Neutral, Good, Waiting, Bad }
 /// <summary>One message as the operator reads it. The words are made from the type and the content of the message; the tip names the original.</summary>
 public sealed record FleetTalkRow(string Key, double T, string Time, string From, string To, string Channel, string Kind, string Sequence, string Words, string State, FleetTalkTone Tone, string Tip, string Color)
 {
+    public string? Exchange { get; init; }
     public string MessageType { get; init; } = "";
     public bool IsAid => MessageType is "AidRequest" or "AidAnswer" or "TrackQuery" or "TrackAnswer";
     public string StateColor => Tone switch { FleetTalkTone.Good => "#3FB37F", FleetTalkTone.Waiting => "#E0A93B", FleetTalkTone.Bad => "#E5605B", _ => "#93A1B1" };
@@ -41,7 +42,8 @@ public static class FleetConversationLog
     /// <param name="until">Number of events up to the shown time.</param>
     /// <param name="who">Id of a node, or empty for all.</param>
     /// <returns>The newest first.</returns>
-    public static IReadOnlyList<FleetTalkRow> At(IReadOnlyList<FleetEventV1> events, int until, string who, string channel, FleetSceneV1 scene, Localizer text)
+    public static IReadOnlyList<FleetTalkRow> At(IReadOnlyList<FleetEventV1> events, int until, string who, string channel, FleetSceneV1 scene, Localizer text,
+        string sender = "", string receiver = "", string type = "", string? exchange = null)
     {
         bool structured = false;
         for (int i = 0; i < events.Count && !structured; i++) structured = events[i].Talk is { MessageId.Length: > 0 };
@@ -85,6 +87,9 @@ public static class FleetConversationLog
         for (int i = rows.Count - 1; i >= 0 && shown.Count < Longest; i--)
         {
             var t = rows[i].Talk;
+            if (sender.Length > 0 && t.From != sender || receiver.Length > 0 && t.To != receiver &&
+                !rows[i].Got.Contains(receiver) && !rows[i].Missed.Contains(receiver) ||
+                type.Length > 0 && t.Type != type || exchange is not null && t.Exchange != exchange) continue;
             if (channel.Length > 0 && t.Link != channel) continue;
             if (who.Length > 0 && t.From != who && t.To != who && t.Via != who && !rows[i].Got.Contains(who)) continue;
             shown.Add(Row(rows[i], scene, text));
@@ -101,6 +106,8 @@ public static class FleetConversationLog
         string? verdict = t.Verdict is null or "accepted" ? null : Reason(t.Verdict, text);
         string words = verdict is not null && text.Find($"fleet.talk.say.{t.Type}.no") is { } no ? string.Format(CultureInfo.InvariantCulture, no, about, verdict)
             : text.Find("fleet.talk.say." + t.Type) is { } yes ? string.Format(CultureInfo.InvariantCulture, yes, about, verdict ?? "") : about;
+        if (t.Type == "AidAnswer" && t.Verdict == "accepted" && t.About.Length > 0)
+            words += " · " + text.Format("fleet.talk.eta", t.About);
         string state = e.State == "relayed" ? text.Format("fleet.talk.state.relayed", Name(e.Relay!)) : text["fleet.talk.state." + e.State];
         if (e.State == "refused" && e.Verdict is { } why) state += ": " + Reason(why, text);
         if (e.LatencyMs is { } ms && e.State == "delivered") state += FormattableString.Invariant($" · {ms / 1000:F1} s");
@@ -115,7 +122,7 @@ public static class FleetConversationLog
         string from = Name(t.From) + (t.Via is { } via ? $" ({Name(via)})" : "");
         string tip = string.Join('\n', new[] { t.Type, t.MessageId, t.Exchange, t.WireBytes is { } bytes ? $"{bytes} B" : null, e.Verdict, t.AidPayload }.Where(s => !string.IsNullOrEmpty(s)));
         return new($"{t.MessageId}/{t.Link}/{t.Via}/{(e.Old ? $"{e.T}/{t.Type}/{t.Sequence}" : "")}", e.T, FleetViewModel.Clock(e.T), from, Name(t.To), t.Link.Length > 0 ? text.Find("fleet.talk.link." + t.Link) ?? t.Link : "—", kind,
-            t.Sequence is { } n ? "#" + n.ToString(CultureInfo.InvariantCulture) : "", words, state, tone, tip, vehicle >= 0 ? FleetSceneBuilder.ColorOf(vehicle) : "#93A1B1") { MessageType = t.Type };
+            t.Sequence is { } n ? "#" + n.ToString(CultureInfo.InvariantCulture) : "", words, state, tone, tip, vehicle >= 0 ? FleetSceneBuilder.ColorOf(vehicle) : "#93A1B1") { MessageType = t.Type, Exchange = t.Exchange };
     }
 
     private static string Said(string about, Localizer text) => string.Join(' ', about.Split(' ').Select(w => w.Contains(':') ? FleetViewModel.TaskName(w, text) : text.Find("fleet.talk.word." + w) ?? text.Find("fleet.activity." + w) ?? w));
