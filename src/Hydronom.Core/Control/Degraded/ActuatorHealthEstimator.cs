@@ -25,7 +25,9 @@ public sealed class ActuatorHealthEstimator
     private readonly bool[] _failed, _reduced, _stuck;
     private readonly int[] _agree;
     private double _elapsed, _moment, _u0, _v0, _r0, _yaw0, _surgeDrag, _swayDrag, _turnDrag;
-    private bool _begun;
+    private bool _begun, _speedKnown;
+    private double _uLast, _vLast;
+    private readonly double _fastestMps2;
     private int _odd;
     private double _recentSurprise;
 
@@ -34,6 +36,8 @@ public sealed class ActuatorHealthEstimator
         ArgumentNullException.ThrowIfNull(hull);
         ArgumentNullException.ThrowIfNull(thrusters);
         (_hull, _thrusters, _n, _size) = (hull, [.. thrusters], thrusters.Count, 2 * thrusters.Count + 3);
+        // No drive and no gust that the noise allows for speeds the hull up more than this. What jumps faster is not a speed but a sensor that came or went.
+        _fastestMps2 = 3 * (_thrusters.Sum(t => Math.Max(t.MaxN, -t.MinN)) + 40) / Math.Max(0.1, hull.MassKg);
         (_x, _p, _sum) = (new double[_size], new double[_size, _size], new double[_n]);
         (_failed, _reduced, _stuck, _agree) = (new bool[_n], new bool[_n], new bool[_n], new int[_n]);
         for (int j = 0; j < _n; j++) Restore(j);
@@ -70,7 +74,7 @@ public sealed class ActuatorHealthEstimator
     }
 
     /// <param name="thrusts">Thrust that was ordered from each drive in this step, N.</param>
-    /// <param name="knowsSpeed">False when nothing measures the speed over ground. The turn is used alone then.</param>
+    /// <param name="knowsSpeed">False when nothing measures the speed over ground. The turn is used alone then, for the whole piece of time in which it was so.</param>
     public void Observe(in PlanarState s, ReadOnlySpan<double> thrusts, bool knowsSpeed, double dt)
     {
         if (thrusts.Length != _n || !(dt > 0) || !double.IsFinite(s.X + s.Y + s.Yaw + s.Vx + s.Vy + s.Rate)) { _begun = false; return; }
@@ -78,11 +82,14 @@ public sealed class ActuatorHealthEstimator
         double u = cos * s.Vx + sin * s.Vy, v = -sin * s.Vx + cos * s.Vy;
         if (!_begun)
         {
+            (_speedKnown, _uLast, _vLast) = (knowsSpeed, s.Vx, s.Vy);
             (_begun, _elapsed, _moment, _surgeDrag, _swayDrag, _turnDrag, _u0, _v0, _r0, _yaw0) = (true, 0, 0, 0, 0, 0, s.Vx, s.Vy, s.Rate, s.Yaw);
             Array.Clear(_sum);
             return;
         }
         _elapsed += dt;
+        if (!knowsSpeed || Math.Abs(s.Vx - _uLast) + Math.Abs(s.Vy - _vLast) > _fastestMps2 * dt + 0.3) _speedKnown = false;
+        (_uLast, _vLast) = (s.Vx, s.Vy);
         for (int j = 0; j < _n; j++) _sum[j] += dt * thrusts[j];
         _surgeDrag += dt * (_hull.SurgeLinear + _hull.SurgeQuadratic * Math.Abs(u)) * u;
         _swayDrag += dt * (_hull.SwayLinear + _hull.SwayQuadratic * Math.Abs(v)) * v;
@@ -112,7 +119,7 @@ public sealed class ActuatorHealthEstimator
             (_odd, _recentSurprise) = (0, 0);
             Correct(h, turn, MomentNoiseNm * MomentNoiseNm, false);
         }
-        if (knowsSpeed)
+        if (_speedKnown)
         {
             for (int j = 0; j < _n; j++) (h[j], h[_n + j]) = _failed[j] ? (0, 0) : (_thrusters[j].DirX * _sum[j], _thrusters[j].DirX);
             (h[2 * _n], h[2 * _n + 1], h[_size - 1]) = (cos, sin, 0);
@@ -123,6 +130,7 @@ public sealed class ActuatorHealthEstimator
         }
         Judge();
         Chunks++;
+        _speedKnown = knowsSpeed;
         (_elapsed, _surgeDrag, _swayDrag, _turnDrag, _u0, _v0, _r0, _yaw0) = (0, 0, 0, 0, s.Vx, s.Vy, s.Rate, s.Yaw);
         Array.Clear(_sum);
     }

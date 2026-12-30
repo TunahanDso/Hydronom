@@ -34,10 +34,11 @@ public sealed class SimulatedDrives
     }
 
     /// <summary>Force and moment on the hull. <paramref name="ordered"/> holds zeros while nothing drives the vehicle.</summary>
-    public (Vec3 Force, Vec3 Torque) Apply(IReadOnlyList<Thruster> thrusters, IReadOnlyList<double> ordered, Vec3 orderedForce, Vec3 orderedTorque, double dt)
+    /// <param name="assumesLoss">The allocation counts on less than its orders. What it reports is then a belief of the vehicle, and a belief moves no hull.</param>
+    public (Vec3 Force, Vec3 Torque) Apply(IReadOnlyList<Thruster> thrusters, IReadOnlyList<double> ordered, Vec3 orderedForce, Vec3 orderedTorque, double dt, bool assumesLoss = false)
     {
         _now += dt;
-        if (_faults.Count == 0)
+        if (_faults.Count == 0 && !assumesLoss)
         {
             for (int i = 0; i < ordered.Count; i++) _held[i] = ordered[i];
             return (orderedForce, orderedTorque);

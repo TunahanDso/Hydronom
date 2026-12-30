@@ -13,7 +13,7 @@ public sealed class ActuatorHealthEstimatorTests(ITestOutputHelper output)
     private sealed record Seen(double? NoticedS, ActuatorHealthEstimator Estimate, int FalseAlarms);
 
     /// <summary>A boat follows changing headings at cruise speed in gusty wind. After 60 s a fault begins.</summary>
-    private static Seen Run(int seed, double share, double? stuck, int channel, double seconds = 120, double dragError = 1.0, double? endsS = null)
+    private static Seen Run(int seed, double share, double? stuck, int channel, double seconds = 120, double dragError = 1.0, double? endsS = null, double? blindFromS = null, bool saysSo = true)
     {
         var random = new Random(seed);
         double Gauss() => Math.Sqrt(-2 * Math.Log(1 - random.NextDouble())) * Math.Cos(2 * Math.PI * random.NextDouble());
@@ -36,8 +36,11 @@ public sealed class ActuatorHealthEstimatorTests(ITestOutputHelper output)
             gustY += 0.05 / 4 * (5 - gustY) + 0.35 * Gauss();
             waveMoment += 0.05 / 1.5 * -waveMoment + 0.06 * Gauss();
             s = truth.Step(s, given[0] + given[1], 0, 0.26 * (given[1] - given[0]) + waveMoment, new(gustX, gustY), 0.05);
-            estimate.Observe(s with { Vx = s.Vx + 0.03 * Gauss(), Vy = s.Vy + 0.03 * Gauss(), Rate = s.Rate + 0.008 * Gauss() }, order, true, 0.05);
-            if (t < 60 && !estimate.AllGood) falseAlarms++;
+            // Without satellites the estimate of the vehicle holds a speed of zero, from one step to the next.
+            bool blind = blindFromS is { } b && t >= b && t < b + 45;
+            var measured = s with { Vx = blind ? 0 : s.Vx + 0.03 * Gauss(), Vy = blind ? 0 : s.Vy + 0.03 * Gauss(), Rate = s.Rate + 0.008 * Gauss() };
+            estimate.Observe(measured, order, !blind || (!saysSo && t < blindFromS + 0.1), 0.05);
+            if ((t < 60 || (share == 1 && stuck is null)) && !estimate.AllGood) falseAlarms++;
             if (faulty && noticed is null && (estimate.Of(channel).Share < ActuatorHealthEstimator.ReducedShare || estimate.Of(channel).StuckN != 0)) noticed = t - 60;
         }
         return new(noticed, estimate, falseAlarms);
@@ -52,6 +55,19 @@ public sealed class ActuatorHealthEstimatorTests(ITestOutputHelper output)
         for (int seed = 1; seed <= 8; seed++)
         {
             var seen = Run(seed, 1, null, 0, 180, dragError);
+            Assert.True(seen.FalseAlarms == 0 && seen.Estimate.AllGood, $"seed {seed}: {seen.FalseAlarms} {seen.Estimate.Of(0)} {seen.Estimate.Of(1)}");
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // The state says two steps late that nothing measures the speed any more.
+    public void Lost_satellites_are_no_lost_thrust(bool saysSo)
+    {
+        for (int seed = 1; seed <= 8; seed++)
+        {
+            // Lost at different moments of the piece of time that the estimate works with.
+            var seen = Run(seed, 1, null, 0, 180, blindFromS: 70 + seed * 0.15, saysSo: saysSo);
             Assert.True(seen.FalseAlarms == 0 && seen.Estimate.AllGood, $"seed {seed}: {seen.FalseAlarms} {seen.Estimate.Of(0)} {seen.Estimate.Of(1)}");
         }
     }

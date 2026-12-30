@@ -70,7 +70,7 @@ partial class Program
             {
                 bool driven = _lastForceBody != Vec3.Zero || _lastTorqueBody != Vec3.Zero;
                 double[] ordered = driven && _actuationGate.LastExternalHydRustResult is { Succeeded: true } rust && rust.ThrustsNewtons.Length == thrusters.Count ? rust.ThrustsNewtons : new double[thrusters.Count];
-                bool knowsSpeed = _runtimeTelemetryRuntime?.Pipeline.StateStore.Current.TemporalEvidence is not { HorizontalVelocity.Mode: Hydronom.Core.Fusion.Models.FusionComponentMode.Unavailable };
+                bool knowsSpeed = _runtimeTelemetryRuntime?.Pipeline.StateStore.Current.TemporalEvidence is not { HorizontalVelocity.Mode: Hydronom.Core.Fusion.Models.FusionComponentMode.Unavailable or Hydronom.Core.Fusion.Models.FusionComponentMode.Held };
                 estimate.Observe(Level(state), ordered, knowsSpeed, dt);
             }
             bool changed = false;
@@ -158,7 +158,7 @@ partial class Program
             bool driven = force != Vec3.Zero || torque != Vec3.Zero;
             var thrusters = _actuatorManager.Thrusters;
             double[] ordered = driven && _actuationGate.LastExternalHydRustResult is { Succeeded: true } rust && rust.ThrustsNewtons.Length == thrusters.Count ? rust.ThrustsNewtons : new double[thrusters.Count];
-            return _simulatedDrives.Apply(thrusters, ordered, force, torque, dt);
+            return _simulatedDrives.Apply(thrusters, ordered, force, torque, dt, Array.Exists(_driveShares, s => s < 1));
         }
     }
 }
