@@ -536,10 +536,43 @@ public sealed class FleetVehicleAgent
         if (kind == "verify" ? Ring(new(x, y, 0), LookRingM, 12, 0).All(q => !HasWater(q)) : kind == "station" && !HasWater(new(x, y, z))) return "TOO_SHALLOW";
         if (kind is "return" or "recover") return null;
         var from = after ?? _body.Position;
-        double way = Math.Sqrt(Math.Pow(x - from.X, 2) + Math.Pow(y - from.Y, 2)) + Flat(from - _body.Position), home = Math.Sqrt(Math.Pow(x - _config.Home.X, 2) + Math.Pow(y - _config.Home.Y, 2));
+        double way = WayBetween(new(x, y, 0), from) + (after is null ? 0 : WayBetween(from, _body.Position)), home = WayHome(new(x, y, 0));
         var need_ = Energy.Way(way + home, Arg(c, "meta.workSeconds", 60) + workBefore, RatesAct);
         if (_body.RemainingWh - need_.EnergyWh < ReserveWh) return $"ENERGY_{N(_body.RemainingWh, "0")}_NEEDS_{N(need_.EnergyWh + ReserveWh, "0")}";
-        return Now - _started + need_.Seconds > _ability.MaxOperatingS ? "OPERATING_TIME" : null;
+        if (Now - _started + need_.Seconds > _ability.MaxOperatingS) return "OPERATING_TIME";
+        // The station says until when everybody must be home. Whether that is enough is for the one who knows the way. The margin on the way back is the station's own.
+        double homeBy = Arg(c, "meta.homeByS", double.PositiveInfinity);
+        return Now + need_.Seconds + 0.25 * Energy.Way(home, 0, RatesAct).Seconds + 90 > homeBy ? "NOT_HOME_IN_TIME" : null;
+    }
+
+    // ---- How far it is, by the chart ----
+
+    private ChartedWay? _homeWay;
+    private (Vec3 To, ChartedWay Way)? _taskWay;
+
+    private bool FreeWater(double x, double y)
+    {
+        double level = _ability.ControlsHeight ? TransitDepthZ : 0;
+        foreach (var c in _config.Chart)
+            if (c.TopZ > level - 1 && c.BottomZ < level + 1 && Math.Pow(c.X - x, 2) + Math.Pow(c.Y - y, 2) < Math.Pow(c.RadiusM + _ability.RadiusM + 1.5, 2)) return false;
+        return HasWater(new(x, y, -1));
+    }
+
+    private double By(ChartedWay chart, Vec3 to, Vec3 from) => Math.Max(Flat(to - from) * 1.1, chart.From(from.X, from.Y) ?? 0);
+
+    /// <summary>The way back leads around what the chart shows. A straight line through a ridge would call the vehicle home too late.</summary>
+    private double WayHome(Vec3 from)
+    {
+        var home = new Vec3(_config.Home.X, _config.Home.Y, 0);
+        if (_ability.PoweredLift || _config.Chart.Length == 0) return Flat(home - from) * 1.1;
+        return By(_homeWay ??= new(home.X, home.Y, _config.AreaHalfM, FreeWater), home, from);
+    }
+
+    private double WayBetween(Vec3 to, Vec3 from)
+    {
+        if (_ability.PoweredLift || _config.Chart.Length == 0) return Flat(to - from);
+        if (_taskWay is not { } known || Flat(known.To - to) > 0.5) _taskWay = known = (to, new(to.X, to.Y, _config.AreaHalfM, FreeWater));
+        return By(known.Way, to, from);
     }
 
     // ---- Work that the coordinator authorized ahead ----
@@ -1442,9 +1475,8 @@ public sealed class FleetVehicleAgent
 
     public EnergyForecast ReturnForecast(bool measured)
     {
-        double way = Math.Sqrt(Math.Pow(_body.Position.X - _config.Home.X, 2) + Math.Pow(_body.Position.Y - _config.Home.Y, 2));
         // Climb down and settle, or come up.
-        return Energy.Way(way * 1.1, 30 + Math.Abs(_body.Position.Z) / Math.Max(0.1, _ability.VerticalMps), measured);
+        return Energy.Way(WayHome(_body.Position), 30 + Math.Abs(_body.Position.Z) / Math.Max(0.1, _ability.VerticalMps), measured);
     }
 
     private void Guard()

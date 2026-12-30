@@ -944,8 +944,8 @@ public class CooperationTests
         public readonly Hull Hull = new();
         public readonly FleetVehicleAgent Agent;
         private int _n;
-        public Boat(double maxOperatingS = 4000, bool twinActs = false, FleetDepthChartV1? depths = null) => Agent = new(Hull, new("usv", "Boat", "p", "Boat", ["surface_water"], ["surface-verification"], 0.7, 0.3, 1.5, 0.3, 0, maxOperatingS, 0.2, false, false, ["rf", "acoustic"]),
-            new("usv", "Boat", "", "p", "run", "s", 1, new(0, 0, 0), 0, 100, 1.5, 0.5, 0.3, ["rf"], new(0, 0, 0), [], 500, "Shadow", "Fixed", "", 1, "GROUND") { Depths = depths }) { TwinComputes = true, TwinActs = twinActs };
+        public Boat(double maxOperatingS = 4000, bool twinActs = false, FleetDepthChartV1? depths = null, FleetChartObjectV1[]? chart = null) => Agent = new(Hull, new("usv", "Boat", "p", "Boat", ["surface_water"], ["surface-verification"], 0.7, 0.3, 1.5, 0.3, 0, maxOperatingS, 0.2, false, false, ["rf", "acoustic"]),
+            new("usv", "Boat", "", "p", "run", "s", 1, new(0, 0, 0), 0, 100, 1.5, 0.5, 0.3, ["rf"], new(0, 0, 0), chart ?? [], 500, "Shadow", "Fixed", "", 1, "GROUND") { Depths = depths }) { TwinComputes = true, TwinActs = twinActs };
 
         /// <summary>One step with the returns of one sensor.</summary>
         public SharedObservation[] See(string sensor, params FleetReturnV1[] returns)
@@ -962,12 +962,48 @@ public class CooperationTests
             return Agent.Drain().Outbox;
         }
 
-        public FleetCommandResult? Order(string kind = "verify", double x = 60, double y = 0, string domain = "surface_water", string needs = "surface-verification", long revision = 1, string task = "verify:M1", string? commandId = null, double age = 0) =>
+        public FleetCommandResult? Order(string kind = "verify", double x = 60, double y = 0, string domain = "surface_water", string needs = "surface-verification", long revision = 1, string task = "verify:M1", string? commandId = null, double age = 0, double homeByS = 1e6) =>
             Tick(("GROUND", new FleetCommand
             {
                 CommandId = commandId ?? $"c{++_n}", SourceNodeId = "GROUND", TargetNodeId = "usv", CommandType = "AssignMission", TimestampUtc = new DateTimeOffset(Hull.NowUtc.AddSeconds(-age), TimeSpan.Zero), TimeToLive = TimeSpan.FromSeconds(60),
-                Args = new Dictionary<string, string> { ["missionId"] = task, ["missionType"] = kind, ["targetX"] = $"{x}", ["targetY"] = $"{y}", ["meta.domain"] = domain, ["meta.needs"] = needs, ["meta.revision"] = $"{revision}", ["meta.workSeconds"] = "90" }
+                Args = new Dictionary<string, string> { ["missionId"] = task, ["missionType"] = kind, ["targetX"] = $"{x}", ["targetY"] = $"{y}", ["meta.domain"] = domain, ["meta.needs"] = needs, ["meta.revision"] = $"{revision}", ["meta.workSeconds"] = "90", ["meta.homeByS"] = $"{homeByS}" }
             }, null)).Select(o => FleetWire.Decode(o.Text)?.Payload).OfType<FleetCommandResult>().FirstOrDefault();
+    }
+
+    // A wall of rocks across the direct way, open at its northern end only.
+    private static FleetChartObjectV1[] Wall() => [.. Enumerable.Range(0, 60).Select(i => new FleetChartObjectV1($"wall-{i}", "rock", 30, 90 - 10 * i, 6, -30, 2))];
+
+    [Fact]
+    public void Way_by_the_chart_leads_around_the_rocks()
+    {
+        var wall = Wall();
+        bool Free(double x, double y) => !wall.Any(c => Math.Pow(c.X - x, 2) + Math.Pow(c.Y - y, 2) < 64);
+        double around = new ChartedWay(0, 0, 500, Free).From(60, 0)!.Value;
+        Assert.InRange(around, 2 * Math.Sqrt(30 * 30 + 98 * 98) * 0.97, 2 * Math.Sqrt(30 * 30 + 98 * 98) * 1.12);
+        Assert.InRange(new ChartedWay(0, 0, 500, (_, _) => true).From(300, 0)!.Value, 290, 310);
+        Assert.Null(new ChartedWay(0, 0, 500, (x, _) => x < 100).From(300, 0));
+    }
+
+    [Fact]
+    public void Vehicle_behind_a_ridge_counts_the_way_around_it()
+    {
+        // 60 m straight, more than 200 m by water: the energy for the straight way is not enough.
+        foreach (var (chart, enough) in new[] { ((FleetChartObjectV1[])[], true), (Wall(), false) })
+        {
+            var boat = new Boat(chart: chart);
+            boat.Tick();
+            double back = boat.Agent.ReturnForecast(false).EnergyWh;
+            boat.Hull.Position = new(60, 0, 0);
+            Assert.Equal(!enough, boat.Agent.ReturnForecast(false).EnergyWh > back + boat.Agent.Energy.Way(180, 0, false).EnergyWh);
+        }
+    }
+
+    [Fact]
+    public void Vehicle_refuses_a_task_that_would_bring_it_home_too_late()
+    {
+        Assert.True(new Boat().Order(homeByS: 400)!.Success);
+        Assert.Equal("NOT_HOME_IN_TIME", new Boat().Order(homeByS: 200)!.FailureReason);
+        Assert.Equal("NOT_HOME_IN_TIME", new Boat(chart: Wall()).Order(homeByS: 400)!.FailureReason);
     }
 
     [Fact]

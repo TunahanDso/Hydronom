@@ -23,7 +23,7 @@ All of them must hold for `MissionCompleted`:
 - every present place found and judged correctly, the kind of the object included; none missed, wrong, unresolved, double or invented
 - each reported position within 5 m of the true one
 - at least three objects handled by all three vehicles
-- no collision and no grounding
+- no collision and no grounding; since version 2 of the evaluator a fall and a touchdown faster than 2.56 m/s are collisions, one faster than 2.13 m/s is reported as a hard landing
 - Mavera at the dock, Derun at the surface in the recovery area, Demirağ on the pad, each by its **true** state and slow enough to stay
 - each vehicle above its energy reserve
 - 1800 to 3600 simulated seconds, and no task with two owners

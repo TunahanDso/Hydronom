@@ -273,7 +273,7 @@ public sealed class CooperativeOperation
         Tell("refused", task.Id, $"{Name(r.SourceNodeId)} refuses {task.Id}: {r.FailureReason}");
         Free(task, r.FailureReason);
         // What the vehicle can never do is not asked again.
-        if (r.FailureReason.StartsWith("TOO_DEEP", StringComparison.Ordinal) || r.FailureReason == "LOCAL_ENERGY_RETURN" || r.FailureReason.StartsWith("ENERGY", StringComparison.Ordinal) || r.FailureReason.StartsWith("OPERATING_TIME", StringComparison.Ordinal) || r.FailureReason.StartsWith("OUTSIDE", StringComparison.Ordinal))
+        if (r.FailureReason.StartsWith("TOO_DEEP", StringComparison.Ordinal) || r.FailureReason == "LOCAL_ENERGY_RETURN" || r.FailureReason.StartsWith("ENERGY", StringComparison.Ordinal) || r.FailureReason is "OPERATING_TIME" or "NOT_HOME_IN_TIME" || r.FailureReason.StartsWith("OUTSIDE", StringComparison.Ordinal))
             task.RefusedUntil[r.SourceNodeId] = double.PositiveInfinity;
     }
 
@@ -594,7 +594,7 @@ public sealed class CooperativeOperation
                 Args = new Dictionary<string, string>
                 {
                     ["missionId"] = next.Id, ["missionType"] = next.Kind, ["targetX"] = N(next.Target.X), ["targetY"] = N(next.Target.Y), ["meta.z"] = N(next.Target.Z), ["meta.domain"] = next.Domain,
-                    ["meta.needs"] = string.Join(',', next.Needs), ["meta.revision"] = next.Revision.ToString(CultureInfo.InvariantCulture), ["meta.workSeconds"] = N(next.WorkSeconds),
+                    ["meta.needs"] = string.Join(',', next.Needs), ["meta.revision"] = next.Revision.ToString(CultureInfo.InvariantCulture), ["meta.workSeconds"] = N(next.WorkSeconds), ["meta.homeByS"] = N(HomeByS),
                     ["after"] = current.Id, ["untilS"] = N(_now + _plan.AuthoritySeconds), ["maxStdM"] = N(_plan.AuthorityMaxStdM)
                 }
             };
@@ -636,7 +636,7 @@ public sealed class CooperativeOperation
                 Metadata = new Dictionary<string, string>
                 {
                     ["z"] = N(t.Target.Z), ["domain"] = t.Domain, ["needs"] = string.Join(',', t.Needs), ["revision"] = t.Revision.ToString(CultureInfo.InvariantCulture),
-                    ["width"] = N(t.WidthM), ["height"] = N(t.HeightM), ["workSeconds"] = N(t.WorkSeconds)
+                    ["width"] = N(t.WidthM), ["height"] = N(t.HeightM), ["workSeconds"] = N(t.WorkSeconds), ["homeByS"] = N(HomeByS)
                 }
             };
             var order = _ground.CoordinateMission(request, Utc, vehicle, $"{_plan.OperationId}-{++_commands}", TimeSpan.FromSeconds(240), isOperatorIssued: false);
@@ -736,7 +736,8 @@ public sealed class CooperativeOperation
     }
 
     /// <summary>A vehicle leaves when the way home, as it forecasts it itself, needs the time that is left.</summary>
-    private bool MustLeave(string v) => _backS.TryGetValue(v, out double back) && _now + back * 1.25 + 90 > (_plan.EndSeconds ?? _plan.RecallSeconds + 480);
+    private double HomeByS => _plan.EndSeconds ?? _plan.RecallSeconds + 480;
+    private bool MustLeave(string v) => _backS.TryGetValue(v, out double back) && _now + back * 1.25 + 90 > HomeByS;
 
     private bool IsUnder(string v) => _abilities[v].Capabilities.Any(c => c.Name == "underwater-inspection");
 

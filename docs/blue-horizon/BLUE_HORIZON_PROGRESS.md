@@ -2,6 +2,11 @@
 
 Bu dosya, işe kaldığı yerden devam edecek kişi içindir. Dal: `development/operation-blue-horizon`.
 
+> **Düzeltme, 30 Aralık 2026.** Bu sayfadaki `campaign-3` sayıları değerlendiricinin 1. sürümünündür ve fazla iyidir. 1. sürüm, konumunu yitiren uçağın
+> yere düşmesini çarpma saymıyordu. 2. sürüm aynı kayıtlara **30 tamamlandı, 28 kısmen, 15 çarpışma, 2 süre doldu** diyor; yanlış "tamamlandı" bildirimi
+> 9 değil 18. On beş çarpışmanın hepsi sensör arızası grubundadır, yani o grubun sonucu 12/15 değil **0/15**. "Temas yok" ifadesi de bu yüzden yanlıştır.
+> Eski kayıtlar ve eski sonuçlar silinmedi. Neden ve düzeltmeler: [P08-RESULTS.md](P08-RESULTS.md).
+
 ## Tamamlanan paketler
 
 | Paket | Ne var | Commit |
