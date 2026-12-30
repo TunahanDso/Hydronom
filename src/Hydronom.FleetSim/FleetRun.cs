@@ -260,6 +260,7 @@ internal sealed class FleetRun : IAsyncDisposable
         foreach (var d in _channel.Advance(t))
         {
             if (!d.Duplicate && (d.Receiver == d.Frame.To || d.Frame.To == "BROADCAST")) Said(_conversation.Of(d.Frame, "delivered", d.Receiver, d.AtS - d.Frame.SentS), t);
+            else if (!d.Duplicate && !_channel.CanUse(d.Frame.To, d.Frame.Link) && _members.Exists(m => m.Spec.Id == d.Receiver && m.Medium == "surface")) Said(_conversation.Of(d.Frame, "relayed", d.Receiver), t); // A boat hears it and passes it on.
             if (_o.RecordMessages && !d.Duplicate && (d.Receiver == d.Frame.To || d.Frame.To == "BROADCAST"))
                 _messages.WriteLine(JsonSerializer.Serialize(new { t = Math.Round(d.AtS, 2), what = "delivered", d.Frame.From, d.Frame.To, at = d.Receiver, d.Frame.Link, d.Frame.Type, d.Frame.Bytes, d.Frame.MessageId, latencyMs = Math.Round((d.AtS - d.Frame.SentS) * 1000, 1) }));
             if (d.Receiver == Ground)

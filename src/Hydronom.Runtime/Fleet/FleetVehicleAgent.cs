@@ -96,7 +96,6 @@ public sealed class FleetVehicleAgent
         public long Revision;
         public double AcceptedS, LastReportS;
         public Vec3 Target;
-        public Dictionary<string, int> Labels = [];
         public string Sensor = "";
         public SurveyedArea? Area;
     }
@@ -427,10 +426,11 @@ public sealed class FleetVehicleAgent
         if (LinksNow.Length > 1 && _peers.Any(q => q.Value.Track.Medium == "water" && Now - q.Value.HeardS < 120) && Every("track-water", 8)) Send("BROADCAST", OwnTrack, MessagePriority.Normal, "acoustic");
         if (_work is { } w && Now - w.LastReportS >= (slow ? 25 : 8)) ReportWork("Active", Activity);
         for (int i = 0; i < _unconfirmed.Count; i++)
-            if (Now - _unconfirmed[i].At > 30)
+            if (Now - _unconfirmed[i].At > (slow ? 30 : 15) * (1 + _unconfirmed[i].Times / 8))
             {
                 Send(_config.GroundId, _unconfirmed[i].Report, MessagePriority.High);
-                _unconfirmed[i] = (_unconfirmed[i].Report, Now);
+                _unconfirmed[i] = (_unconfirmed[i].Report, Now, _unconfirmed[i].Times + 1);
+                if (_unconfirmed[i].Times >= MostRepeats) _unconfirmed.RemoveAt(i);
                 break; // One at a time: under water each word is dear.
             }
     }
@@ -547,7 +547,7 @@ public sealed class FleetVehicleAgent
     private (FleetCommand Command, string Task, long Revision, string After, double UntilS, double MaxStdM)? _next;
     /// <summary>The highest revision of each task that is over for this vehicle, done or withdrawn. Whatever comes late or twice with it opens nothing.</summary>
     private readonly Dictionary<string, long> _over = new(StringComparer.Ordinal);
-    private readonly List<(FleetTaskReport Report, double At)> _unconfirmed = [];
+    private readonly List<(FleetTaskReport Report, double At, int Times)> _unconfirmed = [];
     /// <summary>Until when the vehicle may stay at its work without hearing anybody. It comes with an order and only an order can change it.</summary>
     private double _authorityUntil = double.NegativeInfinity;
     private double _authorityMaxStd;
@@ -591,7 +591,16 @@ public sealed class FleetVehicleAgent
     {
         _over[r.TaskId] = Math.Max(_over.GetValueOrDefault(r.TaskId), r.Revision);
         Send(_config.GroundId, r, MessagePriority.High);
-        _unconfirmed.Add((r, Now));
+        Repeat(r);
+    }
+
+    private const int MostRepeats = 60;
+
+    private void Repeat(FleetTaskReport r)
+    {
+        if (r.TaskId.StartsWith("local:", StringComparison.Ordinal)) return;
+        _unconfirmed.RemoveAll(u => u.Report.TaskId == r.TaskId && u.Report.Revision <= r.Revision);
+        _unconfirmed.Add((r, Now, 0));
     }
 
     private string? Accept(FleetCommand c, string task, long revision)
@@ -599,6 +608,8 @@ public sealed class FleetVehicleAgent
         if (_work is { } old)
         {
             if (old.Id == task && old.Revision >= revision) return null;
+            // The station asks anew for what is being done here because it lost the answer. The work goes on under the new number.
+            if (old.Id == task && Flat(old.Target - new Vec3(Arg(c, "targetX"), Arg(c, "targetY"), 0)) < 3) { old.Revision = revision; return null; }
             EndWork("Cancelled", "REPLACED");
         }
         string kind = c.Args.GetValueOrDefault("missionType") ?? "";
@@ -633,11 +644,10 @@ public sealed class FleetVehicleAgent
     {
         if (_work is not { } w) return;
         ReportWork("Ended", reason, outcome, result);
-        // The end of a task must arrive. Until the station answers with something new it is repeated.
-        _final = (new(w.Id, w.Revision, _config.VehicleId, Math.Round(Now, 1), "Ended", 1, reason, outcome, result), Now, 0);
         Note($"task {w.Id} ended: {outcome} {reason}");
-        // With a next task ahead nobody waits here for the answer of the station. The end of this one is repeated beside the new work.
-        if (_next is not null || _authorityUntil > Now) { _over[w.Id] = Math.Max(_over.GetValueOrDefault(w.Id), w.Revision); _unconfirmed.Add((_final.Value.Report, Now)); }
+        // The end of a task must arrive. It is repeated, also beside new work, until the station confirms it.
+        _over[w.Id] = Math.Max(_over.GetValueOrDefault(w.Id), w.Revision);
+        Repeat(new(w.Id, w.Revision, _config.VehicleId, Math.Round(Now, 1), "Ended", 1, reason, outcome, result));
         bool goesOn = _next is { } n && outcome == "Completed" && n.After == w.Id;
         if (_next is not null && !goesOn) { var lost = _next.Value; _next = null; Conclude(new(lost.Task, lost.Revision, _config.VehicleId, Math.Round(Now, 1), "Ended", 0, "PRESENT_TASK_NOT_DONE", "Failed")); }
         _work = null;
@@ -650,7 +660,6 @@ public sealed class FleetVehicleAgent
         if (_body.HasEstimate && !(_post is not null && !_ability.PoweredLift && _body.LegName == "FleetSettle")) Rest();
     }
 
-    private (FleetTaskReport Report, double At, int Times)? _final;
 
     /// <summary>Waiting without a task. A floating vehicle keeps its place against the current; one that only its rotors hold circles or stays on the ground.</summary>
     private void Rest(bool here = false)
@@ -934,11 +943,6 @@ public sealed class FleetVehicleAgent
 
     private void RunSteps()
     {
-        if (_final is { } f && _work is null && Now - f.At > 20 && f.Times < 6)
-        {
-            _final = (f.Report, Now, f.Times + 1);
-            Send(_config.GroundId, f.Report, MessagePriority.High);
-        }
         if (_work is not { } w || _steps.Count == 0) return;
         int index = (int)_stepDone;
         if (index >= _steps.Count) return;
@@ -985,10 +989,15 @@ public sealed class FleetVehicleAgent
     {
         if (_work is not { } w || Evidence(at) is not { } t) return false;
         double odds = OddsOf(t, w.Sensor);
-        return odds <= -Certain || (odds >= Certain && t.AspectSpanDeg(w.Sensor) >= 40);
+        // An inspection answers what lies there, so it is not over while the object has no name.
+        return odds <= -Certain || (odds >= Certain && t.AspectSpanDeg(w.Sensor) >= 40 && (w.Kind != "inspect" || KindAt(w.Target) is not null));
     }
 
     private double OddsOf(ObservationTrack t, string sensor) => sensor == "sonar" ? t.LogOddsOf("sonar") + t.LogOddsOf("underwater-camera") : t.LogOddsOf(sensor);
+
+    /// <summary>What the camera recognised, and where. It outlives the task, because the station may ask for the same place again.</summary>
+    private readonly List<(Vec3 At, string Label)> _names = [];
+    private string? KindAt(Vec3 target) => _names.Where(n => Flat(n.At - target) < 12).GroupBy(n => n.Label).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).FirstOrDefault()?.Key;
 
     private ObservationTrack? Evidence(Vec3 at) => _knowledge.Nearest(at, 14);
 
@@ -1002,7 +1011,7 @@ public sealed class FleetVehicleAgent
         if (t is not null && verdict == "confirmed")
         {
             (result["x"], result["y"], result["std"]) = (N(t.Position.X, "0.0"), N(t.Position.Y, "0.0"), N(t.PositionStdM, "0.0"));
-            if (w.Labels.Count > 0) result["kind"] = w.Labels.OrderByDescending(l => l.Value).ThenBy(l => l.Key, StringComparer.Ordinal).First().Key;
+            if (KindAt(w.Target) is { } kind) result["kind"] = kind;
             if (_body.HeightOverGroundM is { } h && Submerged) result["groundZ"] = N(_body.Position.Z - h, "0.0");
         }
         Note($"judged {w.Id}: {verdict} with log odds {odds:F1}");
@@ -1247,7 +1256,7 @@ public sealed class FleetVehicleAgent
     private void Observe(FleetReturnV1 r, Vec3 position, (Vec3 Position, double Yaw) pose, double at)
     {
         if (r.Sensor == "aerial-camera") position = position with { Z = 0 };
-        if (_work is { } w && r.Label is { } label && label != "unclear" && Flat(position - w.Target) < 12) w.Labels[label] = w.Labels.GetValueOrDefault(label) + 1;
+        if (r.Label is { } label && label != "unclear") _names.Add((position, label));
         var look = _looks.Find(l => l.Sensor == r.Sensor && at - l.From < LookS && Flat(l.At - position) < 6 + 0.05 * r.RangeM);
         if (look is null) _looks.Add(look = new() { Sensor = r.Sensor, From = at });
         look.Count++;

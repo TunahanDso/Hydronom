@@ -1360,6 +1360,8 @@
   "fleet.talk.state.queued": "gönderim sırasında",
   "fleet.talk.state.sent": "yolda",
   "fleet.talk.state.delivered": "ulaştı",
+  "fleet.talk.state.relayed": "{0} duydu, iletiyor",
+  "fleet.talk.state.unreachable": "bu kanaldan ulaşılamaz",
   "fleet.talk.state.lost": "kayboldu",
   "fleet.talk.state.no-link": "bağlantı yok",
   "fleet.talk.state.queue-drop": "sırada elendi",

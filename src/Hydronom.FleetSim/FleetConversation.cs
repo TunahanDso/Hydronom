@@ -15,7 +15,7 @@ public sealed class FleetConversation(string runId)
     private readonly Dictionary<string, FleetTalkV1?> _known = new(StringComparer.Ordinal);
     private readonly HashSet<string> _shared = new(StringComparer.Ordinal);
 
-    /// <param name="state">queued, sent, delivered, lost, no-link or queue-drop.</param>
+    /// <param name="state">queued, sent, delivered, lost, unreachable, relayed, no-link or queue-drop.</param>
     /// <returns>Null for a message that is no part of a conversation.</returns>
     public FleetTalkV1? Of(FleetFrame frame, string state, string? receiver = null, double? latencyS = null)
     {

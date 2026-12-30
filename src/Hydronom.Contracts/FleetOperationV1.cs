@@ -48,7 +48,7 @@ public sealed record FleetEventV1(double T, string Source, string Kind, string S
 
 /// <summary>One step in the life of a message. The message id is the one of messages.jsonl.</summary>
 /// <param name="To">A node, or BROADCAST.</param>
-/// <param name="State">queued, sent, delivered, lost, no-link or queue-drop from the medium; accepted, superseded or expired from the vehicle that asked.</param>
+/// <param name="State">queued, sent, delivered, lost, no-link or queue-drop from the medium; unreachable when the receiver has no such link at that time, relayed when a boat heard it for the receiver; accepted, superseded or expired from the vehicle that asked.</param>
 public sealed record FleetTalkV1(string MessageId, string Type, string From, string To, string Link, string State, string About)
 {
     /// <summary>The same for a request and its answer: run, who asked, who was asked, sequence. For an order: run and order.</summary>

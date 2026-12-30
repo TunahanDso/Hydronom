@@ -30,6 +30,7 @@ public static class FleetConversationLog
         public string State = "";
         public string? Verdict;
         public double? LatencyMs;
+        public string? Relay;
         public readonly SortedSet<string> Got = new(StringComparer.Ordinal), Missed = new(StringComparer.Ordinal);
     }
 
@@ -71,7 +72,8 @@ public static class FleetConversationLog
             }
             if (talk.At is { } at && talk.State == "delivered") { row.Got.Add(at); row.Missed.Remove(at); row.LatencyMs ??= talk.LatencyMs; }
             else if (talk.At is { } missed && talk.State == "lost") { if (!row.Got.Contains(missed)) row.Missed.Add(missed); }
-            row.State = row.Got.Count > 0 ? "delivered" : talk.State;
+            if (talk.State == "relayed") row.Relay = talk.At;
+            row.State = row.Got.Count > 0 ? "delivered" : row.Relay is not null ? "relayed" : talk.State;
             row.Verdict = talk.Verdict;
             // An order or a request for help is taken or refused at the moment when the answer arrives.
             if (talk is { State: "delivered", Verdict: { } said, Exchange: { } about, Type: "FleetCommandResult" or "AidAnswer" })
@@ -97,7 +99,7 @@ public static class FleetConversationLog
         string? verdict = t.Verdict is null or "accepted" ? null : Reason(t.Verdict, text);
         string words = verdict is not null && text.Find($"fleet.talk.say.{t.Type}.no") is { } no ? string.Format(CultureInfo.InvariantCulture, no, about, verdict)
             : text.Find("fleet.talk.say." + t.Type) is { } yes ? string.Format(CultureInfo.InvariantCulture, yes, about, verdict ?? "") : about;
-        string state = text["fleet.talk.state." + e.State];
+        string state = e.State == "relayed" ? text.Format("fleet.talk.state.relayed", Name(e.Relay!)) : text["fleet.talk.state." + e.State];
         if (e.State == "refused" && e.Verdict is { } why) state += ": " + Reason(why, text);
         if (e.LatencyMs is { } ms && e.State == "delivered") state += FormattableString.Invariant($" · {ms / 1000:F1} s");
         if (t.To == "BROADCAST" && !e.Old && e.Got.Count + e.Missed.Count > 0)
@@ -105,7 +107,7 @@ public static class FleetConversationLog
         var tone = e.State switch
         {
             "accepted" => FleetTalkTone.Good, "delivered" => e.Missed.Count > 0 && t.To == "BROADCAST" ? FleetTalkTone.Waiting : FleetTalkTone.Good,
-            "queued" or "sent" or "superseded" => FleetTalkTone.Waiting, "unknown" => FleetTalkTone.Neutral, _ => FleetTalkTone.Bad
+            "queued" or "sent" or "superseded" or "relayed" => FleetTalkTone.Waiting, "unknown" => FleetTalkTone.Neutral, _ => FleetTalkTone.Bad
         };
         int vehicle = Array.FindIndex(scene.Vehicles, v => v.Id == t.From);
         string from = Name(t.From) + (t.Via is { } via ? $" ({Name(via)})" : "");

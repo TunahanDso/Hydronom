@@ -1360,6 +1360,8 @@
   "fleet.talk.state.queued": "waits to be sent",
   "fleet.talk.state.sent": "on its way",
   "fleet.talk.state.delivered": "arrived",
+  "fleet.talk.state.relayed": "{0} heard it and passes it on",
+  "fleet.talk.state.unreachable": "out of reach on this channel",
   "fleet.talk.state.lost": "lost",
   "fleet.talk.state.no-link": "no link",
   "fleet.talk.state.queue-drop": "dropped from the queue",

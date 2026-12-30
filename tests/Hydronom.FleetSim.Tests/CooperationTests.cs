@@ -491,6 +491,70 @@ public class CooperationTests
     }
 
     [Fact]
+    public void Repeated_result_counts_once_and_a_reservation_without_an_answer_stays()
+    {
+        var p = TwoInspections(true);
+        var (first, next) = (p.Task("inspect:M1"), p.Task("inspect:M2"));
+        long revision = first.Revision;
+        var half = new FleetTaskReport("inspect:M1", revision, "uuv", p.Now, "Ended", 1, "CONFIRMED", "Completed", new Dictionary<string, string> { ["verdict"] = "confirmed", ["x"] = "100", ["y"] = "100", ["std"] = "1" }); // Without a kind.
+        p.Say("uuv", half);
+        p.Say("uuv", half);
+        p.Say("uuv", half);
+        Assert.Equal((revision + 1, 1), (first.Revision, first.Attempts)); // One answer without a kind, not three.
+        // Nobody answered the reservation for a while. It is still the diver's, because it may have it.
+        var p2 = TwoInspections(true);
+        next = p2.Task("inspect:M2");
+        revision = next.Revision;
+        p2.Run(400);
+        Assert.Equal((OperationTaskState.Authorized, "uuv", revision), (next.State, next.Owner, next.Revision));
+    }
+
+    [Fact]
+    public void Station_notices_that_a_result_is_missing_when_the_owner_no_longer_names_the_task()
+    {
+        var p = new Paper();
+        p.Run(10);
+        var survey = p.Op.Tasks.Single(t => t.Kind == "survey" && t.State == OperationTaskState.Active);
+        string owner = survey.Owner!;
+        p.Fleet[owner] = p.Fleet[owner] with { Task = "", Rev = 0 };
+        p.Run(40);
+        Assert.Equal(OperationTaskState.Active, survey.State);
+        p.Run(20);
+        Assert.Equal(OperationTaskState.Reporting, survey.State);
+        p.Run(310);
+        Assert.Contains(p.Op.Events, e => e.Kind == "result-missing" && e.Subject == survey.Id);
+        Assert.Equal(2, survey.Revision);
+    }
+
+    [Fact]
+    public void Vehicle_goes_on_when_its_own_task_comes_again_under_a_new_number_and_remembers_what_it_recognised()
+    {
+        var d = new Diver();
+        d.Run(1, d.Order("AssignMission", "inspect:M1", 1, 60));
+        d.Hull.Legs = 3;
+        int legs = d.Hull.Goals.Count;
+        d.Run(1, d.Order("AssignMission", "inspect:M1", 2, 60));
+        Assert.Equal(("inspect:M1", 2L), (d.Agent.TaskId!, d.Agent.TaskRevision));
+        Assert.DoesNotContain(d.Reports, r => r.State == "Ended");
+        Assert.True(d.Answers[^1].Success);
+        // Recognised once near the place, then asked again.
+        d.Hull.Position = new(57, 0, -10);
+        for (int i = 0; i < 40; i++)
+        {
+            d.Hull.NowS += 0.5;
+            d.Agent.Update(new(i, 0, 0, new(0, 0, 0), -12) { Returns = [new("underwater-camera", "object", 3, 0, -20, 1, 1.5, "drum")], Swept = ["underwater-camera"], SensedAt = d.Hull.NowS });
+            d.Agent.Drain();
+        }
+        d.Work("inspect:M1");
+        d.Run(1);
+        d.Reports.Clear();
+        d.Run(1, d.Order("AssignMission", "inspect:M1", 3, 60));
+        d.Work("inspect:M1");
+        d.Run(1);
+        Assert.Contains(d.Reports, r => r.Revision == 3 && r.Outcome == "Completed" && r.Result!.GetValueOrDefault("kind") == "drum");
+    }
+
+    [Fact]
     public void Authority_that_ran_out_is_free_again_under_a_new_revision()
     {
         var p = TwoInspections(true);
