@@ -135,6 +135,7 @@ def analyze(out, full, smoke=False, group=None):
         for kind in ("MultipleVehicles", "MultipleTasks", "PastDeadline", "StaleOnReconnect",
                      "RevisionRegression", "StaleRestart", "GroundMismatch", "Handover"):
             base_row[kind] = sum(x["Kind"] == kind for x in incidents)
+        base_row["contacts"] = [x for x in s.get("Contacts", []) if x["Kind"] in ("Collision", "Grounding", "HardLanding")]
         base_row["supportEvents"] = s.get("SupportEvents")
         base_row["sensorOutages"] = s.get("SensorOutages")
         events = s.get("Assistance") or []
