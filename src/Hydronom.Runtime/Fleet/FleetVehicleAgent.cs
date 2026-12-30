@@ -109,6 +109,8 @@ public sealed partial class FleetVehicleAgent
         /// <summary>Spread of the place that the order names. The station says it, or a boat with satellites is assumed.</summary>
         public double TargetStdM = 1.5;
         public AbsenceEvidence? Absence;
+        /// <summary>Second at which the vehicle reached its place and began the work itself.</summary>
+        public double? AtPlaceS { get; set; }
         public double AbsenceTold;
         public int Searches;
     }
@@ -939,6 +941,7 @@ public sealed partial class FleetVehicleAgent
         double inspectZ = Math.Max(c.Z, -_ability.MaxDepthM + _ability.HalfHeightM + 0.3);
         if (_body.Position.Z > TransitDepthZ + 1.5) _steps.Add(Height("Dive", () => TransitDepthZ));
         _steps.Add(Leg("Transit", () => [Toward(c, ring, TransitDepthZ)], 2.5));
+        _steps.Add(new("AtPlace", () => _work!.AtPlaceS = Now, () => true));
         _steps.Add(Height("Descend", () => inspectZ, 180));
         _steps.Add(new("Inspect", () => { _legSpeed = 0.45; _body.Go("FleetInspect", Cross(new(c.X, c.Y, inspectZ), ring), 1.2, 0.45, false); },
             () => Decided(c) || _body.CompletedLegs > _legsBefore, 300));
@@ -1134,6 +1137,7 @@ public sealed partial class FleetVehicleAgent
         double odds = t is null ? 0 : OddsOf(t, w.Sensor);
         string verdict = odds >= Answer ? "confirmed" : odds <= -Answer && MayRefute(w, t) ? "refuted" : "inconclusive";
         var result = new Dictionary<string, string> { ["verdict"] = verdict, ["odds"] = N(odds), ["looks"] = (t?.CountOf(w.Sensor) ?? 0).ToString(CultureInfo.InvariantCulture), ["ownStd"] = N(_body.PositionStdM, "0.0") };
+        if (w.AtPlaceS is { } began) result["atPlaceS"] = N(Now - began, "0");
         if (w.Absence is { } absence) result["unseen"] = N(Math.Exp(absence.LogRatio(SearchStdM(w))));
         // A mark that turned out to be something else has a place too, and whoever stood before it knows that place best.
         bool sighted = t is not null && t.EvidenceOf(_config.VehicleId, w.Sensor).Any(e => e.IsSight);

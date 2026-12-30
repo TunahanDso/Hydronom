@@ -379,6 +379,11 @@ public sealed class CooperativeOperation
     {
         if (t.CandidateId is not { } cid || _candidates.Find(c => c.Id == cid) is not { } candidate) return;
         string verdict = t.Result.GetValueOrDefault("verdict") ?? "inconclusive";
+        if (double.TryParse(t.Result.GetValueOrDefault("atPlaceS"), NumberStyles.Float, CultureInfo.InvariantCulture, out double took) && took > 0)
+        {
+            if (!_workSeen.TryGetValue(t.Kind, out var seen)) _workSeen[t.Kind] = seen = [];
+            seen.Add(took);
+        }
         if ((verdict == "confirmed" || (verdict == "refuted" && t.Kind == "verify")) && double.TryParse(t.Result.GetValueOrDefault("x"), NumberStyles.Float, CultureInfo.InvariantCulture, out double x) &&
             double.TryParse(t.Result.GetValueOrDefault("y"), NumberStyles.Float, CultureInfo.InvariantCulture, out double y))
         {
@@ -609,7 +614,7 @@ public sealed class CooperativeOperation
                 Args = new Dictionary<string, string>
                 {
                     ["missionId"] = next.Id, ["missionType"] = next.Kind, ["targetX"] = N(next.Target.X), ["targetY"] = N(next.Target.Y), ["meta.std"] = N(_candidates.Find(c => c.Id == next.CandidateId)?.StdM ?? 1.5), ["meta.z"] = N(next.Target.Z), ["meta.domain"] = next.Domain,
-                    ["meta.needs"] = string.Join(',', next.Needs), ["meta.revision"] = next.Revision.ToString(CultureInfo.InvariantCulture), ["meta.workSeconds"] = N(next.WorkSeconds), ["meta.homeByS"] = N(HomeByS),
+                    ["meta.needs"] = string.Join(',', next.Needs), ["meta.revision"] = next.Revision.ToString(CultureInfo.InvariantCulture), ["meta.workSeconds"] = N(WorkFor(next.Kind, next.WorkSeconds)), ["meta.homeByS"] = N(HomeByS),
                     ["after"] = current.Id, ["untilS"] = N(_now + _plan.AuthoritySeconds), ["maxStdM"] = N(_plan.AuthorityMaxStdM)
                 }
             };
@@ -647,12 +652,28 @@ public sealed class CooperativeOperation
         if (!_plan.PlanWholeTour || ready.Count == 0 || !_abilities.ContainsKey(vehicle) || !_ground.FleetRegistry.TryGet(vehicle, out var h) || h is null) return null;
         double speed = Meta(h, "cruise"), power = Meta(h, "planWatts"), left = Meta(h, "wh") - Meta(h, "reserveWh");
         if (!(speed > 0) || !(power > 0) || !double.IsFinite(left)) return null;
-        var stops = ready.Select(t => new TourStop(t.Id, t.Target, Math.Max(150, t.WorkSeconds), freeS, 1)).ToList();
-        int order = 0;
+        var stops = ready.Select(t => new TourStop(t.Id, t.Target, WorkFor("inspect", Math.Max(150, t.WorkSeconds)), freeS, 1)).ToList();
+        double readyS = _now, check = UsualCheckS();
         foreach (var t in _tasks.Where(t => t.Kind == "verify" && t.IsOpen && Possible(t)).OrderBy(t => t.State != OperationTaskState.Active).ThenBy(t => t.CreatedS))
-            stops.Add(new("?" + t.Id, t.Target, 150, Math.Max(freeS + 1, _now + ++order * CheckS), UncheckedWorth));
+        {
+            readyS = t is { State: OperationTaskState.Active, StartedS: { } since } && readyS <= _now ? Math.Max(_now + 20, since + check) : readyS + check;
+            stops.Add(new("?" + t.Id, t.Target, WorkFor("inspect", 150), Math.Max(freeS + 1, readyS), UncheckedWorth));
+        }
         var home = IsUnder(vehicle) ? _plan.RecoveryPoint : _plan.Homes[vehicle];
-        var plan = TourPlanner.Plan(new(from, freeS, speed, power, left, home, HomeByS - 90), stops);
+        var state = new TourVehicle(from, freeS, speed, power, left, home, HomeByS - 90);
+        var plan = TourPlanner.Plan(state, stops);
+        // A mark close by whose check is nearly done may be worth a short wait. Leaving now can mean a second way out here, or none for lack of energy.
+        double waited = Waits(vehicle) ? _now - _waits[vehicle] : 0;
+        if (freeS <= _now && waited < MostWaitS && TourPlanner.Plan(state, stops, mustStartReady: false) is { } late && stops.Find(s => s.Id == late.Order[0]) is { } first && first.ReadyS > freeS &&
+            first.ReadyS - _now < MostWaitS - waited && (plan is null || late.Worth > plan.Worth + WaitGainWorth || (late.Worth > plan.Worth - 1e-9 && late.HomeS < plan.HomeS - WaitGainS)))
+        {
+            if (!Waits(vehicle)) Tell("tour", vehicle, $"{Name(vehicle)} waits for {first.Id[1..]}: {string.Join(" ", late.Order)}, home at {late.HomeS:F0} s with {late.EnergyWh:F0} of {left:F0} Wh");
+            if (!Waits(vehicle)) _waits[vehicle] = _now;
+            _tourSaid = "";
+            return null;
+        }
+        // One wait for each piece of work: the time that it took counts until the vehicle has worked again.
+        if (Waits(vehicle)) _waits[vehicle] = -1;
         if (plan is null) return null;
         string said = string.Join(" ", plan.Order) + (plan.Skipped.Length > 0 ? $" without {string.Join(" ", plan.Skipped)}" : "");
         if (said != _tourSaid) Tell("tour", vehicle, $"{Name(vehicle)}: {said}, home at {plan.HomeS:F0} s with {plan.EnergyWh:F0} of {left:F0} Wh");
@@ -662,6 +683,22 @@ public sealed class CooperativeOperation
 
     private string _tourSaid = "";
 
+    /// <summary>Longest wait for the result of a check, and by how much a way with a wait has to be better: work that it adds, or time that it saves.</summary>
+    private const double MostWaitS = 200, WaitGainWorth = 0.3, WaitGainS = 120;
+    private readonly Dictionary<string, double> _waits = new(StringComparer.Ordinal);
+    private bool Waits(string vehicle) => _waits.TryGetValue(vehicle, out double since) && since >= 0;
+
+    /// <summary>Seconds that the work of this kind took at its place so far. The first plan has nothing but a careful guess; two results are worth more than that.</summary>
+    private readonly Dictionary<string, List<double>> _workSeen = new(StringComparer.Ordinal);
+    private double WorkFor(string kind, double guess) => _workSeen.GetValueOrDefault(kind) is { Count: >= 2 } seen ? Math.Min(guess, 1.5 * seen.Max() + 15) : guess;
+
+    /// <summary>Seconds in which the boat answers a question, its way included.</summary>
+    private double UsualCheckS()
+    {
+        var took = _tasks.Where(t => t is { Kind: "verify", State: OperationTaskState.Completed, StartedS: not null, EndedS: not null }).Select(t => t.EndedS!.Value - t.StartedS!.Value).Order().ToArray();
+        return took.Length < 2 ? CheckS : took[took.Length / 2];
+    }
+
     private void Assign()
     {
         var first = new HashSet<string>(StringComparer.Ordinal);
@@ -669,13 +706,14 @@ public sealed class CooperativeOperation
         {
             var ready = _tasks.Where(t => t is { Kind: "inspect", State: OperationTaskState.Ready } && Can(v.VehicleId, t) && !Busy(v.VehicleId, t) && t.RefusedUntil.GetValueOrDefault(v.VehicleId) <= _now).ToArray();
             if (ready.Length > 0 && FirstOfTour(v.VehicleId, ready, v.PositionWorldM, _now) is { } id) first.Add(id);
+            else if (ready.Length == 0 && Waits(v.VehicleId)) _waits[v.VehicleId] = -1;
         }
         foreach (var t in _tasks.Where(t => t.State == OperationTaskState.Ready).Select(t => (Task: t, D: DistanceTo(t))).Where(x => double.IsFinite(x.D))
             .OrderByDescending(x => x.Task.Priority).ThenBy(x => !first.Contains(x.Task.Id)).ThenBy(x => x.D).ThenBy(x => x.Task.Id, StringComparer.Ordinal).Select(x => x.Task).ToArray())
         {
             double timeout = _fleet.RegisteredVehicles.Any(v => Submerged(v.VehicleId) && Can(v.VehicleId, t)) ? AcousticTimeoutS : RadioTimeoutS;
             var lease = _fleet.AssignTaskByCapability(new(t.Id, t.Domain, t.Target, 0, t.Revision), _now, timeout,
-                v => Can(v.VehicleId, t) && !Busy(v.VehicleId, t) && t.RefusedUntil.GetValueOrDefault(v.VehicleId) <= _now);
+                v => Can(v.VehicleId, t) && !Busy(v.VehicleId, t) && t.RefusedUntil.GetValueOrDefault(v.VehicleId) <= _now && !(t.Kind == "inspect" && Waits(v.VehicleId)));
             if (!lease.Assigned || lease.AssignedVehicleId is not { } vehicle) continue;
             var request = new MissionRequest
             {
@@ -684,7 +722,7 @@ public sealed class CooperativeOperation
                 Metadata = new Dictionary<string, string>
                 {
                     ["z"] = N(t.Target.Z), ["domain"] = t.Domain, ["needs"] = string.Join(',', t.Needs), ["revision"] = t.Revision.ToString(CultureInfo.InvariantCulture),
-                    ["std"] = N(_candidates.Find(c => c.Id == t.CandidateId)?.StdM ?? 1.5), ["width"] = N(t.WidthM), ["height"] = N(t.HeightM), ["workSeconds"] = N(t.WorkSeconds), ["homeByS"] = N(HomeByS)
+                    ["std"] = N(_candidates.Find(c => c.Id == t.CandidateId)?.StdM ?? 1.5), ["width"] = N(t.WidthM), ["height"] = N(t.HeightM), ["workSeconds"] = N(WorkFor(t.Kind, t.WorkSeconds)), ["homeByS"] = N(HomeByS)
                 }
             };
             var order = _ground.CoordinateMission(request, Utc, vehicle, $"{_plan.OperationId}-{++_commands}", TimeSpan.FromSeconds(240), isOperatorIssued: false);

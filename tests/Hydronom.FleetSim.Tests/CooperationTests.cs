@@ -107,6 +107,8 @@ public partial class CooperationTests
         };
         public readonly HashSet<string> Silent = [], Homeward = [];
         public double Now;
+        /// <summary>Energy that each vehicle reports. Without a value the station cannot plan a way and offers the nearest work.</summary>
+        public double Wh = double.NaN;
         private int _n;
 
         public Paper(bool revisit = false, Func<double, double, double>? chart = null, bool ahead = false) => Op = new(new("op", ["usv", "uuv", "vtol"], 2700, 3100, [new("A", 100, 100, 80, 80)], 40, new(20, 20, 0), new(20, 40, -5), new(5, 20, 0), chart ?? ((_, _) => -20), revisit)
@@ -120,7 +122,7 @@ public partial class CooperationTests
             var v = Fleet[id];
             string N(double x) => x.ToString(CultureInfo.InvariantCulture);
             Say(id, new VehicleFleetAgent(new NodeIdentity { NodeId = id, DisplayName = v.Name, NodeType = "Vehicle" }, "GROUND").CreateHeartbeat("Autonomous", "OK", 90, v.Task, Homeward.Contains(id) ? "ENERGY_RETURN" : "", capabilities: [.. v.Can.Select(c => new VehicleCapability { Name = c })],
-                metadata: new Dictionary<string, string> { ["t"] = N(Now), ["x"] = N(v.At.X), ["y"] = N(v.At.Y), ["z"] = N(v.At.Z), ["domains"] = v.Domain, ["rev"] = N(v.Rev) }));
+                metadata: new Dictionary<string, string> { ["t"] = N(Now), ["x"] = N(v.At.X), ["y"] = N(v.At.Y), ["z"] = N(v.At.Z), ["domains"] = v.Domain, ["rev"] = N(v.Rev), ["cruise"] = "0.7", ["planWatts"] = "100", ["wh"] = N(Wh), ["reserveWh"] = "20" }));
         }
 
         /// <summary>Seconds go by. Whoever is not silent reports, and takes every order that <paramref name="accept"/> lets through.</summary>

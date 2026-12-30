@@ -13,7 +13,8 @@ public sealed record TourStop(string Id, Vec3 At, double WorkSeconds, double Rea
 public sealed record TourVehicle(Vec3 From, double FreeS, double SpeedMps, double PowerW, double EnergyWh, Vec3 Home, double HomeByS);
 
 /// <param name="Skipped">Places for which the time or the energy does not suffice with this order.</param>
-public sealed record TourPlan(string[] Order, string[] Skipped, double HomeS, double EnergyWh);
+/// <param name="Worth">Places that are done with this order, each with its chance that there is work.</param>
+public sealed record TourPlan(string[] Order, string[] Skipped, double HomeS, double EnergyWh, double Worth = 0);
 
 /// <summary>
 /// Order of the places by the whole way, from here over all of them to home. The nearest place first leaves the far one to the end, where it costs a way of its own.
@@ -66,7 +67,7 @@ public static class TourPlanner
             (set, last) = (set & ~(1 << last), previous);
         }
         order.Reverse();
-        return new([.. order], [.. all.Select(s => s.Id).Where(id => !order.Contains(id))], best.HomeS, (best.HomeS - v.FreeS) * v.PowerW / 3600);
+        return new([.. order], [.. all.Select(s => s.Id).Where(id => !order.Contains(id))], best.HomeS, (best.HomeS - v.FreeS) * v.PowerW / 3600, best.Worth);
     }
 
     private static double Way(Vec3 a, Vec3 b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
