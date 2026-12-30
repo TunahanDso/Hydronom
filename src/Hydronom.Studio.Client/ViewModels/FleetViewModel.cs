@@ -172,10 +172,12 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         int run = _run;
         try
         {
-            var scene = await Task.Run(() => FleetSimLink.PreviewAsync(_program, file, stop.Token), stop.Token).ConfigureAwait(true);
-            if (scene is null || run != _run || stop.IsCancellationRequested || !CanConfigure) return;
+            var line = await Task.Run(() => FleetSimLink.PreviewAsync(_program, file, stop.Token), stop.Token).ConfigureAwait(true);
+            if (line?.Scene is not { } scene || run != _run || stop.IsCancellationRequested || !CanConfigure) return;
             CloseRecording();
             Show(scene, new FleetHistory(scene));
+            _frame = line.Frame; // Everybody at the place where it starts. It is no part of a record.
+            Raise(nameof(Frame));
             State = FleetState.Idle;
             Message = "";
         }
@@ -265,6 +267,8 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
     public FleetSceneV1? Scene { get; private set; }
     public FleetHistory? History { get; private set; }
     public FleetFrameV1? Frame => _frame;
+    /// <summary>The map of a chosen scenario with everybody at the start, before anything ran.</summary>
+    public bool IsPreview => _state == FleetState.Idle && Scene is not null && _index < 0;
     public FleetRecording? Recording => _recording;
     /// <summary>Index of the shown frame in the history.</summary>
     public int Index => _index;

@@ -80,7 +80,7 @@ try
         {
             await using var run = new FleetRun(options with { OutFolder = folder });
             Console.OutputEncoding = new UTF8Encoding(false);
-            Console.WriteLine(JsonSerializer.Serialize(new FleetStreamLineV1("scene") { Scene = run.Scene() }));
+            Console.WriteLine(JsonSerializer.Serialize(new FleetStreamLineV1("scene") { Scene = run.Scene(), Frame = run.Frame(true, false) }));
         }
         finally { Directory.Delete(folder, true); }
         return 0;

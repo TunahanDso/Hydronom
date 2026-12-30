@@ -77,7 +77,7 @@ public sealed class FleetSimLink : IAsyncDisposable
     }
 
     /// <summary>The map of a scenario, without a run. Null when the simulator does not give it.</summary>
-    public static async Task<FleetSceneV1?> PreviewAsync(string program, string scenario, CancellationToken stop)
+    public static async Task<FleetStreamLineV1?> PreviewAsync(string program, string scenario, CancellationToken stop)
     {
         bool managed = program.EndsWith(".dll", StringComparison.OrdinalIgnoreCase);
         var info = new ProcessStartInfo(managed ? "dotnet" : program)
@@ -92,7 +92,7 @@ public sealed class FleetSimLink : IAsyncDisposable
             string line = await process.StandardOutput.ReadToEndAsync(stop).ConfigureAwait(false);
             await process.WaitForExitAsync(stop).ConfigureAwait(false);
             if (process.ExitCode != 0) throw new InvalidOperationException((await problems.ConfigureAwait(false)).Trim());
-            return JsonSerializer.Deserialize<FleetStreamLineV1>(line)?.Scene;
+            return JsonSerializer.Deserialize<FleetStreamLineV1>(line);
         }
         catch (OperationCanceledException) { if (!process.HasExited) process.Kill(); throw; }
     }

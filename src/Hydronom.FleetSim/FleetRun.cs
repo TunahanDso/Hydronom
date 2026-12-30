@@ -401,6 +401,8 @@ internal sealed class FleetRun : IAsyncDisposable
 
     private double Latency(string link) => _channel.Stats.LatencyS.GetValueOrDefault(link) is { Count: > 0 } l ? Math.Round(1000 * l.Skip(Math.Max(0, l.Count - 40)).Average(), 1) : 0;
 
+    private FleetVehicleFrameV1 AtItsStart(FleetVehicleSpec s) => new(s.Id, new(s.X, s.Y, s.Z), new(0, 0, 0), 0, 0, s.YawDeg, false, null, null, null, 0, Math.Round(_scenario.GroundZ(s.X, s.Y), 2));
+
     public FleetFrameV1 Frame(bool full, bool takeEvents = true, bool keepEvents = false)
     {
         double t = Time;
@@ -409,7 +411,7 @@ internal sealed class FleetRun : IAsyncDisposable
         var s = _channel.Stats;
         double Side(double v) => double.IsFinite(v) ? Math.Round(v, 2) : -1;
         var frame = new FleetFrameV1(Math.Round(t, 3), _operation.Phase, Finished ? ResultClass : "Running",
-            [.. _members.Select(m => new FleetVehicleFrameV1(m.Spec.Id, m.Report.TruePosition, m.Report.TrueVelocity, Math.Round(m.Report.RollDeg, 2), Math.Round(m.Report.PitchDeg, 2), Math.Round(m.Report.YawDeg, 2), !m.Process.Process.HasExited, m.Detail,
+            [.. _members.Select(m => m.Report is null ? AtItsStart(m.Spec) : new FleetVehicleFrameV1(m.Spec.Id, m.Report.TruePosition, m.Report.TrueVelocity, Math.Round(m.Report.RollDeg, 2), Math.Round(m.Report.PitchDeg, 2), Math.Round(m.Report.YawDeg, 2), !m.Process.Process.HasExited, m.Detail,
                 m.Error is { } e ? Math.Round(e, 3) : null, m.Cross is { } c ? Math.Round(c, 3) : null, Math.Round(m.Distance, 1), Math.Round(_scenario.GroundZ(m.Report.TruePosition.X, m.Report.TruePosition.Y), 2)))],
             [.. _scenario.Boats.Select(b => (b, _world.BoatAt(b, t))).Where(x => x.Item2.Present).Select(x => new FleetBoatFrameV1(x.b.Id, Math.Round(x.Item2.Position.X, 2), Math.Round(x.Item2.Position.Y, 2), Math.Round(Math.Atan2(x.Item2.Velocity.Y, x.Item2.Velocity.X) * 180 / Math.PI, 1), Math.Round(x.Item2.Velocity.Length, 2)))],
             new(Math.Round(wind.X, 2), Math.Round(wind.Y, 2), Math.Round(current.X, 3), Math.Round(current.Y, 3), Math.Round(Hydronom.Simulation.Environment.WaveSpectrumFactory.ComputeSignificantWaveHeightM(_world.Ocean.WaveComponents), 2), Math.Round(_world.Air.MeteorologicalVisibilityM),

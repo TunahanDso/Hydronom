@@ -30,6 +30,9 @@ public sealed partial class FleetView : UserControl, IDisposable
     public FleetView()
     {
         InitializeComponent();
+        // On a small screen the map and the foot give room, never the list of events: an alarm must be in sight.
+        SizeChanged += (_, e) => (TalkPanel.Height, Charts.Height) = e.NewSize.Height < 800 ? (150, 110) : (214, 150);
+        RightSide.SizeChanged += (_, e) => RightRows.RowDefinitions[0].Height = new(Math.Clamp(e.NewSize.Height - 260, 80, 320));
         Timeline.Seek += t => _fleet?.Seek(t);
         foreach (var metric in new[] { FleetMetric.Energy, FleetMetric.Speed, FleetMetric.Height, FleetMetric.EstimateError })
         {

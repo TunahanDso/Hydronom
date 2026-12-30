@@ -11,10 +11,10 @@
       <Grid RowDefinitions="Auto,Auto" RowSpacing="6">
         <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
           <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center" Margin="0,0,10,0"/>
-          <Button Name="StartButton" Classes="primary" Command="{Binding StartCommand}" ToolTip.Tip="F5"><StackPanel Orientation="Horizontal" Spacing="6"><PathIcon Data="{StaticResource IconPlay}"/><TextBlock Text="{c:Tr fleet.start}"/></StackPanel></Button>
-          <Button Command="{Binding PauseCommand}" ToolTip.Tip="F6"><StackPanel Orientation="Horizontal" Spacing="6"><PathIcon Data="{StaticResource IconPause}"/><TextBlock Text="{c:Tr sim.pause}"/></StackPanel></Button>
-          <Button Command="{Binding StepCommand}" ToolTip.Tip="F10"><StackPanel Orientation="Horizontal" Spacing="6"><PathIcon Data="{StaticResource IconStep}"/><TextBlock Text="{c:Tr sim.step}"/></StackPanel></Button>
-          <Button Command="{Binding StopCommand}" ToolTip.Tip="Shift+F5"><StackPanel Orientation="Horizontal" Spacing="6"><PathIcon Data="{StaticResource IconStop}"/><TextBlock Text="{c:Tr sim.stop}"/></StackPanel></Button>
+          <Button Name="StartButton" Classes="primary" Command="{Binding StartCommand}" ToolTip.Tip="F5" AutomationProperties.Name="{c:Tr fleet.start}"><StackPanel Orientation="Horizontal" Spacing="6"><PathIcon Data="{StaticResource IconPlay}"/><TextBlock Text="{c:Tr fleet.start}"/></StackPanel></Button>
+          <Button Command="{Binding PauseCommand}" ToolTip.Tip="F6" AutomationProperties.Name="{c:Tr sim.pause}"><StackPanel Orientation="Horizontal" Spacing="6"><PathIcon Data="{StaticResource IconPause}"/><TextBlock Text="{c:Tr sim.pause}"/></StackPanel></Button>
+          <Button Command="{Binding StepCommand}" ToolTip.Tip="F10" AutomationProperties.Name="{c:Tr sim.step}"><StackPanel Orientation="Horizontal" Spacing="6"><PathIcon Data="{StaticResource IconStep}"/><TextBlock Text="{c:Tr sim.step}"/></StackPanel></Button>
+          <Button Command="{Binding StopCommand}" ToolTip.Tip="Shift+F5" AutomationProperties.Name="{c:Tr sim.stop}"><StackPanel Orientation="Horizontal" Spacing="6"><PathIcon Data="{StaticResource IconStop}"/><TextBlock Text="{c:Tr sim.stop}"/></StackPanel></Button>
           <ComboBox ItemsSource="{Binding Speeds}" SelectedItem="{Binding Speed}" ToolTip.Tip="{c:Tr sim.speed}" MinWidth="78">
             <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Converter={x:Static v:SpeedText.Instance}}"/></DataTemplate></ComboBox.ItemTemplate>
           </ComboBox>
@@ -89,7 +89,7 @@
       <GridSplitter Grid.Column="1" ResizeDirection="Columns"/>
       <Grid Grid.Column="2" Name="Pictures">
         <Grid Name="Panes"/>
-        <Border Classes="hud" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10" IsHitTestVisible="False">
+        <Border Classes="hud" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10" IsHitTestVisible="False" IsVisible="{Binding !ShowsBrief}">
           <StackPanel Spacing="1">
             <StackPanel Orientation="Horizontal" Spacing="10"><TextBlock Text="{Binding ClockText}" FontSize="20" FontWeight="SemiBold" FontFeatures="tnum"/><TextBlock Text="{Binding PhaseText}" FontSize="14" VerticalAlignment="Center"/></StackPanel>
             <TextBlock Classes="small" Text="{Binding ScoreText}" MaxWidth="560"/>
@@ -98,7 +98,7 @@
             <TextBlock Classes="small" Foreground="{StaticResource HsWarning}" Text="{Binding ActiveText}" IsVisible="{Binding ActiveText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" MaxWidth="560"/>
           </StackPanel>
         </Border>
-        <Border Classes="hud" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="10" IsHitTestVisible="False">
+        <Border Classes="hud" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="10" IsHitTestVisible="False" IsVisible="{Binding !ShowsBrief}">
           <StackPanel><TextBlock Classes="tag" Text="{Binding RunText}" HorizontalAlignment="Right"/><TextBlock Classes="tag" Text="{Binding PaceText}" HorizontalAlignment="Right"/><TextBlock Classes="tag" Name="FrameText" HorizontalAlignment="Right"/></StackPanel>
         </Border>
         <Border Name="CaptionBox" Classes="hud" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10" Padding="14,9" IsVisible="False" IsHitTestVisible="False" MaxWidth="900">
@@ -108,7 +108,7 @@
             <TextBlock Name="CaptionRate" FontSize="12" Foreground="{StaticResource HsWarning}"/>
           </StackPanel>
         </Border>
-        <Border Classes="hud" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10" Padding="22,16" MaxWidth="440" IsVisible="{Binding ShowsBrief}">
+        <Border Classes="hud" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10" Padding="22,16" MaxWidth="440" Background="{StaticResource HsSurface}" IsVisible="{Binding ShowsBrief}">
           <StackPanel Spacing="10">
             <TextBlock Text="{Binding Title}" FontSize="20" TextWrapping="Wrap" FontWeight="SemiBold"/>
             <TextBlock Text="{Binding Brief}" TextWrapping="Wrap" FontSize="13.5" LineHeight="20"/>
@@ -134,7 +134,7 @@
       </Grid>
       <GridSplitter Grid.Column="3" ResizeDirection="Columns"/>
       <Border Grid.Column="4" Name="RightSide" Classes="panel">
-        <Grid RowDefinitions="320,Auto,*,Auto,*,Auto" Margin="8">
+        <Grid Name="RightRows" RowDefinitions="320,Auto,*,Auto,*,Auto" Margin="8">
           <StackPanel Grid.Row="5" IsVisible="{Binding HasResult}" Spacing="2" Margin="0,6,0,0"><TextBlock Classes="small" FontWeight="SemiBold" Text="{Binding ResultText}"/><TextBlock Classes="tag" Text="{Binding DeclaredText}" TextWrapping="Wrap"/></StackPanel>
           <c:FleetMap Name="Map"/>
           <TextBlock Grid.Row="1" Classes="section" Text="{c:Tr fleet.tasks}"/>
