@@ -26,7 +26,7 @@ public sealed class VehicleEnergyModel(double nominalMovingW, double nominalIdle
     // Power = mean + east * ux + north * uy, for a way in the direction u. Before any motion the profile is the only source, and it can be wrong by a good part.
     private readonly double[] _x = [nominalMovingW, 0, 0];
     private readonly double[,] _p = Diagonal(Math.Pow(0.25 * nominalMovingW, 2), Math.Pow(0.2 * nominalMovingW, 2));
-    private const double DirectionMemoryS = 900;
+    private const double DirectionMemoryS = 3600;
     /// <summary>Spread of the power of a single second around the mean: turns, waves, starts.</summary>
     private const double SecondSpread = 0.35, Sigmas = 1.64;
 

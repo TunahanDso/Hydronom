@@ -8,7 +8,7 @@ using Hydronom.FleetSim.Evaluation;
 using Hydronom.Simulation.Fleet;
 
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-if (args.Length == 0 || args[0] is not ("run" or "serve" or "evaluate" or "compare" or "scene"))
+if (args.Length == 0 || args[0] is not ("run" or "serve" or "evaluate" or "compare" or "scene" or "trace" or "campaign"))
 {
     Console.Error.WriteLine("""
         Hydronom.FleetSim run   [options]   runs one operation as fast as the computer allows
@@ -16,6 +16,10 @@ if (args.Length == 0 || args[0] is not ("run" or "serve" or "evaluate" or "compa
         Hydronom.FleetSim evaluate <folder> [--scenario <file>] [--out <file>]   judges the records in a folder again; writes evaluation.csv beside them
         Hydronom.FleetSim compare <folder> --out <folder>   pairs missions with and without the vehicles helping each other: runs.csv, pairs.csv, comparison.json
         Hydronom.FleetSim scene [--scenario <file>]   prints the map and starts nothing
+        Hydronom.FleetSim campaign missions --out <folder> [--seeds 1,2,3] [--twins Disabled,Shadow] [--groups nominal] [--learning <mode>] [--models <folder>] [--parallel 4]
+        Hydronom.FleetSim campaign drive-faults --out <folder> [--seeds 3,5]   one drive of the boat fails in each way; writes drive-faults.csv
+        Hydronom.FleetSim campaign landings --out <folder> [--seeds 1,2,3,4,5]   the aircraft lands in wind, without satellites, radio or energy; writes landings.csv
+        Hydronom.FleetSim trace <record> --vehicle <id> --at <s> --seconds <s>   the chain from the sensors to the drives
           --scenario <file>    default Scenarios/operation_blue_horizon_v1.json; evaluate takes the map that each record names
           --seed <n>           default 1
           --twin <mode>        Disabled, Shadow or PredictiveAdvisory
@@ -56,6 +60,28 @@ try
     {
         if (args.Length < 2 || !Directory.Exists(args[1])) throw new DirectoryNotFoundException("compare needs a folder with records");
         return AssistanceComparison.Compare(Path.GetFullPath(args[1]), Path.GetFullPath(Opt("--out") ?? throw new ArgumentException("compare needs --out <folder>")));
+    }
+    if (args[0] == "trace")
+    {
+        if (args.Length < 2 || !File.Exists(Path.Combine(args[1], "frames.jsonl"))) throw new FileNotFoundException("trace needs the folder of one record");
+        return CausalChain.Print(args[1], Opt("--vehicle") ?? "bh-mavera", Num("--at", 0), Num("--seconds", 2), Console.Out);
+    }
+    if (args[0] == "campaign")
+    {
+        string plan = args.Length > 1 ? args[1] : "", goal = Path.GetFullPath(Opt("--out") ?? throw new ArgumentException("campaign needs --out <folder>"));
+        int[] seeds = [.. (Opt("--seeds") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => int.Parse(x, CultureInfo.InvariantCulture))];
+        string[]? Names(string option) => Opt(option)?.Split(',', StringSplitOptions.RemoveEmptyEntries);
+        var runs = plan switch
+        {
+            "missions" => Campaign.Missions(Path.Combine(home, "Scenarios"), seeds.Length > 0 ? seeds : [1, 2, 3, 4, 5], Opt("--learning") ?? "Fixed", Names("--twins"), Names("--groups"), Opt("--models")),
+            "drive-faults" => Campaign.DriveFaults(seeds.Length > 0 ? seeds : [3, 5]),
+            "landings" => Campaign.Landings(seeds.Length > 0 ? seeds : [1, 2, 3, 4, 5]),
+            _ => throw new ArgumentException("campaign needs a plan: missions, drive-faults or landings")
+        };
+        string[] passOn = [.. ((string[])["--runtime", "--hydrust", "--profiles", "--record-hz", "--scenario"]).Where(o => Opt(o) is not null).SelectMany(o => new[] { o, Opt(o)! })];
+        int bad = await Campaign.FlyAsync(runs, goal, (int)Num("--parallel", 4), passOn, Console.Out);
+        if (plan == "missions") RecordedRuns.Evaluate(goal, Path.Combine(home, "Scenarios"), Opt("--scenario"), null);
+        return bad > 0 ? 1 : 0;
     }
     int seed = (int)Num("--seed", 1);
     string twin = Opt("--twin") ?? "Shadow", learning = Opt("--learning") ?? "Fixed";

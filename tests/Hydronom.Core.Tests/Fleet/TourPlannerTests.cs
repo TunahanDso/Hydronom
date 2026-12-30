@@ -107,4 +107,16 @@ public sealed class TourPlannerTests
         // Before any motion the profile and its doubt are all there is.
         Assert.InRange(new VehicleEnergyModel(130, 36, 1.6).Cautious(500, 0, -500, 0).EnergyWh, 130 * 500 / 1.6 / 3600 * 1.2, 130 * 500 / 1.6 / 3600 * 2);
     }
+
+    [Fact]
+    public void Forecast_is_careful_but_does_not_refuse_what_is_possible()
+    {
+        // Hard-environment seed 4: after half an hour in all directions and a long leg in one, the last mark was refused for 45 Wh. It costs 28.
+        for (int seed = 1; seed <= 10; seed++)
+        {
+            var m = Sailed(seed, 1800, t => t < 1500 ? t / 200.0 : -2.2);
+            double truth = 140 * 1000 / 1.55 / 3600, said = m.Cautious(1000, 0, 0, 0).EnergyWh;
+            Assert.InRange(said, truth, truth * 1.12);
+        }
+    }
 }

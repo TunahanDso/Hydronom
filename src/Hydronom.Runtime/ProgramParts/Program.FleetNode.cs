@@ -87,7 +87,7 @@ partial class Program
     }
 
     /// <summary>Connects the fleet agent with the autonomy host, and keeps the energy account of the vehicle.</summary>
-    private sealed class FleetBody : IFleetVehicleBody
+    private sealed partial class FleetBody : IFleetVehicleBody
     {
         // Assumptions of the energy account, not measurements: an embedded computer, a twin and a learner as extra load on it.
         private const double ComputeW = 6, TwinW = 1.5, LearningW = 0.8, RfJoulesPerByte = 0.0004, AcousticJoulesPerByte = 0.09;
@@ -387,7 +387,7 @@ partial class Program
         {
             static double R(double v, int d = 2) => double.IsFinite(v) ? Math.Round(v, d) : 0;
             var e = _meter.Total;
-            var back = Agent.ReturnForecast(Agent.TwinActs);
+            var back = Agent.SafeReturn();
             double use = Math.Max(5, Agent.PowerW), usable = Math.Max(0, RemainingWh - Agent.ReserveWh - back.EnergyWh);
             var intent = _host.LastConsumedIntent;
             double[] thrust = ThrustsOf(r);
@@ -404,6 +404,7 @@ partial class Program
             {
                 Route = [.. RemainingRoute.Take(12).Select(V)], Way = Agent.OwnTrack is { } t0 ? [.. t0.Way.Select(q => new Vector3SiV1(q.X, q.Y, q.Z))] : null,
                 Drives = _host.DriveHealth is { } drives ? new([.. drives.Shares.Select(x => R(x))], [.. drives.StuckN.Select(x => R(x, 1))], drives.CanSteer, drives.ClearanceM is { } gap ? R(gap) : null) : null,
+                Trace = Trace(r),
                 SensorHealth = health is null ? null : [.. health.Select(s => $"{s.DataKind}:{s.State}")],
                 Peers = [.. Agent.Peers.Select(q => q.Id)], PeersHeardS = [.. Agent.Peers.Select(q => R(q.HeardS, 1))], GroundHeardS = R(Agent.GroundHeardS, 1),
                 LocalObservations = Agent.Knowledge.LocalCount, SharedObservations = Agent.Knowledge.SharedCount, RejectedObservations = Agent.Knowledge.DuplicateCount + Agent.Knowledge.ExpiredCount + Agent.Knowledge.RejectedCount,

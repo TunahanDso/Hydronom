@@ -87,6 +87,8 @@ public sealed record FleetNodeDetailV1(double TimeS, string ControlMode, string 
     public Vector3SiV1[]? Way { get; init; }
     /// <summary>What the vehicle has found out about its drives. Null where it cannot tell.</summary>
     public FleetDrivesV1? Drives { get; init; }
+    /// <summary>The chain from the sensors to the drives. Not in each report; null in records of older versions.</summary>
+    public FleetCausalTraceV1? Trace { get; init; }
     public string[]? SensorHealth { get; init; }
     public double[]? PeersHeardS { get; init; }
     public string[]? Peers { get; init; }
