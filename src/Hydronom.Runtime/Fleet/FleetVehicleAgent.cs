@@ -102,6 +102,8 @@ public sealed class FleetVehicleAgent
     {
         (_body, _ability, _config) = (body, ability, config);
         _knowledge = new(config.VehicleId);
+        _peerAssistance = config.Settings is null || !config.Settings.TryGetValue("Fleet:PeerAssistance", out var enabled)
+            || bool.Parse(enabled);
         _identity = new(new NodeIdentity
         {
             NodeId = config.VehicleId, DisplayName = config.DisplayName, NodeType = "Vehicle", VehicleType = ability.Platform, Role = "Member",
@@ -165,7 +167,7 @@ public sealed class FleetVehicleAgent
             RunSteps();
             Foresee();
         }
-        AskForTrack();
+        if (_peerAssistance) AskForTrack();
         Talk();
     }
 
@@ -221,7 +223,7 @@ public sealed class FleetVehicleAgent
         // Local, single-hop exchanges cannot refresh ground contact or be relayed.
         if (envelope.Payload is TrackQuery or TrackAnswer)
         {
-            if (message.Link != "acoustic" || envelope.TargetNodeId != _config.VehicleId
+            if (!_peerAssistance || message.Link != "acoustic" || envelope.TargetNodeId != _config.VehicleId
                 || string.IsNullOrWhiteSpace(envelope.SourceNodeId) || envelope.SourceNodeId == _config.GroundId) return;
             if (envelope.Payload is TrackQuery q) Assist(envelope.SourceNodeId, q);
             else if (envelope.Payload is TrackAnswer reply) ReceiveAnswer(envelope.SourceNodeId, reply);
@@ -273,6 +275,7 @@ public sealed class FleetVehicleAgent
     // An acoustic broadcast is normally sent every 8 s. Ask a known surface peer
     // after two missed updates. Only one exchange can be outstanding per diver.
     private (string Peer, long Sequence, double SentS)? _waiting;
+    private readonly bool _peerAssistance;
     private long _querySequence;
     private double _lastQuery = double.NegativeInfinity;
     private double _lastAnswer = double.NegativeInfinity;
