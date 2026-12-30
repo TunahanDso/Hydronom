@@ -230,6 +230,14 @@ internal sealed class FleetRun : IAsyncDisposable
     private void ApplyDisturbances()
     {
         _channel.Disturbance.Clear();
+        foreach (var shadow in _scenario.Shadows)
+            foreach (var member in _members)
+            {
+                var p = member.Report.TruePosition;
+                if (Math.Pow(p.X - shadow.X, 2) + Math.Pow(p.Y - shadow.Y, 2) > shadow.RadiusM * shadow.RadiusM) continue;
+                string route = $"rf/{member.Spec.Id}";
+                _channel.Disturbance[route] = Math.Max(_channel.Disturbance.GetValueOrDefault(route), shadow.Loss);
+            }
         foreach (var e in _world.Active)
             if (e.Event.Kind is "RfOutage" or "AcousticNoise")
             {
