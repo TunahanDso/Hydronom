@@ -41,6 +41,8 @@ internal sealed class FleetRun : IAsyncDisposable
     private readonly Stopwatch _wall = Stopwatch.StartNew();
     private readonly string _commit;
     private readonly Random _ais;
+    private readonly ExecutionAudit _execution = new();
+    private readonly HashSet<string> _reconnected = [];
     private long _tick;
     private int _contactsSeen;
     private double _cpuAt, _cpuBefore, _cpuPercent, _runtimeMb;
@@ -216,6 +218,8 @@ internal sealed class FleetRun : IAsyncDisposable
             if (!m.GoneOnPurpose) Failure ??= m.Gone;
         }
         if (_members.All(m => m.Gone is not null)) Finish("RuntimeFailure");
+        _execution.Sample(t, StepS, _members.Where(m => m.Gone is null).Select(m => m.Report.Execution).OfType<FleetExecutionV1>(),
+            _operation.Tasks.ToDictionary(q => q.Id, q => (q.Owner, q.Revision)), _reconnected);
         WatchWorld(t);
         double ms = Stopwatch.GetElapsedTime(began).TotalMilliseconds;
         _stepMs.Add(ms);
@@ -267,6 +271,8 @@ internal sealed class FleetRun : IAsyncDisposable
         }
         _operation.Tick(t);
         var (messages, events) = _operation.Drain();
+        _reconnected.Clear();
+        foreach (var e in events.Where(e => e.Kind == "reconnected")) _reconnected.Add(e.Subject);
         foreach (var e in events) Log(new(e.AtS, "operation", e.Kind, e.Subject, e.Text));
         foreach (var envelope in messages)
         {
@@ -525,6 +531,7 @@ internal sealed class FleetRun : IAsyncDisposable
                 MeanComputeMsPerStep = Mean(m.ComputeSum, m.DetailCount * m.Process.Config.DetailEvery), ActivityS = m.ActivityS.ToDictionary(a => a.Key, a => Math.Round(a.Value, 1)),
                 FinalPosition = m.Report.TruePosition, TasksCompleted = _operation.Tasks.Count(q => q.Owner == m.Spec.Id && q.State == OperationTaskState.Completed && !q.Yields)
             }).ToArray(),
+            ExecutionIncidents = _execution.Incidents,
             Tasks = _operation.Tasks.Select(q => new { q.Id, State = q.State.ToString(), q.Owner, q.Revision, q.Reason, q.CreatedS, q.StartedS, q.EndedS, q.Handovers, q.Result }).ToArray(),
             Fleet = new
             {
@@ -537,7 +544,7 @@ internal sealed class FleetRun : IAsyncDisposable
             {
                 stats.Offered, stats.Transmitted, stats.Delivered, stats.Lost, stats.OutOfRange, stats.Duplicates, stats.QueueDrops, stats.OutOfOrder, stats.BytesSent,
                 LossShare = Math.Round(stats.Lost / Math.Max(1.0, stats.Lost + stats.Delivered), 4),
-                LatencyMs = stats.LatencyS.ToDictionary(l => l.Key, l => new { Mean = Math.Round(l.Value.Average() * 1000, 1), P95 = Math.Round(Pct(l.Value, 0.95) * 1000, 1), Max = Math.Round(l.Value.Max() * 1000, 1), Count = l.Value.Count })
+                LatencyMs = stats.LatencyS.ToDictionary(l => l.Key, l => new { Mean = Math.Round(l.Value.Average() * 1000, 1), P50 = Math.Round(Pct(l.Value, 0.50) * 1000, 1), P95 = Math.Round(Pct(l.Value, 0.95) * 1000, 1), P99 = Math.Round(Pct(l.Value, 0.99) * 1000, 1), Max = Math.Round(l.Value.Max() * 1000, 1), Count = l.Value.Count })
             },
             WorldEvents = _world.Started.Select(e => new { e.Event.Id, e.Event.Kind, e.Event.Target, e.StartS, EndS = double.IsFinite(e.EndS) ? e.EndS : (double?)null }).ToArray(),
             Performance = new { StepWallMeanMs = _stepMs.Count == 0 ? 0 : Math.Round(_stepMs.Average(), 3), StepWallP95Ms = Pct(_stepMs, 0.95), StepWallP99Ms = Pct(_stepMs, 0.99), StepWallMaxMs = Pct(_stepMs, 1), RealTimeFactor = Math.Round(Time / Math.Max(0.01, _wall.Elapsed.TotalSeconds), 2), CpuPercent = Math.Round(_cpuPercent, 1), RuntimeMb = Math.Round(_runtimeMb, 1) }

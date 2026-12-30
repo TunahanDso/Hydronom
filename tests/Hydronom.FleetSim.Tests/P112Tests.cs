@@ -1,0 +1,92 @@
+using Hydronom.Contracts;
+using Hydronom.FleetSim.Evaluation;
+using Hydronom.Simulation.Fleet;
+using Xunit;
+
+namespace Hydronom.FleetSim.Tests;
+
+public class P112Tests
+{
+    [Fact]
+    public void SeparateConcurrentTasksFromConcurrentOwnersAndCountEpisodes()
+    {
+        var audit = new ExecutionAudit();
+        var state = new Dictionary<string, (string?, long)> { ["t"] = ("a", 1), ["u"] = ("a", 1) };
+        for (int i = 0; i < 3; i++)
+            audit.Sample(i, 1, [new("a","t",1,i,null), new("b","t",1,i,null), new("a","u",1,i,null)], state, new HashSet<string>());
+        Assert.Single(audit.Incidents, x => x.Kind == "MultipleTasks");
+        Assert.Single(audit.Incidents, x => x.Kind == "MultipleVehicles");
+        Assert.Single(audit.Incidents, x => x.Kind == "GroundMismatch");
+    }
+
+    [Fact]
+    public void EndIsExclusiveAndOldRevisionOnReconnectionIsVisible()
+    {
+        var audit = new ExecutionAudit();
+        var state = new Dictionary<string, (string?, long)> { ["t"] = ("a", 2) };
+        audit.Sample(60, .05, [new("a","t",2,59.95,60)], state, new HashSet<string>());
+        Assert.Empty(audit.Incidents);
+        audit.Sample(60.05, .05, [new("a","t",2,60,60)], state, new HashSet<string>());
+        Assert.Single(audit.Incidents, x => x.Kind == "PastDeadline");
+        audit.Sample(61.05, .05, [new("b","t",1,61,null)], state, new HashSet<string> { "b" });
+        Assert.Single(audit.Incidents, x => x.Kind == "RevisionRegression");
+        Assert.Single(audit.Incidents, x => x.Kind == "StaleOnReconnect");
+        Assert.Equal(.95, Assert.Single(audit.Incidents, x => x.Kind == "Handover").GapS!.Value, 6);
+    }
+
+    private static FleetChannel Channel(double duplicate = 0)
+    {
+        var c = new FleetChannel(new Dictionary<string,FleetLinkSpec>
+        {
+            ["rf"] = new("air", 1000, 800, 300000000, .01, 0, 0, duplicate, 0, "controlled")
+        }, 42) { PairedNoise = true };
+        foreach (string id in new[] { "a", "b", "c" }) c.Place(id, new(0,0,1), ["rf"]);
+        return c;
+    }
+
+    private static FleetFrame Packet(string id, int priority = 1, string sender = "a", double at = 0) =>
+        new(sender, "b", "rf", priority, 100, "", at, id, "probe");
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(20)]
+    [InlineData(39)]
+    public void ExtraTrafficCostsRealSerializationTime(int extra)
+    {
+        var c = Channel();
+        for (int i = 0; i < extra; i++) c.Send(Packet("aid" + i, 2));
+        c.Send(Packet("probe"));
+        var x = Assert.Single(c.Advance(50), d => d.Receiver == "b" && d.Frame.MessageId == "probe");
+        Assert.Equal(1.01 + extra, x.AtS, 6);
+        Assert.Equal(100L * (extra + 1), c.Stats.BytesSent);
+    }
+
+    [Fact]
+    public void SaturatedSenderDropsOldLowPriorityAndOtherTransmitterRemainsIndependent()
+    {
+        var c = Channel();
+        for (int i = 0; i < 40; i++) c.Send(Packet("low" + i));
+        c.Send(Packet("urgent", 3));
+        c.Send(Packet("parallel", sender: "c"));
+        var received = c.Advance(50).Where(d => d.Receiver == "b").ToArray();
+        Assert.Equal(1L, c.Stats.QueueDrops);
+        Assert.DoesNotContain(received, d => d.Frame.MessageId == "low0");
+        Assert.Equal(1.01, Assert.Single(received, d => d.Frame.MessageId == "urgent").AtS, 6);
+        Assert.Equal(1.01, Assert.Single(received, d => d.Frame.MessageId == "parallel").AtS, 6);
+    }
+
+    [Fact]
+    public void OutageAndReconnectPreserveDuplicateFlag()
+    {
+        var c = Channel(1);
+        c.Disturbance["rf/b"] = 1;
+        c.Send(Packet("miss"));
+        Assert.DoesNotContain(c.Advance(4), d => d.Receiver == "b");
+        c.Disturbance.Clear();
+        c.Send(Packet("back", at: 4));
+        var deliveries = c.Advance(9).Where(d => d.Receiver == "b").ToArray();
+        Assert.Single(deliveries, d => !d.Duplicate);
+        Assert.Single(deliveries, d => d.Duplicate);
+    }
+}

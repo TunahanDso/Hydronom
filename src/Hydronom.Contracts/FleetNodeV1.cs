@@ -44,8 +44,11 @@ public sealed record FleetInboxV1(string Link, string Text, bool Duplicate);
 public sealed record FleetOutboxV1(string Id, string To, string Link, int Priority, int Bytes, string Type, string Text);
 
 /// <summary>Answer of the Runtime after a step. The truth is for the shared world alone; nothing that decides may read it.</summary>
+public sealed record FleetExecutionV1(string Vehicle, string Task, long Revision, double AtS, double? UntilS);
+
 public sealed record FleetNodeReportV1(long Tick, Vector3SiV1 TruePosition, Vector3SiV1 TrueVelocity, double RollDeg, double PitchDeg, double YawDeg)
 {
+    public FleetExecutionV1? Execution { get; init; }
     public FleetOutboxV1[]? Outbox { get; init; }
     public string[]? Log { get; init; }
     public FleetNodeDetailV1? Detail { get; init; }

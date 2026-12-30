@@ -119,6 +119,8 @@ public sealed class FleetVehicleAgent
     public ObservationStore Knowledge => _knowledge;
     public string Activity { get; private set; } = "Ready";
     public string? TaskId => _work?.Id;
+    public FleetExecutionV1? Execution => _work is { } w
+        ? new(_config.VehicleId, w.Id, w.Revision, Now, double.IsFinite(_executionEnd) ? _executionEnd : null) : null;
     public long TaskRevision => _work?.Revision ?? 0;
     public double Progress { get; private set; }
     /// <summary>True when measured rates and the forecast of the twin may change decisions.</summary>
@@ -550,9 +552,10 @@ public sealed class FleetVehicleAgent
                 EndWork("Cancelled", "CANCELLED_BY_COORDINATOR");
             }
         }
+        else if (_advanced && c.CommandType == "AuthorizeNext") refusal = "INCOMPATIBLE_AUTHORITY";
         else if (c.CommandType == "AuthorizeNext") refusal = Reserve(c, task, revision);
         else if (c.CommandType != "AssignMission") refusal = "UNKNOWN_COMMAND";
-        else if (_advanced && revision <= _over.GetValueOrDefault(task)) refusal = "STALE_REVISION";
+        else if (_advanced && (revision <= _over.GetValueOrDefault(task) || (_work?.Id == task && revision <= TaskRevision))) refusal = "STALE_REVISION";
         else if (_advanced && c.Args.GetValueOrDefault("missionType") is not ("return" or "recover") &&
             (!double.IsFinite(until) || until <= Now)) refusal = "EXECUTION_WINDOW_ENDED";
         else
@@ -666,7 +669,7 @@ public sealed class FleetVehicleAgent
     {
         if (_next is not { } n) return;
         _next = null;
-        string? no = Now > n.UntilS ? "AUTHORITY_EXPIRED" : n.Revision <= _over.GetValueOrDefault(n.Task) ? "STALE_REVISION" : _emergency is not null || _surfacing || _recalled ? "NOT_FREE"
+        string? no = Now >= n.UntilS ? "AUTHORITY_EXPIRED" : n.Revision <= _over.GetValueOrDefault(n.Task) ? "STALE_REVISION" : _emergency is not null || _surfacing || _recalled ? "NOT_FREE"
             : !(_body.PositionStdM <= n.MaxStdM) ? "POSITION_UNCERTAIN" : Judge(n.Command, n.Revision);
         no ??= Accept(n.Command, n.Task, n.Revision);
         if (no is not null)

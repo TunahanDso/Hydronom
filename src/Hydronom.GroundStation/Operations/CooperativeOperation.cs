@@ -145,6 +145,7 @@ public sealed class CooperativeOperation
     public GroundStationEngine Ground => _ground;
     public int Reassignments { get; private set; }
     public int Refusals { get; private set; }
+    // Legacy station sample count, not a measurement of concurrent Runtime execution.
     public int DuplicateOwnershipCount { get; private set; }
 
     private DateTimeOffset Utc => new(_epoch.AddSeconds(_now), TimeSpan.Zero);
@@ -241,7 +242,7 @@ public sealed class CooperativeOperation
         var task = _tasks.Find(t => t.Id == h.ActiveMissionId);
         if (task is { State: OperationTaskState.Offered or OperationTaskState.Active or OperationTaskState.Reporting } && task.Owner == id && task.Revision == revision) return;
         if (task is { State: OperationTaskState.Authorized } && task.Owner == id && task.Revision == revision) { Begun(task); return; }
-        if (task is { State: OperationTaskState.Ready } && task.Revision == revision + 1 && Can(id, task) &&
+        if (!_plan.Advanced && task is { State: OperationTaskState.Ready } && task.Revision == revision + 1 && Can(id, task) &&
             _fleet.AssignTaskByCapability(new(task.Id, task.Domain, task.Target, 0, task.Revision), _now, 60, v => v.VehicleId == id).Assigned)
         {
             // Nobody else has begun, and the vehicle went on with it. It keeps the task.
@@ -306,7 +307,7 @@ public sealed class CooperativeOperation
         if (task.Owner != r.VehicleId || task.Revision != r.Revision)
         {
             // The result of a task that went to another vehicle does not count twice, but a finished one is worth taking while nobody else has begun.
-            if (r.Outcome == "Completed" && task.State == OperationTaskState.Ready && r.Revision == task.Revision - 1) (task.Owner, task.Revision) = (r.VehicleId, r.Revision);
+            if (!_plan.Advanced && r.Outcome == "Completed" && task.State == OperationTaskState.Ready && r.Revision == task.Revision - 1) (task.Owner, task.Revision) = (r.VehicleId, r.Revision);
             else return;
         }
         if (task.State == OperationTaskState.Offered) (task.State, task.StartedS) = (OperationTaskState.Active, _now); // The answer was lost, the work shows it.

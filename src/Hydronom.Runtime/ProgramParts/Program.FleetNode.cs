@@ -245,6 +245,7 @@ partial class Program
             _lost += step.EnergyLossWh;
             _host.CurrentBatteryWhOverride = RemainingWh;
             Agent.Update(step);
+            var execution = Agent.Execution;
             var r = _last = await _host.StepOnceAsync();
             if (r.ExternalApplied) throw new InvalidOperationException("External input in isolated SIL");
             if (r.ExternalHydRustResult is { Succeeded: false } bad) throw new InvalidOperationException($"HydRust failed: {bad.DiagnosticReason}");
@@ -264,6 +265,7 @@ partial class Program
             bool detail = step.Tick % _config.DetailEvery == 0;
             var report = new FleetNodeReportV1(step.Tick, V(p), V(v), o.RollDeg, o.PitchDeg, o.YawDeg)
             {
+                Execution = execution,
                 Outbox = outbox.Length > 0 ? outbox : null, Log = log.Length > 0 ? log : null, Detail = detail ? Describe(r) : null
             };
             if (detail) _computeMs = 0;
