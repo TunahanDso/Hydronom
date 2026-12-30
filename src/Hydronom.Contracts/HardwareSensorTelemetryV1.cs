@@ -64,8 +64,7 @@ public enum HardwareCalibrationStateV1
 }
 
 /// <summary>
-/// P10.2 Section 9 &amp; 10: Versioned communication link telemetry contract carrying all 9 health metrics
-/// (latency, packet loss, bandwidth/goodput, jitter, queue depth, reconnections, health, energy, last success time).
+/// P10.2 Section 9 &amp; 10: Versioned communication link telemetry contract carrying all 9 health metrics.
 /// </summary>
 public sealed record HardwareCommLinkTelemetryV1(
     string LinkName,
@@ -101,8 +100,7 @@ public sealed record HardwareCommLinkTelemetryV1(
 }
 
 /// <summary>
-/// Versioned read-only hardware sensor telemetry record for Studio Ops and Web Ops integration (P10 / P10.2).
-/// Strictly independent of Hydronom.Core, Hydronom.Runtime, and UI frameworks.
+/// Versioned read-only hardware sensor telemetry record for Studio Ops and Web Ops integration (P10 / P10.2 / P13).
 /// </summary>
 public sealed record HardwareSensorTelemetryV1(
     string SchemaVersion,
@@ -162,7 +160,6 @@ public sealed record HardwareSensorTelemetryV1(
         if (UpdatedUtc == default)
             return false;
 
-        // Hard provenance guardrail: Simulation or Replay data can NEVER claim L4..L6 physical verification.
         if (ProvenanceMode != HardwareTelemetryProvenanceV1.Physical &&
             VerificationLevel >= HardwareVerificationLevelV1.L4_PhysicalBenchReadOnly)
             return false;
@@ -182,7 +179,9 @@ public sealed record HardwareSensorTelemetryV1(
 }
 
 /// <summary>
-/// Aggregated vehicle-scoped hardware sensor &amp; communication link telemetry snapshot for Studio Ops / Web Ops screens.
+/// Aggregated vehicle-scoped hardware sensor &amp; communication link telemetry snapshot.
+/// P13-02: Adds optional backward-compatible SessionId, Sequence, SimTimeSeconds, and RealWallClockUtc
+/// so simulation clock and real wall clock remain strictly separated during Gateway freshness enforcement.
 /// </summary>
 public sealed record HardwareSensorSuiteSnapshotV1(
     string SchemaVersion,
@@ -190,7 +189,11 @@ public sealed record HardwareSensorSuiteSnapshotV1(
     DateTimeOffset GeneratedUtc,
     bool MotorActuationEnabled,
     IReadOnlyList<HardwareSensorTelemetryV1> Sensors,
-    IReadOnlyList<HardwareCommLinkTelemetryV1>? CommunicationLinks = null)
+    IReadOnlyList<HardwareCommLinkTelemetryV1>? CommunicationLinks = null,
+    string? SessionId = null,
+    long? Sequence = null,
+    double? SimTimeSeconds = null,
+    DateTimeOffset? RealWallClockUtc = null)
 {
     public const string CurrentSchemaVersion = "hydronom.hardware_sensor_suite.v1";
 
@@ -199,6 +202,10 @@ public sealed record HardwareSensorSuiteSnapshotV1(
         if (!string.Equals(SchemaVersion, CurrentSchemaVersion, StringComparison.Ordinal))
             return false;
         if (string.IsNullOrWhiteSpace(VehicleId) || GeneratedUtc == default || Sensors is null)
+            return false;
+        if (Sequence.HasValue && Sequence.Value < 0)
+            return false;
+        if (SimTimeSeconds.HasValue && (!double.IsFinite(SimTimeSeconds.Value) || SimTimeSeconds.Value < 0.0))
             return false;
         if (!Sensors.All(s => s is not null && s.IsValid()))
             return false;
