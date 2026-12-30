@@ -111,6 +111,7 @@ public static class GatewayHostSetup
         });
 
         services.AddSingleton<IGatewayStateStore, GatewayStateStore>();
+        services.AddSingleton<IGatewayHardwareTelemetryStore, GatewayHardwareTelemetryStore>();
         services.AddSingleton<RuntimeToGatewayMapper>();
         services.Configure<FleetTcpOptions>(configuration.GetSection(FleetTcpOptions.SectionName));
         services.AddSingleton<GatewayFleetStore>();
@@ -190,6 +191,7 @@ public static class GatewayHostSetup
         app.MapStatusEndpoints();
         app.MapRuntimeStatusV1();
         app.MapFleetV1();
+        app.MapHardwareTelemetryEndpoints();
         app.MapSnapshotEndpoints();
         app.MapRuntimeOpsEndpoints();
         app.MapWebSocketEndpoints();
