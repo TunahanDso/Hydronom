@@ -1,0 +1,74 @@
+# Motion with faulty drives, landing and evidence (P09)
+
+Simulation only. Nothing here opens a motor output, and no rule names a vehicle: all of it follows from the drives, the hull, the medium and the sensors of the profile.
+
+## What a boat with two drives astern can do
+
+`LevelAuthority` gives the answer before any control is asked. With both drives (32 N ahead, 18 N astern, 0.26 m from the middle):
+
+| Drives | Force ahead | Moment without force | Straight course, turn on the spot |
+|---|---|---|---|
+| both | 64 N | 9.4 Nm | yes |
+| one at 50 % | 32 N straight | 4.7 Nm | yes, slower |
+| one dead | 32 N, always with 8.3 Nm | **0** | **no** |
+
+With one drive, force and moment are one number and not two. The hull can only turn while it pushes, so it moves in arcs or in pulses. From rest it reaches a circle of
+2–3 m in 5 s, 2.4–4.3 m in 10 s and 3.6–5.3 m in 20 s. That is the limit of the hull. The control does not promise more.
+
+**When a collision can no longer be avoided.** For the collision of P08 (`energy-actuator-s4`) the best thrust was searched from the true state of the record at each
+moment. With one drive the clearance that could still be reached was 6.1 m at 30 s, 1.3 m at 10 s, 0.0 m at 5 s and below zero from 4 s before the contact. With both
+drives it stayed above 6 m until 4 s. The boat had seen the other one 19 s before: the collision could be avoided, and the control of P08 did not.
+
+## The chain
+
+1. **Health** (`ActuatorHealthEstimator`). It compares the ordered thrust with the measured acceleration and turn, by the equations of the hull, and estimates the share
+   that each drive gives, a jammed thrust, and the force of wind and current. It gets the own estimate and the own orders, never the truth. Time without a measured
+   speed, or with a jump of it, is left out.
+2. **Contract.** The shares go to HydRust behind the health mask of the message `ActuatorHealth`, one byte per channel. An older sender leaves them out and nothing changes.
+3. **Allocation** (HydRust). It divides by the share, so the wanted force is kept as long as the drive has it. If not all fits, turning comes before force ahead. Only
+   axes count on which the drives can push both ways: the pitch that all of them give together is no steering.
+4. **Usual control**, as long as `CanSteer` holds.
+5. **`DegradedMotionPlanner`**, when it does not hold or a drive is jammed. Every 0.5 s it searches thrust sequences over 16 s with the equations of the hull, first away
+   from everything near, then near its place. What wind and current do after that is followed for 150 s towards fixed obstacles and for 45 s towards boats. It knows how
+   fast the limiter lets thrust change. The same state gives the same plan.
+6. **Way back.** A dead drive gets a trial order of 2.5 s now and then, never with something near. If the motion answers, the drive is used again.
+
+A task that the hull cannot do any more is refused with its reason. The abort goes home if the way and the energy allow it; otherwise the boat drifts under control and
+keeps clear.
+
+### Known limits
+
+- A loss below about 20 % is within what the drag of a profile leaves open and is not reported.
+- For the first seconds after a fault nobody on board knows of it: 2.5 to 16 s in the matrix.
+- The energy account charges the thrust that the vehicle believes to give. The extra power of a jammed or weak drive is not modelled and not invented.
+
+## Landing
+
+`Landing` is one procedure for every aircraft: way to the pad, a cone down to a gate at 4 m, a steady stay there, a flare, the touchdown. If place or speed does not fit,
+it climbs and tries again while the battery allows it. The wind is held against by the estimate of the drift. It uses no link, so a lost radio changes nothing.
+While no place is measured the descent waits. When the satellites return, the first new place is accepted if the aircraft can have drifted there: up to 10 m/s for the
+time without a measurement. A jump while the place is measured is refused as before, and a refused place no longer takes height and attitude with it.
+
+There is no second landing place. The scenario has one charted dry surface that is known to be free, and the vehicle has no sensor that could prove another one.
+
+## Not seen is not absent
+
+`AbsenceEvidence` keeps, for each target, the cells in which the object may be, by the uncertainty of the target and of the own place. Each look takes from a cell what
+such a look would have found there in the sight that was measured. "Nothing there" needs enough looks at nearly all cells. What was not seen is searched next; if
+time or energy ends first, the answer stays open and the mission says "partly". A mark that returns in look after look is a question for the boat however poor its
+picture is. The referee reads the truth. The vehicles never do: the count of truth reads stands in each record and is zero.
+
+## Order and energy
+
+`TourPlanner` compares whole orders of the known marks: how many can be done, when the vehicle is home, how late the results come, the energy with its reserve, and the
+marks that still wait for their confirmation. It plans again at each new mark, refusal and result. The vehicles forecast the way home by the power that they measured
+for that direction. A task that would leave less than the reserve is refused.
+
+## Commands
+
+```powershell
+Hydronom.FleetSim campaign drive-faults --runtime <Hydronom.Runtime.dll> --hydrust <hydrust-host.exe> --out <folder>
+Hydronom.FleetSim campaign landings     --runtime ... --hydrust ... --out <folder>
+Hydronom.FleetSim campaign missions     --seeds 1,2,3,4,5 --runtime ... --hydrust ... --out <folder>
+Hydronom.FleetSim trace <record> --vehicle <id> --at <seconds>
+```
