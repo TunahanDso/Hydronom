@@ -102,6 +102,8 @@ public sealed class FleetVehicleAgent
     {
         (_body, _ability, _config) = (body, ability, config);
         _knowledge = new(config.VehicleId);
+        _peerAssistance = config.Settings is null || !config.Settings.TryGetValue("Fleet:PeerAssistance", out var enabled)
+            || bool.Parse(enabled);
         _identity = new(new NodeIdentity
         {
             NodeId = config.VehicleId, DisplayName = config.DisplayName, NodeType = "Vehicle", VehicleType = ability.Platform, Role = "Member",
@@ -165,6 +167,7 @@ public sealed class FleetVehicleAgent
             RunSteps();
             Foresee();
         }
+        if (_peerAssistance) AskForTrack();
         Talk();
     }
 
@@ -217,6 +220,15 @@ public sealed class FleetVehicleAgent
         catch (System.Text.Json.JsonException) { Note("message rejected: malformed"); return; }
         if (envelope is null || envelope.SourceNodeId == _config.VehicleId) return;
         if (!_seenMessages.Add(envelope.MessageId)) return; // Doubled by the medium or heard again over a relay.
+        // Local, single-hop exchanges cannot refresh ground contact or be relayed.
+        if (envelope.Payload is TrackQuery or TrackAnswer)
+        {
+            if (!_peerAssistance || message.Link != "acoustic" || envelope.TargetNodeId != _config.VehicleId
+                || string.IsNullOrWhiteSpace(envelope.SourceNodeId) || envelope.SourceNodeId == _config.GroundId) return;
+            if (envelope.Payload is TrackQuery q) Assist(envelope.SourceNodeId, q);
+            else if (envelope.Payload is TrackAnswer reply) ReceiveAnswer(envelope.SourceNodeId, reply);
+            return;
+        }
         // A relayed message arrives over the link of the relay. It says nothing about a direct link to its source.
         _heard[envelope.SourceNodeId] = (Now, message.Link);
         if (message.Link != "acoustic") _radioHeard = Now;
@@ -258,6 +270,66 @@ public sealed class FleetVehicleAgent
         if (_sentAt.TryGetValue(what, out double last) && Now - last < seconds - 1e-6) return false;
         _sentAt[what] = Now;
         return true;
+    }
+
+    // An acoustic broadcast is normally sent every 8 s. Ask a known surface peer
+    // after two missed updates. Only one exchange can be outstanding per diver.
+    private (string Peer, long Sequence, double SentS)? _waiting;
+    private readonly bool _peerAssistance;
+    private long _querySequence;
+    private double _lastQuery = double.NegativeInfinity;
+    private double _lastAnswer = double.NegativeInfinity;
+    private const double ReplyWindowS = 8;
+
+    private void AskForTrack()
+    {
+        if (_waiting is { } pending && (Now - pending.SentS > ReplyWindowS || !Submerged))
+        {
+            Note($"acoustic expired {pending.Peer} {pending.Sequence}");
+            _waiting = null;
+        }
+        if (!Submerged || !_body.HasEstimate || _emergency is not null || !LinksNow.Contains("acoustic")
+            || _waiting.HasValue || Now - _lastQuery < 24) return;
+        foreach (var (id, p) in _peers.OrderBy(q => q.Value.Track.AtSeconds).ThenBy(q => q.Key, StringComparer.Ordinal))
+        {
+            if (!p.Direct || p.Link != "acoustic" || p.Track.Medium != "surface"
+                || !(Now - p.Track.AtSeconds is >= 16 and <= 120)) continue;
+            _lastQuery = Now;
+            _waiting = (id, ++_querySequence, Now);
+            Send(id, new TrackQuery(_querySequence, Now), MessagePriority.Normal, "acoustic");
+            Note($"acoustic ask {id} {_querySequence}");
+            break;
+        }
+    }
+
+    private void Assist(string from, TrackQuery q)
+    {
+        if (!Relays || !LinksNow.Contains("acoustic") || !_body.HasEstimate || _emergency is not null
+            || q.Sequence <= 0 || !(Now - q.SentS is >= 0 and <= ReplyWindowS) || Now - _lastAnswer < 8
+            || !_peers.TryGetValue(from, out var peer) || !peer.Direct || peer.Link != "acoustic"
+            || peer.Track.Medium != "water" || !(Now - peer.Track.AtSeconds is >= 0 and <= 120)) return;
+        _lastAnswer = Now;
+        Send(from, new TrackAnswer(q.Sequence, MakeTrack()), MessagePriority.Normal, "acoustic");
+        Note($"acoustic answer {from} {q.Sequence}");
+    }
+
+    private void ReceiveAnswer(string from, TrackAnswer answer)
+    {
+        if (_waiting is not { } w || !Submerged || from != w.Peer || w.Sequence != answer.Sequence
+            || !(Now - w.SentS is >= 0 and <= ReplyWindowS)
+            || answer.Track is not { Medium: "surface", Way: not null } t || t.VehicleId != from
+            || !(t.AtSeconds >= w.SentS && t.AtSeconds <= Now)
+            || !double.IsFinite(t.Position.Length + t.Velocity.Length + t.PositionStdM + t.RadiusM + t.HalfHeightM)
+            || t.PositionStdM < 0 || t.RadiusM <= 0 || t.HalfHeightM < 0 || t.Way.Length > 7
+            || t.Way.Any(p => !double.IsFinite(p.X + p.Y + p.Z + p.AtSeconds))) return;
+        _waiting = null;
+        if (_peers.TryGetValue(from, out var old) && old.Track.AtSeconds >= t.AtSeconds)
+        {
+            Note($"acoustic superseded {from} {w.Sequence}");
+            return;
+        }
+        _peers[from] = (t, Now, "acoustic", true);
+        Note($"acoustic received {from} {w.Sequence}");
     }
 
     private void Talk()

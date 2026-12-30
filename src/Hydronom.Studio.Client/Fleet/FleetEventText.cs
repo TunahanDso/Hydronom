@@ -14,6 +14,11 @@ public static class FleetEventText
     private const string Task = @"([\w-]+:[\w#-]+)", Number = @"(-?\d+(?:\.\d+)?)", Who = @"([^\s,]+)";
     private static readonly (Regex Pattern, string Key)[] Known = [.. new (string, string)[]
     {
+        ($"^acoustic ask {Who} {Number}$", "acoustic.ask"),
+        ($"^acoustic answer {Who} {Number}$", "acoustic.answer"),
+        ($"^acoustic received {Who} {Number}$", "acoustic.received"),
+        ($"^acoustic expired {Who} {Number}$", "acoustic.expired"),
+        ($"^acoustic superseded {Who} {Number}$", "acoustic.superseded"),
         ($"^position fix from {Who}: accepted innovation {Number} m.*$", "fix"), ($"^position fix from {Who}: FIX_OUTSIDE_GATE innovation {Number} m.*$", "fixRefused"),
         ($@"^{Task} r\d+ goes to {Who}$", "offered"), ($@"^order {Task} r\d+: accepted$", "order"), ($@"^order {Task} r\d+: refused, {Who}$", "orderRefused"), ($"^{Who} takes {Task}$", "takes"), ($"^{Who} refuses {Task}: {Who}$", "refuses"),
         ($@"^found \S+ at \({Number},{Number}\) with {Who}$", "found"), ($@"^learned of \S+ at \({Number},{Number}\) from {Who}$", "learned"), ($@"^(.+) found a mark at \({Number}, {Number}\)$", "mark"),

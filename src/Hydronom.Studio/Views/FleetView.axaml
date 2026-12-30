@@ -143,7 +143,10 @@
                 <TextBlock Grid.Column="2" Classes="tag" Text="{Binding State}"/><TextBlock Grid.Column="3" Classes="tag" Text="{Binding Progress}" TextAlignment="Right"/>
               </Grid></DataTemplate></ListBox.ItemTemplate>
           </ListBox>
-          <TextBlock Grid.Row="3" Classes="section" Text="{c:Tr fleet.events}"/>
+          <Grid Grid.Row="3" ColumnDefinitions="*,Auto">
+            <TextBlock Classes="section" Text="{c:Tr fleet.events}" VerticalAlignment="Center"/>
+            <CheckBox Grid.Column="1" Content="{c:Tr fleet.conversation}" IsChecked="{Binding Conversation, Mode=TwoWay}"/>
+          </Grid>
           <ListBox Grid.Row="4" ItemsSource="{Binding Events}" Background="Transparent">
             <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
             <ListBox.ItemTemplate><DataTemplate x:DataType="vm:FleetEventRow">

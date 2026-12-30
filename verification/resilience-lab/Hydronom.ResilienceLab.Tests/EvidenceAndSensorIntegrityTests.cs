@@ -49,7 +49,9 @@ public sealed class EvidenceAndSensorIntegrityTests
         var runner = new BaselineAndFaultRunner(paths);
 
         var res = await runner.ExecuteScenarioAsync(sc, seedOverride: 1337);
-        _output.WriteLine($"[HYD-RL-13 Host] class={res.Classification} proof={res.FaultProofs[0].AppliedEvidence} | {res.FaultProofs[0].ResponseEvidence}");
+        _output.WriteLine($"[HYD-RL-13 Host] class={res.Classification} scope={res.ExecutionScope} proofs={res.FaultProofs.Count()} reason={res.SummaryReason}");
+        foreach (var proof in res.FaultProofs)
+            _output.WriteLine($"Applied={proof.AppliedEvidence} | Response={proof.ResponseEvidence}");
 
         Assert.Equal(TestClassification.PASS, res.Classification);
         Assert.Equal(ExecutionScopeKind.ProductionHostWithHydRust, res.ExecutionScope);
