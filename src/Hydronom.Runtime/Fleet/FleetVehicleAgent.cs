@@ -98,6 +98,7 @@ public sealed class FleetVehicleAgent
         public Vec3 Target;
         public Dictionary<string, int> Labels = [];
         public string Sensor = "";
+        public SurveyedArea? Area;
     }
 
     public FleetVehicleAgent(IFleetVehicleBody body, FleetVehicleAbility ability, FleetNodeConfigV1 config)
@@ -640,6 +641,43 @@ public sealed class FleetVehicleAgent
         }
         if (_body.Position.Z < alt - 3) { _steps.Add(PadClear("TakeoffClear")); _steps.Add(Height("Takeoff", () => alt)); }
         _steps.Add(Leg("Survey", () => route, 9));
+        _work!.Area = new(c, width, height);
+        _steps.Add(new("Surveyed", () => EndWork("Completed", "ALL_LEGS_DONE", _work!.Area!.Result(_knowledge)), () => true));
+    }
+
+    /// <summary>
+    /// What the camera of a survey really looked at. Flying all legs is not the same as having seen the area: without a known place, or with a camera that is gone,
+    /// a part of it stays unseen, and the report says so.
+    /// </summary>
+    private sealed class SurveyedArea(Vec3 center, double width, double height)
+    {
+        private const double Cell = 10, HalfViewDeg = 33;
+        private readonly int _columns = Math.Max(1, (int)Math.Round(width / Cell)), _rows = Math.Max(1, (int)Math.Round(height / Cell));
+        private readonly Dictionary<int, (double First, bool Again)> _seen = [];
+        private Vec3 Middle(int i) => new(center.X - width / 2 + (i % _columns + 0.5) * width / _columns, center.Y - height / 2 + (i / _columns + 0.5) * height / _rows, 0);
+
+        /// <summary>A mark counts from its second look on, so a place is only seen when it was in view twice.</summary>
+        public void Look(Vec3 from, double at)
+        {
+            double radius = from.Z * Math.Tan(HalfViewDeg * Math.PI / 180);
+            for (int i = 0; i < _columns * _rows; i++)
+                if (Flat(Middle(i) - from) <= radius) _seen[i] = _seen.TryGetValue(i, out var s) ? (s.First, s.Again || at - s.First >= LookS) : (at, false);
+        }
+
+        public Dictionary<string, string> Result(ObservationStore knowledge)
+        {
+            var gaps = Enumerable.Range(0, _columns * _rows).Where(i => !_seen.TryGetValue(i, out var s) || !s.Again).Select(Middle).ToArray();
+            var r = new Dictionary<string, string> { ["coverage"] = N(1 - (double)gaps.Length / (_columns * _rows)) };
+            if (gaps.Length > 0)
+            {
+                double west = gaps.Min(g => g.X), east = gaps.Max(g => g.X), south = gaps.Min(g => g.Y), north = gaps.Max(g => g.Y);
+                r["gap"] = string.Join(',', new[] { (west + east) / 2, (south + north) / 2, east - west + Cell, north - south + Cell }.Select(v => N(v, "0")));
+            }
+            // The sights themselves were single messages, and one of them may be lost. The report is repeated until it is answered.
+            var marks = knowledge.Tracks.Where(t => t.CountOf("aerial-camera") >= 2 && t.LogOddsOf("aerial-camera") > 0).OrderByDescending(t => t.LastSeconds).Take(20);
+            r["marks"] = string.Join(';', marks.Select(t => $"{N(t.Position.X, "0.0")},{N(t.Position.Y, "0.0")},{N(t.PositionStdM, "0.0")},{N(t.LogOddsOf("aerial-camera"))},{t.CountOf("aerial-camera")}"));
+            return r;
+        }
     }
 
     private void PlanVerify(Vec3 c)
@@ -849,6 +887,7 @@ public sealed class FleetVehicleAgent
             double b = (pose.Yaw + r.BearingDeg) * Math.PI / 180, e = r.ElevationDeg * Math.PI / 180, flat = r.RangeM * Math.Cos(e);
             return pose.Position + new Vec3(Math.Cos(b) * flat, Math.Sin(b) * flat, r.RangeM * Math.Sin(e));
         }
+        if (_work?.Area is { } area && swept.Contains("aerial-camera")) area.Look(pose.Position, at);
         foreach (var r in returns)
             switch (r.Kind)
             {

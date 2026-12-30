@@ -175,6 +175,135 @@ public class CooperationTests
         Assert.Equal(0, p.Op.DuplicateOwnershipCount);
     }
 
+    /// <summary>The survey as an aircraft reports it: how much was in view, what was not, and the marks that it holds.</summary>
+    private static void Survey(Paper p, string coverage, string? gap = null, string marks = "")
+    {
+        var v = p.Fleet["vtol"];
+        var result = new Dictionary<string, string> { ["coverage"] = coverage, ["marks"] = marks };
+        if (gap is not null) result["gap"] = gap;
+        p.Say("vtol", new FleetTaskReport(v.Task, v.Rev, "vtol", p.Now, "done", 1, "ALL_LEGS_DONE", "Completed", result));
+        p.Fleet["vtol"] = v with { Task = "", Rev = 0 };
+    }
+
+    private static void GoHome(Paper p)
+    {
+        for (int i = 0; i < 60 && !p.Op.Finished; i++)
+        {
+            p.Run(5);
+            foreach (var id in p.Fleet.Keys.ToArray()) if (p.Fleet[id].Task is { Length: > 0 } t && (t.StartsWith("re", StringComparison.Ordinal) || t.StartsWith("station", StringComparison.Ordinal))) p.Finish(id);
+        }
+        Assert.True(p.Op.Finished);
+    }
+
+    [Fact]
+    public void Flash_beside_a_mark_does_not_move_it()
+    {
+        var p = new Paper();
+        p.Run(10);
+        p.Fleet["usv"] = p.Fleet["usv"] with { At = new(-900, 0, 0) };
+        p.Mark();
+        p.Op.Tick(p.Now += 1);
+        Assert.Equal(new Vec3(100, 100, 0), p.Op.Candidates.Single().Position);
+        // One look at a place 15 m beside it. It is a track of its own, and less than 16 m away.
+        p.Say("vtol", new SharedObservation("flash", "vtol", "aerial-camera", "aerial-camera", p.Now - 1, "map", new(100, 85, 0), 2, 1.1, "test", p.Now + 900));
+        p.Run(3, (_, task) => !task.StartsWith("verify", StringComparison.Ordinal));
+        Assert.Equal(2, p.Op.Knowledge.Tracks.Count);
+        Assert.Equal(new Vec3(100, 100, 0), p.Op.Candidates.Single().Position);
+        Assert.Equal(100, p.Task("verify:").Target.Y);
+    }
+
+    [Fact]
+    public void Mark_whose_messages_were_lost_comes_with_the_report_of_the_survey()
+    {
+        var p = new Paper();
+        p.Run(10);
+        Survey(p, "1", marks: "60,40,1.2,1.4,2;-50,0,1,0.4,1"); // The second one was seen once: a flash.
+        p.Run(3);
+        var c = Assert.Single(p.Op.Candidates);
+        Assert.Equal((new Vec3(60, 40, 0), "vtol"), (c.Position, c.FirstSeenBy));
+        Assert.Equal("usv", p.Task("verify:").Owner);
+    }
+
+    [Theory]
+    [InlineData("1", null, true)]
+    [InlineData("0.7", "90,110,40,60", true)]
+    [InlineData("0.7", "90,110,40,60", false)]
+    public void Area_that_was_only_partly_in_view_is_flown_again_and_otherwise_the_operation_is_not_complete(string coverage, string? gap, bool second)
+    {
+        var p = new Paper();
+        p.Run(10);
+        p.Mark();
+        p.Run(2);
+        Survey(p, coverage, gap);
+        p.Run(3);
+        if (gap is not null)
+        {
+            var more = p.Task("survey:A/gap");
+            Assert.Equal(("vtol", new Vec3(90, 110, 40), 40, 60), (more.Owner, more.Target, more.WidthM, more.HeightM));
+            Survey(p, second ? "1" : "0.5", "90,110,20,20");
+            p.Run(3);
+            Assert.Single(p.Op.Tasks, t => t.Id.EndsWith("/gap", StringComparison.Ordinal)); // Once, not for ever.
+        }
+        p.Finish("usv", "refuted");
+        GoHome(p);
+        Assert.Equal(second ? "MissionCompleted" : "MissionPartiallyCompleted", p.Op.Outcome);
+        Assert.Equal(!second, p.Op.Events.Last(e => e.Kind == "finished").Text.Contains("30 % of area A was never in view", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Object_that_nobody_could_name_is_not_inspected()
+    {
+        var p = new Paper();
+        p.Run(10);
+        p.Mark();
+        p.Run(2);
+        Survey(p, "1");
+        p.Run(3);
+        p.Finish("usv");
+        for (int i = 0; i < 3; i++) // Two more looks, then the answer stays open.
+        {
+            p.Run(5);
+            var v = p.Fleet["uuv"];
+            Assert.StartsWith("inspect:", v.Task, StringComparison.Ordinal);
+            p.Say("uuv", new FleetTaskReport(v.Task, v.Rev, "uuv", p.Now, "done", 1, "CONFIRMED", "Completed", new Dictionary<string, string> { ["verdict"] = "confirmed", ["x"] = "100", ["y"] = "100", ["std"] = "1" }));
+            p.Fleet["uuv"] = v with { Task = "", Rev = 0 };
+        }
+        GoHome(p);
+        Assert.Equal(("Unresolved", "MissionPartiallyCompleted"), (p.Op.Candidates.Single().Status, p.Op.Outcome));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Survey_reports_what_the_camera_saw_and_not_what_was_flown(bool blind)
+    {
+        var hull = new Hull { Position = new(-60, 0, 40) };
+        var agent = new FleetVehicleAgent(hull, new("air", "Bird", "p", "Vtol", ["air"], ["aerial-survey"], 1.3, 0.25, 6, 1.5, 0, 4000, 0.2, true, true, ["rf"]),
+            new("air", "Bird", "", "p", "run", "s", 1, new(-60, 0, 0), 0, 100, 6, 0.5, 0.25, ["rf"], new(-60, 0, 0), [], 500, "Shadow", "Fixed", "", 1, "GROUND"));
+        var order = new FleetCommand
+        {
+            CommandId = "s", SourceNodeId = "GROUND", TargetNodeId = "air", CommandType = "AssignMission", TimestampUtc = new DateTimeOffset(hull.NowUtc, TimeSpan.Zero), TimeToLive = TimeSpan.FromSeconds(60),
+            Args = new Dictionary<string, string> { ["missionId"] = "survey:A", ["missionType"] = "survey", ["targetX"] = "0", ["targetY"] = "0", ["meta.z"] = "40", ["meta.width"] = "120", ["meta.height"] = "40",
+                ["meta.domain"] = "air", ["meta.needs"] = "aerial-survey", ["meta.revision"] = "1" }
+        };
+        FleetTaskReport? end = null;
+        for (int i = 0; i < 25 * 20 && end is null; i++)
+        {
+            hull.NowS += 0.05;
+            hull.Position = new(Math.Min(60, -60 + i * 0.3), 0, 40);
+            hull.KnowsPlace = !(blind && hull.Position.X is > -20 and < 40);
+            if (i == 22 * 20) hull.Legs++;
+            agent.Update(new(i, 0, 0, new(0, 0, 0), 0) { Swept = i % 10 == 0 ? ["aerial-camera"] : null, SensedAt = hull.NowS, Inbox = i == 1 ? [new("rf", FleetWire.Encode(FleetWire.Envelope("GROUND", "air", order, hull.NowUtc)), false)] : null });
+            end = agent.Drain().Outbox.Select(o => FleetWire.Decode(o.Text)?.Payload).OfType<FleetTaskReport>().FirstOrDefault(r => r.State == "Ended");
+        }
+        Assert.Equal("Completed", end!.Outcome);
+        double coverage = double.Parse(end.Result!["coverage"], CultureInfo.InvariantCulture);
+        if (!blind) { Assert.InRange(coverage, 0.95, 1); return; }
+        Assert.InRange(coverage, 0.3, 0.9);
+        double[] gap = [.. end.Result["gap"].Split(',').Select(v => double.Parse(v, CultureInfo.InvariantCulture))];
+        Assert.InRange(gap[0], 0, 20); // Around the place where the satellites were gone.
+    }
+
     [Fact]
     public void Refuted_mark_sends_nobody_down()
     {

@@ -69,6 +69,8 @@ public sealed class OperationCandidate
     /// <summary>Candidate, Confirmed, FalsePositive, Inspected, NothingBelow, Unresolved.</summary>
     public string Status { get; internal set; } = "Candidate";
     public string? ObjectKind { get; internal set; }
+    /// <summary>The track that it follows. Another track nearby, such as a flash of light, does not move it.</summary>
+    internal string? TrackId;
 }
 
 public sealed record OperationEvent(double AtS, string Kind, string Subject, string Text);
@@ -261,6 +263,7 @@ public sealed class CooperativeOperation
         if (r.Outcome == "Completed")
         {
             task.State = OperationTaskState.Completed;
+            if (task.Kind == "survey") Surveyed(task, r.VehicleId);
             Tell("completed", task.Id, $"{Name(r.VehicleId)} completed {task.Id}: {r.Reason}");
             Conclude(task);
         }
@@ -275,6 +278,45 @@ public sealed class CooperativeOperation
 
     // ---- What a result means for the rest of the operation ----
 
+    /// <summary>Share of an area that must have been in view. The rest is the edge of the area, where a leg turns.</summary>
+    public const double MinCoverage = 0.95;
+    private readonly Dictionary<string, double?> _coverage = new(StringComparer.Ordinal);
+    private readonly List<(string Vehicle, Vec3 Position, double StdM, double Odds, int Looks)> _reported = [];
+
+    private static string AreaOf(string survey) => survey["survey:".Length..].Split('#', '/')[0];
+
+    /// <summary>All legs flown does not mean that the area was seen. What the aircraft missed is flown once more, and the marks it knows replace the sights that got lost on the way.</summary>
+    private void Surveyed(OperationTask t, string vehicle)
+    {
+        static double[]? Numbers(string? text) => text?.Split(',').Select(v => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) ? d : double.NaN).ToArray();
+        foreach (string mark in (t.Result.GetValueOrDefault("marks") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+            if (Numbers(mark) is { Length: 5 } m && m.All(double.IsFinite)) _reported.Add((vehicle, new(m[0], m[1], 0), Math.Max(0.1, m[2]), m[3], (int)m[4]));
+        string area = AreaOf(t.Id);
+        double? seen = double.TryParse(t.Result.GetValueOrDefault("coverage"), NumberStyles.Float, CultureInfo.InvariantCulture, out double c) ? c : null;
+        bool whole = seen >= MinCoverage;
+        // The part that was missing has been seen now, or a whole pass was: either way nothing of the area is open.
+        _coverage[area] = whole ? 1 : t.Id.Contains('/') ? _coverage.GetValueOrDefault(area) : seen;
+        if (whole || _recalled) return;
+        Tell("coverage", t.Id, seen is { } share ? $"{area}: only {share * 100:F0} % was in view" : $"{area}: the report does not say what was in view");
+        if (t.Id.Contains('/') || Numbers(t.Result.GetValueOrDefault("gap")) is not { Length: 4 } g || !g.All(double.IsFinite)) return;
+        Add(new() { Id = $"{t.Id}/gap", Kind = "survey", Domain = "air", Needs = ["aerial-survey"], Priority = 8, Target = new(g[0], g[1], _plan.SurveyAltitudeM), WidthM = Math.Max(30, g[2]), HeightM = Math.Max(30, g[3]), WorkSeconds = 60 });
+    }
+
+    /// <summary>What keeps the operation from calling itself complete, in its own knowledge. Empty: nothing that it knows of.</summary>
+    private List<string> StillOpen()
+    {
+        var open = new List<string>();
+        if (_candidates.Count == 0) open.Add("no mark was found");
+        open.AddRange(_candidates.Where(c => c.Status is not ("FalsePositive" or "Inspected" or "NothingBelow")).Select(c => $"{c.Id} is {c.Status}"));
+        foreach (var t in _tasks.Where(t => t.Kind == "survey" && t.State != OperationTaskState.Completed && !t.Id.Contains('/'))) open.Add($"{t.Id} was not flown");
+        if (_plan.Revisit && !_tasks.Exists(t => t.Id.EndsWith("#2", StringComparison.Ordinal))) open.Add("no second look at the areas");
+        foreach (var a in _plan.Areas)
+            if (!_coverage.TryGetValue(a.Id, out var c)) { }
+            else if (c is null) open.Add($"what was seen of area {a.Id} is unknown");
+            else if (c < MinCoverage) open.Add($"{(1 - c) * 100:F0} % of area {a.Id} was never in view");
+        return open;
+    }
+
     private void Conclude(OperationTask t)
     {
         if (t.CandidateId is not { } cid || _candidates.Find(c => c.Id == cid) is not { } candidate) return;
@@ -286,6 +328,8 @@ public sealed class CooperativeOperation
             if (double.TryParse(t.Result.GetValueOrDefault("std"), NumberStyles.Float, CultureInfo.InvariantCulture, out double std) && (t.Kind == "verify" || std < candidate.StdM))
                 (candidate.Position, candidate.StdM) = (new(x, y, 0), std);
         }
+        // An object without a kind is half an answer: something is there, but nobody can say what.
+        if (t.Kind == "inspect" && verdict == "confirmed" && (t.Result.GetValueOrDefault("kind") ?? "") is "" or "unclear") verdict = "inconclusive";
         if (verdict == "inconclusive" && t.Attempts < 2)
         {
             t.Attempts++;
@@ -392,25 +436,35 @@ public sealed class CooperativeOperation
             if (_candidates.Find(c => Flat(c.Position - track.Position) < 16) is { } known)
             {
                 known.Confidence = track.Confidence;
-                if (known.Status == "Candidate") (known.Position, known.StdM) = (track.Position with { Z = 0 }, track.PositionStdM);
+                if (known.Status == "Candidate" && known.TrackId == track.Id) (known.Position, known.StdM) = (track.Position with { Z = 0 }, track.PositionStdM);
                 continue;
             }
             if (!seen) continue;
-            var c = new OperationCandidate { Id = $"M{_candidates.Count + 1}", Position = track.Position with { Z = 0 }, StdM = track.PositionStdM, FirstSeenBy = string.Join('+', track.Sources), FirstSeenS = _now, Confidence = track.Confidence };
+            Open(new() { Id = $"M{_candidates.Count + 1}", Position = track.Position with { Z = 0 }, StdM = track.PositionStdM, FirstSeenBy = string.Join('+', track.Sources), FirstSeenS = _now, Confidence = track.Confidence, TrackId = track.Id },
+                $"{string.Join(", ", track.Sources.Select(Name))} found a mark");
+        }
+        // Marks that a vehicle holds although its messages about them were lost. The same rule decides whether they deserve a closer look.
+        foreach (var m in _reported)
+            if (m.Looks >= 2 && m.Odds + 0.4 * (m.Looks - 1) >= 0.6 && !_candidates.Exists(c => Flat(c.Position - m.Position) < 16))
+                Open(new() { Id = $"M{_candidates.Count + 1}", Position = m.Position, StdM = m.StdM, FirstSeenBy = m.Vehicle, FirstSeenS = _now, Confidence = 1 / (1 + Math.Exp(-m.Odds)) }, $"the survey report of {Name(m.Vehicle)} names a mark");
+        _reported.Clear();
+        // A better position is worth more than the first one, until somebody is on the way.
+        foreach (var t in _tasks.Where(t => t.Kind == "verify" && t.State is OperationTaskState.Waiting or OperationTaskState.Ready))
+            if (_candidates.Find(c => c.Id == t.CandidateId) is { } c) t.Target = c.Position;
+
+        void Open(OperationCandidate c, string how)
+        {
             _candidates.Add(c);
-            Tell("candidate", c.Id, $"{string.Join(", ", track.Sources.Select(Name))} found a mark at ({c.Position.X:F0}, {c.Position.Y:F0})");
+            Tell("candidate", c.Id, $"{how} at ({c.Position.X:F0}, {c.Position.Y:F0})");
             // Nothing floats or lies under water where the chart shows dry land. No vessel is sent there.
             if (_plan.ChartGroundZ(c.Position.X, c.Position.Y) >= 0)
             {
                 c.Status = "FalsePositive";
                 Tell("false-positive", c.Id, $"{c.Id} lies ashore on the chart: no sea object");
-                continue;
+                return;
             }
             Add(new() { Id = "verify:" + c.Id, Kind = "verify", Domain = "surface_water", Needs = ["surface-verification"], Priority = 6, Target = c.Position, WorkSeconds = 90, CandidateId = c.Id });
         }
-        // A better position is worth more than the first one, until somebody is on the way.
-        foreach (var t in _tasks.Where(t => t.Kind == "verify" && t.State is OperationTaskState.Waiting or OperationTaskState.Ready))
-            if (_candidates.Find(c => c.Id == t.CandidateId) is { } c) t.Target = c.Position;
     }
 
     /// <summary>The sea changes. When the first pass is worked off for the greater part, the areas are looked at once more.</summary>
@@ -567,10 +621,9 @@ public sealed class CooperativeOperation
         if (_tasks.Any(t => t.IsOpen && !t.Yields && Possible(t)) || revisitDue) return;
         Finished = true;
         foreach (var t in _tasks.Where(t => t.IsOpen)) { t.State = OperationTaskState.Cancelled; t.EndedS = _now; }
-        bool resolved = _candidates.Count > 0 && _candidates.All(c => c.Status is "FalsePositive" or "Inspected" or "NothingBelow");
-        bool surveyed = _tasks.Where(t => t.Kind == "survey").All(t => t.State == OperationTaskState.Completed);
-        Outcome = resolved && surveyed ? "MissionCompleted" : _tasks.Any(t => t.Kind == "inspect" && t.State == OperationTaskState.Completed) || _candidates.Any(c => c.Status is "FalsePositive" or "Confirmed") ? "MissionPartiallyCompleted" : "SafeAbort";
-        Tell("finished", _plan.OperationId, $"{Outcome}: {_candidates.Count(c => c.Status is "Inspected" or "NothingBelow")} inspected, {_candidates.Count(c => c.Status == "FalsePositive")} false, {_candidates.Count(c => c.Status is not ("Inspected" or "NothingBelow" or "FalsePositive"))} open");
+        var open = StillOpen();
+        Outcome = open.Count == 0 ? "MissionCompleted" : _tasks.Any(t => t.Kind == "inspect" && t.State == OperationTaskState.Completed) || _candidates.Any(c => c.Status is "FalsePositive" or "Confirmed") ? "MissionPartiallyCompleted" : "SafeAbort";
+        Tell("finished", _plan.OperationId, $"{Outcome}: {_candidates.Count(c => c.Status is "Inspected" or "NothingBelow")} inspected, {_candidates.Count(c => c.Status == "FalsePositive")} false, {_candidates.Count(c => c.Status is not ("Inspected" or "NothingBelow" or "FalsePositive"))} open{(open.Count > 0 ? ". Not complete: " + string.Join(", ", open) : "")}");
     }
 
     /// <summary>A vehicle leaves when the way home, as it forecasts it itself, needs the time that is left.</summary>
