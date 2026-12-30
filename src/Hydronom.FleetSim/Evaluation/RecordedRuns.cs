@@ -31,12 +31,12 @@ public static class RecordedRuns
         return 0;
     }
 
-    private const string Columns = "Record,Result,Declared,FalseCompletion,Seed,TwinMode,LearningMode,Required,Correct,Missed,Wrong,Unresolved,FalsePositives,FalseNegatives,Duplicates,Phantoms,MeanLocalizationErrorM,MaxLocalizationErrorM,ThreeVehicleObjectives,VehiclesRecovered,VehiclesAboveReserve,Collisions,Groundings,NearMisses,ArrivalsOk,Arrivals,FailedCriteria";
+    private const string Columns = "Record,Result,Declared,FalseCompletion,Seed,TwinMode,LearningMode,Required,Correct,Missed,Wrong,Unresolved,FalsePositives,FalseNegatives,Duplicates,Phantoms,MeanLocalizationErrorM,MaxLocalizationErrorM,ThreeVehicleObjectives,VehiclesRecovered,VehiclesAboveReserve,Collisions,Groundings,NearMisses,ArrivalsOk,Arrivals,FailedCriteria,HardLandings";
 
     private static string Row(string name, MissionEvaluation e)
     {
         var m = e.Metrics;
-        FormattableString row = $"{name},{e.Result},{e.Declared},{e.FalseCompletion},{e.Seed},{e.TwinMode},{e.LearningMode},{m.RequiredObjectives},{m.CorrectObjectives},{m.MissedDetections},{m.WrongClassifications},{m.Unresolved},{m.FalsePositives},{m.FalseNegatives},{m.DuplicateDetections},{m.PhantomCandidates},{m.MeanLocalizationErrorM},{m.MaxLocalizationErrorM},{m.ThreeVehicleObjectives},{m.VehiclesRecovered},{m.VehiclesAboveReserve},{m.Collisions},{m.Groundings},{m.NearMisses},{e.Arrivals.Count(a => a.Satisfied)},{e.Arrivals.Count},{string.Join(' ', e.FailedCriteria)}";
+        FormattableString row = $"{name},{e.Result},{e.Declared},{e.FalseCompletion},{e.Seed},{e.TwinMode},{e.LearningMode},{m.RequiredObjectives},{m.CorrectObjectives},{m.MissedDetections},{m.WrongClassifications},{m.Unresolved},{m.FalsePositives},{m.FalseNegatives},{m.DuplicateDetections},{m.PhantomCandidates},{m.MeanLocalizationErrorM},{m.MaxLocalizationErrorM},{m.ThreeVehicleObjectives},{m.VehiclesRecovered},{m.VehiclesAboveReserve},{m.Collisions},{m.Groundings},{m.NearMisses},{e.Arrivals.Count(a => a.Satisfied)},{e.Arrivals.Count},{string.Join(' ', e.FailedCriteria)},{m.HardLandings}";
         return row.ToString(CultureInfo.InvariantCulture);
     }
 }

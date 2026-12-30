@@ -91,6 +91,12 @@ public sealed record FleetScenario(string Id, string Name, int Version, double N
 
     private double Shore(double x) => ShoreY + 22 * Math.Sin(x / 130) + 9 * Math.Sin(x / 47 + 1.3);
 
+    /// <summary>The landing pad is a platform of this size, also where it reaches over the water's edge: the landing tolerance and the radius of the aircraft. A scenario may name another.</summary>
+    public double PadRadiusM { get; init; } = 5;
+
+    /// <summary>True where an aircraft that comes down meets the sea and neither land nor its pad.</summary>
+    public bool IsSea(double x, double y) => GroundZ(x, y) < -0.05 && Math.Sqrt(Math.Pow(x - Pad[0], 2) + Math.Pow(y - Pad[1], 2)) > PadRadiusM;
+
     /// <summary>Height of the ground: land south of the shore, the sea bed north of it.</summary>
     public double GroundZ(double x, double y)
     {

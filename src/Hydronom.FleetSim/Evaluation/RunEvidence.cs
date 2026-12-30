@@ -8,7 +8,12 @@ namespace Hydronom.FleetSim.Evaluation;
 public sealed record OperationDeclaration(string Outcome, bool Ended);
 
 public sealed record EvidenceTask(string Id, string Kind, string State, string? Owner, double X, double Y, double Z, double? EndedS);
-public sealed record EvidenceContact(double AtS, string VehicleId, string OtherId, string Kind, double SeparationM);
+public sealed record EvidenceContact(double AtS, string VehicleId, string OtherId, string Kind, double SeparationM)
+{
+    public double? ImpactMps { get; init; }
+    /// <summary>True when the record names no such contact and only the recorded motion shows it. The speed then follows from the last frames before it.</summary>
+    public bool FromMotion { get; init; }
+}
 
 /// <summary>Counters of one vehicle that make an experiment valid or not.</summary>
 public sealed record EvidenceCounters(string VehicleId, long DecisionTruthReads, long PhysicalOutputs, long CSharpAllocations, long HydRustCommands);
@@ -47,11 +52,13 @@ public sealed record RunEvidence(FleetScenario Scenario, string RunId, int Seed,
             .Select(t => (Id: Text(t, "Id")!, Owner: Text(t, "Owner")!, At: Value(t, "EndedS")!.Value)).ToArray();
         var near = new Dictionary<string, (double Off, FleetVehicleFrameV1 State)>();
         FleetFrameV1? last = null, full = null;
+        var motion = new TouchdownsInFrames(scenario);
         foreach (string line in frames)
         {
             if (line.Length == 0) continue;
             // Only the frames around the end of a task and the last ones need to be understood whole.
             double t = TimeOf(line);
+            motion.Read(t, line);
             var wanted = ends.Where(e => Math.Abs(e.At - t) < 1.01 && (!near.TryGetValue(e.Id, out var n) || Math.Abs(e.At - t) < n.Off)).ToArray();
             bool closing = t > s.GetProperty("SimSeconds").GetDouble() - 3;
             if (wanted.Length == 0 && !closing) continue;
@@ -63,10 +70,11 @@ public sealed record RunEvidence(FleetScenario Scenario, string RunId, int Seed,
         if (last is null || full is null) throw new InvalidDataException("The record has no final frame");
         // The runs before the evaluator wrote the word of the operation into TerminalStatus as well.
         string outcome = Text(s, "OperationOutcome") ?? "Running";
+        EvidenceContact[] told = [.. s.GetProperty("Contacts").EnumerateArray().Select(c => new EvidenceContact(Value(c, "AtS") ?? 0, Text(c, "VehicleId")!, Text(c, "OtherId")!, Text(c, "Kind")!, Value(c, "SeparationM") ?? 0) { ImpactMps = Value(c, "ImpactMps") })];
         return new(scenario, Text(s, "RunId")!, s.GetProperty("Seed").GetInt32(), Text(s, "DigitalTwinMode") ?? "", Text(s, "LearningMode") ?? "", Text(s, "GitCommit") ?? "",
             new(outcome, outcome != "Running"), Text(s, "Failure"), s.GetProperty("SimSeconds").GetDouble(), full.Candidates ?? [],
             [.. full.Tasks!.Select(t => new EvidenceTask(t.Id, t.Kind, t.State, t.Owner, t.X, t.Y, t.Z, t.EndedS))], last.Vehicles,
-            [.. s.GetProperty("Contacts").EnumerateArray().Select(c => new EvidenceContact(Value(c, "AtS") ?? 0, Text(c, "VehicleId")!, Text(c, "OtherId")!, Text(c, "Kind")!, Value(c, "SeparationM") ?? 0))],
+            [.. told, .. motion.Found.Where(f => !told.Any(c => c.VehicleId == f.VehicleId && c.OtherId is "ground" or "sea" && c.VehicleId == f.VehicleId && Math.Abs(c.AtS - f.AtS) < 2))],
             s.GetProperty("WorldEvents").EnumerateArray().GroupBy(e => Text(e, "Id")!).ToDictionary(g => g.Key, g => g.Min(e => Value(e, "StartS") ?? 0)),
             [.. s.GetProperty("Vehicles").EnumerateArray().Select(v => new EvidenceCounters(Text(v, "VehicleId")!, (long)Value(v, "DecisionTruthReadCount")!, (long)Value(v, "PhysicalOutputCount")!, (long)Value(v, "CSharpAllocationCount")!, (long)Value(v, "HydRustCommands")!))],
             s.GetProperty("Fleet").GetProperty("DuplicateOwnershipCount").GetInt32())

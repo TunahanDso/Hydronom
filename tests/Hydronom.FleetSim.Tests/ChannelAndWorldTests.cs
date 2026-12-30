@@ -175,6 +175,58 @@ public class ChannelAndWorldTests
         Assert.Contains(w.Contacts, c => c.Kind == "Collision" && c.OtherId.StartsWith("bh-", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(0, 0, 9, "sea", "Collision")]
+    [InlineData(25, -468, 9, "ground", "Collision")]
+    [InlineData(25, -468, 2.3, "ground", "HardLanding")]
+    [InlineData(25, -468, 1.5, null, null)]
+    public void Touchdown_of_an_aircraft_is_noted_once_with_its_speed(double x, double y, double down, string? other, string? kind)
+    {
+        var w = new SharedMarineWorld(Scenario(), 1);
+        double floor = Math.Max(0, w.Scenario.GroundZ(x, y));
+        void Step(double z, double vz) => w.Advance(w.Time + 0.05, new Dictionary<string, VehicleTruth>
+            { ["bh-mavera"] = At(300, 300, 0), ["bh-derun"] = At(200, 300, -5), ["bh-demirag"] = At(x, y, z, 0, true) with { Velocity = new(0, 0, vz) } });
+        Step(floor, 0); // Standing there is no touchdown.
+        Assert.Empty(w.Contacts);
+        for (double z = floor + 5; z > floor; z -= down * 0.05) Step(z, -down);
+        for (int i = 0; i < 400; i++) Step(floor, 0);
+        if (kind is null) { Assert.Empty(w.Contacts); return; }
+        var hit = Assert.Single(w.Contacts);
+        Assert.Equal(("bh-demirag", other, kind, down), (hit.VehicleId, hit.OtherId, hit.Kind, hit.ImpactMps!.Value));
+    }
+
+    private static Hydronom.Core.Vehicles.VehicleProfile Profile(string id) =>
+        new Hydronom.Core.Vehicles.VehicleProfileJsonLoader().LoadProfilesFromRoot(Path.Combine(Repo, "src/Hydronom.FleetSim/Profiles"), failOnInvalid: true).Single(p => p.Identity.ProfileId == id);
+
+    [Fact]
+    public void Body_without_a_runtime_goes_on_by_the_laws_of_motion()
+    {
+        (Vec3 P, Vec3 V) Move(string id, bool air, double half, Vec3 p, Vec3 v, Vec3 flow, double ground, double seconds)
+        {
+            var body = Profile(id).Physical;
+            for (int i = 0; i < seconds * 20; i++) (p, v) = PassiveBody.Step(body, air, half, p, v, 90, flow, Vec3.Zero, ground, 0.05);
+            return (p, v);
+        }
+        // An aircraft at 40 m does not stand on the ground one step later. It falls, a little slower than without air, and keeps some of its way.
+        var (p1, v1) = Move("blue_horizon_demirag_vtol", true, 0.25, new(0, 0, 40), new(6, 0, 0), Vec3.Zero, -20, 2);
+        Assert.InRange(p1.Z, 40 - 0.5 * 9.81 * 4 - 0.6, 28);
+        Assert.InRange(v1.Z, -19.7, -10);
+        Assert.InRange(p1.X, 5, 12);
+        var (p2, v2) = Move("blue_horizon_demirag_vtol", true, 0.25, new(0, 0, 40), new(6, 0, 0), Vec3.Zero, -20, 20);
+        Assert.Equal((0d, 0d), (p2.Z, v2.Length));
+        // A boat loses its way within its own drag and then drifts with the water.
+        var (_, first) = Move("blue_horizon_mavera_usv", false, 0.35, Vec3.Zero, new(0, 1.6, 0), Vec3.Zero, -20, 0.05);
+        Assert.InRange(first.Y, 1.4, 1.599);
+        var (_, late) = Move("blue_horizon_mavera_usv", false, 0.35, Vec3.Zero, new(0, 1.6, 0), new(0.3, 0, 0), -20, 60);
+        Assert.InRange(late.X, 0.28, 0.301);
+        Assert.InRange(Math.Abs(late.Y), 0, 0.05);
+        // The diver is a little lighter than the water that it displaces: it comes up slowly and stays at the surface.
+        var (p3, v3) = Move("blue_horizon_derun_uuv", false, 0.15, new(0, 0, -10), Vec3.Zero, Vec3.Zero, -20, 30);
+        Assert.InRange(v3.Z, 0.02, 0.3);
+        Assert.InRange(p3.Z, -9.9, -2);
+        Assert.Equal(-0.15, Move("blue_horizon_derun_uuv", false, 0.15, new(0, 0, -10), Vec3.Zero, Vec3.Zero, -20, 600).P.Z, 6);
+    }
+
     [Fact]
     public void Low_aircraft_pushes_a_boat_away()
     {

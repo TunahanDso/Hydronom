@@ -68,9 +68,9 @@ internal sealed class FleetRun : IAsyncDisposable
         public string[] Swept = [];
         public double ComputeMax, ComputeSum;
         public Dictionary<string, double> ActivityS = [];
-        /// <summary>Set when the Runtime of the vehicle is gone. The others go on without it; its hull stays where it was.</summary>
+        /// <summary>Set when the Runtime of the vehicle is gone. The others go on without it; its body moves on as <see cref="PassiveBody"/> says.</summary>
         public string? Gone;
-        public bool GoneOnPurpose;
+        public bool GoneOnPurpose, GoneNoted;
     }
 
     public FleetRun(RunOptions options)
@@ -193,9 +193,13 @@ internal sealed class FleetRun : IAsyncDisposable
         foreach (var m in _members)
         {
             if (m.Gone is null) { Account(m, t); continue; }
-            if (m.Report.Outbox is null && m.Report.TrueVelocity is { X: 0, Y: 0, Z: 0 }) continue;
-            // Without a Runtime there are no commands. A hull stops in the water, an aircraft lies where it came down.
-            m.Report = m.Report with { Outbox = null, Log = null, Detail = null, TrueVelocity = new(0, 0, 0), TruePosition = m.Medium == "air" ? m.Report.TruePosition with { Z = _scenario.GroundZ(m.Report.TruePosition.X, m.Report.TruePosition.Y) } : m.Report.TruePosition };
+            // Without a Runtime there are no commands. The body itself is still there: an aircraft falls, a hull drifts.
+            var around = _world.Surroundings(m.Spec.Id, []);
+            var (position, velocity) = PassiveBody.Step(m.Profile.Physical, m.Medium == "air", m.Spec.HalfHeightM, V3(m.Report.TruePosition), V3(m.Report.TrueVelocity), m.Report.YawDeg,
+                new(around.FlowEastMps, around.FlowNorthMps, 0), around.ForceWorldN, around.GroundZ, StepS);
+            m.Report = m.Report with { Outbox = null, Log = null, Detail = null, TruePosition = new(position.X, position.Y, position.Z), TrueVelocity = new(velocity.X, velocity.Y, velocity.Z) };
+            if (m.GoneNoted) continue;
+            m.GoneNoted = true;
             Log(new(Math.Round(t, 2), "world", "runtime-lost", m.Spec.Id, m.GoneOnPurpose ? "the process was ended by the scenario" : m.Gone));
             if (!m.GoneOnPurpose) Failure ??= m.Gone;
         }
@@ -354,7 +358,7 @@ internal sealed class FleetRun : IAsyncDisposable
         for (; _contactsSeen < _world.Contacts.Count; _contactsSeen++)
         {
             var c = _world.Contacts[_contactsSeen];
-            Log(new(Math.Round(c.AtS, 2), "world", c.Kind, c.VehicleId, $"{c.VehicleId} and {c.OtherId}, {c.SeparationM:F2} m at ({c.Position.X:F0}, {c.Position.Y:F0}, {c.Position.Z:F1})"));
+            Log(new(Math.Round(c.AtS, 2), "world", c.Kind, c.VehicleId, $"{c.VehicleId} and {c.OtherId}, {(c.ImpactMps is { } hit ? $"{hit:F1} m/s down" : $"{c.SeparationM:F2} m")} at ({c.Position.X:F0}, {c.Position.Y:F0}, {c.Position.Z:F1})"));
         }
         foreach (var e in _world.Started)
         {
@@ -494,7 +498,7 @@ internal sealed class FleetRun : IAsyncDisposable
             Fleet = new
             {
                 _operation.Reassignments, _operation.Refusals, _operation.DuplicateOwnershipCount, StationDuplicates = _operation.Knowledge.DuplicateCount, StationExpired = _operation.Knowledge.ExpiredCount,
-                Collisions = _world.Contacts.Count(c => c.Kind is "Collision" or "Grounding"), NearMisses = _world.Contacts.Count(c => c.Kind == "NearMiss"),
+                Collisions = _world.Contacts.Count(c => c.Kind is "Collision" or "Grounding"), NearMisses = _world.Contacts.Count(c => c.Kind == "NearMiss"), HardLandings = _world.Contacts.Count(c => c.Kind == "HardLanding"),
                 MinVehicleSeparationM = double.IsFinite(_world.MinVehicleSeparationM) ? Math.Round(_world.MinVehicleSeparationM, 2) : (double?)null, MinObstacleSeparationM = double.IsFinite(_world.MinObstacleSeparationM) ? Math.Round(_world.MinObstacleSeparationM, 2) : (double?)null
             },
             Contacts = _world.Contacts,

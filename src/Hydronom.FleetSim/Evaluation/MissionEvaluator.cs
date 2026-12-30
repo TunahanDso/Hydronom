@@ -17,7 +17,11 @@ public sealed record ArrivalResult(string TaskId, string Kind, string VehicleId,
 
 public sealed record EvaluationMetrics(int RequiredObjectives, int CorrectObjectives, int CorrectDetections, int MissedDetections, int FalsePositives, int FalseNegatives, int WrongClassifications, int Unresolved,
     int DuplicateDetections, int PhantomCandidates, double? MeanLocalizationErrorM, double? MaxLocalizationErrorM, int ThreeVehicleObjectives, int Collisions, int Groundings, int NearMisses,
-    int VehiclesRecovered, int VehiclesAboveReserve);
+    int VehiclesRecovered, int VehiclesAboveReserve)
+{
+    /// <summary>Touchdowns beyond the design speed and within its reserve. They are reported and refute nothing.</summary>
+    public int HardLandings { get; init; }
+}
 
 /// <param name="Declared">The word of the operation. It is shown beside <paramref name="Result"/> and has no part in it.</param>
 /// <param name="FalseCompletion">The operation claimed a completed mission that this evaluation does not confirm.</param>
@@ -30,7 +34,8 @@ public sealed record MissionEvaluation(int EvaluatorVersion, string RunId, strin
 /// </summary>
 public static class MissionEvaluator
 {
-    public const int Version = 1;
+    /// <summary>2: an aircraft that falls to the ground or into the sea counts as a collision, also in records from before the world noted it.</summary>
+    public const int Version = 2;
 
     public static MissionEvaluation Evaluate(RunEvidence e)
     {
@@ -92,7 +97,8 @@ public static class MissionEvaluator
             sites.Count(q => q.Expected == "Inspected" && q.Reported != "Inspected"), sites.Count(q => q.Judgement == SiteJudgement.WrongClassification), sites.Count(q => q.Judgement == SiteJudgement.Unresolved),
             sites.Sum(q => q.DuplicateIds.Count), phantoms.Length, errors.Length == 0 ? null : Math.Round(errors.Average(), 3), errors.Length == 0 ? null : errors.Max(),
             sites.Count(q => q.Judgement == SiteJudgement.Correct && q.Contributors.Count >= 3), collisions, groundings, e.Contacts.Count(c => c.Kind == "NearMiss"),
-            recovered.Count(r => r is { Online: true, Now.Satisfied: true }), above);
+            recovered.Count(r => r is { Online: true, Now.Satisfied: true }), above)
+        { HardLandings = e.Contacts.Count(c => c.Kind == "HardLanding") };
 
         // ---- Criteria of the manifest ----
         var criteria = new List<CriterionResult>();
