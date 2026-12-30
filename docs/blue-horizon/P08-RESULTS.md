@@ -1,0 +1,92 @@
+# P08 sonuçları: dürüst "tamamlandı", yardımlaşma, konuşmalar ve Kırık Boğaz
+
+Dal `development/crosscurrent-studio-p08`, taban `development/fleet-assistance-p08` (PR 45, `7bfc45c1`). Yalnız SIL. Motor çıkışı, port taraması ve gerçek araç yok.
+
+## Denetimin bulduğu sorunlar
+
+| Bulgu | Neden | Düzeltme |
+|---|---|---|
+| Yanlış "tamamlandı" bildirimi | Koordinatör eksik hedefi sonuca katmıyordu | Görev yalnız her hedefin sonucu bilindiğinde tamamdır; aksi halde kısmen (`4b4e2ff9`) |
+| Demirağ −16,9 m/s ile yere değdi, çarpışma sayılmadı | Konum bileşeni kaybolunca kestirim sıfıra atlıyor, durum yetkilisi bütün kestirimi, yani yüksekliği de reddediyordu | Durum yetkilisi ölçülmeyen bileşende son bilinen değeri korur, kanıt `Unavailable` kalır (`8fc652d2`, `3b286ae3`). Düşüş artık çarpışmadır (`9388d22c`) |
+| İniş zaman aşımları | Anlık tırmanış hızına bakılıyordu | Bir saniyelik ortalama (`8fc652d2`) |
+| Runtime ölünce araç donuyordu | Benzetim hızı sıfırlıyordu | Araç, denetimsiz bir cisim olarak hareketini sürdürür (`9388d22c`) |
+| `messages.jsonl` 75 koşuda boştu | Kayıt varsayılan olarak kapalıydı | Her ileti her aşamasıyla kaydedilir (`6bb2c465`, `664519e1`) |
+| HydRust sayacı denemeleri sayıyordu | Tek sayaç | Başarılı ve başarısız ayrı (`664519e1`) |
+
+## Yeni davranışlar
+
+- **Tehlike uyarısı.** Haritada olmayan engeli gören araç ötekilere söyler; onlar da rotalarına katar.
+- **Konum yardımı.** Konumu bozulan dalgıç akustikle Mavera'dan yardım ister. Mavera boşsa gider, değilse nedenini söyler.
+- **Önceden yetki (varsayılan kapalı, `--authorize-next`).** Koordinatör dalgıca sıradaki incelemeyi süre, revizyon ve konum sınırıyla ayırır. Bağlantı yokken yetki yenilenmez, Mavera yalnız aktarır.
+- **Haritadaki kayayla konum düzeltme.** Dalgıç sonarla gördüğü, haritada tek eşi olan kayadan konumunu düzeltir.
+- **Eve dönüş hesabı.** Araç dönüş yolunu haritadaki kayaların çevresinden hesaplar. Görev emri herkesin ne zaman evde olması gerektiğini söyler; yetişemeyecek araç `NOT_HOME_IN_TIME` ile reddeder.
+- Bunların hiçbiri araç adına bakmaz; hepsi yetenek, bağlantı ve ortamdan türer.
+
+## Studio
+
+- Senaryo seçimi, harita önizlemesi ve başlangıç konumları.
+- Katlanabilir konuşma paneli (Ctrl+M): kim, kime, hangi kanaldan, ne dedi, ulaştı mı. Kişi ve kanal süzgeci var. Olay listesi süzülmez, alarm kaybolmaz.
+- 1366×768'de görevler ve olaylar görünür kalır. Film çekimi konuşma panelini gösterebilir.
+
+## Yeni harita: Kırık Boğaz
+
+`operation_broken_strait_v1`: dört sektör, 1200 m × 1200 m, 63 engel, sonradan beliren bir hedefle 12 hedef, art arda akustik ve radyo kesintileri.
+
+## Karşılaştırma: yardımlaşma açık ve kapalı
+
+3 harita × 5 tohum × 2 kip = 30 tam görev, `664519e1`, ikiz Shadow, önceden yetki kapalı. Sonuç bağımsız değerlendiricinindir (sürüm 2). Parantez içi en düşük ve en yüksek değerdir.
+
+| | Boğaz kapalı | Boğaz açık | Crosscurrent kapalı | Crosscurrent açık | Kuzey Resifleri kapalı | Kuzey Resifleri açık |
+|---|---|---|---|---|---|---|
+| Tamamlanan görev | 0/5 | 0/5 | 5/5 | 5/5 | 5/5 | 5/5 |
+| Doğru hedef | 11/12 | 11/12 | 10/10 | 10/10 | 10/10 | 10/10 |
+| Çarpışma, sert iniş, yanlış "tamamlandı" | 0 | 0 | 0 | 0 | 0 | 0 |
+| Süre, s | 3131 (3028–3368) | 3238 (2994–3373) | 3108 (2903–3270) | 2976 (2839–3110) | 3016 (2524–3205) | 3114 (3063–3172) |
+| Araçlar arası en az mesafe, m | 25,0 (6,4–39,1) | 18,5 (4,5–31,9) | 6,5 (4,9–8,0) | 6,6 (4,5–10,0) | 5,6 (4,5–7,8) | 6,4 (4,7–8,7) |
+| Derun görev dışı süre, s | 653 | 470 | 468 | 323 | 424 | 458 |
+| Derun rezerv üstü enerji, Wh | 10,7 (**−1,7**–15,2) | 6,3 (**−1,3**–13,5) | 11,1 | 12,0 | 13,0 | 10,4 |
+| Konum yardımı istendi / gidildi | – | 4,0 / 0,2 | – | 3,8 / 1,2 | – | 5,0 / 0,8 |
+| Akustik soru / süresinde yanıt | – | 35,6 / 15,8 | – | 25,8 / 18,4 | – | 27,6 / 19,2 |
+| Dikkate alınan tehlike uyarısı | – | 12,0 | – | 9,2 | – | 8,6 |
+| Akustik gecikme p50 / p95 / p99, ms | 999 / 1572 / 2084 | 1003 / 1542 / 2044 | 979 / 1322 / 1839 | 973 / 1363 / 1850 | 973 / 1320 / 1850 | 980 / 1365 / 1872 |
+| Kesinti (hepsi tetiklendi) | 4 | 4 | 4 | 4 | 4 | 4 |
+
+**Yardımlaşma hiçbir görevin sonucunu değiştirmedi.** Doğru hedef sayısı on beş çiftin on beşinde aynı. Eşleştirilmiş farkların ortancası: süre −18 s (8 kısa, 7 uzun), Derun'un görev dışı süresi −35 s (11 kısa, 4 uzun),
+Derun'un harcadığı enerji +0,1 Wh, Mavera'nınki +0,8 Wh. Haberleşme enerjisi Mavera'da on beş çiftin on beşinde arttı. Beş tohum küçük farklar için azdır; bir fayda kanıtlanmış sayılmaz.
+Aynı tohum aynı kayıp paketleri vermez: araçlar başka zamanda konuşunca radyo başka sayı çeker.
+
+### Bu koşuların gösterdiği hata
+
+Boğaz'da eksik kalan hedef on görevin onunda da N1'dir: sonradan belirir ve haritanın öbür ucundadır (`assist_on`, tohum 1: Derun'un son durağından 357 m). Üç görevde Derun bu işe yetişemeyecekken çıktı ve rezervinin altında döndü.
+Dönüş hesabı sırtların içinden geçen düz çizgiyi kullanıyordu. `e8d16558` bunu düzeltir. Eşik değiştirilmedi, harita kolaylaştırılmadı.
+
+<!-- c2 -->
+
+## Testler
+
+| Paket | Sonuç |
+|---|---|
+| Core 192 · Runtime 101 · Simulation 74 · FleetSim 122 + canlı 3 · Studio 178 · Architecture 32 · Data 7 · Security 5 | geçti |
+| Autonomy.AcceptanceTests | 108 geçti, 3 atlandı (iki uzun ölçüm ve ikiz deneyi, yalnız çıktı yolu verilince çalışır) |
+| Rust: HydRust ve `visualization` | geçti |
+| Duman programları | 34 programdan 33'ü geçti; `SerialRfSmokeTest` gerçek seri port ister, **çalıştırılmadı** |
+| `Studio.ContractSmokeTest` | Gateway ister, **çalıştırılmadı** |
+
+`Hydronom.Core.FusionSmokeTest` bu dalda bir ara kalmıştı: ölçülmeyen konumun kestirimde değer gibi durmaması gerekiyordu. Test değiştirilmedi, kod düzeltildi (`3b286ae3`).
+
+## Yeniden üretme
+
+```sh
+dotnet build -c Release
+powershell -File scripts/blue-horizon/Run-BlueHorizonCampaign.ps1 -Output runs/on  -Scenario operation_broken_strait_v1 -Groups own -Twins Shadow
+powershell -File scripts/blue-horizon/Run-BlueHorizonCampaign.ps1 -Output runs/off -Scenario operation_broken_strait_v1 -Groups own -Twins Shadow -NoAssistance
+python scripts/blue-horizon/compare_assistance.py runs out
+```
+
+## Açık kalanlar
+
+- Boğaz haritasının üç araçla ve bu sürede tamamlanabildiği **gösterilmedi**. Harita, eksik hedefi dürüstçe bildirmenin testi olarak duruyor.
+- `StateAuthorityManager` 50 m'den uzun sıçramayı uzun bir konum kaybından sonra da reddeder. Çok uzun kayıptan sonra dönüş bu yüzden gecikebilir.
+- Filo iletileri imzasızdır; gerçek bağlantı için HydroLink'te ayrı iş gerekir. Komut yolu: [P08-ATLAS-COMPARISON.md](P08-ATLAS-COMPARISON.md).
+- Donanım: gerçek GNSS/IMU kaydı olmadığından zaman hizalaması sınanmadı. Ölçülmemiş kayma sıfır sayılmadı.
+- `campaign-3` yayımlanan sayıları yanlıştır; doğrusu [BLUE_HORIZON_PROGRESS.md](BLUE_HORIZON_PROGRESS.md) başındadır.

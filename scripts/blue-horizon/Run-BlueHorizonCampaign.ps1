@@ -3,11 +3,12 @@
   Every mission has its own three Runtime and three hydrust-host processes. Finished missions are kept, so a broken campaign goes on where it stopped.
   Every message is recorded with what became of it. -NoMessages leaves them out.
   Example: .\Run-BlueHorizonCampaign.ps1 -Output D:\Campaign -Groups nominal -Seeds 1,2 -Twins Disabled,Shadow
-  Another map: -Scenario operation_broken_strait_v1. Without the vehicles helping each other: -NoAssistance
+  Another map: -Scenario operation_broken_strait_v1 -Groups own. The group own keeps the events of the map itself.
+  Without the vehicles helping each other: -NoAssistance
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Output,
-    [ValidateSet('nominal', 'hard-environment', 'comms-degraded', 'sensor-faults', 'energy-actuator')][string[]]$Groups = @('nominal', 'hard-environment', 'comms-degraded', 'sensor-faults', 'energy-actuator'),
+    [ValidateSet('nominal', 'hard-environment', 'comms-degraded', 'sensor-faults', 'energy-actuator', 'own')][string[]]$Groups = @('nominal', 'hard-environment', 'comms-degraded', 'sensor-faults', 'energy-actuator'),
     [int[]]$Seeds = @(1, 2, 3, 4, 5),
     [ValidateSet('Disabled', 'Shadow', 'PredictiveAdvisory')][string[]]$Twins = @('Disabled', 'Shadow', 'PredictiveAdvisory'),
     [ValidateRange(1, 64)][int]$Parallel = [Math]::Max(1, [int][Math]::Floor([Environment]::ProcessorCount / 4)),
@@ -34,7 +35,8 @@ foreach ($seed in $Seeds) { foreach ($group in $Groups) { foreach ($twin in $Twi
     $folder = Join-Path $Output $id
     if (Test-Path -LiteralPath (Join-Path $folder 'summary.json')) { Write-Host "$id is already there"; continue }
     if (Test-Path -LiteralPath $folder) { $broken = "$folder.unfinished-" + (Get-Date).ToString('yyyyMMddHHmmss', $Invariant); Move-Item -LiteralPath $folder $broken; Write-Host "$id was unfinished; it is kept as $broken" }
-    $list = @('run', '--seed', $seed.ToString($Invariant), '--twin', $twin, '--events', (Join-Path $scenarios "$group.json"), '--experiment', $Experiment, '--run-id', $id, '--out', $folder, '--record-hz', $RecordHz.ToString($Invariant), '--scenario', (Join-Path (Split-Path $scenarios) "$Scenario.json"))
+    $list = @('run', '--seed', $seed.ToString($Invariant), '--twin', $twin, '--experiment', $Experiment, '--run-id', $id, '--out', $folder, '--record-hz', $RecordHz.ToString($Invariant), '--scenario', (Join-Path (Split-Path $scenarios) "$Scenario.json"))
+    if ($group -ne 'own') { $list += '--events', (Join-Path $scenarios "$group.json") }
     if ($NoMessages) { $list += '--no-messages' }
     if ($AuthorizeNext) { $list += '--authorize-next' }
     if ($NoAssistance) { $list += '--settings', $alone }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compares missions flown with and without the vehicles helping each other.
 
-usage: python compare_assistance.py <folder with run folders> <output folder>
+usage: python compare_assistance.py <folder with run folders, or with campaigns of them> <output folder>
 
 Writes runs.csv (one line per mission), pairs.csv (the same map, seed and twin mode with and without help) and comparison.json.
 A measure without samples stays empty; it is never written as 0. A mission that was stopped or failed is listed and never counts as a success.
@@ -98,10 +98,12 @@ def write(path, rows):
 
 
 def main():
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
     source, output = Path(sys.argv[1]), Path(sys.argv[2])
     output.mkdir(parents=True, exist_ok=True)
     rows, broken = [], []
-    for folder in sorted(p for p in source.iterdir() if p.is_dir()):
+    for folder in sorted(p.parent for p in [*source.glob("*/manifest.json"), *source.glob("*/*/manifest.json")]):
         if (folder / "summary.json").exists():
             rows.append(read(folder))
         else:
@@ -109,7 +111,10 @@ def main():
     write(output / "runs.csv", rows)
     by = {}
     for r in rows:
-        by.setdefault((r["Map"], r["Seed"], r["Twin"], r["AuthorizeNext"]), {})[r["Assistance"]] = r
+        two = by.setdefault((r["Map"], r["Seed"], r["Twin"], r["AuthorizeNext"]), {})
+        if r["Assistance"] in two:
+            sys.exit(f'{r["RunId"]} and {two[r["Assistance"]]["RunId"]} are the same case: compare one group of events at a time')
+        two[r["Assistance"]] = r
     pairs = []
     for key, two in sorted(by.items()):
         if len(two) != 2:
