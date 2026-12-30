@@ -15,6 +15,10 @@ public sealed record SharedObservation(string ObservationId, string SourceVehicl
     Vec3 Position, double PositionStdM, double LogLikelihoodRatio, string Provenance, double ExpiresAtSeconds, double ViewBearingDeg = 0, double RangeM = 0,
     string? CandidateHint = null)
 {
+    /// <summary>Frames of the look in which something returned from the place. 0 from a sender that does not count them.</summary>
+    public int Hits { get; init; }
+    /// <summary>Something was there, whatever it was. The ratio may still speak against the object that is looked for.</summary>
+    public bool IsSight => Hits > 0 || LogLikelihoodRatio > 0;
     public double Confidence => 1 / (1 + Math.Exp(-LogLikelihoodRatio));
     public bool IsValid => !string.IsNullOrWhiteSpace(ObservationId) && !string.IsNullOrWhiteSpace(SourceVehicleId) && double.IsFinite(CaptureSeconds) &&
         double.IsFinite(Position.X) && double.IsFinite(Position.Y) && double.IsFinite(Position.Z) && double.IsFinite(PositionStdM) && PositionStdM > 0 &&
@@ -43,6 +47,19 @@ public sealed class ObservationTrack
     /// <summary>Belief from one kind of sensor alone, for example what the surface camera says about a mark that was first seen from the air.</summary>
     public double LogOddsOf(string sensorKind) => _belief.GetValueOrDefault(sensorKind);
     public int CountOf(string sensorKind) => Evidence.Count(e => e.SensorKind == sensorKind);
+    /// <summary>Looks in which something returned from here, and the frames in all of them.</summary>
+    public (int Looks, int Hits) SightsOf(string sensorKind)
+    {
+        var s = Evidence.Where(e => e.SensorKind == sensorKind && e.IsSight).ToArray();
+        return (s.Length, s.Sum(e => Math.Max(1, e.Hits)));
+    }
+
+    /// <summary>
+    /// A flash of light is there for one frame. What returns from the same place in look after look is a thing, also when its picture is too poor to tell which.
+    /// Such a mark is an open question and never "nothing".
+    /// </summary>
+    public bool IsLasting(string sensorKind) => SightsOf(sensorKind) is (>= 2, >= 4);
+
     public double AspectSpanDeg(string sensorKind)
     {
         var b = Evidence.Where(e => e.SensorKind == sensorKind && e.LogLikelihoodRatio > 0).Select(e => (e.ViewBearingDeg % 360 + 360) % 360).Order().ToArray();
@@ -52,6 +69,9 @@ public sealed class ObservationTrack
         return 360 - gap;
     }
 
+    /// <summary>What one vehicle measured here with one kind of sensor.</summary>
+    public IEnumerable<SharedObservation> EvidenceOf(string vehicleId, string sensorKind) => Evidence.Where(e => e.SourceVehicleId == vehicleId && e.SensorKind == sensorKind);
+
     internal void Assume(Vec3 at, double stdM) => (_x, _y, _z, _weight) = (at.X, at.Y, at.Z, 1 / (stdM * stdM));
 
     internal void Add(SharedObservation o)
@@ -60,9 +80,9 @@ public sealed class ObservationTrack
         (FirstSeconds, LastSeconds) = (Math.Min(FirstSeconds, o.CaptureSeconds), Math.Max(LastSeconds, o.CaptureSeconds));
         // Measurements of one sensor kind share its systematic errors. Together they may not say more than the limit.
         _belief[o.SensorKind] = Math.Clamp(_belief.GetValueOrDefault(o.SensorKind) + o.LogLikelihoodRatio, -ObservationStore.MaxBeliefPerSensor, ObservationStore.MaxBeliefPerSensor);
-        if (o.LogLikelihoodRatio <= 0) return; // "Nothing there" says nothing about where it would be.
+        if (!o.IsSight) return; // "Nothing there" says nothing about where it would be.
         // The errors of one observer's position are common to all its looks, so more looks of it help little.
-        int same = Evidence.Count(e => e.SourceVehicleId == o.SourceVehicleId && e.LogLikelihoodRatio > 0);
+        int same = Evidence.Count(e => e.SourceVehicleId == o.SourceVehicleId && e.IsSight);
         double w = 1 / (o.PositionStdM * o.PositionStdM * same), total = _weight + w;
         (_x, _y, _z) = ((_x * _weight + o.Position.X * w) / total, (_y * _weight + o.Position.Y * w) / total, (_z * _weight + o.Position.Z * w) / total);
         _weight = total;
@@ -100,7 +120,7 @@ public sealed class ObservationStore(string nodeId, string frame = "map", double
         var track = Nearest(o.Position, Math.Max(gateM, 3 * o.PositionStdM));
         if (track is null)
         {
-            if (o.LogLikelihoodRatio <= 0) return (null, "NOTHING_THERE");
+            if (o.LogLikelihoodRatio <= 0 && o.Hits < 2) return (null, "NOTHING_THERE");
             _tracks.Add(track = new($"{nodeId}#{_next++}"));
         }
         else if (track.Evidence.Any(e => e.SourceVehicleId == o.SourceVehicleId && e.SensorId == o.SensorId && Math.Abs(e.CaptureSeconds - o.CaptureSeconds) < SameLookSeconds))

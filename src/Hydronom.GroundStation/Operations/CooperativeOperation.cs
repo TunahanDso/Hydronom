@@ -49,6 +49,8 @@ public sealed class OperationTask
     /// <summary>True for a place to wait at: any real work takes the vehicle away from it.</summary>
     public bool Yields { get; init; }
     public string? CandidateId { get; init; }
+    /// <summary>Second of the operation before which nobody is sent.</summary>
+    public double NotBeforeS { get; init; }
     public long Revision { get; internal set; } = 1;
     public OperationTaskState State { get; internal set; }
     public string? Owner { get; internal set; }
@@ -100,6 +102,9 @@ public sealed record OperationEvent(double AtS, string Kind, string Subject, str
 /// </summary>
 public sealed class CooperativeOperation
 {
+    private const int MaxGapFlights = 3;
+    /// <summary>Time that haze gets to pass before the same place is flown again.</summary>
+    private const double SightPauseS = 180;
     private const double RadioTimeoutS = 20, AcousticTimeoutS = 90, RefusalPauseS = 45;
     private readonly GroundStationEngine _ground;
     private readonly FleetCoordinationEngine _fleet = new();
@@ -327,7 +332,7 @@ public sealed class CooperativeOperation
     /// <summary>Share of an area that must have been in view. The rest is the edge of the area, where a leg turns.</summary>
     public const double MinCoverage = 0.95;
     private readonly Dictionary<string, double?> _coverage = new(StringComparer.Ordinal);
-    private readonly List<(string Vehicle, Vec3 Position, double StdM, double Odds, int Looks)> _reported = [];
+    private readonly List<(string Vehicle, Vec3 Position, double StdM, double Odds, int Looks, int Hits)> _reported = [];
 
     private static string AreaOf(string survey) => survey["survey:".Length..].Split('#', '/')[0];
 
@@ -335,8 +340,10 @@ public sealed class CooperativeOperation
     private void Surveyed(OperationTask t, string vehicle)
     {
         static double[]? Numbers(string? text) => text?.Split(',').Select(v => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) ? d : double.NaN).ToArray();
-        foreach (string mark in (t.Result.GetValueOrDefault("marks") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
-            if (Numbers(mark) is { Length: 5 } m && m.All(double.IsFinite)) _reported.Add((vehicle, new(m[0], m[1], 0), Math.Max(0.1, m[2]), m[3], (int)m[4]));
+        string[] hits = (t.Result.GetValueOrDefault("hits") ?? "").Split(';'), marks = (t.Result.GetValueOrDefault("marks") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < marks.Length; i++)
+            if (Numbers(marks[i]) is { Length: 5 } m && m.All(double.IsFinite))
+                _reported.Add((vehicle, new(m[0], m[1], 0), Math.Max(0.1, m[2]), m[3], (int)m[4], hits.Length == marks.Length && int.TryParse(hits[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) ? n : 0));
         string area = AreaOf(t.Id);
         double? seen = double.TryParse(t.Result.GetValueOrDefault("coverage"), NumberStyles.Float, CultureInfo.InvariantCulture, out double c) ? c : null;
         bool whole = seen >= MinCoverage;
@@ -344,8 +351,11 @@ public sealed class CooperativeOperation
         _coverage[area] = whole ? 1 : t.Id.Contains('/') ? _coverage.GetValueOrDefault(area) : seen;
         if (whole || _recalled) return;
         Tell("coverage", t.Id, seen is { } share ? $"{area}: only {share * 100:F0} % was in view" : $"{area}: the report does not say what was in view");
-        if (t.Id.Contains('/') || Numbers(t.Result.GetValueOrDefault("gap")) is not { Length: 4 } g || !g.All(double.IsFinite)) return;
-        Add(new() { Id = $"{t.Id}/gap", Kind = "survey", Domain = "air", Needs = ["aerial-survey"], Priority = 8, Target = new(g[0], g[1], _plan.SurveyAltitudeM), WidthM = Math.Max(30, g[2]), HeightM = Math.Max(30, g[3]), WorkSeconds = 60 });
+        // Poor sight passes. The same part is flown again later, a few times at most.
+        int flown = _tasks.Count(o => o.Id.StartsWith(t.Id.Split('/')[0] + "/gap", StringComparison.Ordinal));
+        bool sight = t.Result.GetValueOrDefault("limitedBy") == "sight" && flown < MaxGapFlights;
+        if ((t.Id.Contains('/') && !sight) || Numbers(t.Result.GetValueOrDefault("gap")) is not { Length: 4 } g || !g.All(double.IsFinite)) return;
+        Add(new() { Id = $"{t.Id.Split('/')[0]}/gap{(flown == 0 ? "" : (flown + 1).ToString(CultureInfo.InvariantCulture))}", NotBeforeS = t.Id.Contains('/') ? _now + SightPauseS : 0, Kind = "survey", Domain = "air", Needs = ["aerial-survey"], Priority = 8, Target = new(g[0], g[1], _plan.SurveyAltitudeM), WidthM = Math.Max(30, g[2]), HeightM = Math.Max(30, g[3]), WorkSeconds = 60 });
     }
 
     /// <summary>What keeps the operation from calling itself complete, in its own knowledge. Empty: nothing that it knows of.</summary>
@@ -367,7 +377,7 @@ public sealed class CooperativeOperation
     {
         if (t.CandidateId is not { } cid || _candidates.Find(c => c.Id == cid) is not { } candidate) return;
         string verdict = t.Result.GetValueOrDefault("verdict") ?? "inconclusive";
-        if (verdict == "confirmed" && double.TryParse(t.Result.GetValueOrDefault("x"), NumberStyles.Float, CultureInfo.InvariantCulture, out double x) &&
+        if ((verdict == "confirmed" || (verdict == "refuted" && t.Kind == "verify")) && double.TryParse(t.Result.GetValueOrDefault("x"), NumberStyles.Float, CultureInfo.InvariantCulture, out double x) &&
             double.TryParse(t.Result.GetValueOrDefault("y"), NumberStyles.Float, CultureInfo.InvariantCulture, out double y))
         {
             // A vehicle under water knows its own place less well. Its answer about the object counts, its position only when it is the better one.
@@ -434,6 +444,7 @@ public sealed class CooperativeOperation
         foreach (var t in _tasks.Where(t => t.State == OperationTaskState.Waiting))
         {
             var before = t.DependsOn.Select(d => _tasks.Find(x => x.Id == d)).ToArray();
+            if (now < t.NotBeforeS) continue;
             if (before.All(b => b is { State: OperationTaskState.Completed })) t.State = OperationTaskState.Ready;
             else if (before.Any(b => b is null or { State: OperationTaskState.Failed or OperationTaskState.Cancelled })) { t.State = OperationTaskState.Failed; t.Reason = "DEPENDENCY"; }
         }
@@ -494,7 +505,8 @@ public sealed class CooperativeOperation
             double aerial = track.LogOddsOf("aerial-camera"), surface = track.LogOddsOf("surface-camera");
             int looks = track.CountOf("aerial-camera");
             // Glint flashes once. What is there in one look after the other deserves a closer look, also when nobody can tell from up there what it is.
-            bool seen = (looks >= 2 && aerial + 0.4 * (looks - 1) >= 0.6) || (surface >= 2 && track.CountOf("surface-camera") >= 2);
+            // A mark that lasts but cannot be judged from the air is a question for the boat. Dropping it would call an area empty in which something was seen.
+            bool seen = (looks >= 2 && aerial + 0.4 * (looks - 1) >= 0.6) || track.IsLasting("aerial-camera") || (surface >= 2 && track.CountOf("surface-camera") >= 2);
             if (_candidates.Find(c => Flat(c.Position - track.Position) < 16) is { } known)
             {
                 known.Confidence = track.Confidence;
@@ -507,7 +519,7 @@ public sealed class CooperativeOperation
         }
         // Marks that a vehicle holds although its messages about them were lost. The same rule decides whether they deserve a closer look.
         foreach (var m in _reported)
-            if (m.Looks >= 2 && m.Odds + 0.4 * (m.Looks - 1) >= 0.6 && !_candidates.Exists(c => Flat(c.Position - m.Position) < 16))
+            if (m.Looks >= 2 && (m.Odds + 0.4 * (m.Looks - 1) >= 0.6 || m.Hits >= 4) && !_candidates.Exists(c => Flat(c.Position - m.Position) < 16))
                 Open(new() { Id = $"M{_candidates.Count + 1}", Position = m.Position, StdM = m.StdM, FirstSeenBy = m.Vehicle, FirstSeenS = _now, Confidence = 1 / (1 + Math.Exp(-m.Odds)) }, $"the survey report of {Name(m.Vehicle)} names a mark");
         _reported.Clear();
         // A better position is worth more than the first one, until somebody is on the way.
@@ -593,7 +605,7 @@ public sealed class CooperativeOperation
                 Priority = MessagePriority.High, TimestampUtc = Utc, TimeToLive = TimeSpan.FromSeconds(240),
                 Args = new Dictionary<string, string>
                 {
-                    ["missionId"] = next.Id, ["missionType"] = next.Kind, ["targetX"] = N(next.Target.X), ["targetY"] = N(next.Target.Y), ["meta.z"] = N(next.Target.Z), ["meta.domain"] = next.Domain,
+                    ["missionId"] = next.Id, ["missionType"] = next.Kind, ["targetX"] = N(next.Target.X), ["targetY"] = N(next.Target.Y), ["meta.std"] = N(_candidates.Find(c => c.Id == next.CandidateId)?.StdM ?? 1.5), ["meta.z"] = N(next.Target.Z), ["meta.domain"] = next.Domain,
                     ["meta.needs"] = string.Join(',', next.Needs), ["meta.revision"] = next.Revision.ToString(CultureInfo.InvariantCulture), ["meta.workSeconds"] = N(next.WorkSeconds), ["meta.homeByS"] = N(HomeByS),
                     ["after"] = current.Id, ["untilS"] = N(_now + _plan.AuthoritySeconds), ["maxStdM"] = N(_plan.AuthorityMaxStdM)
                 }
@@ -636,7 +648,7 @@ public sealed class CooperativeOperation
                 Metadata = new Dictionary<string, string>
                 {
                     ["z"] = N(t.Target.Z), ["domain"] = t.Domain, ["needs"] = string.Join(',', t.Needs), ["revision"] = t.Revision.ToString(CultureInfo.InvariantCulture),
-                    ["width"] = N(t.WidthM), ["height"] = N(t.HeightM), ["workSeconds"] = N(t.WorkSeconds), ["homeByS"] = N(HomeByS)
+                    ["std"] = N(_candidates.Find(c => c.Id == t.CandidateId)?.StdM ?? 1.5), ["width"] = N(t.WidthM), ["height"] = N(t.HeightM), ["workSeconds"] = N(t.WorkSeconds), ["homeByS"] = N(HomeByS)
                 }
             };
             var order = _ground.CoordinateMission(request, Utc, vehicle, $"{_plan.OperationId}-{++_commands}", TimeSpan.FromSeconds(240), isOperatorIssued: false);

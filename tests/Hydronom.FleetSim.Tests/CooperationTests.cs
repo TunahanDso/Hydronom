@@ -12,7 +12,7 @@ using Xunit;
 
 namespace Hydronom.FleetSim.Tests;
 
-public class CooperationTests
+public partial class CooperationTests
 {
     private static readonly DateTime Epoch = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
@@ -223,6 +223,47 @@ public class CooperationTests
         var c = Assert.Single(p.Op.Candidates);
         Assert.Equal((new Vec3(60, 40, 0), "vtol"), (c.Position, c.FirstSeenBy));
         Assert.Equal("usv", p.Task("verify:").Owner);
+    }
+
+    [Theory]
+    [InlineData("60,40,1.2,-0.9,4", "17", true)] // In view look after look: a thing, whatever the light makes of it.
+    [InlineData("60,40,1.2,-0.9,4", "3", false)]
+    [InlineData("60,40,1.2,-0.9,4", null, false)] // From a vehicle that does not count.
+    public void Mark_that_lasts_is_checked_although_its_picture_is_poor(string mark, string? hits, bool followed)
+    {
+        var p = new Paper();
+        p.Run(10);
+        var v = p.Fleet["vtol"];
+        var result = new Dictionary<string, string> { ["coverage"] = "1", ["marks"] = mark };
+        if (hits is not null) result["hits"] = hits;
+        p.Say("vtol", new FleetTaskReport(v.Task, v.Rev, "vtol", p.Now, "done", 1, "ALL_LEGS_DONE", "Completed", result));
+        p.Fleet["vtol"] = v with { Task = "", Rev = 0 };
+        p.Run(3);
+        Assert.Equal(followed ? 1 : 0, p.Op.Candidates.Count);
+        if (followed) Assert.Equal("usv", p.Task("verify:").Owner);
+    }
+
+    [Fact]
+    public void Area_seen_through_haze_is_flown_again_later_and_not_for_ever()
+    {
+        var p = new Paper();
+        p.Run(10);
+        p.Mark();
+        p.Run(2);
+        void Hazy()
+        {
+            var v = p.Fleet["vtol"];
+            p.Say("vtol", new FleetTaskReport(v.Task, v.Rev, "vtol", p.Now, "done", 1, "ALL_LEGS_DONE", "Completed", new Dictionary<string, string> { ["coverage"] = "0.4", ["gap"] = "90,110,40,60", ["limitedBy"] = "sight", ["marks"] = "" }));
+            p.Fleet["vtol"] = v with { Task = "", Rev = 0 };
+        }
+        Hazy();
+        p.Run(3);
+        Assert.Equal("vtol", p.Task("survey:A/gap").Owner);
+        Hazy();
+        p.Run(3);
+        var second = p.Task("survey:A/gap2");
+        Assert.Equal(OperationTaskState.Waiting, second.State);
+        Assert.InRange(second.NotBeforeS - p.Now, 170, 180);
     }
 
     [Theory]
@@ -768,7 +809,8 @@ public class CooperationTests
         public bool KnowsPlace { get; set; } = true;
         public Vec3 Position { get; set; } = new(0, 0, 0);
         public Vec3 Velocity { get; set; }
-        public double YawDeg => 0;
+        public double Heading;
+        public double YawDeg => Heading;
         public double Std = 0.4;
         public double PositionStdM => Std;
         public double? HeightOverGroundM => 15;
@@ -786,8 +828,10 @@ public class CooperationTests
         public void Go(string name, IReadOnlyList<Vec3> route, double toleranceM, double? maxSpeedMps, bool loop) { Goals.Add((name, route[0])); Route = route; }
         public void Escape(Vec3 to, double speedMps) => Goals.Add(("FleetEvade", to));
         public void Vertical(string name, double z) => Goals.Add((name, new(0, 0, z)));
+        public void Descend(string name, Vec3 to) { Goals.Add((name, to)); Cleared = false; }
         public void Hold(string name, Vec3 at) => Goals.Add((name, at));
-        public void Clear() { }
+        public bool Cleared;
+        public void Clear() => Cleared = true;
         public void SetObstacle(string id, string kind, double x, double y, double radiusM, bool active) { }
         public HashSet<string> OnMap = [];
         public void SeeObstacle(string id, Vec3 position, double radiusM, double uncertaintyM, Vec3 velocity, double lifeS, bool own) => OnMap.Add(id);

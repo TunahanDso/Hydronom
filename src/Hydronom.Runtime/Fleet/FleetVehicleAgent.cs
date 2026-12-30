@@ -27,6 +27,8 @@ public interface IFleetVehicleBody
     double DrawnWh { get; }
     double InitialWh { get; }
     int CompletedLegs { get; }
+    /// <summary>False while the drives that work cannot turn the vehicle without pushing it along. The control then keeps it clear by itself.</summary>
+    bool CanSteer => true;
     bool HasLeg { get; }
     /// <summary>Name of the order that the task manager works on. Null without one.</summary>
     string? LegName { get; }
@@ -37,6 +39,8 @@ public interface IFleetVehicleBody
     /// <summary>Leaves a dangerous place without slowing down because of the danger.</summary>
     void Escape(Vec3 to, double speedMps);
     void Vertical(string name, double z);
+    /// <summary>Up or down to a height over a given place, and not over the one where it happens to be.</summary>
+    void Descend(string name, Vec3 to) => Vertical(name, to.Z);
     void Hold(string name, Vec3 at);
     void Clear();
     void SetObstacle(string id, string kind, double x, double y, double radiusM, bool active);
@@ -56,7 +60,7 @@ public sealed record FleetVehicleAbility(string VehicleId, string DisplayName, s
 /// legs for the task manager, keeps local and shared knowledge apart, and acts on its own when the link or the energy is gone. The behaviour follows from
 /// the ability of the vehicle, never from its name.
 /// </summary>
-public sealed class FleetVehicleAgent
+public sealed partial class FleetVehicleAgent
 {
     public const double SurfaceAntennaZ = -0.3, TransitDepthZ = -5;
     private readonly IFleetVehicleBody _body;
@@ -98,6 +102,11 @@ public sealed class FleetVehicleAgent
         public Vec3 Target;
         public string Sensor = "";
         public SurveyedArea? Area;
+        /// <summary>Spread of the place that the order names. The station says it, or a boat with satellites is assumed.</summary>
+        public double TargetStdM = 1.5;
+        public AbsenceEvidence? Absence;
+        public double AbsenceTold;
+        public int Searches;
     }
 
     public FleetVehicleAgent(IFleetVehicleBody body, FleetVehicleAbility ability, FleetNodeConfigV1 config)
@@ -157,6 +166,7 @@ public sealed class FleetVehicleAgent
             if (_trail.Count > 240) _trail.RemoveRange(0, 60);
         }
         foreach (var m in step.Inbox ?? []) Receive(m);
+        if (step.VisibilityM is { } sight and > 0) _visibilityM = _visibilityM is { } known ? known + 0.1 * (sight - known) : sight;
         if (step.Swept is { Length: > 0 } swept) Sense(step.Returns ?? [], swept, step.SensedAt);
         if (Math.Round(Now * 20) % 4 != 0) return; // The rest runs at 5 Hz.
         CloseLooks();
@@ -650,7 +660,7 @@ public sealed class FleetVehicleAgent
         }
         string kind = c.Args.GetValueOrDefault("missionType") ?? "";
         var target = new Vec3(Arg(c, "targetX"), Arg(c, "targetY"), Arg(c, "meta.z"));
-        _work = new() { Id = task, Kind = kind, Revision = revision, AcceptedS = Now, LastReportS = Now, Target = target };
+        _work = new() { Id = task, Kind = kind, Revision = revision, AcceptedS = Now, LastReportS = Now, Target = target, TargetStdM = Math.Clamp(Arg(c, "meta.std", 1.5), 0.5, 15) };
         _steps.Clear();
         _stepBegun = false;
         _stepDone = 0;
@@ -817,7 +827,8 @@ public sealed class FleetVehicleAgent
 
     private void PlanSurvey(Vec3 c, double width, double height)
     {
-        double alt = c.Z, swath = 2 * alt * Math.Tan(33 * Math.PI / 180) * 0.9;
+        // In poor sight it flies lower, as far as the camera needs it: more legs, but each of them sees something.
+        double alt = _visibilityM is { } far ? Math.Min(c.Z, Math.Max(MinSurveyHeightM, far / SightRanges)) : c.Z, swath = 2 * alt * Math.Tan(33 * Math.PI / 180) * 0.9;
         bool alongX = width >= height;
         double length = alongX ? width : height, across = alongX ? height : width;
         int passes = Math.Max(1, (int)Math.Ceiling((across - swath * 0.3) / swath));
@@ -835,8 +846,14 @@ public sealed class FleetVehicleAgent
         if (_body.Position.Z < alt - 3) { _steps.Add(PadClear("TakeoffClear")); _steps.Add(Height("Takeoff", () => alt)); }
         _steps.Add(Leg("Survey", () => route, 9));
         _work!.Area = new(c, width, height);
-        _steps.Add(new("Surveyed", () => EndWork("Completed", "ALL_LEGS_DONE", _work!.Area!.Result(_knowledge)), () => true));
+        _steps.Add(new("Surveyed", () => EndWork("Completed", "ALL_LEGS_DONE", _work!.Area!.Result(_knowledge, _visibilityM)), () => true));
     }
+
+    /// <summary>Assumed calibration of the cameras: at this many times its distance the sight begins to cost contrast. The share of frames that show a mark is that of the aerial camera in good sight.</summary>
+    private const double SightRanges = 8, AerialFrameDetection = 0.75, MinSurveyHeightM = 15;
+    private double? _visibilityM;
+    private double SightShare(double rangeM) => _visibilityM is { } far ? Math.Clamp(far / (SightRanges * rangeM), 0.05, 1) : 1;
+    private double FrameDetection(double heightM) => AerialFrameDetection * SightShare(Math.Max(1, heightM));
 
     /// <summary>
     /// What the camera of a survey really looked at. Flying all legs is not the same as having seen the area: without a known place, or with a camera that is gone,
@@ -846,29 +863,48 @@ public sealed class FleetVehicleAgent
     {
         private const double Cell = 10, HalfViewDeg = 33;
         private readonly int _columns = Math.Max(1, (int)Math.Round(width / Cell)), _rows = Math.Max(1, (int)Math.Round(height / Cell));
-        private readonly Dictionary<int, (double First, bool Again)> _seen = [];
+        /// <summary>For each cell the look that is open, and how likely no look and exactly one look would have shown a mark there.</summary>
+        private readonly Dictionary<int, (double From, double Miss, double None, double One)> _seen = [];
+        private double _poorest = 1;
         private Vec3 Middle(int i) => new(center.X - width / 2 + (i % _columns + 0.5) * width / _columns, center.Y - height / 2 + (i / _columns + 0.5) * height / _rows, 0);
 
-        /// <summary>A mark counts from its second look on, so a place is only seen when it was in view twice.</summary>
-        public void Look(Vec3 from, double at)
+        /// <summary>A mark counts from its second look on, so a place is only seen as far as two looks would have shown a mark, with the sight there was.</summary>
+        /// <param name="detection">Chance that one frame shows a mark, from the calibration of the camera, its height and the sight that it measures.</param>
+        public void Look(Vec3 from, double at, double detection)
         {
             double radius = from.Z * Math.Tan(HalfViewDeg * Math.PI / 180);
+            _poorest = Math.Min(_poorest, detection);
             for (int i = 0; i < _columns * _rows; i++)
-                if (Flat(Middle(i) - from) <= radius) _seen[i] = _seen.TryGetValue(i, out var s) ? (s.First, s.Again || at - s.First >= LookS) : (at, false);
+            {
+                if (Flat(Middle(i) - from) > radius) continue;
+                var s = _seen.TryGetValue(i, out var known) ? known : (From: at, Miss: 1, None: 1, One: 0);
+                if (at - s.From >= LookS) s = Close(s) with { From = at };
+                _seen[i] = s with { Miss = s.Miss * (1 - detection) };
+            }
         }
 
-        public Dictionary<string, string> Result(ObservationStore knowledge)
+        private static (double From, double Miss, double None, double One) Close((double From, double Miss, double None, double One) s) =>
+            (s.From, 1, s.None * s.Miss, s.One * s.Miss + s.None * (1 - s.Miss));
+
+        /// <summary>How likely a mark in this cell would have been noticed.</summary>
+        private double Seen(int i) => _seen.TryGetValue(i, out var s) && Close(s) is var end ? 1 - end.None - end.One : 0;
+
+        public Dictionary<string, string> Result(ObservationStore knowledge, double? visibilityM)
         {
-            var gaps = Enumerable.Range(0, _columns * _rows).Where(i => !_seen.TryGetValue(i, out var s) || !s.Again).Select(Middle).ToArray();
-            var r = new Dictionary<string, string> { ["coverage"] = N(1 - (double)gaps.Length / (_columns * _rows)) };
+            var gaps = Enumerable.Range(0, _columns * _rows).Where(i => Seen(i) < 0.9).Select(Middle).ToArray();
+            var r = new Dictionary<string, string> { ["coverage"] = N(1 - (double)gaps.Length / (_columns * _rows)), ["quality"] = N(Enumerable.Range(0, _columns * _rows).Average(Seen)) };
+            if (visibilityM is { } far) r["visibility"] = N(far, "0");
+            // In view, but not well enough: another flight at another time may help.
+            if (gaps.Length > 0 && _poorest < 0.9 * AerialFrameDetection) r["limitedBy"] = "sight";
             if (gaps.Length > 0)
             {
                 double west = gaps.Min(g => g.X), east = gaps.Max(g => g.X), south = gaps.Min(g => g.Y), north = gaps.Max(g => g.Y);
                 r["gap"] = string.Join(',', new[] { (west + east) / 2, (south + north) / 2, east - west + Cell, north - south + Cell }.Select(v => N(v, "0")));
             }
             // The sights themselves were single messages, and one of them may be lost. The report is repeated until it is answered.
-            var marks = knowledge.Tracks.Where(t => t.CountOf("aerial-camera") >= 2 && t.LogOddsOf("aerial-camera") > 0).OrderByDescending(t => t.LastSeconds).Take(20);
+            var marks = knowledge.Tracks.Where(t => (t.CountOf("aerial-camera") >= 2 && t.LogOddsOf("aerial-camera") > 0) || t.IsLasting("aerial-camera")).OrderByDescending(t => t.LastSeconds).Take(20);
             r["marks"] = string.Join(';', marks.Select(t => $"{N(t.Position.X, "0.0")},{N(t.Position.Y, "0.0")},{N(t.PositionStdM, "0.0")},{N(t.LogOddsOf("aerial-camera"))},{t.CountOf("aerial-camera")}"));
+            r["hits"] = string.Join(';', marks.Select(t => t.SightsOf("aerial-camera").Hits));
             return r;
         }
     }
@@ -880,6 +916,7 @@ public sealed class FleetVehicleAgent
         _steps.Add(Leg("Approach", () => [Toward(c, ring, 0) is var q && HasWater(q) ? q : RingFromHere(c, ring, 3)[0]], 4));
         _steps.Add(new("Look", () => { _legSpeed = 1.2; _body.Go("FleetLook", RingFromHere(c, ring, 3), 3, 1.2, false); }, () => Decided(c) || _body.CompletedLegs > _legsBefore, 240));
         _steps.Add(new("LookAgain", () => { if (!Decided(c)) _body.Go("FleetLookAgain", RingFromHere(c, 9, 4), 2.5, 1.0, false); }, () => Decided(c) || _body.CompletedLegs > _legsBefore, 240));
+        _steps.Add(Search(c, 0, 2.5, 1.0));
         _steps.Add(new("Judge", () => Finish(c), () => true));
     }
 
@@ -894,6 +931,7 @@ public sealed class FleetVehicleAgent
         _steps.Add(new("Inspect", () => { _legSpeed = 0.45; _body.Go("FleetInspect", Cross(new(c.X, c.Y, inspectZ), ring), 1.2, 0.45, false); },
             () => Decided(c) || _body.CompletedLegs > _legsBefore, 300));
         _steps.Add(new("InspectAgain", () => { if (!Decided(c)) _body.Go("FleetInspectAgain", Cross(new(c.X, c.Y, inspectZ), ring + 3), 1.2, 0.45, false); }, () => Decided(c) || _body.CompletedLegs > _legsBefore, 300));
+        _steps.Add(Search(c, inspectZ, 1.5, 0.45));
         _steps.Add(new("Judge", () => Finish(c), () => true));
     }
 
@@ -916,6 +954,7 @@ public sealed class FleetVehicleAgent
                 if (_body.KnowsPlace && _body.Position.Z < 0.35 && Flat(_body.Position - c) <= 3.5)
                 {
                     // On the ground at its place, but "landed" is only said by the same rule as after a landing.
+                    _landAt = c;
                     _steps.Add(Settle("Landing", c, 3.5));
                     _steps.Add(new("Home", () => EndWork("Completed", "ALREADY_LANDED"), () => true));
                     return;
@@ -925,11 +964,7 @@ public sealed class FleetVehicleAgent
             }
             _steps.Add(Leg("Return", () => [new(c.X, c.Y, high)], 6));
             _steps.Add(Leg("AbovePad", () => [new(c.X, c.Y, high)], 1.5, 1.2, 200));
-            _steps.Add(PadClear("LandingClear"));
-            _steps.Add(Height("LandApproach", () => 2, 240));
-            _steps.Add(Height("Land", () => 0, 240));
-            _steps.Add(Settle("Landing", c, 3.5));
-            _steps.Add(new("Landed", () => EndWork("Completed", "LANDED"), () => true));
+            PlanLanding(c);
         }
         else if (_ability.ControlsHeight)
         {
@@ -1021,12 +1056,55 @@ public sealed class FleetVehicleAgent
     /// <summary>Log odds at which a vehicle stops looking (1.5 % error), and below which it does not claim an answer (5 %).</summary>
     private const double Certain = 4.2, Answer = 3.0;
 
+    /// <summary>How well the vehicle and the station together know where to look.</summary>
+    private double SearchStdM(Work w) => Math.Sqrt(Math.Pow(_body.PositionStdM, 2) + Math.Pow(w.TargetStdM, 2));
+
+    /// <summary>
+    /// "Nothing there" needs one of two things: something was seen and it is not what is looked for, or the vehicle has looked at nearly all of the places where
+    /// the object could be. Without either the answer stays open.
+    /// </summary>
+    private bool MayRefute(Work w, ObservationTrack? t)
+    {
+        if (t is not null && t.EvidenceOf(_config.VehicleId, w.Sensor).Any(e => e.IsSight)) return true;
+        return w.Absence is { } a && a.LogRatio(SearchStdM(w)) <= -Answer;
+    }
+
+    private const int MaxSearches = 8;
+    /// <summary>Time for the search. What is open after it is answered with "inconclusive", not with a failed task.</summary>
+    private const double SearchS = 240;
+
+    /// <summary>Goes to the most likely place that it has not looked at yet. False when there is none or the question is answered.</summary>
+    private bool SearchOn(Vec3 c, double z, double toleranceM, double speedMps)
+    {
+        if (_work is not { Absence: { } a } w || Decided(c) || w.Searches >= MaxSearches) return false;
+        if (Evidence(c) is { } t && OddsOf(t, w.Sensor) >= Answer) return false;
+        if (a.LogRatio(SearchStdM(w)) <= -Certain || a.NextSpot(SearchStdM(w)) is not { } spot || !HasWater(spot)) return false;
+        if (w.Searches++ == 0) Note($"looks on around {w.Id}: {Math.Exp(a.LogRatio(SearchStdM(w))) * 100:F0} % of where it may be was not seen, position known to {_body.PositionStdM:F1} m");
+        _legSpeed = speedMps;
+        _body.Go("FleetSearch", [spot with { Z = z }], toleranceM, speedMps, false);
+        return true;
+    }
+
+    private Step Search(Vec3 c, double z, double toleranceM, double speedMps)
+    {
+        int legs = 0;
+        bool goes = false;
+        double since = double.NaN;
+        void Next() => (legs, goes) = (_body.CompletedLegs, SearchOn(c, z, toleranceM, speedMps));
+        return new("Search", () => { since = Now; Next(); }, () =>
+        {
+            if (!goes || Decided(c) || Now - since > SearchS) return true;
+            if (_body.CompletedLegs > legs) Next();
+            return !goes;
+        }, 300, false);
+    }
+
     private bool Decided(Vec3 at)
     {
         if (_work is not { } w || Evidence(at) is not { } t) return false;
         double odds = OddsOf(t, w.Sensor);
         // An inspection answers what lies there, so it is not over while the object has no name.
-        return odds <= -Certain || (odds >= Certain && t.AspectSpanDeg(w.Sensor) >= 40 && (w.Kind != "inspect" || KindAt(w.Target) is not null));
+        return (odds <= -Certain && MayRefute(w, t)) || (odds >= Certain && t.AspectSpanDeg(w.Sensor) >= 40 && (w.Kind != "inspect" || KindAt(w.Target) is not null));
     }
 
     private double OddsOf(ObservationTrack t, string sensor) => sensor == "sonar" ? t.LogOddsOf("sonar") + t.LogOddsOf("underwater-camera") : t.LogOddsOf(sensor);
@@ -1042,8 +1120,12 @@ public sealed class FleetVehicleAgent
         var w = _work!;
         var t = Evidence(at);
         double odds = t is null ? 0 : OddsOf(t, w.Sensor);
-        string verdict = odds >= Answer ? "confirmed" : odds <= -Answer ? "refuted" : "inconclusive";
-        var result = new Dictionary<string, string> { ["verdict"] = verdict, ["odds"] = N(odds), ["looks"] = (t?.CountOf(w.Sensor) ?? 0).ToString(CultureInfo.InvariantCulture) };
+        string verdict = odds >= Answer ? "confirmed" : odds <= -Answer && MayRefute(w, t) ? "refuted" : "inconclusive";
+        var result = new Dictionary<string, string> { ["verdict"] = verdict, ["odds"] = N(odds), ["looks"] = (t?.CountOf(w.Sensor) ?? 0).ToString(CultureInfo.InvariantCulture), ["ownStd"] = N(_body.PositionStdM, "0.0") };
+        if (w.Absence is { } absence) result["unseen"] = N(Math.Exp(absence.LogRatio(SearchStdM(w))));
+        // A mark that turned out to be something else has a place too, and whoever stood before it knows that place best.
+        bool sighted = t is not null && t.EvidenceOf(_config.VehicleId, w.Sensor).Any(e => e.IsSight);
+        if (t is not null && verdict == "refuted" && sighted) (result["x"], result["y"], result["std"]) = (N(t.Position.X, "0.0"), N(t.Position.Y, "0.0"), N(t.PositionStdM, "0.0"));
         if (t is not null && verdict == "confirmed")
         {
             (result["x"], result["y"], result["std"]) = (N(t.Position.X, "0.0"), N(t.Position.Y, "0.0"), N(t.PositionStdM, "0.0"));
@@ -1080,7 +1162,7 @@ public sealed class FleetVehicleAgent
             double b = (pose.Yaw + r.BearingDeg) * Math.PI / 180, e = r.ElevationDeg * Math.PI / 180, flat = r.RangeM * Math.Cos(e);
             return pose.Position + new Vec3(Math.Cos(b) * flat, Math.Sin(b) * flat, r.RangeM * Math.Sin(e));
         }
-        if (_work?.Area is { } area && swept.Contains("aerial-camera")) area.Look(pose.Position, at);
+        if (_work?.Area is { } area && swept.Contains("aerial-camera")) area.Look(pose.Position, at, FrameDetection(pose.Position.Z));
         foreach (var r in returns)
             switch (r.Kind)
             {
@@ -1096,15 +1178,30 @@ public sealed class FleetVehicleAgent
         // A look at the place in question that shows nothing is evidence too. One empty frame is not: also a real object gives no return in each of them.
         if (_work is { Sensor: { Length: > 0 } sensor } w && swept.Contains(sensor))
         {
-            double dx = w.Target.X - pose.Position.X, dy = w.Target.Y - pose.Position.Y, d = Math.Sqrt(dx * dx + dy * dy), bearing = Math.Atan2(dy, dx) * 180 / Math.PI;
-            double off = Math.Abs(Norm(bearing - pose.Yaw)), depth = Math.Abs(w.Target.Z - pose.Position.Z);
-            bool good = sensor == "sonar" ? d < 12 && off < 55 && depth < 5 : d < 20 && off < 38;
-            if (!good) return;
-            if (_blank.Task != w.Id || at - _blank.From > LookS + 2) _blank = (w.Id, at, 0, false);
-            _blank = _blank with { Frames = _blank.Frames + 1, Hit = _blank.Hit || returns.Any(r => r.Sensor == sensor && r.Kind is "mark" or "object" && Flat(Place(r) - w.Target) < 10) };
+            double spread = SearchStdM(w), far = sensor == "sonar" ? 12 : Math.Min(20, 20 * SightShare(45));
+            bool InView(Vec3 spot)
+            {
+                double dx = spot.X - pose.Position.X, dy = spot.Y - pose.Position.Y, d = Math.Sqrt(dx * dx + dy * dy), off = Math.Abs(Norm(Math.Atan2(dy, dx) * 180 / Math.PI - pose.Yaw));
+                return d < far && (sensor == "sonar" ? off < 55 && Math.Abs(w.Target.Z - pose.Position.Z) < 5 : off < 38);
+            }
+            var absence = w.Absence ??= new(w.Target, spread * 1.3); // It may know its place less well before it is done.
+            if (_blank.Task != w.Id || at - _blank.From > LookS + 2)
+            {
+                if (_blank.Task == w.Id) absence.EndLook(false);
+                _blank = (w.Id, at, 0, false);
+            }
+            absence.Frame(InView);
+            _blank = _blank with { Frames = _blank.Frames + 1, Hit = _blank.Hit || returns.Any(r => r.Sensor == sensor && r.Kind is "mark" or "object" && Flat(Place(r) - w.Target) < AbsenceEvidence.ReachM(spread)) };
             if (at - _blank.From < LookS) return;
-            if (!_blank.Hit && _blank.Frames >= 3)
-                Share(new($"{_config.VehicleId}:{sensor}:{++_messageNumber}", _config.VehicleId, sensor, sensor, Math.Round(_blank.From, 2), "map", w.Target, 6, -0.7, "geometric-model/no-return", at + 1800, Norm(bearing + 180), d));
+            absence.EndLook(!_blank.Hit);
+            double said = Math.Max(-ObservationStore.MaxBeliefPerSensor, absence.LogRatio(spread)), more = said - w.AbsenceTold;
+            if (!_blank.Hit && more < -0.05)
+            {
+                w.AbsenceTold = said;
+                var from = pose.Position - w.Target;
+                Share(new($"{_config.VehicleId}:{sensor}:{++_messageNumber}", _config.VehicleId, sensor, sensor, Math.Round(_blank.From, 2), "map", w.Target, 6, Math.Round(more, 3), "geometric-model/no-return", at + 1800,
+                    Math.Atan2(from.Y, from.X) * 180 / Math.PI, Flat(from)));
+            }
             _blank = default;
         }
     }
@@ -1113,7 +1210,7 @@ public sealed class FleetVehicleAgent
 
     private const double EvadeHorizonS = 25, EvadeNearM = 35;
     private double _evadeSince = -1, _evadeQuiet = -1, _evadeChecked = -1;
-    private bool _evadeRests;
+    private bool _evadeRests, _drifts;
     private string _evading = "";
     private Vec3 _evadeGoal;
     public int Evasions { get; private set; }
@@ -1127,6 +1224,17 @@ public sealed class FleetVehicleAgent
     {
         if (!_body.HasEstimate || _ability.PoweredLift || _body.Position.Z < -3) return false;
         bool evading = _evadeSince >= 0, moving = Flat(_body.Velocity) > 0.3, near = false;
+        if (_body.CanSteer == _drifts)
+        {
+            _drifts = !_body.CanSteer;
+            Note(_drifts ? "drives cannot steer the vehicle: keeps clear with what is left" : "steers again");
+        }
+        if (_drifts)
+        {
+            // A course to a free place needs a vehicle that can hold one. The control looks for a way with the thrust that is left, against the same boats.
+            if (evading) (_evadeSince, _evadeQuiet, _stepBegun, _evadeRests) = (-1, -1, false, false);
+            return false;
+        }
         string? worst = null;
         double soonest = double.PositiveInfinity;
         List<(Vec3 P, Vec3 V, double R)> boats = [];
@@ -1309,7 +1417,7 @@ public sealed class FleetVehicleAgent
             double n = l.Count, range = l.RangeM / n, std = Math.Sqrt(Math.Pow(_body.PositionStdM, 2) + Math.Pow(0.4 + 0.02 * range, 2));
             double ratio = LogRatio(l.Sensor, l.Score / n, range, l.HeightM / n) / (CommonErrorShare + (1 - CommonErrorShare) / n);
             Share(new($"{_config.VehicleId}:{l.Sensor}:{++_messageNumber}", _config.VehicleId, l.Sensor, l.Sensor, Math.Round(l.From, 2), "map",
-                new(Math.Round(l.At.X, 1), Math.Round(l.At.Y, 1), Math.Round(l.At.Z, 1)), Math.Round(std, 2), Math.Round(ratio, 3), "geometric-model/own-estimate", Math.Round(l.From + 1800), Math.Round(l.ViewDeg), Math.Round(range, 1), l.Label));
+                new(Math.Round(l.At.X, 1), Math.Round(l.At.Y, 1), Math.Round(l.At.Z, 1)), Math.Round(std, 2), Math.Round(ratio, 3), "geometric-model/own-estimate", Math.Round(l.From + 1800), Math.Round(l.ViewDeg), Math.Round(range, 1), l.Label) { Hits = l.Count });
         }
     }
 

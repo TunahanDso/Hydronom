@@ -94,6 +94,7 @@ namespace Hydronom.Core.Modules.Control
 
             var capability = CapabilityProfile.Sanitized();
             ObserveDrift(state, dt);
+            _touchesDown = InAir && intent.HoldDepth && intent.DesiredDepthMeters <= 0.05;
 
             if (intent.Kind is ControlIntentKind.Idle or ControlIntentKind.EmergencyStop or ControlIntentKind.Manual)
                 _depthIntegralN = 0.0;
