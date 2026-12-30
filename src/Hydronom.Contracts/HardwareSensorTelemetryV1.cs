@@ -19,6 +19,21 @@ public enum HardwareTelemetryProvenanceV1
 }
 
 /// <summary>
+/// P10.2-02: Fine-grained 7-level evidence source carried alongside coarse provenance.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum HardwareEvidenceSourceV1
+{
+    SyntheticFixture = 0,
+    SyntheticFileReplay = 1,
+    RecordedPhysicalCapture = 2,
+    VirtualTransport = 3,
+    PhysicalSensor = 4,
+    HardwareInTheLoop = 5,
+    FieldMeasurement = 6
+}
+
+/// <summary>
 /// P10 hardware verification maturity level (L0 contract through L6 field-verified).
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -49,7 +64,44 @@ public enum HardwareCalibrationStateV1
 }
 
 /// <summary>
-/// Versioned read-only hardware sensor telemetry record for Studio Ops and Web Ops integration (P10).
+/// P10.2 Section 9 &amp; 10: Versioned communication link telemetry contract carrying all 9 health metrics
+/// (latency, packet loss, bandwidth/goodput, jitter, queue depth, reconnections, health, energy, last success time).
+/// </summary>
+public sealed record HardwareCommLinkTelemetryV1(
+    string LinkName,
+    string Medium,
+    string SupportStatus,
+    bool IsActive,
+    bool IsDegraded,
+    double LatencyMs,
+    double PacketLossRate,
+    double BandwidthBps,
+    double EffectiveGoodputBps,
+    double JitterMs,
+    int QueueDepth,
+    long ReconnectCount,
+    string HealthState,
+    double EnergyConsumedWh,
+    DateTimeOffset? LastSuccessUtc,
+    string? LastError = null)
+{
+    public bool IsValid() =>
+        !string.IsNullOrWhiteSpace(LinkName) &&
+        !string.IsNullOrWhiteSpace(Medium) &&
+        !string.IsNullOrWhiteSpace(SupportStatus) &&
+        !string.IsNullOrWhiteSpace(HealthState) &&
+        double.IsFinite(LatencyMs) && LatencyMs >= 0.0 &&
+        double.IsFinite(PacketLossRate) && PacketLossRate >= 0.0 && PacketLossRate <= 1.0 &&
+        double.IsFinite(BandwidthBps) && BandwidthBps >= 0.0 &&
+        double.IsFinite(EffectiveGoodputBps) && EffectiveGoodputBps >= 0.0 &&
+        double.IsFinite(JitterMs) && JitterMs >= 0.0 &&
+        QueueDepth >= 0 &&
+        ReconnectCount >= 0 &&
+        double.IsFinite(EnergyConsumedWh) && EnergyConsumedWh >= 0.0;
+}
+
+/// <summary>
+/// Versioned read-only hardware sensor telemetry record for Studio Ops and Web Ops integration (P10 / P10.2).
 /// Strictly independent of Hydronom.Core, Hydronom.Runtime, and UI frameworks.
 /// </summary>
 public sealed record HardwareSensorTelemetryV1(
@@ -70,7 +122,8 @@ public sealed record HardwareSensorTelemetryV1(
     string DriverName,
     string DriverVersion,
     string LifecycleState,
-    DateTimeOffset UpdatedUtc)
+    DateTimeOffset UpdatedUtc,
+    HardwareEvidenceSourceV1? EvidenceSource = null)
 {
     public const string CurrentSchemaVersion = "hydronom.hardware_sensor_telemetry.v1";
 
@@ -93,6 +146,8 @@ public sealed record HardwareSensorTelemetryV1(
             return false;
         if (!Enum.IsDefined(CalibrationStatus))
             return false;
+        if (EvidenceSource.HasValue && !Enum.IsDefined(EvidenceSource.Value))
+            return false;
 
         if (!double.IsFinite(MeasurementFrequencyHz) || MeasurementFrequencyHz < 0.0)
             return false;
@@ -112,7 +167,12 @@ public sealed record HardwareSensorTelemetryV1(
             VerificationLevel >= HardwareVerificationLevelV1.L4_PhysicalBenchReadOnly)
             return false;
 
-        // Physical provenance must not claim synthetic simulation level.
+        if (EvidenceSource is HardwareEvidenceSourceV1.SyntheticFixture
+            or HardwareEvidenceSourceV1.SyntheticFileReplay
+            or HardwareEvidenceSourceV1.VirtualTransport
+            && VerificationLevel >= HardwareVerificationLevelV1.L4_PhysicalBenchReadOnly)
+            return false;
+
         if (ProvenanceMode == HardwareTelemetryProvenanceV1.Physical &&
             VerificationLevel == HardwareVerificationLevelV1.L1_SyntheticSimulation)
             return false;
@@ -122,14 +182,15 @@ public sealed record HardwareSensorTelemetryV1(
 }
 
 /// <summary>
-/// Aggregated vehicle-scoped hardware sensor telemetry snapshot for Studio Ops / Web Ops screens.
+/// Aggregated vehicle-scoped hardware sensor &amp; communication link telemetry snapshot for Studio Ops / Web Ops screens.
 /// </summary>
 public sealed record HardwareSensorSuiteSnapshotV1(
     string SchemaVersion,
     string VehicleId,
     DateTimeOffset GeneratedUtc,
     bool MotorActuationEnabled,
-    IReadOnlyList<HardwareSensorTelemetryV1> Sensors)
+    IReadOnlyList<HardwareSensorTelemetryV1> Sensors,
+    IReadOnlyList<HardwareCommLinkTelemetryV1>? CommunicationLinks = null)
 {
     public const string CurrentSchemaVersion = "hydronom.hardware_sensor_suite.v1";
 
@@ -139,6 +200,10 @@ public sealed record HardwareSensorSuiteSnapshotV1(
             return false;
         if (string.IsNullOrWhiteSpace(VehicleId) || GeneratedUtc == default || Sensors is null)
             return false;
-        return Sensors.All(s => s is not null && s.IsValid());
+        if (!Sensors.All(s => s is not null && s.IsValid()))
+            return false;
+        if (CommunicationLinks is not null && !CommunicationLinks.All(l => l is not null && l.IsValid()))
+            return false;
+        return true;
     }
 }

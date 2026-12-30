@@ -37,10 +37,35 @@ public sealed record HardwareSensorDisplayRow(
     string ProvenanceBadge,
     string VerificationBadge,
     HardwareSensorHealthBadge HealthBadge,
-    bool IsPhysicalHardware);
+    bool IsPhysicalHardware,
+    bool IsProducingData = true,
+    bool IsAwaitingCalibration = false,
+    DateTimeOffset LastDataUtc = default,
+    string EvidenceSourceBadge = "");
 
 /// <summary>
-/// Aggregated suite-level summary for Studio Ops hardware status header bars.
+/// Immutable UI-ready communication link row projected from <see cref="HardwareCommLinkTelemetryV1"/>.
+/// </summary>
+public sealed record HardwareCommLinkDisplayRow(
+    string LinkName,
+    string Medium,
+    string SupportStatus,
+    bool IsActive,
+    bool IsDegraded,
+    double LatencyMs,
+    double PacketLossRate,
+    double BandwidthBps,
+    double EffectiveGoodputBps,
+    double JitterMs,
+    int QueueDepth,
+    long ReconnectCount,
+    string HealthState,
+    double EnergyConsumedWh,
+    DateTimeOffset? LastSuccessUtc,
+    string LastError);
+
+/// <summary>
+/// Aggregated suite-level summary for Studio Ops hardware status header bars answering all 9 P10.2 Section 10 operator questions.
 /// </summary>
 public sealed record HardwareSuiteHealthSummary(
     string VehicleId,
@@ -53,10 +78,15 @@ public sealed record HardwareSuiteHealthSummary(
     int PhysicalSensorCount,
     int SimulatedOrReplaySensorCount,
     bool MotorActuationEnabled,
-    IReadOnlyList<HardwareSensorDisplayRow> Rows);
+    IReadOnlyList<HardwareSensorDisplayRow> Rows,
+    int ProducingDataCount = 0,
+    int AwaitingCalibrationCount = 0,
+    int ActiveLinkCount = 0,
+    int DegradedLinkCount = 0,
+    IReadOnlyList<HardwareCommLinkDisplayRow>? LinkRows = null);
 
 /// <summary>
-/// Versioned JSON serialization, validation, and projection adapter for Studio Ops hardware telemetry (P10).
+/// Versioned JSON serialization, validation, and projection adapter for Studio Ops hardware &amp; link telemetry (P10 / P10.2).
 /// </summary>
 public sealed class HardwareTelemetryClientAdapter
 {
@@ -141,6 +171,7 @@ public sealed class HardwareTelemetryClientAdapter
 
         var rows = new List<HardwareSensorDisplayRow>(snapshot.Sensors.Count);
         int healthy = 0, degraded = 0, stale = 0, faulted = 0, physical = 0, nonPhysical = 0;
+        int producing = 0, awaitingCal = 0;
 
         foreach (var s in snapshot.Sensors)
         {
@@ -155,6 +186,15 @@ public sealed class HardwareTelemetryClientAdapter
 
             bool isPhys = s.ProvenanceMode == HardwareTelemetryProvenanceV1.Physical;
             if (isPhys) physical++; else nonPhysical++;
+
+            bool isProducing = s.MeasurementFrequencyHz > 0.0 && s.DataAgeMs <= StaleAgeThresholdMs &&
+                               !s.LifecycleState.Equals("Offline", StringComparison.OrdinalIgnoreCase);
+            if (isProducing) producing++;
+
+            bool needsCal = s.CalibrationStatus is HardwareCalibrationStateV1.Uncalibrated
+                or HardwareCalibrationStateV1.Expired
+                or HardwareCalibrationStateV1.InvalidatedDeviceReplaced;
+            if (needsCal) awaitingCal++;
 
             rows.Add(new HardwareSensorDisplayRow(
                 SensorName: s.SensorName,
@@ -171,7 +211,27 @@ public sealed class HardwareTelemetryClientAdapter
                 ProvenanceBadge: s.ProvenanceMode.ToString().ToUpperInvariant(),
                 VerificationBadge: s.VerificationLevel.ToString(),
                 HealthBadge: badge,
-                IsPhysicalHardware: isPhys));
+                IsPhysicalHardware: isPhys,
+                IsProducingData: isProducing,
+                IsAwaitingCalibration: needsCal,
+                LastDataUtc: s.UpdatedUtc,
+                EvidenceSourceBadge: s.EvidenceSource?.ToString() ?? s.ProvenanceMode.ToString()));
+        }
+
+        var linkRows = new List<HardwareCommLinkDisplayRow>();
+        int activeLinks = 0, degradedLinks = 0;
+        if (snapshot.CommunicationLinks is not null)
+        {
+            foreach (var l in snapshot.CommunicationLinks)
+            {
+                if (l.IsActive) activeLinks++;
+                if (l.IsDegraded) degradedLinks++;
+                linkRows.Add(new HardwareCommLinkDisplayRow(
+                    l.LinkName, l.Medium, l.SupportStatus, l.IsActive, l.IsDegraded,
+                    l.LatencyMs, l.PacketLossRate, l.BandwidthBps, l.EffectiveGoodputBps,
+                    l.JitterMs, l.QueueDepth, l.ReconnectCount, l.HealthState,
+                    l.EnergyConsumedWh, l.LastSuccessUtc, string.IsNullOrWhiteSpace(l.LastError) ? "-" : l.LastError));
+            }
         }
 
         return new HardwareSuiteHealthSummary(
@@ -185,13 +245,19 @@ public sealed class HardwareTelemetryClientAdapter
             PhysicalSensorCount: physical,
             SimulatedOrReplaySensorCount: nonPhysical,
             MotorActuationEnabled: snapshot.MotorActuationEnabled,
-            Rows: rows);
+            Rows: rows,
+            ProducingDataCount: producing,
+            AwaitingCalibrationCount: awaitingCal,
+            ActiveLinkCount: activeLinks,
+            DegradedLinkCount: degradedLinks,
+            LinkRows: linkRows);
     }
 
     private HardwareSensorHealthBadge EvaluateHealth(HardwareSensorTelemetryV1 s)
     {
         if (!string.IsNullOrWhiteSpace(s.LastError) ||
             s.LifecycleState.Equals("Faulted", StringComparison.OrdinalIgnoreCase) ||
+            s.LifecycleState.Equals("Failing", StringComparison.OrdinalIgnoreCase) ||
             s.CalibrationStatus is HardwareCalibrationStateV1.Failed or HardwareCalibrationStateV1.InvalidatedDeviceReplaced)
         {
             return HardwareSensorHealthBadge.Faulted;
