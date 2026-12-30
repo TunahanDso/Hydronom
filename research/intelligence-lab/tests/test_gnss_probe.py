@@ -1,6 +1,6 @@
 import io
 import unittest
-from gnss_probe import probe
+from hydronom_intelligence.gnss_probe import probe
 
 
 def sample(t, loc="4807.038", quality="1"):
