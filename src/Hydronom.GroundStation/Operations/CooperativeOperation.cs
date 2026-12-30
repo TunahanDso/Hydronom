@@ -104,6 +104,7 @@ public sealed class CooperativeOperation
     private const double RadioTimeoutS = 20, AcousticTimeoutS = 90, RefusalPauseS = 45;
     private readonly GroundStationEngine _ground;
     private readonly FleetCoordinationEngine _fleet = new();
+    private readonly Dictionary<string, FleetHeartbeat> _status = new(StringComparer.Ordinal);
     private readonly ExecutionWindows _windows = new();
     private readonly Dictionary<string, double> _published = new(StringComparer.Ordinal);
     private readonly OperationPlan _plan;
@@ -205,6 +206,7 @@ public sealed class CooperativeOperation
         double sent = Value(h, "t");
         if (_ground.FleetRegistry.TryGet(id, out var before) && before is not null && Meta(before, "t") > sent) return; // Overtaken by a newer one.
         _published[id] = sent;
+        _status[id] = h;
         _ground.HandleEnvelope(envelope with { Payload = h });
         bool fresh = !_heard.ContainsKey(id), back = false;
         _heard[id] = _now;
@@ -633,6 +635,25 @@ public sealed class CooperativeOperation
             _abilities.TryGetValue(vehicle, out var full) && _now - Value(full, "t") <= 150) && (!_homeward.Contains(vehicle) || t.Kind is "return" or "recover") &&
         (t.OnlyVehicle is null || t.OnlyVehicle == vehicle) && _abilities.TryGetValue(vehicle, out var h) && t.Needs.All(n => h.Capabilities.Any(c => c.Name == n && c.IsEnabled));
 
+    // Screen by energy, time and availability first. Rank survivors by predicted seconds.
+    // This lower bound never authorizes motion: Judge still checks charted travel and return.
+    private double Bid(FleetVehicleRegistration v, OperationTask t)
+    {
+        if (!_status.TryGetValue(v.VehicleId, out var h) || h.Health != "OK" || v.IsLocalEmergencyActive ||
+            !Can(v.VehicleId, t) || Busy(v.VehicleId, t) || t.RefusedUntil.GetValueOrDefault(v.VehicleId) > _now ||
+            !(h.Metadata.GetValueOrDefault("domains") ?? "").Split(',').Contains(t.Domain)) return double.PositiveInfinity;
+        foreach (var key in new[] { "cruise", "watts", "wh", "backWh", "reserveWh", "std", "backS" })
+            if (!double.TryParse(h.Metadata.GetValueOrDefault(key), NumberStyles.Float, CultureInfo.InvariantCulture, out var x)
+                || !double.IsFinite(x) || x < 0) return double.PositiveInfinity;
+        double speed = Value(h, "cruise"), watts = Value(h, "watts");
+        if (speed <= 0 || watts <= 0) return double.PositiveInfinity;
+        double seconds = (Flat(v.PositionWorldM - t.Target) + 2 * Value(h, "std")) / speed + t.WorkSeconds;
+        if (_now + seconds + Value(h, "backS") * 1.25 + 90 > HomeByS ||
+            Value(h, "wh") < Value(h, "backWh") + Value(h, "reserveWh") + seconds * watts / 3600)
+            return double.PositiveInfinity;
+        return seconds;
+    }
+
     private void Assign()
     {
         foreach (var t in _tasks.Where(t => t.State == OperationTaskState.Ready).Select(t => (Task: t, D: DistanceTo(t))).Where(x => double.IsFinite(x.D))
@@ -641,8 +662,16 @@ public sealed class CooperativeOperation
             bool fenced = _plan.Advanced && t.Kind is not ("return" or "recover");
             if (fenced && (!_windows.Available(t.Id, _now) || _now >= HomeByS - 1)) continue;
             double timeout = _fleet.RegisteredVehicles.Any(v => Submerged(v.VehicleId) && Can(v.VehicleId, t)) ? AcousticTimeoutS : RadioTimeoutS;
+            string? winner = null;
+            if (fenced)
+            {
+                winner = _fleet.RegisteredVehicles.Select(v => (v.VehicleId, Cost: Bid(v, t)))
+                    .Where(x => double.IsFinite(x.Cost)).OrderBy(x => x.Cost).ThenBy(x => x.VehicleId, StringComparer.Ordinal)
+                    .Select(x => x.VehicleId).FirstOrDefault();
+                if (winner is null) continue;
+            }
             var lease = _fleet.AssignTaskByCapability(new(t.Id, t.Domain, t.Target, 0, t.Revision), _now, timeout,
-                v => Can(v.VehicleId, t) && !Busy(v.VehicleId, t) && t.RefusedUntil.GetValueOrDefault(v.VehicleId) <= _now);
+                v => (!fenced || v.VehicleId == winner) && Can(v.VehicleId, t) && !Busy(v.VehicleId, t) && t.RefusedUntil.GetValueOrDefault(v.VehicleId) <= _now);
             if (!lease.Assigned || lease.AssignedVehicleId is not { } vehicle) continue;
             Dictionary<string, string> metadata;
             var request = new MissionRequest

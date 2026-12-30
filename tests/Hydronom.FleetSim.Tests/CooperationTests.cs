@@ -939,13 +939,33 @@ public class CooperationTests
         Assert.DoesNotContain("Talk", System.Text.Json.JsonSerializer.Serialize(new FleetEventV1(1, "a", "vehicle", "b", "c")));
     }
 
+    [Fact]
+    public void Advanced_aid_requires_a_live_peer_and_dispatches_once_for_two_message_ids()
+    {
+        var boat = new Boat(advanced: true);
+        boat.Tick();
+        boat.Hull.NowS = 30;
+        var request = new AidRequest(42, 28, 100, 0, 3.4);
+        var track = Track("sub", new(100, 0, -5), Vec3.Zero, 1, 29) with { Medium = "water" };
+        boat.Agent.Update(new(1, 0, 0, new(0, 0, 0), -20)
+        {
+            Inbox = [Acoustic("unknown", "usv", request, "unknown"),
+                Acoustic("sub", "usv", track, "status"),
+                Acoustic("sub", "usv", request, "first"), Acoustic("sub", "usv", request, "retry")]
+        });
+        Assert.Equal("", Assert.Single(Heard<AidAnswer>(boat.Agent, out _)).Reason);
+        Assert.Equal("local:assist", boat.Agent.TaskId);
+        for (int i = 0; i < 8; i++) boat.Tick();
+        Assert.Equal(70.0, boat.Hull.Goals[^1].To.X, 3);
+    }
+
     private sealed class Boat
     {
         public readonly Hull Hull = new();
         public readonly FleetVehicleAgent Agent;
         private int _n;
-        public Boat(double maxOperatingS = 4000, bool twinActs = false, FleetDepthChartV1? depths = null, FleetChartObjectV1[]? chart = null) => Agent = new(Hull, new("usv", "Boat", "p", "Boat", ["surface_water"], ["surface-verification"], 0.7, 0.3, 1.5, 0.3, 0, maxOperatingS, 0.2, false, false, ["rf", "acoustic"]),
-            new("usv", "Boat", "", "p", "run", "s", 1, new(0, 0, 0), 0, 100, 1.5, 0.5, 0.3, ["rf"], new(0, 0, 0), chart ?? [], 500, "Shadow", "Fixed", "", 1, "GROUND") { Depths = depths }) { TwinComputes = true, TwinActs = twinActs };
+        public Boat(double maxOperatingS = 4000, bool twinActs = false, FleetDepthChartV1? depths = null, FleetChartObjectV1[]? chart = null, bool advanced = false) => Agent = new(Hull, new("usv", "Boat", "p", "Boat", ["surface_water"], ["surface-verification"], 0.7, 0.3, 1.5, 0.3, 0, maxOperatingS, 0.2, false, false, ["rf", "acoustic"]),
+            new("usv", "Boat", "", "p", "run", "s", 1, new(0, 0, 0), 0, 100, 1.5, 0.5, 0.3, ["rf"], new(0, 0, 0), chart ?? [], 500, "Shadow", "Fixed", "", 1, "GROUND") { Depths = depths, Settings = advanced ? new() { ["Fleet:Advanced"] = "true" } : null }) { TwinComputes = true, TwinActs = twinActs };
 
         /// <summary>One step with the returns of one sensor.</summary>
         public SharedObservation[] See(string sensor, params FleetReturnV1[] returns)
