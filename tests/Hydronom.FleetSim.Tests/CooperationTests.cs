@@ -299,6 +299,7 @@ public class CooperationTests
         public double NowS { get; set; } = 1;
         public DateTime NowUtc => Epoch.AddSeconds(NowS);
         public bool HasEstimate => true;
+        public bool KnowsPlace { get; set; } = true;
         public Vec3 Position { get; set; } = new(0, 0, 0);
         public Vec3 Velocity { get; set; }
         public double YawDeg => 0;
@@ -452,6 +453,33 @@ public class CooperationTests
         for (int i = 0; i < 6 * 20; i++) said.AddRange(Ended());
         Assert.Contains("AT_DOCK", said);
         Assert.Equal("FleetSettle", b.Hull.Goals[^1].Name); // No new order that would move it again.
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Aircraft_at_rest_has_landed_although_its_climb_rate_is_noisy_but_not_at_a_place_it_only_remembers(bool knows)
+    {
+        var hull = new Hull { Position = new(0.8, 0, 0), KnowsPlace = knows };
+        var agent = new FleetVehicleAgent(hull, new("air", "Bird", "p", "Vtol", ["air"], ["aerial-survey"], 1.3, 0.25, 6, 1.5, 0, 4000, 0.2, true, true, ["rf"]),
+            new("air", "Bird", "", "p", "run", "s", 1, new(0, 0, 0), 0, 100, 6, 0.5, 0.25, ["rf"], new(0, 0, 0), [], 500, "Shadow", "Fixed", "", 1, "GROUND"));
+        var ended = new List<FleetTaskReport>();
+        var order = new FleetCommand
+        {
+            CommandId = "home", SourceNodeId = "GROUND", TargetNodeId = "air", CommandType = "AssignMission", TimestampUtc = new DateTimeOffset(hull.NowUtc, TimeSpan.Zero), TimeToLive = TimeSpan.FromSeconds(60),
+            Args = new Dictionary<string, string> { ["missionId"] = "return:air", ["missionType"] = "return", ["targetX"] = "0", ["targetY"] = "0", ["meta.domain"] = "air", ["meta.needs"] = "", ["meta.revision"] = "1" }
+        };
+        for (int i = 0; i < 12 * 20; i++)
+        {
+            hull.NowS += 0.05;
+            double z = i % 2 == 0 ? 0.01 : -0.01; // 1 cm of noise is 0.4 m/s from one step to the next.
+            (hull.Velocity, hull.Position) = (new(0, 0, (z - hull.Position.Z) / 0.05), new(0.8, 0, z));
+            agent.Update(new(i, 0, 0, new(0, 0, 0), 0) { Inbox = i == 30 ? [new("rf", FleetWire.Encode(FleetWire.Envelope("GROUND", "air", order, hull.NowUtc)), false)] : null });
+            ended.AddRange(agent.Drain().Outbox.Select(o => FleetWire.Decode(o.Text)?.Payload).OfType<FleetTaskReport>().Where(r => r.State == "Ended"));
+        }
+        if (knows) Assert.Equal(("Completed", "ALREADY_LANDED"), (ended[0].Outcome, ended[0].Reason));
+        else Assert.DoesNotContain(ended, r => r.Outcome == "Completed");
+        Assert.DoesNotContain(hull.Goals, g => g.Name == "FleetTakeoff" && knows);
     }
 
     [Fact]

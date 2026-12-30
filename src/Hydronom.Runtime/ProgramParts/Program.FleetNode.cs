@@ -105,7 +105,9 @@ partial class Program
         private readonly Dictionary<string, bool> _charted = [];
         private readonly List<string> _log = [];
         private readonly bool[] _dead;
-        private double _compute, _comms, _twin, _learning, _lost, _forecastDue, _powerForecast;
+        /// <summary>Assumption: how fast the uncertainty of a held place grows when nothing measures it. A gust carries an aircraft without a position about this far.</summary>
+        private const double BlindDriftMps = 1.0;
+        private double _blindS, _compute, _comms, _twin, _learning, _lost, _forecastDue, _powerForecast;
         private long _forecasts;
         private Vec3 _forecast;
         private double? _forecastError;
@@ -148,10 +150,11 @@ partial class Program
         public double NowS => _clock.Elapsed.TotalSeconds;
         public DateTime NowUtc => _clock.UtcNow;
         public bool HasEstimate => Store is not null;
+        public bool KnowsPlace => HasEstimate && _host.KnowsItsPlace;
         public Vec3 Position => Store?.Current.Pose is { } p ? new(p.X, p.Y, p.Z) : Vec3.Zero;
         public Vec3 Velocity => Store?.Current.Twist is { } t ? new(t.Vx, t.Vy, t.Vz) : Vec3.Zero;
         public double YawDeg => Store?.Current.Attitude.YawDeg ?? 0;
-        public double PositionStdM => _host.DeadReckoningStdM ?? 0.2 + _host.SimulatedSurroundings.GnssExtraNoiseM; // The receiver reports its own quality.
+        public double PositionStdM => _host.DeadReckoningStdM ?? 0.2 + _host.SimulatedSurroundings.GnssExtraNoiseM + _blindS * BlindDriftMps; // The receiver reports its own quality.
         public double? HeightOverGroundM { get; private set; }
         public double InitialWh => _config.BatteryWh;
         public double DrawnWh => _meter.Total.PropulsionWh + _meter.Total.ServoWh + _meter.Total.AvionicsWh + _compute + _comms + _twin + _learning;
@@ -223,6 +226,7 @@ partial class Program
         public async Task<FleetNodeReportV1> StepAsync(FleetNodeStepV1 step)
         {
             long began = Stopwatch.GetTimestamp();
+            _blindS = !HasEstimate || KnowsPlace ? 0 : _blindS + 0.05;
             _host.DynamicCurrentEastOverride = step.FlowEast;
             _host.DynamicCurrentNorthOverride = step.FlowNorth;
             _host.ExternalForceWorldN = new(step.Force.X, step.Force.Y, step.Force.Z);

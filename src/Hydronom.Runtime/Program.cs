@@ -128,7 +128,8 @@ partial class Program
 
         private RuntimeTaskSnapshot _loopTask = null!;
         private long _chainTaskRevision = -1, _chainWorldRevision = -1;
-        private bool _externalPoseApplied, _needsPoweredLift;
+        private bool _externalPoseApplied, _needsPoweredLift, _autoIntentIsHover;
+        private (double HeightM, DateTime SinceUtc)? _hover;
         private PlatformCapabilityReport? _platformCapability;
         private const double MinAirborneHeightM = 0.25;
         private RuntimeWorldSnapshot _loopWorld = null!;
@@ -566,6 +567,7 @@ partial class Program
                     _autoIntentTick = 0;
                     _autoIntentEvidence = null;
                     _autoIntentPlan = null;
+                    _autoIntentIsHover = false;
                     var authority = _cmdSrv.GetControlAuthority();
                     var nowTick = NowMonotonicTicks();
                     var nowUtc = NowUtc();
@@ -646,13 +648,16 @@ partial class Program
                         _latestPerception.Evidence is not { } currentEvidence)
                         return RuntimeModuleTickResult.Warn("TASK_EVIDENCE_UNAVAILABLE");
 
-                    _tasks.SetKnownPosition(AutonomyState?.Position);
+                    // Nobody arrives anywhere while nothing measures the place.
+                    var placed = KnowsItsPlace ? AutonomyState : null;
+                    _tasks.SetKnownPosition(placed?.Position);
                     int completedBefore = _tasks.LastReport.CompletedTaskCount;
                     var (updated, taskSnapshot) = _runtimeScenarioController.WithAuthority(() =>
                     {
                         if (_runtimeWorldModel.Capture().Revision != _loopWorld.Revision)
                             return (false, _tasks.Snapshot());
-                        var ok = _tasks.TryUpdate(taskEvidence.TaskRevision, insights, AutonomyState, out var snapshot);
+                        var ok = _tasks.TryUpdate(taskEvidence.TaskRevision, insights,
+                            _loopTask.Task is { } running && ArrivalRule.IsVerticalOnly(running) ? AutonomyState : placed, out var snapshot);
                         return (ok, snapshot);
                     });
                     if (updated && !taskSnapshot.HasActiveTask &&
@@ -691,6 +696,8 @@ partial class Program
 
                             if (_enforceMissionObservability && !obsDecision.IsAuthorized)
                             {
+                                if (TryHoldHeight(obsDecision.Summary, taskEvidence, authority.Epoch, nowTick, nowUtc))
+                                    return RuntimeModuleTickResult.Warn(_lastDecisionReport.Reason);
                                 _lastDecisionReport = AdvancedDecisionReport.Empty with { Reason = obsDecision.Summary };
                                 _intentCache.Update(ControlIntent.Idle, _lastDecisionReport, nowUtc);
                                 _lastControlMode = "OBSERVABILITY_BLOCKED";
@@ -702,6 +709,8 @@ partial class Program
                         var planningSnapshot = _planningCache.SnapshotFor(currentEvidence, nowUtc, nowTick);
                         if (!planningSnapshot.HasPlan || !planningSnapshot.IsValid)
                         {
+                            if (TryHoldHeight("PLAN_EVIDENCE_UNAVAILABLE", taskEvidence, authority.Epoch, nowTick, nowUtc))
+                                return RuntimeModuleTickResult.Warn(_lastDecisionReport.Reason);
                             _lastDecisionReport = AdvancedDecisionReport.Empty with { Reason = "PLAN_EVIDENCE_UNAVAILABLE" };
                             _intentCache.Update(ControlIntent.Idle, _lastDecisionReport, nowUtc);
                             return RuntimeModuleTickResult.Warn("PLAN_EVIDENCE_UNAVAILABLE");
@@ -869,6 +878,7 @@ partial class Program
                         _autoIntentTick = nowTick;
                         _autoIntentEvidence = analysisSnapshot.Evidence;
                         _autoIntentPlan = planningSnapshot;
+                        _hover = null;
                         _lastControlMode = "AUTO";
                         _lastDecisionReport = report;
 
@@ -907,7 +917,7 @@ partial class Program
                     if (!taskSnapshot.HasActiveTask || !intentSnapshot.HasValue || !PerceptionValidation.ValidIntent(intentSnapshot.Intent) ||
                         _autoIntentEvidence is not { } evidence || evidence.TaskRevision != taskSnapshot.Revision || _latestPerception.Evidence is not { } latest ||
                         !evidence.CanSupport(latest, nowUtc, nowTick) ||
-                        _autoIntentPlan is not { } plan || !plan.CanSupport(latest, nowUtc, nowTick) ||
+                        !(_autoIntentIsHover || _autoIntentPlan is { } plan && plan.CanSupport(latest, nowUtc, nowTick)) ||
                         _autoIntentEpoch != authority.Epoch ||
                         !SimulationActuationGate.Fresh(_autoIntentTick, nowTick, SimulationActuationGate.MaxControlAgeMs) ||
                         !double.IsFinite(context.DtSeconds) || context.DtSeconds <= 0 || context.DtSeconds > 0.25)
@@ -917,6 +927,8 @@ partial class Program
                     _controlModule.SetDynamicsModel(BuildControlDynamicsAdaptation());
                     if (AutonomyState is not { } controlStateInput)
                         return RuntimeModuleTickResult.Warn("ESTIMATED_STATE_UNAVAILABLE");
+                    _controlModule.SeesGroundSpeed = _runtimeTelemetryRuntime?.Pipeline.StateStore.Current.TemporalEvidence is not
+                        { HorizontalVelocity.Mode: Hydronom.Core.Fusion.Models.FusionComponentMode.Unavailable };
                     var controlOutput = _controlModule.Update(intentSnapshot.Intent, controlStateInput, context.DtSeconds);
                     LastConsumedIntent = intentSnapshot.Intent;
                     _automaticCandidate = new AutomaticControlCandidate(
@@ -1063,6 +1075,47 @@ partial class Program
             return _tasks.TryEnterStandby(ended.Revision, new Vec3(state.Position.X, state.Position.Y, height), out standby);
         }
 
+        /// <summary>False while the estimate only carries the last known place on. Height and attitude may still be measured then.</summary>
+        internal bool KnowsItsPlace => _runtimeTelemetryRuntime is null ||
+            _runtimeTelemetryRuntime.Pipeline.StateStore.Current.TemporalEvidence is not { HorizontalPosition.Mode: Hydronom.Core.Fusion.Models.FusionComponentMode.Unavailable };
+
+        /// <summary>
+        /// A vehicle that only its rotors hold must not lose its thrust because the mission lost its position or its plan: it would fall. As long as its own
+        /// sensors give height and attitude it stays level at its height, without going anywhere. If that lasts too long it comes down slowly.
+        /// Vehicles that float or stand get no thrust, as before.
+        /// </summary>
+        private bool TryHoldHeight(string reason, PerceptionEvidence evidence, long epoch, long nowTick, DateTime nowUtc)
+        {
+            if (!_needsPoweredLift || AutonomyState is not { } state || state.Position.Z < MinAirborneHeightM ||
+                _activeVehicleContext.Profile is not { } profile || _runtimeTelemetryRuntime is not { } telemetry ||
+                !MissionObservabilityGate.Evaluate(MissionObservabilityRequirement.ForObjective(MissionObjectiveKind.DepthHold), profile,
+                    telemetry.Pipeline.StateStore.Current, nowUtc).IsAuthorized)
+            {
+                _hover = null;
+                return false;
+            }
+            var (height, since) = _hover ??= (state.Position.Z, nowUtc);
+            double late = (nowUtc - since).TotalSeconds - ReadDouble(_config, "Safety:HoverWithoutPositionSeconds", 120.0);
+            if (late > 0) height = Math.Max(0.0, height - late * ReadDouble(_config, "Safety:BlindDescentMps", 0.5));
+            var report = AdvancedDecisionReport.Empty with { Reason = $"HOLD_HEIGHT:{reason}" };
+            _intentCache.Update(new ControlIntent(
+                Kind: ControlIntentKind.HoldPosition,
+                TargetPosition: new Vec3(state.Position.X, state.Position.Y, height),
+                TargetHeadingDeg: state.Orientation.YawDeg,
+                DesiredForwardSpeedMps: 0.0,
+                DesiredDepthMeters: height,
+                DesiredAltitudeMeters: 0.0,
+                HoldHeading: true,
+                HoldDepth: true,
+                AllowReverse: false,
+                RiskLevel: 1.0,
+                Reason: report.Reason), report, nowUtc);
+            (_autoIntentEpoch, _autoIntentTick, _autoIntentEvidence, _autoIntentIsHover) = (epoch, nowTick, evidence, true);
+            _lastControlMode = "AUTO";
+            _lastDecisionReport = report;
+            return true;
+        }
+
         private SimulationActuationResult ApplyControlGate(bool due, double dt, Action<SimulationActuationResult>? consume = null)
         {
             var result = _cmdSrv.WithControlAuthority(authority =>
@@ -1102,7 +1155,7 @@ partial class Program
                 bool autoUsable = chainValid && hasTask && _autoIntentTick > 0 && _latestPerception.Evidence is { } latest &&
                     latest.TaskRevision == taskRevision && latest.WorldRevision == worldRevision &&
                     _automaticCandidate is { } output && output.IntentTick == _autoIntentTick &&
-                    _autoIntentPlan is { } plan && plan.CanSupport(latest, nowUtc, nowTick) &&
+                    (_autoIntentIsHover || _autoIntentPlan is { } plan && plan.CanSupport(latest, nowUtc, nowTick)) &&
                     _automaticEvidence is { } outputEvidence && outputEvidence.CanSupport(latest, nowUtc, nowTick) &&
                     _analysisCache.Snapshot().CanSupport(_latestPerception, nowUtc, nowTick);
 

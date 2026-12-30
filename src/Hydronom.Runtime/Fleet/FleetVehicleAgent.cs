@@ -14,6 +14,8 @@ public interface IFleetVehicleBody
     double NowS { get; }
     DateTime NowUtc { get; }
     bool HasEstimate { get; }
+    /// <summary>False while nothing measures the place and the estimate only carries the last one on. Height and heading may still be good.</summary>
+    bool KnowsPlace => HasEstimate;
     Vec3 Position { get; }
     Vec3 Velocity { get; }
     double YawDeg { get; }
@@ -149,7 +151,7 @@ public sealed class FleetVehicleAgent
     public void Update(FleetNodeStepV1 step)
     {
         if (_started < 0) (_started, _lastEnergy, _lastEnergyAt) = (Now, _body.DrawnWh, Now);
-        if (_body.HasEstimate)
+        if (_body.KnowsPlace) // A look from an unknown place would put the mark somewhere else.
         {
             _trail.Add((Now, _body.Position, _body.YawDeg));
             if (_trail.Count > 240) _trail.RemoveRange(0, 60);
@@ -431,6 +433,7 @@ public sealed class FleetVehicleAgent
             _work?.Id == c.Args.GetValueOrDefault("missionId") ? _work!.Revision : 0, revision, false);
         if (!safe.RemoteCommandAccepted) return _emergency is not null ? $"LOCAL_{_emergency}" : "STALE_REVISION";
         if (!_body.HasEstimate) return "NO_POSITION";
+        if (!_body.KnowsPlace && c.Args.GetValueOrDefault("missionType") is not ("return" or "recover")) return "NO_POSITION";
         string kind = c.Args.GetValueOrDefault("missionType") ?? "", domain = c.Args.GetValueOrDefault("meta.domain") ?? "";
         if (!_ability.Domains.Contains(domain)) return $"WRONG_DOMAIN_{domain}";
         foreach (string need in (c.Args.GetValueOrDefault("meta.needs") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
@@ -545,14 +548,23 @@ public sealed class FleetVehicleAgent
 
     private bool Arrived(string kind, Vec3 at, double radiusM)
     {
+        if (!_body.KnowsPlace) return false;
         var p = _body.Position;
         double speed = _body.Velocity.Length;
         return Flat(p - at) <= radiusM && kind switch
         {
-            "Landing" => p.Z < 0.35 && speed < 0.2,
+            // The barometer is noisy from one sample to the next, so the climb rate of an aircraft at rest is taken over a second.
+            "Landing" => p.Z < 0.35 && Math.Sqrt(Math.Pow(Flat(_body.Velocity), 2) + Math.Pow(ClimbOverASecond(), 2)) < 0.2,
             "Surface" => p.Z > -0.45 && speed < 0.4,
             _ => speed < 0.4 // Return and Hold: at the place and slow enough to stay.
         };
+    }
+
+    private double ClimbOverASecond()
+    {
+        for (int i = _trail.Count - 1; i >= 0; i--)
+            if (Now - _trail[i].At >= 1) return (_body.Position.Z - _trail[i].Position.Z) / (Now - _trail[i].At);
+        return _body.Velocity.Z;
     }
 
     /// <summary>The last step of a task that ends at a place. It is only done when the vehicle is there; otherwise the task fails and says so.</summary>
@@ -670,13 +682,20 @@ public sealed class FleetVehicleAgent
             double high = Math.Max(18, Math.Min(_body.Position.Z, 40));
             if (_body.Position.Z < 1.5)
             {
-                if (Arrived("Landing", c, 3.5)) { _steps.Add(new("Home", () => EndWork("Completed", "ALREADY_LANDED"), () => true)); return; }
+                if (_body.KnowsPlace && _body.Position.Z < 0.35 && Flat(_body.Position - c) <= 3.5)
+                {
+                    // On the ground at its place, but "landed" is only said by the same rule as after a landing.
+                    _steps.Add(Settle("Landing", c, 3.5));
+                    _steps.Add(new("Home", () => EndWork("Completed", "ALREADY_LANDED"), () => true));
+                    return;
+                }
                 _steps.Add(PadClear("TakeoffClear"));
                 _steps.Add(Height("Takeoff", () => high));
             }
             _steps.Add(Leg("Return", () => [new(c.X, c.Y, high)], 6));
             _steps.Add(Leg("AbovePad", () => [new(c.X, c.Y, high)], 1.5, 1.2, 200));
             _steps.Add(PadClear("LandingClear"));
+            _steps.Add(Height("LandApproach", () => 2, 240));
             _steps.Add(Height("Land", () => 0, 240));
             _steps.Add(Settle("Landing", c, 3.5));
             _steps.Add(new("Landed", () => EndWork("Completed", "LANDED"), () => true));

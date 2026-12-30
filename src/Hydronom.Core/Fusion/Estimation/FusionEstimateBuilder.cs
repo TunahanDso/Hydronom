@@ -36,8 +36,10 @@ internal static class FusionEstimateBuilder
 
         var xy = hasGps ? FusionComponentEvidence.Measured(gpsSample) :
             prior?.HorizontalPosition.Hold(context, end) ?? default;
-        var x = hasGps ? gps.X!.Value : xy.Mode == FusionComponentMode.Held ? previous!.Value.Pose.X : 0;
-        var y = hasGps ? gps.Y!.Value : xy.Mode == FusionComponentMode.Held ? previous!.Value.Pose.Y : 0;
+        // A place that nobody measures any more stays the last known one, and its evidence says Unavailable. A zero here would be a jump to the origin:
+        // the state authority refuses such an estimate, and with it the height and the attitude that are still measured.
+        var x = hasGps ? gps.X!.Value : previous?.Pose.X ?? 0;
+        var y = hasGps ? gps.Y!.Value : previous?.Pose.Y ?? 0;
 
         // Bottom track carries the last known position on. It stays a derived value: only GNSS or a fix from outside measures the position itself.
         var dvlSample = used.FirstOrDefault(s => s.DataKind == SensorDataKind.Dvl);
@@ -54,20 +56,20 @@ internal static class FusionEstimateBuilder
             gps.Z.HasValue || gps.AltitudeMeters.HasValue ? FusionComponentEvidence.Measured(gpsSample) :
             prior?.VerticalPosition.Hold(context, end) ?? default;
         var z = hasDepth ? (depth.AltitudeMeters ?? -depth.DepthMeters) : gps.Z ?? gps.AltitudeMeters ??
-            (zEvidence.Mode == FusionComponentMode.Held ? previous!.Value.Pose.Z : 0);
+            previous?.Pose.Z ?? 0;
 
         var yawEvidence = imu.YawDeg.HasValue ? FusionComponentEvidence.Measured(imuSample) :
             gps.CourseDeg.HasValue ? FusionComponentEvidence.Derived(gpsSample) :
             prior?.Yaw.Hold(context, end) ?? default;
         var yaw = imu.YawDeg ?? gps.CourseDeg ??
-            (yawEvidence.Mode == FusionComponentMode.Held ? previous!.Value.Pose.YawDeg : 0);
+            previous?.Pose.YawDeg ?? 0;
 
         var rollEvidence = imu.RollDeg.HasValue ? FusionComponentEvidence.Measured(imuSample) :
             prior?.Roll.Hold(context, end) ?? default;
         var pitchEvidence = imu.PitchDeg.HasValue ? FusionComponentEvidence.Measured(imuSample) :
             prior?.Pitch.Hold(context, end) ?? default;
-        var roll = imu.RollDeg ?? (rollEvidence.Mode == FusionComponentMode.Held ? previous!.Value.Attitude.RollDeg : 0);
-        var pitch = imu.PitchDeg ?? (pitchEvidence.Mode == FusionComponentMode.Held ? previous!.Value.Attitude.PitchDeg : 0);
+        var roll = imu.RollDeg ?? previous?.Attitude.RollDeg ?? 0;
+        var pitch = imu.PitchDeg ?? previous?.Attitude.PitchDeg ?? 0;
 
         // GPS ground velocity requires both speed and course. Heading is not a substitute for course.
         var horizontalVelocity = gps.SpeedMps.HasValue && gps.CourseDeg.HasValue

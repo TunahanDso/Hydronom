@@ -68,7 +68,11 @@ namespace Hydronom.Core.State.Authority
             double positionDeltaMeters = double.IsFinite(squaredDistance) ? Math.Sqrt(squaredDistance) : 0.0;
 
             double dtSeconds = Math.Max(1e-6, (safeCandidate.TimestampUtc - current.TimestampUtc).TotalSeconds);
-            double impliedSpeedMps = positionDeltaMeters / dtSeconds;
+            // While nobody measured the place, the vehicle moved on. Its first new place is compared with the time since the last known one.
+            double horizontalDtSeconds = current.HorizontalObservedUtc is { } seen && seen < current.TimestampUtc
+                ? Math.Max(dtSeconds, (safeCandidate.TimestampUtc - seen).TotalSeconds) : dtSeconds;
+            double impliedSpeedMps = !double.IsFinite(squaredDistance) ? 0.0
+                : Math.Sqrt((dx * dx + dy * dy) / (horizontalDtSeconds * horizontalDtSeconds) + dz * dz / (dtSeconds * dtSeconds));
 
             double yawDeltaDeg = NormalizeDeg(safeCandidate.Pose.YawDeg - current.Pose.YawDeg);
             double impliedYawRateDegSec = Math.Abs(yawDeltaDeg) / dtSeconds;
@@ -255,7 +259,12 @@ namespace Hydronom.Core.State.Authority
                     ? $"INITIAL_ACQUISITION: {safeCandidate.Reason}"
                     : safeCandidate.Reason,
                 TraceId: safeCandidate.TraceId
-            ) { TemporalEvidence = safeCandidate.TemporalEvidence }.Sanitized();
+            )
+            {
+                TemporalEvidence = safeCandidate.TemporalEvidence,
+                HorizontalObservedUtc = safeCandidate.TemporalEvidence is not { } parts ? null
+                    : parts.HorizontalPosition.Observation?.CaptureUtc ?? current.HorizontalObservedUtc
+            }.Sanitized();
 
             return StateUpdateResult.Accept(
                 before: current,

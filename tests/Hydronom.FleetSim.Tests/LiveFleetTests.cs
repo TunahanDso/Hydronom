@@ -58,6 +58,25 @@ public class LiveFleetTests
         Directory.Delete(folder, true);
     }
 
+    /// <summary>The aircraft used to lose all thrust with its satellites and fell from 40 m. Height and attitude do not come from a satellite.</summary>
+    [Fact]
+    public async Task Aircraft_that_loses_its_position_keeps_its_height_and_goes_on_afterwards()
+    {
+        string events = Path.Combine(Path.GetTempPath(), $"hydronom-gnss-{Guid.NewGuid():N}.json");
+        File.WriteAllText(events, """[{"Id":"dark","Kind":"GnssLost","Trigger":"time","DelayS":70,"DurationS":12,"Target":"bh-demirag"}]""");
+        var (s, _, folder) = await RunAsync("gnss", 130, "--skip-events", "*", "--events", events);
+        var seen = File.ReadLines(Path.Combine(folder, "frames.jsonl")).Select(l => JsonDocument.Parse(l).RootElement)
+            .Select(f => (T: f.GetProperty("T").GetDouble(), P: f.GetProperty("Vehicles").EnumerateArray().Single(v => v.GetProperty("Id").GetString() == "bh-demirag"))).ToArray();
+        double before = seen.Last(f => f.T < 70).P.GetProperty("Position").GetProperty("Z").GetDouble();
+        Assert.True(before > 15, $"it flew at {before} m");
+        foreach (var f in seen.Where(f => f.T is > 70 and < 84)) Assert.InRange(f.P.GetProperty("Position").GetProperty("Z").GetDouble(), before - 3, before + 8);
+        Assert.InRange(seen[^1].P.GetProperty("EstimateErrorM").GetDouble(), 0, 5);
+        Assert.True(seen.Where(f => f.T > 90).Max(f => Math.Abs(f.P.GetProperty("Velocity").GetProperty("X").GetDouble())) > 2, "it does not go on");
+        Assert.Equal(0, s.GetProperty("Fleet").GetProperty("Collisions").GetInt32());
+        File.Delete(events);
+        Directory.Delete(folder, true);
+    }
+
     [Fact]
     public async Task One_dead_runtime_does_not_stop_the_others()
     {

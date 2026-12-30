@@ -29,6 +29,9 @@ namespace Hydronom.Core.State.Models
     {
         public FusionTemporalEvidence? TemporalEvidence { get; init; }
 
+        /// <summary>When the horizontal position was last measured or derived. It stays behind the timestamp while only height and attitude are measured.</summary>
+        public DateTime? HorizontalObservedUtc { get; init; }
+
         public static VehicleOperationalState CreateInitial(
             string vehicleId,
             StateAuthorityMode mode = StateAuthorityMode.CSharpPrimary
@@ -69,7 +72,7 @@ namespace Hydronom.Core.State.Models
                 FrameId: string.IsNullOrWhiteSpace(FrameId) ? Pose.FrameId : FrameId.Trim(),
                 QualitySummary: string.IsNullOrWhiteSpace(QualitySummary) ? "UNSPECIFIED" : QualitySummary.Trim(),
                 TraceId: string.IsNullOrWhiteSpace(TraceId) ? Guid.NewGuid().ToString("N") : TraceId.Trim()
-            ) { TemporalEvidence = TemporalEvidence };
+            ) { TemporalEvidence = TemporalEvidence, HorizontalObservedUtc = HorizontalObservedUtc };
         }
 
         public double AgeMs(DateTime utcNow)
