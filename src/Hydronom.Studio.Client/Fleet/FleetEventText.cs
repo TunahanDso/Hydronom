@@ -30,12 +30,16 @@ public static class FleetEventText
         ($@"^(\w+) begins for {Who}$", "beginsFor"), (@"^(\w+) begins$", "begins"), (@"^(\w+) ends$", "ends"), ($@"^{Who} joins with .+, {Number} %$", "joins"), (@"^(\w+)$", "word"),
         ($@"^(\w+): {Number} inspected, {Number} false, {Number} open$", "finished"), (@"^declared (\w+)$", "declared"), (@"^declared (\w+); not met: (.+)$", "declaredNotMet"), ($"^everybody returns: {Who}$", "recall"), ($"^{Task} gave no clear answer and is repeated$", "repeated"),
         ($"^{Who} does not answer the order {Task}$", "noAnswer"), ($"^no contact for {Number} s: comes up to reconnect$", "reconnects"), ("^contact is back$", "back"), ($"^no contact for {Number} s without a task: returns$", "returns"),
+        ($@"^warned by {Who} of an obstacle at \({Number},{Number}\), radius {Number} m$", "warned"), ($"^asks {Who} for help: position known to {Number} m$", "asksHelp"), ($"^{Who} comes to help, {Number} s$", "comesToHelp"),
+        ($"^goes to help {Who}: {Number} m$", "goesToHelp"), ($"^position is good again, {Number} m, after asking {Who}$", "goodAgain"),
+        ($"^position by {Who} on the chart: accepted innovation {Number} m, std {Number} to {Number} m$", "chartFix"), ($"^position by {Who} on the chart: {Who} innovation {Number} m, std {Number} to {Number} m$", "chartFixRefused"), ($@"^begins {Task} r\d+ by itself, authorized until {Number} s$", "beginsItself"),
+        ($@"^{Task} r\d+ is reserved for {Who} after {Task}$", "reservedFor"), ($"^{Who} may begin {Task} by itself until {Number} s$", "mayBegin"), ($"^{Who} began {Task} under its authority$", "beganUnder"),
         ("^sensor data without a pose dropped$", "dropped"), (@"^thruster (\w+) failed$", "thrusterFailed"), (@"^thruster (\w+) works again$", "thrusterWorks"), ($@"^{Who} and {Who}, {Number} m at \(.*\)$", "near")
     }.Select(p => (new Regex(p.Item1, RegexOptions.CultureInvariant | RegexOptions.Compiled), "fleet.text." + p.Item2))];
 
     /// <summary>Messages that come every few seconds and tell an operator nothing new.</summary>
-    public static bool IsRoutine(FleetEventV1 e) => e.Kind is "offered" or "accepted" || e.Kind == "vehicle" && (e.Text.StartsWith("position fix", StringComparison.Ordinal) && e.Text.Contains("accepted", StringComparison.Ordinal)
-        || e.Text.StartsWith("task ", StringComparison.Ordinal) || e.Text.StartsWith("learned of", StringComparison.Ordinal));
+    public static bool IsRoutine(FleetEventV1 e) => e.Kind is "offered" or "accepted" or "message" || e.Kind == "vehicle" && (e.Text.StartsWith("position fix", StringComparison.Ordinal) && e.Text.Contains("accepted", StringComparison.Ordinal)
+        || e.Text.StartsWith("task ", StringComparison.Ordinal) || e.Text.StartsWith("acoustic ", StringComparison.Ordinal) || e.Text.StartsWith("learned of", StringComparison.Ordinal));
 
     public static string Of(string message, FleetSceneV1 scene, Localizer text)
     {

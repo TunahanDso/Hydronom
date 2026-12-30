@@ -260,7 +260,8 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
     public ObservableCollection<RecordingRow> Recordings { get; } = [];
     public RecordingRow? SelectedRecording { get => _selectedRecording; set { if (Set(ref _selectedRecording, value)) RefreshCommands(); } }
     public ObservableCollection<LogEntry> Console { get; } = [];
-    public string LastLog => Console.Count > 0 ? Console[^1].Text : "";
+    /// <summary>The first line of the newest entry. The status bar has one line; the console shows the rest.</summary>
+    public string LastLog => Console.Count > 0 ? Console[^1].Text.Split('\n', 2)[0].TrimEnd() : "";
     public bool LastLogIsError => Console.Count > 0 && Console[^1].IsError;
 
     // ---- Project operations ----------------------------------------------------------------------------------

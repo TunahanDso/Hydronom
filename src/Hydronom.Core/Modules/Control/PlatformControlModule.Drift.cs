@@ -26,6 +26,9 @@ namespace Hydronom.Core.Modules.Control
         public void AssumeDrift(Vec3 worldMps) => (DriftWorldMps, _driftIsGiven) = (worldMps, true);
         private bool _driftIsGiven;
 
+        /// <summary>False while nothing measures the speed over ground. The zero in the estimate then says nothing about the wind, and the last known drift stays.</summary>
+        public bool SeesGroundSpeed { get; set; } = true;
+
         private bool InAir => DynamicsModel.HoverGravityTrimN > 0.0;
 
         private void ObserveDrift(VehicleState state, double dt)
@@ -37,6 +40,7 @@ namespace Hydronom.Core.Modules.Control
             if (mass <= 0.0 || linear + quadratic <= 0.0) return;
             _speedThroughMedium = (_speedThroughMedium + dt * Safe(LastOutput.Command.Fx) / mass) / (1.0 + dt * (linear + quadratic * Math.Abs(_speedThroughMedium)) / mass);
             if (Math.Abs(Safe(state.AngularVelocity.Z)) > DriftTurnRateDegPerS) return;
+            if (!SeesGroundSpeed) return;
             double yaw = state.Orientation.YawDeg * Math.PI / 180.0, cos = Math.Cos(yaw), sin = Math.Sin(yaw);
             double east = Safe(state.LinearVelocity.X) - _speedThroughMedium * cos, north = Safe(state.LinearVelocity.Y) - _speedThroughMedium * sin;
             double k = Math.Min(1.0, dt / DriftTimeConstantS);

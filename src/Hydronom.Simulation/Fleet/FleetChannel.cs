@@ -48,6 +48,7 @@ public sealed class FleetChannel(IReadOnlyDictionary<string, FleetLinkSpec> link
     {
         Stats.Offered++;
         if (!CanUse(frame.From, frame.Link)) { Stats.OutOfRange++; Trace?.Invoke("no-link", frame, null); return; }
+        Trace?.Invoke("queued", frame, null);
         var key = (frame.From, frame.Link);
         if (!_senders.TryGetValue(key, out var s)) _senders[key] = s = (0, []);
         s.Queue.Add(frame);
@@ -98,11 +99,13 @@ public sealed class FleetChannel(IReadOnlyDictionary<string, FleetLinkSpec> link
         var link = links[frame.Link];
         double end = start + frame.Bytes * 8 / link.BitsPerSecond;
         Stats.Transmitted++;
+        Trace?.Invoke("sent", frame, null);
         Stats.BytesSent += frame.Bytes;
         var from = _nodes[frame.From].Position;
         foreach (var (id, node) in _nodes.Where(n => !_sendOnly.Contains(n.Key)).OrderBy(n => n.Key, StringComparer.Ordinal))
         {
-            if (id == frame.From || !CanUse(id, frame.Link)) continue;
+            if (id == frame.From) continue;
+            if (!CanUse(id, frame.Link)) { if (id == frame.To) Trace?.Invoke("unreachable", frame, id); continue; }
             double d = (node.Position - from).Length;
             double extra = Math.Max(Disturbance.GetValueOrDefault(frame.Link), Math.Max(Disturbance.GetValueOrDefault($"{frame.Link}/{id}"), Disturbance.GetValueOrDefault($"{frame.Link}/{frame.From}")));
             // Loss grows with the fourth power of the distance and is total at the edge of the range.

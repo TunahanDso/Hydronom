@@ -7,6 +7,7 @@ using Hydronom.Core.Fleet.Operation;
 using Hydronom.Core.Fusion.Estimation;
 using Hydronom.GroundStation.Operations;
 using Hydronom.Runtime.Fleet;
+using Hydronom.Simulation.Fleet;
 using Xunit;
 
 namespace Hydronom.FleetSim.Tests;
@@ -108,8 +109,8 @@ public class CooperationTests
         public double Now;
         private int _n;
 
-        public Paper(bool revisit = false, Func<double, double, double>? chart = null) => Op = new(new("op", ["usv", "uuv", "vtol"], 2700, 3100, [new("A", 100, 100, 80, 80)], 40, new(20, 20, 0), new(20, 40, -5), new(5, 20, 0), chart ?? ((_, _) => -20), revisit)
-        { Homes = new Dictionary<string, Vec3> { ["usv"] = new(0, 0, 0), ["uuv"] = new(5, 20, 0), ["vtol"] = new(0, -20, 0) } }, Epoch);
+        public Paper(bool revisit = false, Func<double, double, double>? chart = null, bool ahead = false) => Op = new(new("op", ["usv", "uuv", "vtol"], 2700, 3100, [new("A", 100, 100, 80, 80)], 40, new(20, 20, 0), new(20, 40, -5), new(5, 20, 0), chart ?? ((_, _) => -20), revisit)
+        { AuthorizeNext = ahead, Homes = new Dictionary<string, Vec3> { ["usv"] = new(0, 0, 0), ["uuv"] = new(5, 20, 0), ["vtol"] = new(0, -20, 0) } }, Epoch);
 
         public void Say(string from, object payload, string? id = null) =>
             Op.Receive(FleetWire.Decode(FleetWire.Encode(FleetWire.Envelope(from, "GROUND", payload, Epoch.AddSeconds(Now), id: id ?? $"{from}-{++_n}")))!, Now);
@@ -173,6 +174,135 @@ public class CooperationTests
         var inspect = p.Task("inspect:");
         Assert.Equal(("uuv", 103.0), (inspect.Owner, inspect.Target.X)); // The better position of the boat, not that of the aircraft.
         Assert.Equal(0, p.Op.DuplicateOwnershipCount);
+    }
+
+    /// <summary>The survey as an aircraft reports it: how much was in view, what was not, and the marks that it holds.</summary>
+    private static void Survey(Paper p, string coverage, string? gap = null, string marks = "")
+    {
+        var v = p.Fleet["vtol"];
+        var result = new Dictionary<string, string> { ["coverage"] = coverage, ["marks"] = marks };
+        if (gap is not null) result["gap"] = gap;
+        p.Say("vtol", new FleetTaskReport(v.Task, v.Rev, "vtol", p.Now, "done", 1, "ALL_LEGS_DONE", "Completed", result));
+        p.Fleet["vtol"] = v with { Task = "", Rev = 0 };
+    }
+
+    private static void GoHome(Paper p)
+    {
+        for (int i = 0; i < 60 && !p.Op.Finished; i++)
+        {
+            p.Run(5);
+            foreach (var id in p.Fleet.Keys.ToArray()) if (p.Fleet[id].Task is { Length: > 0 } t && (t.StartsWith("re", StringComparison.Ordinal) || t.StartsWith("station", StringComparison.Ordinal))) p.Finish(id);
+        }
+        Assert.True(p.Op.Finished);
+    }
+
+    [Fact]
+    public void Flash_beside_a_mark_does_not_move_it()
+    {
+        var p = new Paper();
+        p.Run(10);
+        p.Fleet["usv"] = p.Fleet["usv"] with { At = new(-900, 0, 0) };
+        p.Mark();
+        p.Op.Tick(p.Now += 1);
+        Assert.Equal(new Vec3(100, 100, 0), p.Op.Candidates.Single().Position);
+        // One look at a place 15 m beside it. It is a track of its own, and less than 16 m away.
+        p.Say("vtol", new SharedObservation("flash", "vtol", "aerial-camera", "aerial-camera", p.Now - 1, "map", new(100, 85, 0), 2, 1.1, "test", p.Now + 900));
+        p.Run(3, (_, task) => !task.StartsWith("verify", StringComparison.Ordinal));
+        Assert.Equal(2, p.Op.Knowledge.Tracks.Count);
+        Assert.Equal(new Vec3(100, 100, 0), p.Op.Candidates.Single().Position);
+        Assert.Equal(100, p.Task("verify:").Target.Y);
+    }
+
+    [Fact]
+    public void Mark_whose_messages_were_lost_comes_with_the_report_of_the_survey()
+    {
+        var p = new Paper();
+        p.Run(10);
+        Survey(p, "1", marks: "60,40,1.2,1.4,2;-50,0,1,0.4,1"); // The second one was seen once: a flash.
+        p.Run(3);
+        var c = Assert.Single(p.Op.Candidates);
+        Assert.Equal((new Vec3(60, 40, 0), "vtol"), (c.Position, c.FirstSeenBy));
+        Assert.Equal("usv", p.Task("verify:").Owner);
+    }
+
+    [Theory]
+    [InlineData("1", null, true)]
+    [InlineData("0.7", "90,110,40,60", true)]
+    [InlineData("0.7", "90,110,40,60", false)]
+    public void Area_that_was_only_partly_in_view_is_flown_again_and_otherwise_the_operation_is_not_complete(string coverage, string? gap, bool second)
+    {
+        var p = new Paper();
+        p.Run(10);
+        p.Mark();
+        p.Run(2);
+        Survey(p, coverage, gap);
+        p.Run(3);
+        if (gap is not null)
+        {
+            var more = p.Task("survey:A/gap");
+            Assert.Equal(("vtol", new Vec3(90, 110, 40), 40, 60), (more.Owner, more.Target, more.WidthM, more.HeightM));
+            Survey(p, second ? "1" : "0.5", "90,110,20,20");
+            p.Run(3);
+            Assert.Single(p.Op.Tasks, t => t.Id.EndsWith("/gap", StringComparison.Ordinal)); // Once, not for ever.
+        }
+        p.Finish("usv", "refuted");
+        GoHome(p);
+        Assert.Equal(second ? "MissionCompleted" : "MissionPartiallyCompleted", p.Op.Outcome);
+        Assert.Equal(!second, p.Op.Events.Last(e => e.Kind == "finished").Text.Contains("30 % of area A was never in view", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Object_that_nobody_could_name_is_not_inspected()
+    {
+        var p = new Paper();
+        p.Run(10);
+        p.Mark();
+        p.Run(2);
+        Survey(p, "1");
+        p.Run(3);
+        p.Finish("usv");
+        for (int i = 0; i < 3; i++) // Two more looks, then the answer stays open.
+        {
+            p.Run(5);
+            var v = p.Fleet["uuv"];
+            Assert.StartsWith("inspect:", v.Task, StringComparison.Ordinal);
+            p.Say("uuv", new FleetTaskReport(v.Task, v.Rev, "uuv", p.Now, "done", 1, "CONFIRMED", "Completed", new Dictionary<string, string> { ["verdict"] = "confirmed", ["x"] = "100", ["y"] = "100", ["std"] = "1" }));
+            p.Fleet["uuv"] = v with { Task = "", Rev = 0 };
+        }
+        GoHome(p);
+        Assert.Equal(("Unresolved", "MissionPartiallyCompleted"), (p.Op.Candidates.Single().Status, p.Op.Outcome));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Survey_reports_what_the_camera_saw_and_not_what_was_flown(bool blind)
+    {
+        var hull = new Hull { Position = new(-60, 0, 40) };
+        var agent = new FleetVehicleAgent(hull, new("air", "Bird", "p", "Vtol", ["air"], ["aerial-survey"], 1.3, 0.25, 6, 1.5, 0, 4000, 0.2, true, true, ["rf"]),
+            new("air", "Bird", "", "p", "run", "s", 1, new(-60, 0, 0), 0, 100, 6, 0.5, 0.25, ["rf"], new(-60, 0, 0), [], 500, "Shadow", "Fixed", "", 1, "GROUND"));
+        var order = new FleetCommand
+        {
+            CommandId = "s", SourceNodeId = "GROUND", TargetNodeId = "air", CommandType = "AssignMission", TimestampUtc = new DateTimeOffset(hull.NowUtc, TimeSpan.Zero), TimeToLive = TimeSpan.FromSeconds(60),
+            Args = new Dictionary<string, string> { ["missionId"] = "survey:A", ["missionType"] = "survey", ["targetX"] = "0", ["targetY"] = "0", ["meta.z"] = "40", ["meta.width"] = "120", ["meta.height"] = "40",
+                ["meta.domain"] = "air", ["meta.needs"] = "aerial-survey", ["meta.revision"] = "1" }
+        };
+        FleetTaskReport? end = null;
+        for (int i = 0; i < 25 * 20 && end is null; i++)
+        {
+            hull.NowS += 0.05;
+            hull.Position = new(Math.Min(60, -60 + i * 0.3), 0, 40);
+            hull.KnowsPlace = !(blind && hull.Position.X is > -20 and < 40);
+            if (i == 22 * 20) hull.Legs++;
+            agent.Update(new(i, 0, 0, new(0, 0, 0), 0) { Swept = i % 10 == 0 ? ["aerial-camera"] : null, SensedAt = hull.NowS, Inbox = i == 1 ? [new("rf", FleetWire.Encode(FleetWire.Envelope("GROUND", "air", order, hull.NowUtc)), false)] : null });
+            end = agent.Drain().Outbox.Select(o => FleetWire.Decode(o.Text)?.Payload).OfType<FleetTaskReport>().FirstOrDefault(r => r.State == "Ended");
+        }
+        Assert.Equal("Completed", end!.Outcome);
+        double coverage = double.Parse(end.Result!["coverage"], CultureInfo.InvariantCulture);
+        if (!blind) { Assert.InRange(coverage, 0.95, 1); return; }
+        Assert.InRange(coverage, 0.3, 0.9);
+        double[] gap = [.. end.Result["gap"].Split(',').Select(v => double.Parse(v, CultureInfo.InvariantCulture))];
+        Assert.InRange(gap[0], 0, 20); // Around the place where the satellites were gone.
     }
 
     [Fact]
@@ -292,6 +422,342 @@ public class CooperationTests
         Assert.Contains(p.Op.Events, e => e.Kind == "recall");
     }
 
+    // ---- The next task ahead ----
+
+    /// <summary>Two marks, both confirmed. The diver works at the first one under water.</summary>
+    private static Paper TwoInspections(bool ahead)
+    {
+        var p = new Paper(ahead: ahead);
+        p.Run(10);
+        p.Mark();
+        p.Run(2);
+        p.Finish("usv");
+        p.Run(3);
+        p.Fleet["uuv"] = p.Fleet["uuv"] with { At = new(100, 90, -9) };
+        p.Mark(160, 100);
+        p.Run(2);
+        p.Finish("usv", x: 160);
+        p.Run(4);
+        return p;
+    }
+
+    [Fact]
+    public void Next_inspection_is_reserved_only_when_asked_for_and_stays_reserved_while_the_link_is_dead()
+    {
+        Assert.DoesNotContain(TwoInspections(false).Orders, o => o.CommandType == "AuthorizeNext"); // Off by default.
+        var p = TwoInspections(true);
+        var order = Assert.Single(p.Orders, o => o.CommandType == "AuthorizeNext");
+        Assert.Equal(("uuv", "inspect:M2", "inspect:M1"), (order.TargetNodeId, order.Args["missionId"], order.Args["after"]));
+        var next = p.Task("inspect:M2");
+        p.Say("uuv", new FleetCommandResult { ResultId = "a", CommandId = order.CommandId, SourceNodeId = "uuv", TargetNodeId = "GROUND", Success = true });
+        p.Run(2);
+        Assert.Equal((OperationTaskState.Authorized, "uuv"), (next.State, next.Owner));
+        long revision = next.Revision;
+        p.Silent.Add("uuv");
+        p.Run(300);
+        // The present task is free again after the silence, the reserved one is not: the diver may be at it.
+        Assert.Null(p.Task("inspect:M1").Owner);
+        Assert.Equal((OperationTaskState.Authorized, "uuv", revision), (next.State, next.Owner, next.Revision));
+        // It comes back at the second task and has done the first.
+        p.Fleet["uuv"] = p.Fleet["uuv"] with { Task = "inspect:M2", Rev = revision };
+        p.Silent.Remove("uuv");
+        p.Finish("uuv", task: "inspect:M1", revision: p.Task("inspect:M1").Revision - 1);
+        p.Fleet["uuv"] = p.Fleet["uuv"] with { Task = "inspect:M2", Rev = revision };
+        p.Run(6);
+        Assert.Equal((OperationTaskState.Active, OperationTaskState.Completed), (next.State, p.Task("inspect:M1").State));
+        Assert.Contains(p.Op.Events, e => e.Kind == "began-by-itself");
+        Assert.Equal(0, p.Op.DuplicateOwnershipCount);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Station_that_hears_of_the_next_task_first_waits_for_the_result_of_the_one_before(bool arrives)
+    {
+        var p = TwoInspections(true);
+        var (first, next) = (p.Task("inspect:M1"), p.Task("inspect:M2"));
+        p.Fleet["uuv"] = p.Fleet["uuv"] with { Task = "inspect:M2", Rev = next.Revision };
+        p.Run(20);
+        Assert.Equal((OperationTaskState.Reporting, OperationTaskState.Active), (first.State, next.State));
+        long revision = first.Revision;
+        Assert.Equal(0, p.Op.DuplicateOwnershipCount);
+        Assert.DoesNotContain(p.Orders, o => o.CommandType == "CancelMission");
+        if (arrives) p.Finish("uuv", task: "inspect:M1", revision: first.Revision);
+        p.Fleet["uuv"] = p.Fleet["uuv"] with { Task = "inspect:M2", Rev = next.Revision };
+        p.Run(arrives ? 3 : 300);
+        // Without a result the inspection is due again, under a new revision, and here it is reserved at once.
+        Assert.Equal(arrives ? (OperationTaskState.Completed, revision) : (OperationTaskState.Authorized, revision + 1), (first.State, first.Revision));
+        Assert.Equal(0, p.Op.DuplicateOwnershipCount);
+    }
+
+    [Theory]
+    [InlineData(0, 4, true)]   // The chart and the sonar are 4 m apart: that is the error of the own position.
+    [InlineData(0, 0.3, true)]
+    [InlineData(5, 4, false)]  // A body of another size is not that rock.
+    public void Diver_finds_its_place_by_a_charted_rock_and_keeps_the_rock_where_it_sees_it(double wider, double error, bool fix)
+    {
+        var chart = new FleetChartObjectV1("rock", "rock", 20, 0, 4, -30, 2);
+        var hull = new Hull { Position = new(0, 0, -5), Std = 2 };
+        var agent = new FleetVehicleAgent(hull, new Diver().Agent.Ability,
+            new("uuv", "Diver", "", "p", "run", "s", 1, new(0, 0, -5), 0, 100, 0.7, 0.5, 0.15, ["rf", "acoustic"], new(0, 0, 0), [chart], 500, "Shadow", "Fixed", "", 1, "GROUND"));
+        for (int i = 0; i < 30; i++)
+        {
+            hull.NowS += 0.5;
+            agent.Update(new(i, 0, 0, new(0, 0, 0), -30) { Returns = [new("sonar", "obstacle", 20 - 4 - wider / 2 - error, 0, 0, 8 + wider, 0, null)], Swept = ["sonar"], SensedAt = hull.NowS });
+            agent.Drain();
+        }
+        Assert.Equal(fix, hull.Fixes.Count > 0);
+        Assert.All(hull.Fixes, f => Assert.Equal((error, 0d, "chart:rock"), (Math.Round(f.X, 3), Math.Round(f.Y, 3), f.SourceId)));
+        Assert.True(hull.Fixes.Count <= 2); // Not every ping: they have most of their error in common.
+        Assert.Equal(error > 1 || wider > 0, hull.OnMap.Any(o => o.Contains("-echo-")));
+    }
+
+    [Fact]
+    public void Diver_that_got_an_order_on_its_way_up_is_free_for_authorities_again_and_comes_up_at_the_next_silence()
+    {
+        var d = new Diver();
+        d.Run(1, d.Order("AssignMission", "inspect:M1", 1, 60));
+        d.Run(160);
+        Assert.Equal("local:surface-reconnect", d.Agent.TaskId);
+        d.Run(1, d.Order("AssignMission", "inspect:M1", 2, 60)); // Still under water.
+        d.Run(1, d.Order("AuthorizeNext", "inspect:M2", 1, 90, "inspect:M1"));
+        d.Work("inspect:M1");
+        d.Run(1);
+        Assert.Equal("inspect:M2", d.Agent.TaskId);
+        d.Work("inspect:M2");
+        d.Run(200);
+        Assert.Equal(2, d.Log.Count(l => l.Contains("comes up to reconnect", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void Authority_that_comes_just_after_the_end_of_the_task_before_begins_at_once()
+    {
+        var d = new Diver();
+        d.Run(1, d.Order("AssignMission", "inspect:M1", 1, 60));
+        d.Run(1, d.Order("AuthorizeNext", "inspect:M3", 1, 90, "inspect:M9"));
+        Assert.Equal("NOT_AT_THAT_TASK", d.Answers[^1].FailureReason);
+        d.Work("inspect:M1");
+        d.Run(1);
+        Assert.Null(d.Agent.TaskId);
+        d.Run(1, d.Order("AuthorizeNext", "inspect:M2", 1, 90, "inspect:M1"));
+        Assert.True(d.Answers[^1].Success, d.Answers[^1].FailureReason);
+        Assert.Equal("inspect:M2", d.Agent.TaskId);
+    }
+
+    [Fact]
+    public void Station_knows_that_the_task_before_is_over_when_the_vehicle_does_not_begin_the_next()
+    {
+        var p = TwoInspections(true);
+        var (first, next) = (p.Task("inspect:M1"), p.Task("inspect:M2"));
+        p.Say("uuv", new FleetTaskReport("inspect:M2", next.Revision, "uuv", p.Now, "Ended", 0, "POSITION_UNCERTAIN", "Failed", null));
+        Assert.Equal(OperationTaskState.Reporting, first.State);
+        Assert.NotEqual(OperationTaskState.Authorized, next.State);
+    }
+
+    [Fact]
+    public void Repeated_result_counts_once_and_a_reservation_without_an_answer_stays()
+    {
+        var p = TwoInspections(true);
+        var (first, next) = (p.Task("inspect:M1"), p.Task("inspect:M2"));
+        long revision = first.Revision;
+        var half = new FleetTaskReport("inspect:M1", revision, "uuv", p.Now, "Ended", 1, "CONFIRMED", "Completed", new Dictionary<string, string> { ["verdict"] = "confirmed", ["x"] = "100", ["y"] = "100", ["std"] = "1" }); // Without a kind.
+        p.Say("uuv", half);
+        p.Say("uuv", half);
+        p.Say("uuv", half);
+        Assert.Equal((revision + 1, 1), (first.Revision, first.Attempts)); // One answer without a kind, not three.
+        // Nobody answered the reservation for a while. It is still the diver's, because it may have it.
+        var p2 = TwoInspections(true);
+        next = p2.Task("inspect:M2");
+        revision = next.Revision;
+        p2.Run(400);
+        Assert.Equal((OperationTaskState.Authorized, "uuv", revision), (next.State, next.Owner, next.Revision));
+    }
+
+    [Fact]
+    public void Station_notices_that_a_result_is_missing_when_the_owner_no_longer_names_the_task()
+    {
+        var p = new Paper();
+        p.Run(10);
+        var survey = p.Op.Tasks.Single(t => t.Kind == "survey" && t.State == OperationTaskState.Active);
+        string owner = survey.Owner!;
+        p.Fleet[owner] = p.Fleet[owner] with { Task = "", Rev = 0 };
+        p.Run(40);
+        Assert.Equal(OperationTaskState.Active, survey.State);
+        p.Run(20);
+        Assert.Equal(OperationTaskState.Reporting, survey.State);
+        p.Run(310);
+        Assert.Contains(p.Op.Events, e => e.Kind == "result-missing" && e.Subject == survey.Id);
+        Assert.Equal(2, survey.Revision);
+    }
+
+    [Fact]
+    public void Vehicle_goes_on_when_its_own_task_comes_again_under_a_new_number_and_remembers_what_it_recognised()
+    {
+        var d = new Diver();
+        d.Run(1, d.Order("AssignMission", "inspect:M1", 1, 60));
+        d.Hull.Legs = 3;
+        int legs = d.Hull.Goals.Count;
+        d.Run(1, d.Order("AssignMission", "inspect:M1", 2, 60));
+        Assert.Equal(("inspect:M1", 2L), (d.Agent.TaskId!, d.Agent.TaskRevision));
+        Assert.DoesNotContain(d.Reports, r => r.State == "Ended");
+        Assert.True(d.Answers[^1].Success);
+        // Recognised once near the place, then asked again.
+        d.Hull.Position = new(57, 0, -10);
+        for (int i = 0; i < 40; i++)
+        {
+            d.Hull.NowS += 0.5;
+            d.Agent.Update(new(i, 0, 0, new(0, 0, 0), -12) { Returns = [new("underwater-camera", "object", 3, 0, -20, 1, 1.5, "drum")], Swept = ["underwater-camera"], SensedAt = d.Hull.NowS });
+            d.Agent.Drain();
+        }
+        d.Work("inspect:M1");
+        d.Run(1);
+        d.Reports.Clear();
+        d.Run(1, d.Order("AssignMission", "inspect:M1", 3, 60));
+        d.Work("inspect:M1");
+        d.Run(1);
+        Assert.Contains(d.Reports, r => r.Revision == 3 && r.Outcome == "Completed" && r.Result!.GetValueOrDefault("kind") == "drum");
+    }
+
+    [Fact]
+    public void Authority_that_ran_out_is_free_again_under_a_new_revision()
+    {
+        var p = TwoInspections(true);
+        var next = p.Task("inspect:M2");
+        long revision = next.Revision;
+        p.Silent.Add("uuv");
+        p.Say("uuv", new FleetCommandResult { ResultId = "a", CommandId = p.Orders.Single(o => o.CommandType == "AuthorizeNext").CommandId, SourceNodeId = "uuv", TargetNodeId = "GROUND", Success = true });
+        p.Run(880);
+        Assert.Equal(OperationTaskState.Authorized, next.State);
+        p.Run(120);
+        Assert.Equal((OperationTaskState.Ready, null, revision + 1), (next.State, next.Owner, next.Revision));
+        Assert.Contains(p.Op.Events, e => e.Kind == "authority-ended");
+    }
+
+    private sealed class Diver
+    {
+        public readonly Hull Hull = new() { Position = new(50, 0, -8), RemainingWh = 100 };
+        public readonly FleetVehicleAgent Agent;
+        public readonly List<FleetTaskReport> Reports = [];
+        public readonly List<string> Log = [];
+        public readonly List<FleetCommandResult> Answers = [];
+        private int _n;
+        public Diver() => Agent = new(Hull, new("uuv", "Diver", "p", "Rov", ["underwater"], ["underwater-inspection"], 0.3, 0.15, 0.7, 0.2, 30, 9000, 0.2, false, true, ["rf", "acoustic"]),
+            new("uuv", "Diver", "", "p", "run", "s", 1, new(0, 0, -8), 0, 100, 0.7, 0.5, 0.15, ["rf", "acoustic"], new(0, 0, 0), [], 500, "Shadow", "Fixed", "", 1, "GROUND"));
+
+        public void Run(double seconds, object? message = null, string from = "GROUND", string? id = null)
+        {
+            for (int i = 0; i < seconds * 20; i++)
+            {
+                Hull.NowS += 0.05;
+                Agent.Update(new(i, 0, 0, new(0, 0, 0), -20) { Inbox = i == 0 && message is not null ? [new("acoustic", FleetWire.Encode(FleetWire.Envelope(from, "uuv", message, Hull.NowUtc, id: id ?? $"m{++_n}")), false)] : null });
+                var (outbox, log) = Agent.Drain();
+                Log.AddRange(log);
+                foreach (var body in outbox.Select(o => FleetWire.Decode(o.Text)?.Payload)) { if (body is FleetTaskReport r) Reports.Add(r); else if (body is FleetCommandResult a) Answers.Add(a); }
+            }
+        }
+
+        public FleetCommand Order(string type, string task, long revision, double x, string? after = null, double until = 900, string? id = null)
+        {
+            var args = new Dictionary<string, string> { ["missionId"] = task, ["missionType"] = "inspect", ["targetX"] = $"{x}", ["targetY"] = "0", ["meta.z"] = "-10", ["meta.domain"] = "underwater", ["meta.needs"] = "underwater-inspection",
+                ["meta.workSeconds"] = "240", ["meta.revision"] = $"{revision}" };
+            if (after is not null) (args["after"], args["untilS"], args["maxStdM"]) = (after, $"{until}", "6");
+            return new() { CommandId = id ?? $"{type}-{task}-{revision}", SourceNodeId = "GROUND", TargetNodeId = "uuv", CommandType = type, TimestampUtc = new DateTimeOffset(Hull.NowUtc, TimeSpan.Zero), TimeToLive = TimeSpan.FromSeconds(240), Args = args };
+        }
+
+        /// <summary>The legs of the present task are flown through at once; nothing is there to be seen.</summary>
+        public void Work(string task) { for (int i = 0; i < 40 && Agent.TaskId == task; i++) { Hull.Legs++; Run(0.4); } }
+    }
+
+    private static Diver AtFirst(double until = 900)
+    {
+        var d = new Diver();
+        d.Run(1, d.Order("AssignMission", "inspect:M1", 1, 60));
+        d.Run(1, d.Order("AuthorizeNext", "inspect:M2", 4, 90, "inspect:M1", until));
+        Assert.True(d.Answers[^1].Success, d.Answers[^1].FailureReason);
+        Assert.Equal("inspect:M1", d.Agent.TaskId);
+        return d;
+    }
+
+    [Fact]
+    public void Diver_goes_on_with_the_authorized_task_through_a_long_silence_and_repeats_both_results_until_they_arrive()
+    {
+        var d = AtFirst();
+        d.Run(200); // Nobody is heard. Without an authority it would have come up after 150 s.
+        Assert.Equal("inspect:M1", d.Agent.TaskId);
+        d.Work("inspect:M1");
+        d.Run(1);
+        Assert.Equal(("inspect:M2", 4L), (d.Agent.TaskId!, d.Agent.TaskRevision));
+        d.Work("inspect:M2");
+        d.Run(1);
+        Assert.Equal("local:surface-reconnect", d.Agent.TaskId); // Nothing is left to do under the authority, so it looks for contact.
+        d.Reports.Clear();
+        d.Run(70);
+        Assert.Equal(["inspect:M1", "inspect:M2"], d.Reports.Where(r => r.State == "Ended").Select(r => r.TaskId).Distinct().Order());
+        d.Run(1, new TaskReceipt("inspect:M1", 1));
+        d.Run(1, new TaskReceipt("inspect:M2", 4));
+        d.Run(100);
+        d.Reports.Clear();
+        d.Run(70);
+        Assert.DoesNotContain(d.Reports, r => r.State == "Ended" && r.TaskId == "inspect:M1");
+    }
+
+    [Fact]
+    public void Old_and_doubled_authorities_open_no_second_task()
+    {
+        var d = AtFirst();
+        d.Run(1, d.Order("AuthorizeNext", "inspect:M2", 4, 90, "inspect:M1")); // Resent under the same command.
+        d.Run(1, d.Order("AuthorizeNext", "inspect:M2", 3, 90, "inspect:M1", id: "older"));
+        Assert.Equal("STALE_REVISION", d.Answers[^1].FailureReason);
+        d.Work("inspect:M1");
+        d.Run(1);
+        d.Work("inspect:M2");
+        d.Run(1);
+        int begun = d.Log.Count(l => l.StartsWith("begins inspect:M2", StringComparison.Ordinal));
+        d.Run(1, d.Order("AssignMission", "inspect:M5", 1, 60));
+        d.Run(1, d.Order("AuthorizeNext", "inspect:M2", 4, 90, "inspect:M5", id: "late"));
+        Assert.Equal("STALE_REVISION", d.Answers[^1].FailureReason); // It is done already.
+        d.Work("inspect:M5");
+        d.Run(2);
+        Assert.Equal((1, 1, null), (begun, d.Log.Count(l => l.StartsWith("begins inspect:M2", StringComparison.Ordinal)), d.Agent.TaskId));
+    }
+
+    [Theory]
+    [InlineData("expired", "AUTHORITY_EXPIRED")]
+    [InlineData("uncertain", "POSITION_UNCERTAIN")]
+    [InlineData("energy", "ENERGY_")]
+    [InlineData("withdrawn", null)]
+    public void Diver_does_not_begin_when_a_condition_of_the_authority_no_longer_holds(string what, string? reason)
+    {
+        var d = AtFirst(until: what == "expired" ? 60 : 900);
+        if (what == "expired") d.Run(80);
+        if (what == "uncertain") d.Hull.Std = 9;
+        if (what == "energy") d.Hull.RemainingWh = 27;
+        if (what == "withdrawn") d.Run(1, d.Order("CancelMission", "inspect:M2", 4, 0));
+        d.Work("inspect:M1");
+        d.Run(1);
+        Assert.NotEqual("inspect:M2", d.Agent.TaskId);
+        Assert.DoesNotContain(d.Log, l => l.StartsWith("begins", StringComparison.Ordinal));
+        // The station hears why, so that the task does not stay reserved for nobody.
+        if (reason is not null) Assert.Contains(d.Reports, r => r.TaskId == "inspect:M2" && r.Outcome == "Failed" && r.Reason.StartsWith(reason, StringComparison.Ordinal));
+        else Assert.DoesNotContain(d.Reports, r => r.TaskId == "inspect:M2");
+    }
+
+    [Fact]
+    public void Only_the_coordinator_can_authorize_and_the_silence_rule_returns_with_the_end_of_the_authority()
+    {
+        var d = new Diver();
+        d.Run(1, d.Order("AssignMission", "inspect:M1", 1, 60));
+        d.Run(1, d.Order("AuthorizeNext", "inspect:M2", 1, 90, "inspect:M1") with { SourceNodeId = "usv" }, from: "usv");
+        Assert.Equal("NOT_THE_COORDINATOR", d.Answers[^1].FailureReason);
+        d.Run(160);
+        Assert.Contains(d.Log, l => l.Contains("comes up to reconnect", StringComparison.Ordinal));
+        var e = AtFirst(until: 200);
+        e.Run(190);
+        Assert.DoesNotContain(e.Log, l => l.Contains("comes up", StringComparison.Ordinal));
+        e.Run(20);
+        Assert.Contains(e.Log, l => l.Contains("comes up to reconnect", StringComparison.Ordinal));
+    }
+
     // ---- The vehicle's own judgement ----
 
     private sealed class Hull : IFleetVehicleBody
@@ -299,10 +765,12 @@ public class CooperationTests
         public double NowS { get; set; } = 1;
         public DateTime NowUtc => Epoch.AddSeconds(NowS);
         public bool HasEstimate => true;
+        public bool KnowsPlace { get; set; } = true;
         public Vec3 Position { get; set; } = new(0, 0, 0);
         public Vec3 Velocity { get; set; }
         public double YawDeg => 0;
-        public double PositionStdM => 0.4;
+        public double Std = 0.4;
+        public double PositionStdM => Std;
         public double? HeightOverGroundM => 15;
         public double RemainingWh { get; set; } = 100;
         public double DrawnWh { get; set; }
@@ -324,7 +792,8 @@ public class CooperationTests
         public HashSet<string> OnMap = [];
         public void SeeObstacle(string id, Vec3 position, double radiusM, double uncertaintyM, Vec3 velocity, double lifeS, bool own) => OnMap.Add(id);
         public void FreeObstacle(string id) => OnMap.Remove(id);
-        public PositionFixResult Fix(ExternalPositionFix fix) => new(true, 0, 1, 1, "OK");
+        public List<ExternalPositionFix> Fixes = [];
+        public PositionFixResult Fix(ExternalPositionFix fix) { Fixes.Add(fix); return new(true, 0, 1, 1, "OK"); }
     }
 
     private static FleetInboxV1 Acoustic(string from, string to, object payload, string id) =>
@@ -369,13 +838,114 @@ public class CooperationTests
         Assert.Null(diver.TaskId);
     }
 
+    private static T[] Heard<T>(FleetVehicleAgent agent, out string[] log)
+    {
+        var (outbox, said) = agent.Drain();
+        log = said;
+        return [.. outbox.Select(o => FleetWire.Decode(o.Text)?.Payload).OfType<T>()];
+    }
+
+    [Theory]
+    [InlineData("free", "", "local:assist")]
+    [InlineData("station", "", "local:assist")]
+    [InlineData("working", "AT_WORK verify:M1", "verify:M1")]
+    [InlineData("unsure", "NO_POSITION", null)]
+    [InlineData("empty", "ENERGY", null)]
+    [InlineData("stale", null, null)]
+    public void Boat_comes_to_a_diver_that_lost_its_place_unless_something_speaks_against_it(string state, string? reason, string? task)
+    {
+        var boat = new Boat();
+        boat.Tick();
+        if (state == "station") boat.Order("station", 40, 0, task: "station:1");
+        if (state == "working") boat.Order();
+        if (state == "unsure") boat.Hull.Std = 4;
+        if (state == "empty") boat.Hull.RemainingWh = 24;
+        boat.Agent.Drain();
+        boat.Hull.NowS = 30;
+        var ask = Acoustic("sub", "usv", new AidRequest(1, state == "stale" ? -40 : 28, 100, 0, 3.4), "ask");
+        boat.Agent.Update(new(1, 0, 0, new(0, 0, 0), -20) { Inbox = [ask, ask] }); // Doubled by the water.
+        var answers = Heard<AidAnswer>(boat.Agent, out _);
+        if (reason is null) Assert.Empty(answers); else Assert.Equal(reason, Assert.Single(answers).Reason);
+        Assert.Equal(task, boat.Agent.TaskId);
+        for (int i = 0; i < 8; i++) boat.Tick();
+        if (task != "local:assist") return;
+        Assert.Equal((70.0, 0.0), (Math.Round(boat.Hull.Goals[^1].To.X, 3), Math.Round(boat.Hull.Goals[^1].To.Y, 3)));
+        // An order of the station comes before the help.
+        Assert.True(boat.Order(task: "verify:M9")!.Success);
+        Assert.Equal("verify:M9", boat.Agent.TaskId);
+    }
+
+    [Fact]
+    public void Diver_asks_for_help_only_when_it_has_doubted_its_position_for_a_while_and_not_again_and_again()
+    {
+        var d = new Diver();
+        var requests = new List<AidRequest>();
+        void Run(double seconds, double std)
+        {
+            d.Hull.Std = std;
+            for (int i = 0; i < seconds * 20; i++)
+            {
+                d.Hull.NowS += 0.05;
+                d.Agent.Update(new(i, 0, 0, new(0, 0, 0), -20) { Inbox = i % 400 == 0 ? [Acoustic("usv", "uuv", Track("usv", Vec3.Zero, Vec3.Zero, 2, d.Hull.NowS - 1), $"t{d.Hull.NowS}")] : null });
+                requests.AddRange(Heard<AidRequest>(d.Agent, out string[] log));
+                d.Log.AddRange(log);
+            }
+        }
+        Run(30, 1.2);
+        Run(8, 3);
+        Assert.Empty(requests);
+        Run(60, 3);
+        Assert.Equal(3, Assert.Single(requests).StdM);
+        Run(60, 3);
+        Assert.Equal([1L, 2L], requests.Select(r => r.Sequence));
+        Run(3, 1);
+        Assert.Contains(d.Log, l => l.StartsWith("position is good again", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Warning_of_a_peer_goes_on_the_map_once_and_leaves_it_when_the_place_is_seen_empty()
+    {
+        var boat = new Boat();
+        boat.Tick();
+        var h = new HazardNotice("sub-hazard-1", "sub", 1, 10, 0, 1.5, 0.6);
+        boat.Tick(("sub", h, "a"), ("sub", h, "b"), ("sub", h with { HazardId = "sub-hazard-2", RadiusM = 900 }, null));
+        Assert.Equal(["warned:sub-hazard-1"], boat.Hull.OnMap);
+        boat.Hull.NowS += 3;
+        for (int i = 0; i < 6; i++) boat.See("lidar");
+        Assert.Empty(boat.Hull.OnMap);
+        boat.Tick(("sub", h, "c"));
+        Assert.Empty(boat.Hull.OnMap); // Seen empty since. The old word does not bring it back.
+    }
+
+    [Fact]
+    public void Record_links_a_request_with_its_answer_and_with_what_the_asking_vehicle_did_with_it()
+    {
+        var talk = new FleetConversation("run-7");
+        FleetFrame Frame(string from, string to, object payload, string id) =>
+            new(from, to, "acoustic", 1, 40, FleetWire.Encode(FleetWire.Envelope(from, to, payload, Epoch, id: id)), 5, id, payload.GetType().Name);
+        var ask = Frame("uuv", "usv", new TrackQuery(4, 5), "uuv-9");
+        var queued = talk.Of(ask, "queued")!;
+        var lost = talk.Of(ask, "lost", "usv")!;
+        var answer = talk.Of(Frame("usv", "uuv", new TrackAnswer(4, Track("usv", Vec3.Zero, Vec3.Zero, 2, 1)), "usv-3"), "delivered", "uuv", 1.25)!;
+        var used = talk.Of("uuv", "acoustic superseded usv 4")!;
+        Assert.Equal(("uuv-9", "queued", "lost", "usv"), (lost.MessageId, queued.State, lost.State, lost.At));
+        Assert.Equal(["run-7/track:uuv>usv#4"], new[] { queued, lost, answer, used }.Select(t => t.Exchange).Distinct());
+        Assert.Equal((1250.0, "superseded", "usv", "uuv"), (answer.LatencyMs, used.State, used.From, used.To));
+        // Regular broadcasts are no conversation, and a vehicle note about something else is none either.
+        Assert.Null(talk.Of(Frame("usv", "BROADCAST", Track("usv", Vec3.Zero, Vec3.Zero, 2, 1), "usv-4"), "sent"));
+        Assert.Null(talk.Of("uuv", "contact is back"));
+        // Records without the field are read as before, and events without a message do not carry it.
+        Assert.Null(System.Text.Json.JsonSerializer.Deserialize<FleetEventV1>("""{"T":1,"Source":"a","Kind":"vehicle","Subject":"b","Text":"c"}""")!.Talk);
+        Assert.DoesNotContain("Talk", System.Text.Json.JsonSerializer.Serialize(new FleetEventV1(1, "a", "vehicle", "b", "c")));
+    }
+
     private sealed class Boat
     {
         public readonly Hull Hull = new();
         public readonly FleetVehicleAgent Agent;
         private int _n;
-        public Boat(double maxOperatingS = 4000, bool twinActs = false, FleetDepthChartV1? depths = null) => Agent = new(Hull, new("usv", "Boat", "p", "Boat", ["surface_water"], ["surface-verification"], 0.7, 0.3, 1.5, 0.3, 0, maxOperatingS, 0.2, false, false, ["rf", "acoustic"]),
-            new("usv", "Boat", "", "p", "run", "s", 1, new(0, 0, 0), 0, 100, 1.5, 0.5, 0.3, ["rf"], new(0, 0, 0), [], 500, "Shadow", "Fixed", "", 1, "GROUND") { Depths = depths }) { TwinComputes = true, TwinActs = twinActs };
+        public Boat(double maxOperatingS = 4000, bool twinActs = false, FleetDepthChartV1? depths = null, FleetChartObjectV1[]? chart = null) => Agent = new(Hull, new("usv", "Boat", "p", "Boat", ["surface_water"], ["surface-verification"], 0.7, 0.3, 1.5, 0.3, 0, maxOperatingS, 0.2, false, false, ["rf", "acoustic"]),
+            new("usv", "Boat", "", "p", "run", "s", 1, new(0, 0, 0), 0, 100, 1.5, 0.5, 0.3, ["rf"], new(0, 0, 0), chart ?? [], 500, "Shadow", "Fixed", "", 1, "GROUND") { Depths = depths }) { TwinComputes = true, TwinActs = twinActs };
 
         /// <summary>One step with the returns of one sensor.</summary>
         public SharedObservation[] See(string sensor, params FleetReturnV1[] returns)
@@ -392,12 +962,48 @@ public class CooperationTests
             return Agent.Drain().Outbox;
         }
 
-        public FleetCommandResult? Order(string kind = "verify", double x = 60, double y = 0, string domain = "surface_water", string needs = "surface-verification", long revision = 1, string task = "verify:M1", string? commandId = null, double age = 0) =>
+        public FleetCommandResult? Order(string kind = "verify", double x = 60, double y = 0, string domain = "surface_water", string needs = "surface-verification", long revision = 1, string task = "verify:M1", string? commandId = null, double age = 0, double homeByS = 1e6) =>
             Tick(("GROUND", new FleetCommand
             {
                 CommandId = commandId ?? $"c{++_n}", SourceNodeId = "GROUND", TargetNodeId = "usv", CommandType = "AssignMission", TimestampUtc = new DateTimeOffset(Hull.NowUtc.AddSeconds(-age), TimeSpan.Zero), TimeToLive = TimeSpan.FromSeconds(60),
-                Args = new Dictionary<string, string> { ["missionId"] = task, ["missionType"] = kind, ["targetX"] = $"{x}", ["targetY"] = $"{y}", ["meta.domain"] = domain, ["meta.needs"] = needs, ["meta.revision"] = $"{revision}", ["meta.workSeconds"] = "90" }
+                Args = new Dictionary<string, string> { ["missionId"] = task, ["missionType"] = kind, ["targetX"] = $"{x}", ["targetY"] = $"{y}", ["meta.domain"] = domain, ["meta.needs"] = needs, ["meta.revision"] = $"{revision}", ["meta.workSeconds"] = "90", ["meta.homeByS"] = $"{homeByS}" }
             }, null)).Select(o => FleetWire.Decode(o.Text)?.Payload).OfType<FleetCommandResult>().FirstOrDefault();
+    }
+
+    // A wall of rocks across the direct way, open at its northern end only.
+    private static FleetChartObjectV1[] Wall() => [.. Enumerable.Range(0, 60).Select(i => new FleetChartObjectV1($"wall-{i}", "rock", 30, 90 - 10 * i, 6, -30, 2))];
+
+    [Fact]
+    public void Way_by_the_chart_leads_around_the_rocks()
+    {
+        var wall = Wall();
+        bool Free(double x, double y) => !wall.Any(c => Math.Pow(c.X - x, 2) + Math.Pow(c.Y - y, 2) < 64);
+        double around = new ChartedWay(0, 0, 500, Free).From(60, 0)!.Value;
+        Assert.InRange(around, 2 * Math.Sqrt(30 * 30 + 98 * 98) * 0.97, 2 * Math.Sqrt(30 * 30 + 98 * 98) * 1.12);
+        Assert.InRange(new ChartedWay(0, 0, 500, (_, _) => true).From(300, 0)!.Value, 290, 310);
+        Assert.Null(new ChartedWay(0, 0, 500, (x, _) => x < 100).From(300, 0));
+    }
+
+    [Fact]
+    public void Vehicle_behind_a_ridge_counts_the_way_around_it()
+    {
+        // 60 m straight, more than 200 m by water: the energy for the straight way is not enough.
+        foreach (var (chart, enough) in new[] { ((FleetChartObjectV1[])[], true), (Wall(), false) })
+        {
+            var boat = new Boat(chart: chart);
+            boat.Tick();
+            double back = boat.Agent.ReturnForecast(false).EnergyWh;
+            boat.Hull.Position = new(60, 0, 0);
+            Assert.Equal(!enough, boat.Agent.ReturnForecast(false).EnergyWh > back + boat.Agent.Energy.Way(180, 0, false).EnergyWh);
+        }
+    }
+
+    [Fact]
+    public void Vehicle_refuses_a_task_that_would_bring_it_home_too_late()
+    {
+        Assert.True(new Boat().Order(homeByS: 400)!.Success);
+        Assert.Equal("NOT_HOME_IN_TIME", new Boat().Order(homeByS: 200)!.FailureReason);
+        Assert.Equal("NOT_HOME_IN_TIME", new Boat(chart: Wall()).Order(homeByS: 400)!.FailureReason);
     }
 
     [Fact]
@@ -452,6 +1058,33 @@ public class CooperationTests
         for (int i = 0; i < 6 * 20; i++) said.AddRange(Ended());
         Assert.Contains("AT_DOCK", said);
         Assert.Equal("FleetSettle", b.Hull.Goals[^1].Name); // No new order that would move it again.
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Aircraft_at_rest_has_landed_although_its_climb_rate_is_noisy_but_not_at_a_place_it_only_remembers(bool knows)
+    {
+        var hull = new Hull { Position = new(0.8, 0, 0), KnowsPlace = knows };
+        var agent = new FleetVehicleAgent(hull, new("air", "Bird", "p", "Vtol", ["air"], ["aerial-survey"], 1.3, 0.25, 6, 1.5, 0, 4000, 0.2, true, true, ["rf"]),
+            new("air", "Bird", "", "p", "run", "s", 1, new(0, 0, 0), 0, 100, 6, 0.5, 0.25, ["rf"], new(0, 0, 0), [], 500, "Shadow", "Fixed", "", 1, "GROUND"));
+        var ended = new List<FleetTaskReport>();
+        var order = new FleetCommand
+        {
+            CommandId = "home", SourceNodeId = "GROUND", TargetNodeId = "air", CommandType = "AssignMission", TimestampUtc = new DateTimeOffset(hull.NowUtc, TimeSpan.Zero), TimeToLive = TimeSpan.FromSeconds(60),
+            Args = new Dictionary<string, string> { ["missionId"] = "return:air", ["missionType"] = "return", ["targetX"] = "0", ["targetY"] = "0", ["meta.domain"] = "air", ["meta.needs"] = "", ["meta.revision"] = "1" }
+        };
+        for (int i = 0; i < 12 * 20; i++)
+        {
+            hull.NowS += 0.05;
+            double z = i % 2 == 0 ? 0.01 : -0.01; // 1 cm of noise is 0.4 m/s from one step to the next.
+            (hull.Velocity, hull.Position) = (new(0, 0, (z - hull.Position.Z) / 0.05), new(0.8, 0, z));
+            agent.Update(new(i, 0, 0, new(0, 0, 0), 0) { Inbox = i == 30 ? [new("rf", FleetWire.Encode(FleetWire.Envelope("GROUND", "air", order, hull.NowUtc)), false)] : null });
+            ended.AddRange(agent.Drain().Outbox.Select(o => FleetWire.Decode(o.Text)?.Payload).OfType<FleetTaskReport>().Where(r => r.State == "Ended"));
+        }
+        if (knows) Assert.Equal(("Completed", "ALREADY_LANDED"), (ended[0].Outcome, ended[0].Reason));
+        else Assert.DoesNotContain(ended, r => r.Outcome == "Completed");
+        Assert.DoesNotContain(hull.Goals, g => g.Name == "FleetTakeoff" && knows);
     }
 
     [Fact]

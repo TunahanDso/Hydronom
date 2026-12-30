@@ -106,6 +106,7 @@ public sealed class RuntimeAutonomyHost : IAsyncDisposable
     public RuntimeAutonomyStepResult? LastStepResult => _engine.LastStepResult;
     public long CSharpAllocatorCallCount => _engine.CSharpAllocatorCallCount;
     public long ExternalHydRustCommandCount => _engine.ExternalHydRustCommandCount;
+    public long ExternalHydRustFailedCount => _engine.ExternalHydRustFailedCount;
     public long PhysicalOutputCount => _engine.PhysicalOutputCount;
     public int? ExternalHydRustHostPid => _engine.ExternalHydRustHostPid;
     public double? AdvisedSpeedLimitMps { set => _engine.AdvisedSpeedLimitMps = value; }
@@ -134,6 +135,8 @@ public sealed class RuntimeAutonomyHost : IAsyncDisposable
     public double? DynamicCurrentNorthOverride { get => _engine.DynamicCurrentNorthOverride; set => _engine.DynamicCurrentNorthOverride = value; }
     public double? DynamicWindNorthOverride { get => _engine.DynamicWindNorthOverride; set => _engine.DynamicWindNorthOverride = value; }
     public double SimulatedSeabedZ { get => _engine.SimulatedSeabedZ; set => _engine.SimulatedSeabedZ = value; }
+    /// <summary>False while nothing measures the place of the vehicle and its estimate only carries the last one on.</summary>
+    public bool KnowsItsPlace => _engine.KnowsItsPlace;
     public Hydronom.Runtime.Sensors.Backends.Sim.SimSurroundings SimulatedSurroundings => _engine.SimulatedSurroundings;
     public Vec3 ExternalForceWorldN { get => _engine.ExternalForceWorldN; set => _engine.ExternalForceWorldN = value; }
     public double? DeadReckoningStdM => _engine.DeadReckoningStdM;

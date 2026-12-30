@@ -48,6 +48,7 @@ public sealed partial class StudioAppViewModel
     private void OnDocumentChanged()
     {
         if (_document == StudioDocument.Twin) Twin.Refresh();
+        if (InFleet && Fleet.Scene is null) _ = Fleet.PreviewAsync(); // The map is there before anything runs.
         // The designer follows the project's vehicle, but it keeps a package that the operator edits or chose there.
         if (InDesigner && Designer.Package is not { IsReadOnly: false } && (_vehicle ?? Vehicles.FirstOrDefault()) is { } v && (Designer.Package is null || v.ProfileId != _designerFollowed))
         {

@@ -19,7 +19,23 @@ public readonly record struct GeometricReturn(string Sensor, string Kind, double
 /// <param name="Height">True when the return is of the kind "transponder": the peer that answered.</param>
 public sealed record VehicleSurroundings(double FlowEastMps, double FlowNorthMps, Vec3 ForceWorldN, double GroundZ, GeometricReturn[] Returns, string[] Swept);
 
-public sealed record WorldContactEvent(double AtS, string VehicleId, string OtherId, string Kind, double SeparationM, Vec3 Position);
+public sealed record WorldContactEvent(double AtS, string VehicleId, string OtherId, string Kind, double SeparationM, Vec3 Position)
+{
+    /// <summary>Downward speed just before an aircraft touched the ground or the sea. Null for every other contact.</summary>
+    public double? ImpactMps { get; init; }
+}
+
+/// <summary>
+/// How hard an aircraft may touch down. The limits are the smallest descent speed that light aircraft must be built for (CS-23.473: 7 ft/s) and 1.2 times that,
+/// where the reserve of the gear ends (CS-23.723). They are an assumption for a vehicle without a figure of its own.
+/// </summary>
+public static class TouchdownRule
+{
+    public const double DesignMps = 2.13, ReserveMps = 2.56;
+
+    /// <summary>"Collision" for a crash and for every contact with the sea, "HardLanding" beyond the design speed, null for a normal landing.</summary>
+    public static string? Judge(double downMps, bool overSea) => overSea || downMps > ReserveMps ? "Collision" : downMps > DesignMps ? "HardLanding" : null;
+}
 public sealed record ActiveFleetEvent(FleetEvent Event, double StartS, double EndS);
 
 /// <summary>
@@ -361,10 +377,27 @@ public sealed class SharedMarineWorld
                 if (vehicle) MinVehicleSeparationM = Math.Min(MinVehicleSeparationM, gap); else if (!parked) MinObstacleSeparationM = Math.Min(MinObstacleSeparationM, gap);
                 Note(id, me, b.Id, gap <= 0 ? "Collision" : gap < (air ? NearMissAirM : b.Radius > 1.9 || vehicle ? NearMissSurfaceM : 0.8) ? "NearMiss" : null, gap);
             }
-            if (me.Rotors) continue;
+            if (me.Rotors) { TouchDown(id, me); continue; }
             double under = low - _s.GroundZ(me.Position.X, me.Position.Y);
             Note(id, me, "ground", under <= 0 ? "Grounding" : null, under);
         }
+    }
+
+    private readonly Dictionary<string, Vec3> _flying = [];
+
+    /// <summary>The hull of an aircraft meets the ground or the water with the speed that it had one step before.</summary>
+    private void TouchDown(string id, VehicleTruth me)
+    {
+        double ground = _s.GroundZ(me.Position.X, me.Position.Y), height = me.Position.Z - Math.Max(0, ground);
+        if (height > 0.02)
+        {
+            if (height > 0.3 || _flying.ContainsKey(id)) _flying[id] = me.Velocity;
+            return;
+        }
+        if (!_flying.Remove(id, out var before)) return;
+        double down = Math.Max(0, Math.Max(-before.Z, -me.Velocity.Z));
+        bool sea = _s.IsSea(me.Position.X, me.Position.Y);
+        if (TouchdownRule.Judge(down, sea) is { } kind) Contacts.Add(new(Time, id, sea ? "sea" : "ground", kind, 0, me.Position) { ImpactMps = Math.Round(down, 2) });
     }
 
     private void Note(string id, VehicleTruth me, string other, string? kind, double gap)

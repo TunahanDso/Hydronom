@@ -23,7 +23,7 @@ internal sealed class VehicleProcess : IAsyncDisposable
     {
         Config = config;
         _configPath = Path.Combine(folder, $"node-{config.VehicleId}.json");
-        File.WriteAllText(_configPath, JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true }));
+        Write(config);
         bool dll = runtime.EndsWith(".dll", StringComparison.OrdinalIgnoreCase);
         var start = new ProcessStartInfo(dll ? "dotnet" : runtime)
         {
@@ -50,6 +50,8 @@ internal sealed class VehicleProcess : IAsyncDisposable
         _process.BeginErrorReadLine();
         (_in, _out) = (_process.StandardInput, _process.StandardOutput);
     }
+
+    private void Write(FleetNodeConfigV1 config) => File.WriteAllText(_configPath, JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true }));
 
     public string LastErrors { get { lock (_errors) return _errors.ToString(); } }
 
@@ -83,5 +85,7 @@ internal sealed class VehicleProcess : IAsyncDisposable
         try { await _process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(8)); }
         catch (TimeoutException) { _process.Kill(entireProcessTree: true); }
         _process.Dispose();
+        // The record goes to others. Where the programs of this computer lie does not belong in it.
+        try { Write(Config with { ProfilesRoot = Path.GetFileName(Path.TrimEndingDirectorySeparator(Config.ProfilesRoot)), HydRustHostPath = Path.GetFileName(Config.HydRustHostPath) }); } catch (IOException) { }
     }
 }

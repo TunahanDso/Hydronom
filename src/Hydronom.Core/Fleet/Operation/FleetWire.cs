@@ -44,10 +44,21 @@ public sealed record NavigationFix(string FixId, string SubjectVehicleId, string
 public sealed record TrackQuery(long Sequence, double SentS);
 public sealed record TrackAnswer(long Sequence, VehicleTrack Track);
 
+/// <summary>An obstacle that is on no chart, told to the others by the vehicle that found it. Its height is not known.</summary>
+public sealed record HazardNotice(string HazardId, string SeenBy, double AtSeconds, double X, double Y, double RadiusM, double StdM);
+
+/// <summary>A vehicle that no longer trusts its position asks a peer on the surface to come near and measure it.</summary>
+public sealed record AidRequest(long Sequence, double AtSeconds, double X, double Y, double StdM);
+/// <param name="Reason">Empty when the peer comes, otherwise why it cannot.</param>
+public sealed record AidAnswer(long Sequence, string Reason, double ArrivesInS);
+
 /// <summary>Ongoing work of a vehicle on one task.</summary>
 /// <param name="Outcome">Only set when the task ended: Completed, Failed or Cancelled.</param>
 public sealed record FleetTaskReport(string TaskId, long Revision, string VehicleId, double AtSeconds, string State, double Progress01, string Reason,
     string? Outcome = null, IReadOnlyDictionary<string, string>? Result = null);
+
+/// <summary>The station has the end of this task. The vehicle need not repeat it any more.</summary>
+public sealed record TaskReceipt(string TaskId, long Revision);
 
 /// <summary>
 /// Turns the typed fleet messages into bytes and back. The size is the measured size of the compressed text, so the link model works with real amounts of data.
@@ -58,8 +69,9 @@ public static class FleetWire
     {
         ["FleetHeartbeat"] = typeof(FleetHeartbeat), ["FleetCommand"] = typeof(FleetCommand), ["FleetCommandResult"] = typeof(FleetCommandResult),
         [nameof(SharedObservation)] = typeof(SharedObservation), [nameof(VehicleTrack)] = typeof(VehicleTrack),
+        [nameof(HazardNotice)] = typeof(HazardNotice), [nameof(AidRequest)] = typeof(AidRequest), [nameof(AidAnswer)] = typeof(AidAnswer),
         [nameof(TrackQuery)] = typeof(TrackQuery), [nameof(TrackAnswer)] = typeof(TrackAnswer),
-        [nameof(NavigationFix)] = typeof(NavigationFix), [nameof(FleetTaskReport)] = typeof(FleetTaskReport)
+        [nameof(NavigationFix)] = typeof(NavigationFix), [nameof(TaskReceipt)] = typeof(TaskReceipt), [nameof(FleetTaskReport)] = typeof(FleetTaskReport)
     };
 
     private static readonly JsonSerializerOptions Options = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };

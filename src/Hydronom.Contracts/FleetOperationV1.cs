@@ -39,7 +39,29 @@ public sealed record FleetLinkFrameV1(long Sent, long Delivered, long Lost, long
 public sealed record FleetScoreV1(int Collisions, int NearMisses, double? MinVehicleSeparationM, double? MinObstacleSeparationM, int Reassignments, int Refusals, int FalsePositives, int Inspected, int Candidates, double Progress);
 public sealed record FleetTaskV1(string Id, string Kind, string Domain, string State, string? Owner, long Revision, double Progress, string Reason, double X, double Y, double Z, string[] DependsOn, double CreatedS, double? StartedS, double? EndedS);
 public sealed record FleetCandidateV1(string Id, double X, double Y, double StdM, string Status, double Confidence, string FirstSeenBy, double FirstSeenS, string? ObjectKind);
-public sealed record FleetEventV1(double T, string Source, string Kind, string Subject, string Text);
+public sealed record FleetEventV1(double T, string Source, string Kind, string Subject, string Text)
+{
+    /// <summary>Set when the event is about a message between two nodes. Older records have none.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public FleetTalkV1? Talk { get; init; }
+}
+
+/// <summary>One step in the life of a message. The message id is the one of messages.jsonl.</summary>
+/// <param name="To">A node, or BROADCAST.</param>
+/// <param name="State">queued, sent, delivered, lost, no-link or queue-drop from the medium; unreachable when the receiver has no such link at that time, relayed when a boat heard it for the receiver; accepted, superseded or expired from the vehicle that asked.</param>
+public sealed record FleetTalkV1(string MessageId, string Type, string From, string To, string Link, string State, string About)
+{
+    /// <summary>The same for a request and its answer: run, who asked, who was asked, sequence. For an order: run and order.</summary>
+    public string? Exchange { get; init; }
+    public long? Sequence { get; init; }
+    /// <summary>The node that passed the message on, when it did not come from the speaker directly.</summary>
+    public string? Via { get; init; }
+    /// <summary>Who got it or missed it.</summary>
+    public string? At { get; init; }
+    /// <summary>What an answer says: accepted, or the reason of a refusal; the outcome of a task.</summary>
+    public string? Verdict { get; init; }
+    public double? LatencyMs { get; init; }
+}
 /// <summary>Returns of the geometric sensor models in the last tenth of a second, in the vehicle frame.</summary>
 public sealed record FleetSensingV1(string VehicleId, FleetReturnV1[] Returns, string[] Swept);
 public sealed record FleetPerformanceV1(double StepWallMs, double StepWallP95Ms, double RealTimeFactor, double CpuPercent, double RuntimeMb, double ManagerMb);

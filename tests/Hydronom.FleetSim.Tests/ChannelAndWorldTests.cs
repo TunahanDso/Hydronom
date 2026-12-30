@@ -175,6 +175,58 @@ public class ChannelAndWorldTests
         Assert.Contains(w.Contacts, c => c.Kind == "Collision" && c.OtherId.StartsWith("bh-", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(0, 0, 9, "sea", "Collision")]
+    [InlineData(25, -468, 9, "ground", "Collision")]
+    [InlineData(25, -468, 2.3, "ground", "HardLanding")]
+    [InlineData(25, -468, 1.5, null, null)]
+    public void Touchdown_of_an_aircraft_is_noted_once_with_its_speed(double x, double y, double down, string? other, string? kind)
+    {
+        var w = new SharedMarineWorld(Scenario(), 1);
+        double floor = Math.Max(0, w.Scenario.GroundZ(x, y));
+        void Step(double z, double vz) => w.Advance(w.Time + 0.05, new Dictionary<string, VehicleTruth>
+            { ["bh-mavera"] = At(300, 300, 0), ["bh-derun"] = At(200, 300, -5), ["bh-demirag"] = At(x, y, z, 0, true) with { Velocity = new(0, 0, vz) } });
+        Step(floor, 0); // Standing there is no touchdown.
+        Assert.Empty(w.Contacts);
+        for (double z = floor + 5; z > floor; z -= down * 0.05) Step(z, -down);
+        for (int i = 0; i < 400; i++) Step(floor, 0);
+        if (kind is null) { Assert.Empty(w.Contacts); return; }
+        var hit = Assert.Single(w.Contacts);
+        Assert.Equal(("bh-demirag", other, kind, down), (hit.VehicleId, hit.OtherId, hit.Kind, hit.ImpactMps!.Value));
+    }
+
+    private static Hydronom.Core.Vehicles.VehicleProfile Profile(string id) =>
+        new Hydronom.Core.Vehicles.VehicleProfileJsonLoader().LoadProfilesFromRoot(Path.Combine(Repo, "src/Hydronom.FleetSim/Profiles"), failOnInvalid: true).Single(p => p.Identity.ProfileId == id);
+
+    [Fact]
+    public void Body_without_a_runtime_goes_on_by_the_laws_of_motion()
+    {
+        (Vec3 P, Vec3 V) Move(string id, bool air, double half, Vec3 p, Vec3 v, Vec3 flow, double ground, double seconds)
+        {
+            var body = Profile(id).Physical;
+            for (int i = 0; i < seconds * 20; i++) (p, v) = PassiveBody.Step(body, air, half, p, v, 90, flow, Vec3.Zero, ground, 0.05);
+            return (p, v);
+        }
+        // An aircraft at 40 m does not stand on the ground one step later. It falls, a little slower than without air, and keeps some of its way.
+        var (p1, v1) = Move("blue_horizon_demirag_vtol", true, 0.25, new(0, 0, 40), new(6, 0, 0), Vec3.Zero, -20, 2);
+        Assert.InRange(p1.Z, 40 - 0.5 * 9.81 * 4 - 0.6, 28);
+        Assert.InRange(v1.Z, -19.7, -10);
+        Assert.InRange(p1.X, 5, 12);
+        var (p2, v2) = Move("blue_horizon_demirag_vtol", true, 0.25, new(0, 0, 40), new(6, 0, 0), Vec3.Zero, -20, 20);
+        Assert.Equal((0d, 0d), (p2.Z, v2.Length));
+        // A boat loses its way within its own drag and then drifts with the water.
+        var (_, first) = Move("blue_horizon_mavera_usv", false, 0.35, Vec3.Zero, new(0, 1.6, 0), Vec3.Zero, -20, 0.05);
+        Assert.InRange(first.Y, 1.4, 1.599);
+        var (_, late) = Move("blue_horizon_mavera_usv", false, 0.35, Vec3.Zero, new(0, 1.6, 0), new(0.3, 0, 0), -20, 60);
+        Assert.InRange(late.X, 0.28, 0.301);
+        Assert.InRange(Math.Abs(late.Y), 0, 0.05);
+        // The diver is a little lighter than the water that it displaces: it comes up slowly and stays at the surface.
+        var (p3, v3) = Move("blue_horizon_derun_uuv", false, 0.15, new(0, 0, -10), Vec3.Zero, Vec3.Zero, -20, 30);
+        Assert.InRange(v3.Z, 0.02, 0.3);
+        Assert.InRange(p3.Z, -9.9, -2);
+        Assert.Equal(-0.15, Move("blue_horizon_derun_uuv", false, 0.15, new(0, 0, -10), Vec3.Zero, Vec3.Zero, -20, 600).P.Z, 6);
+    }
+
     [Fact]
     public void Low_aircraft_pushes_a_boat_away()
     {
@@ -186,6 +238,27 @@ public class ChannelAndWorldTests
         }
         double high = Force(40).X, low = Force(2).X;
         Assert.True(low > high + 2, $"low {low}, high {high}");
+    }
+
+    public static TheoryData<string> Maps => [.. Directory.EnumerateFiles(Path.Combine(Repo, "src/Hydronom.FleetSim/Scenarios"), "operation_*.json").Select(f => Path.GetFileNameWithoutExtension(f))];
+
+    [Theory]
+    [MemberData(nameof(Maps))]
+    public void Every_map_can_be_solved_and_keeps_the_thresholds_of_the_first_one(string name)
+    {
+        var s = FleetScenario.Load(Path.Combine(Repo, "src/Hydronom.FleetSim/Scenarios", name + ".json"));
+        Assert.Equal(name, s.Id); // Studio finds the file of a record by this name.
+        var (first, own) = (Scenario().Acceptance!, s.Acceptance!);
+        Assert.Equal((first.MatchRadiusM, first.MaxLocalizationErrorM, first.MinCorrectShare, first.MaxMissed, first.MaxUnresolved, first.MaxWrongClassifications), (own.MatchRadiusM, own.MaxLocalizationErrorM, own.MinCorrectShare,
+            own.MaxMissed, own.MaxUnresolved, own.MaxWrongClassifications));
+        foreach (var a in s.Sites)
+        {
+            var zone = s.Zones.Single(z => z.Id == a.Zone);
+            Assert.True(Math.Abs(a.X - zone.X) < zone.WidthM / 2 && Math.Abs(a.Y - zone.Y) < zone.HeightM / 2, $"{a.Id} lies outside its area");
+            Assert.InRange(s.GroundZ(a.X, a.Y), -20, -5); // The diver reaches 20 m.
+            Assert.All(s.Sites.Where(b => b != a), b => Assert.True(Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2)) > 3 * own.MatchRadiusM, $"{a.Id} and {b.Id} cannot be told apart"));
+            Assert.All(s.Solids, o => Assert.True(Math.Sqrt(Math.Pow(a.X - o.X, 2) + Math.Pow(a.Y - o.Y, 2)) > o.RadiusM + 3, $"{o.Id} stands on {a.Id}"));
+        }
     }
 
     [Fact]
@@ -261,6 +334,17 @@ public class ChannelAndWorldTests
         Assert.True(nav.Correct(fix).Accepted);
         Assert.InRange(nav.Y - after, 0, 0.3); // The error is already taken out.
         Assert.Equal("FIX_OUTSIDE_GATE", nav.Correct(new(T0.AddSeconds(25), 160, 75, 0.3, "boat")).Reason);
+    }
+
+    [Fact]
+    public void Many_fixes_by_one_compass_do_not_make_the_position_more_certain_than_that_compass()
+    {
+        var nav = Sail(1, 0, 0, 0, 30);
+        for (int i = 0; i < 40; i++) nav.Correct(new(T0.AddSeconds(30), 100, 85, 4, "boat"));
+        Assert.True(nav.StdM <= 4);
+        nav = Sail(1, 0, 0, 0, 30);
+        for (int i = 0; i < 40; i++) nav.Correct(new(T0.AddSeconds(30), 100, 80, 1, "boat"));
+        Assert.InRange(nav.StdM, 0.5, 0.6); // 0.16 if each of them were a new look.
     }
 
     [Fact]

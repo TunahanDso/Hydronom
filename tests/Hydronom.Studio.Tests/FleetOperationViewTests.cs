@@ -48,6 +48,104 @@ public sealed class FleetOperationViewTests : IDisposable
         Assert.Equal(expected, FleetEventText.Of(message, Scene, text));
     }
 
+    [Theory]
+    [InlineData("position by ridge-13 on the chart: accepted innovation 1.9 m, std 3.9 to 1.1 m", "Yerini haritadaki ridge-13 kayasından düzeltti: 1.9 m kayma, belirsizlik 3.9 → 1.1 m")]
+    [InlineData("position by ridge-13 on the chart: FIX_OUTSIDE_GATE innovation 9.0 m, std 1.0 to 1.0 m", "ridge-13 kayasına göre konum kabul edilmedi (FIX_OUTSIDE_GATE): 9.0 m kayma, belirsizlik 1.0 m")]
+    public void Fix_by_a_charted_rock_is_told_in_the_language_of_the_operator(string message, string expected)
+    {
+        var text = new Localizer();
+        text.Use("tr");
+        Assert.Equal(expected, FleetEventText.Of(message, Scene, text));
+        Assert.Equal("Kendi kararıyla dönüş", FleetViewModel.TaskName("local:return", text));
+        Assert.Equal("İnceleme M1", FleetViewModel.TaskName("inspect:M1", text));
+    }
+
+    private static FleetEventV1 Step(double t, string id, string type, string from, string to, string state, string about = "", string? exchange = null, string? at = null, string? verdict = null, string link = "acoustic", long? n = null, string? via = null) =>
+        new(t, from, "message", to, $"{type} {state}") { Talk = new(id, type, from, to, link, state, about) { Exchange = exchange, At = at, Verdict = verdict, Sequence = n, Via = via } };
+
+    private static IReadOnlyList<FleetTalkRow> Talks(FleetEventV1[] events, int? until = null, string who = "", string channel = "", string language = "en")
+    {
+        var text = new Localizer();
+        text.Use(language);
+        return FleetConversationLog.At(events, until ?? events.Length, who, channel, Scene, text);
+    }
+
+    [Fact]
+    public void Conversation_shows_each_message_once_with_the_state_of_the_shown_moment()
+    {
+        FleetEventV1[] events =
+        [
+            Step(1, "d-1", "TrackQuery", "bh-derun", "bh-mavera", "queued", exchange: "r/1", n: 1), Step(1.1, "d-1", "TrackQuery", "bh-derun", "bh-mavera", "sent", exchange: "r/1", n: 1),
+            Step(1.6, "d-1", "TrackQuery", "bh-derun", "bh-mavera", "delivered", exchange: "r/1", at: "bh-mavera", n: 1),
+            Step(2, "m-1", "TrackAnswer", "bh-mavera", "bh-derun", "queued", "Survey", "r/1", n: 1), Step(3, "m-1", "TrackAnswer", "bh-mavera", "bh-derun", "lost", "Survey", "r/1", "bh-derun", n: 1),
+            new(9, "bh-derun", "vehicle", "Derun", "acoustic expired bh-mavera 1") { Talk = new("", "TrackAnswer", "bh-mavera", "bh-derun", "acoustic", "expired", "") { Exchange = "r/1", Sequence = 1 } }
+        ];
+        Assert.Equal("on its way", Assert.Single(Talks(events, 2)).State);
+        Assert.Equal(["waits to be sent", "arrived"], Talks(events, 4).Select(r => r.State));
+        var end = Talks(events);
+        Assert.Equal([("Mavera", "Derun", "#1", "lost"), ("Derun", "Mavera", "#1", "no answer in time")], end.Select(r => (r.From, r.To, r.Sequence, r.State)));
+        Assert.All(end, r => Assert.Equal(FleetTalkTone.Bad, r.Tone));
+        Assert.Contains("r/1", end[0].Tip);
+    }
+
+    [Fact]
+    public void Order_is_taken_only_when_the_answer_arrived_and_a_refusal_says_why()
+    {
+        FleetEventV1[] events =
+        [
+            Step(1, "o/0", "FleetCommand", "GROUND", "bh-derun", "delivered", "AssignMission inspect:M3", "r/c1", "bh-derun", link: "rf", n: 2),
+            Step(2, "d-2", "FleetCommandResult", "bh-derun", "GROUND", "sent", "", "r/c1", verdict: "ENERGY_41_NEEDS_42", link: "acoustic"),
+            Step(3, "d-2", "FleetCommandResult", "bh-derun", "GROUND", "delivered", "", "r/c1", "GROUND", "ENERGY_41_NEEDS_42", "rf", via: "bh-mavera")
+        ];
+        Assert.Equal("arrived", Talks(events, 2)[^1].State);
+        var all = Talks(events);
+        Assert.Equal(("refused: not enough energy", "Your task: Inspect M3"), (all[^1].State, all[^1].Words));
+        Assert.Equal("Derun (Mavera)", all[0].From); // The way over the boat is a row of its own.
+        Assert.Equal("I cannot do this: not enough energy.", all[0].Words);
+        Assert.Equal(3, all.Count);
+        Assert.Equal(2, Talks(events, channel: "rf").Count);
+        Assert.Single(Talks(events, who: "bh-mavera"));
+        Assert.Equal("Bunu yapamam: enerjim yetmez.", Talks(events, language: "tr")[0].Words);
+    }
+
+    [Fact]
+    public void Broadcast_names_who_heard_it_and_an_older_record_does_not_claim_an_arrival()
+    {
+        FleetEventV1[] news = [Step(1, "m-5", "HazardNotice", "bh-mavera", "BROADCAST", "sent", "(62, -160)"), Step(2, "m-5", "HazardNotice", "bh-mavera", "BROADCAST", "delivered", "(62, -160)", at: "bh-derun"),
+            Step(2, "m-5", "HazardNotice", "bh-mavera", "BROADCAST", "lost", "(62, -160)", at: "GROUND")];
+        var row = Assert.Single(Talks(news));
+        Assert.Equal(("reached Derun · missed Ground station", FleetTalkTone.Waiting), (row.State, row.Tone));
+        FleetEventV1[] old = [new(5, "bh-derun", "vehicle", "Derun", "acoustic ask bh-mavera 4"), new(6, "bh-mavera", "vehicle", "Mavera", "acoustic answer bh-derun 4"), new(7, "bh-derun", "vehicle", "Derun", "acoustic received bh-mavera 4"),
+            new(8, "bh-derun", "vehicle", "Derun", "contact is back"), new(9, "operation", "lost", "bh-derun", "no sign of Derun for 90 s")];
+        Assert.Equal(["accepted", "arrival not recorded", "arrival not recorded"], Talks(old).Select(r => r.State));
+    }
+
+    [Fact]
+    public async Task Filter_of_the_conversation_never_hides_an_alarm()
+    {
+        Record(Frame(0, 1), Frame(10, 2));
+        File.WriteAllLines(Path.Combine(_folder, "events.jsonl"), new FleetEventV1[]
+        {
+            Step(1, "d-1", "TrackQuery", "bh-derun", "bh-mavera", "sent", n: 1), new(2, "world", "Collision", "bh-mavera", "bh-mavera and rock"), Step(3, "m-1", "FleetCommand", "GROUND", "bh-mavera", "sent", "AssignMission verify:M1", link: "rf")
+        }.Select(e => JsonSerializer.Serialize(e)));
+        var text = new Localizer();
+        text.Use("en");
+        await using var fleet = new FleetViewModel(text, _folder, a => a(), null);
+        await fleet.OpenAsync(_folder, atEnd: true);
+        Assert.Empty(fleet.Talks); // Closed panels cost nothing.
+        fleet.Conversation = true;
+        Assert.Equal(2, fleet.Talks.Count);
+        fleet.Person = fleet.People.Single(p => p.Value == "bh-derun");
+        fleet.Channel = fleet.Channels.Single(c => c.Value == "acoustic");
+        fleet.SelectedTalk = Assert.Single(fleet.Talks);
+        Assert.True(Assert.Single(fleet.Events).Alarm); // The messages themselves stay out of the list of events.
+        text.Use("tr");
+        Assert.Equal("Derun", fleet.Person!.Label);
+        Assert.Equal("Konum sorusu", Assert.Single(fleet.Talks).Kind);
+        fleet.SeekIndex(0);
+        Assert.True(fleet.NoTalks);
+    }
+
     [Fact]
     public async Task A_replay_shows_what_the_operation_said_and_what_the_evaluation_found_side_by_side()
     {

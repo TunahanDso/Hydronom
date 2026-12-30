@@ -29,6 +29,8 @@ public sealed record CaptureShot
     public double[]? LookAt { get; init; }
     public bool Panels { get; init; } = true;
     public bool Split { get; init; }
+    /// <summary>Shows what the vehicles and the station say to each other in place of the charts.</summary>
+    public bool Conversation { get; init; }
     public string? Layers { get; init; }
     public string[]? Charts { get; init; }
     public string? Language { get; init; }

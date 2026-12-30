@@ -30,6 +30,9 @@ public sealed partial class FleetView : UserControl, IDisposable
     public FleetView()
     {
         InitializeComponent();
+        // On a small screen the map and the foot give room, never the list of events: an alarm must be in sight.
+        SizeChanged += (_, e) => (TalkPanel.Height, Charts.Height) = e.NewSize.Height < 800 ? (150, 110) : (214, 150);
+        RightSide.SizeChanged += (_, e) => RightRows.RowDefinitions[0].Height = new(Math.Clamp(e.NewSize.Height - 260, 80, 320));
         Timeline.Seek += t => _fleet?.Seek(t);
         foreach (var metric in new[] { FleetMetric.Energy, FleetMetric.Speed, FleetMetric.Height, FleetMetric.EstimateError })
         {
@@ -192,6 +195,20 @@ public sealed partial class FleetView : UserControl, IDisposable
         var kind = (FleetCamera)CameraBox.SelectedIndex;
         if (ReferenceEquals(sender, VehicleBox) && kind is FleetCamera.Fleet or FleetCamera.Top) kind = FleetCamera.Follow;
         SelectCamera(kind, Math.Max(0, VehicleBox.SelectedIndex));
+    }
+
+    /// <summary>Shows the moment of the chosen event or message. A live run has only its present.</summary>
+    private void GoToMoment(object? sender, RoutedEventArgs e)
+    {
+        double? at = (sender as ListBox)?.SelectedItem switch { FleetTalkRow t => t.T, FleetEventRow r => r.T, _ => null };
+        if (at is { } moment && _fleet is { IsReplay: true }) _fleet.Seek(moment);
+    }
+
+    private void GoToMomentByKey(object? sender, Avalonia.Input.KeyEventArgs e)
+    {
+        if (e.Key != Avalonia.Input.Key.Enter) return;
+        e.Handled = true;
+        GoToMoment(sender, e);
     }
 
     private void ToggleSplit(object? sender, RoutedEventArgs e) => Split(SplitButton.IsChecked == true);

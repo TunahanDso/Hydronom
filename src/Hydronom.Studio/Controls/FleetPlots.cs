@@ -187,7 +187,7 @@ public sealed class FleetTimeline : Control
         }
         foreach (var e in h.Events)
         {
-            var ink = e.Kind switch { "Collision" or "NearMiss" or "lost" => PlotInk.Critical, "event" => PlotInk.Warning, "inspection" or "verdict" => PlotInk.Of("#3FB37F"), _ => null };
+            var ink = e.Kind switch { "Collision" or "HardLanding" or "NearMiss" or "lost" => PlotInk.Critical, "event" => PlotInk.Warning, "inspection" or "verdict" => PlotInk.Of("#3FB37F"), _ => null };
             if (ink is not null) context.FillRectangle(ink, new Rect(Tx(e.T) - 1, 24, 2, 8));
         }
         double head = Tx(f.HeadSeconds);

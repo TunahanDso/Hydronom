@@ -36,6 +36,7 @@ internal static class FusionEstimateBuilder
 
         var xy = hasGps ? FusionComponentEvidence.Measured(gpsSample) :
             prior?.HorizontalPosition.Hold(context, end) ?? default;
+        // A value whose evidence is Unavailable is no value. The zero only fills the field; the state authority keeps the last known one instead.
         var x = hasGps ? gps.X!.Value : xy.Mode == FusionComponentMode.Held ? previous!.Value.Pose.X : 0;
         var y = hasGps ? gps.Y!.Value : xy.Mode == FusionComponentMode.Held ? previous!.Value.Pose.Y : 0;
 

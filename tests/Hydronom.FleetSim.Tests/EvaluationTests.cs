@@ -61,6 +61,26 @@ public class EvaluationTests
     }
 
     [Fact]
+    public void Record_is_never_judged_with_the_map_of_another_operation()
+    {
+        string folder = Directory.CreateTempSubdirectory("hyd-eval-").FullName, scenarios = Path.GetDirectoryName(ScenarioFile())!, run = Path.Combine(folder, "a");
+        try
+        {
+            Directory.CreateDirectory(run);
+            File.WriteAllText(Path.Combine(run, "manifest.json"), """{"ScenarioId":"operation_crosscurrent_v1"}""");
+            File.WriteAllText(Path.Combine(run, "summary.json"), "{}");
+            string Judge(string? given)
+            {
+                RecordedRuns.Evaluate(folder, scenarios, given, null);
+                return File.ReadAllLines(Path.Combine(folder, "evaluation.csv"))[1];
+            }
+            Assert.StartsWith("a,NOT_EVALUABLE", Judge(ScenarioFile()));
+            Assert.False(File.Exists(Path.Combine(run, $"evaluation-v{MissionEvaluator.Version}.json")));
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    [Fact]
     public void The_word_of_the_operation_changes_nothing()
     {
         var modest = MissionEvaluator.Evaluate(Perfect() with { Declared = new("MissionPartiallyCompleted", true) });
@@ -133,6 +153,51 @@ public class EvaluationTests
         Refused(e with { SimSeconds = 1200 }, "Duration");
         Refused(e with { SimSeconds = 3601 }, "Duration");
     }
+
+    [Fact]
+    public void Aircraft_that_falls_is_a_collision_and_a_firm_landing_is_only_reported()
+    {
+        var e = Perfect();
+        Refused(e with { Contacts = [new(900, "bh-demirag", "sea", "Collision", 0) { ImpactMps = 16.9 }] }, "Collisions", "Collision");
+        var firm = MissionEvaluator.Evaluate(e with { Contacts = [new(900, "bh-demirag", "ground", "HardLanding", 0) { ImpactMps = 2.3 }] });
+        Assert.Equal(("MissionCompleted", 0, 1), (firm.Result, firm.Metrics.Collisions, firm.Metrics.HardLandings));
+    }
+
+    [Theory]
+    [InlineData(0, 0, 16.9, "sea", "Collision")]
+    [InlineData(0, 0, 0.5, "sea", "Collision")] // An aircraft does not land on water, however softly.
+    [InlineData(25, -468, 16.9, "ground", "Collision")]
+    [InlineData(25, -468, 2.3, "ground", "HardLanding")]
+    [InlineData(25, -468, 1.8, null, null)]
+    public void Old_record_without_a_contact_shows_the_fall_in_its_motion(double x, double y, double down, string? other, string? kind)
+    {
+        double floor = Math.Max(0, Scenario.GroundZ(x, y));
+        var read = Read(x, y, [(0.5, floor + 30, -down), (1, floor + 8, -down), (1.5, floor + 0.3, -down), (2, floor, 0), (2.5, floor, 0)]);
+        if (kind is null) { Assert.Empty(read.Contacts); return; }
+        var hit = Assert.Single(read.Contacts);
+        Assert.Equal(("bh-demirag", other, kind, true, down), (hit.VehicleId, hit.OtherId, hit.Kind, hit.FromMotion, hit.ImpactMps!.Value));
+    }
+
+    [Fact]
+    public void Aircraft_that_brakes_until_it_stands_is_not_taken_for_one_that_falls()
+    {
+        // A landing of campaign 3: 2.98 m/s at 1.65 m, 1.82 m/s at 0.49 m, then on the ground.
+        var found = Motion((0.5, 1.65, -2.98), (1, 0.49, -1.82), (1.5, 0.01, 0.05));
+        Assert.Empty(found);
+        // And its fall in the same campaign: 15.84 m/s at 10.52 m, 16.91 m/s at 2.29 m.
+        Assert.InRange(Assert.Single(Motion((0.5, 10.52, -15.84), (1, 2.29, -16.91), (1.5, 0, 0))).ImpactMps!.Value, 16.9, 17.5);
+    }
+
+    private static RunEvidence Read(double x, double y, (double T, double Z, double Vz)[] way)
+    {
+        string Frame(double t, double z, double vz) => System.Text.Json.JsonSerializer.Serialize(new FleetFrameV1(t, "p", "MissionCompleted",
+            [Vehicle("bh-mavera", 0, 0), Vehicle("bh-demirag", x, y) with { Position = new(x, y, z), Velocity = new(0, 0, vz) }], [], new(0, 0, 0, 0, 0, 0, null),
+            new(0, 0, 0, 0, 0, 0, 0, 0, false, false), new(0, 0, null, null, 0, 0, 0, 0, 0, 0)) { Tasks = [], Candidates = [] });
+        string summary = $$$"""{"RunId":"r","ScenarioId":"{{{Scenario.Id}}}","Seed":1,"SimSeconds":3,"OperationOutcome":"MissionCompleted","Tasks":[],"Contacts":[],"WorldEvents":[],"Vehicles":[],"Fleet":{"DuplicateOwnershipCount":0}}""";
+        return RunEvidence.Read(summary, way.Select(w => Frame(w.T, w.Z, w.Vz)), Scenario);
+    }
+
+    private static IReadOnlyList<EvidenceContact> Motion(params (double T, double Z, double Vz)[] way) => Read(25, -468, way).Contacts;
 
     [Fact]
     public void Run_without_an_end_or_with_a_look_at_the_truth_is_no_mission()

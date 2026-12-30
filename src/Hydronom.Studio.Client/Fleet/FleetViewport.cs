@@ -90,6 +90,7 @@ public sealed class FleetViewport(FleetViewModel fleet, Localizer text) : IScene
         double x = (frame.Vehicles.Min(v => v.Position.X) + frame.Vehicles.Max(v => v.Position.X)) / 2, y = (frame.Vehicles.Min(v => v.Position.Y) + frame.Vehicles.Max(v => v.Position.Y)) / 2;
         double spread = frame.Vehicles.Max(v => Math.Sqrt(Math.Pow(v.Position.X - x, 2) + Math.Pow(v.Position.Y - y, 2)));
         if (_fixed) return new(x, y, 0, 0, frame.T);
+        if (fleet.IsPreview) (x, y, spread) = (0, 0, fleet.Scene!.AreaHalfM * 0.5); // Before the start the map is the subject.
         if (_distance > 0) _zoom = Math.Clamp(_zoom * Camera.DistanceM / _distance, 0.05, 20);
         double wanted = (25 + spread * 2.1) * _zoom;
         Camera.KeepDistance(_fresh || _distance <= 0 ? wanted : _distance + (wanted - _distance) * 0.04);

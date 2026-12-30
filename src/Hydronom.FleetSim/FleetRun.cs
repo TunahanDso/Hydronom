@@ -17,7 +17,7 @@ using Hydronom.Simulation.Fleet;
 namespace Hydronom.FleetSim;
 
 internal sealed record RunOptions(string ScenarioPath, int Seed, string TwinMode, string LearningMode, string OutFolder, double RecordHz, double? StopAtS, string RuntimePath, string HydRustPath,
-    string ProfilesRoot, string RunId, string ExperimentId, Dictionary<string, Dictionary<string, string>> VehicleSettings, FleetEvent[] ExtraEvents, string[] SkipEvents, bool RecordMessages);
+    string ProfilesRoot, string RunId, string ExperimentId, Dictionary<string, Dictionary<string, string>> VehicleSettings, FleetEvent[] ExtraEvents, string[] SkipEvents, bool RecordMessages, bool AuthorizeNext = false);
 
 /// <summary>
 /// One operation: three Runtime processes in lock step with one shared world, one channel and one station. The step is always 50 ms; only the speed at which
@@ -62,15 +62,16 @@ internal sealed class FleetRun : IAsyncDisposable
         public int TwinRisks, TwinInterventions;
         public string? LastRisk;
         public long ErrorCount, CrossCount, TwinErrorCount, TwinForecasts, DetailCount, PhysicalOutputs, CSharpAllocations, TruthReads, HydRustCommands;
+        public long? HydRustFailed;
         public Vec3 LegFrom, LegTo;
         public double? Cross, Error;
         public GeometricReturn[] Returns = [];
         public string[] Swept = [];
         public double ComputeMax, ComputeSum;
         public Dictionary<string, double> ActivityS = [];
-        /// <summary>Set when the Runtime of the vehicle is gone. The others go on without it; its hull stays where it was.</summary>
+        /// <summary>Set when the Runtime of the vehicle is gone. The others go on without it; its body moves on as <see cref="PassiveBody"/> says.</summary>
         public string? Gone;
-        public bool GoneOnPurpose;
+        public bool GoneOnPurpose, GoneNoted;
     }
 
     public FleetRun(RunOptions options)
@@ -114,9 +115,13 @@ internal sealed class FleetRun : IAsyncDisposable
         }
         _operation = new(new(_scenario.Id, [.. _scenario.Vehicles.Select(v => v.Id)], _scenario.NominalSeconds, _scenario.MaxSeconds - 480, [.. _scenario.Zones.Select(z => new SurveyArea(z.Id, z.X, z.Y, z.WidthM, z.HeightM))], 40,
             V(_scenario.SurfaceStage), V(_scenario.UnderwaterStage), V(_scenario.RecoveryPoint), Chart)
-        { EndSeconds = _scenario.MaxSeconds, Homes = _members.ToDictionary(m => m.Spec.Id, m => new Vec3(m.Process.Config.Home.X, m.Process.Config.Home.Y, m.Process.Config.Home.Z)) }, DeterministicSimulationClock.DefaultEpochUtc, Ground);
-        if (options.RecordMessages)
-            _channel.Trace = (what, f, to) => _messages.WriteLine(JsonSerializer.Serialize(new { t = Math.Round(Time, 2), what, f.From, f.To, at = to, f.Link, f.Type, f.Bytes, f.MessageId }));
+        { AuthorizeNext = options.AuthorizeNext, EndSeconds = _scenario.MaxSeconds, Homes = _members.ToDictionary(m => m.Spec.Id, m => new Vec3(m.Process.Config.Home.X, m.Process.Config.Home.Y, m.Process.Config.Home.Z)) }, DeterministicSimulationClock.DefaultEpochUtc, Ground);
+        _conversation = new(options.RunId);
+        _channel.Trace = (what, f, to) =>
+        {
+            Said(_conversation.Of(f, what, to), Time);
+            if (options.RecordMessages && what is not ("queued" or "sent")) _messages.WriteLine(JsonSerializer.Serialize(new { t = Math.Round(Time, 2), what, f.From, f.To, at = to, f.Link, f.Type, f.Bytes, f.MessageId }));
+        };
     }
 
     private static Vector3SiV1 P(double[] v) => new(v[0], v[1], v.Length > 2 ? v[2] : 0);
@@ -142,7 +147,7 @@ internal sealed class FleetRun : IAsyncDisposable
         File.WriteAllText(Path.Combine(_o.OutFolder, "manifest.json"), JsonSerializer.Serialize(new
         {
             _o.ExperimentId, _o.RunId, ScenarioId = _scenario.Id, _scenario.Version, ScenarioSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(_o.ScenarioPath))), GitCommit = _commit, _o.Seed,
-            DigitalTwinMode = _o.TwinMode, _o.LearningMode, StepSeconds = StepS, _scenario.MaxSeconds, StartedUtc = DateTime.UtcNow, MissionEvaluator = MissionEvaluator.Version, _scenario.Acceptance, _scenario.Events
+            DigitalTwinMode = _o.TwinMode, _o.LearningMode, _o.AuthorizeNext, Settings = _o.VehicleSettings, StepSeconds = StepS, _scenario.MaxSeconds, StartedUtc = DateTime.UtcNow, MissionEvaluator = MissionEvaluator.Version, _scenario.Acceptance, _scenario.Events
         }, Indented));
         File.WriteAllText(Path.Combine(_o.OutFolder, "scene.json"), JsonSerializer.Serialize(Scene()));
     }
@@ -193,9 +198,13 @@ internal sealed class FleetRun : IAsyncDisposable
         foreach (var m in _members)
         {
             if (m.Gone is null) { Account(m, t); continue; }
-            if (m.Report.Outbox is null && m.Report.TrueVelocity is { X: 0, Y: 0, Z: 0 }) continue;
-            // Without a Runtime there are no commands. A hull stops in the water, an aircraft lies where it came down.
-            m.Report = m.Report with { Outbox = null, Log = null, Detail = null, TrueVelocity = new(0, 0, 0), TruePosition = m.Medium == "air" ? m.Report.TruePosition with { Z = _scenario.GroundZ(m.Report.TruePosition.X, m.Report.TruePosition.Y) } : m.Report.TruePosition };
+            // Without a Runtime there are no commands. The body itself is still there: an aircraft falls, a hull drifts.
+            var around = _world.Surroundings(m.Spec.Id, []);
+            var (position, velocity) = PassiveBody.Step(m.Profile.Physical, m.Medium == "air", m.Spec.HalfHeightM, V3(m.Report.TruePosition), V3(m.Report.TrueVelocity), m.Report.YawDeg,
+                new(around.FlowEastMps, around.FlowNorthMps, 0), around.ForceWorldN, around.GroundZ, StepS);
+            m.Report = m.Report with { Outbox = null, Log = null, Detail = null, TruePosition = new(position.X, position.Y, position.Z), TrueVelocity = new(velocity.X, velocity.Y, velocity.Z) };
+            if (m.GoneNoted) continue;
+            m.GoneNoted = true;
             Log(new(Math.Round(t, 2), "world", "runtime-lost", m.Spec.Id, m.GoneOnPurpose ? "the process was ended by the scenario" : m.Gone));
             if (!m.GoneOnPurpose) Failure ??= m.Gone;
         }
@@ -251,6 +260,8 @@ internal sealed class FleetRun : IAsyncDisposable
         }
         foreach (var d in _channel.Advance(t))
         {
+            if (!d.Duplicate && (d.Receiver == d.Frame.To || d.Frame.To == "BROADCAST")) Said(_conversation.Of(d.Frame, "delivered", d.Receiver, d.AtS - d.Frame.SentS), t);
+            else if (!d.Duplicate && !_channel.CanUse(d.Frame.To, d.Frame.Link) && _members.Exists(m => m.Spec.Id == d.Receiver && m.Medium == "surface")) Said(_conversation.Of(d.Frame, "relayed", d.Receiver), t); // A boat hears it and passes it on.
             if (_o.RecordMessages && !d.Duplicate && (d.Receiver == d.Frame.To || d.Frame.To == "BROADCAST"))
                 _messages.WriteLine(JsonSerializer.Serialize(new { t = Math.Round(d.AtS, 2), what = "delivered", d.Frame.From, d.Frame.To, at = d.Receiver, d.Frame.Link, d.Frame.Type, d.Frame.Bytes, d.Frame.MessageId, latencyMs = Math.Round((d.AtS - d.Frame.SentS) * 1000, 1) }));
             if (d.Receiver == Ground)
@@ -297,6 +308,13 @@ internal sealed class FleetRun : IAsyncDisposable
         _events.WriteLine(JsonSerializer.Serialize(e));
     }
 
+    private readonly FleetConversation _conversation;
+
+    private void Said(FleetTalkV1? talk, double t)
+    {
+        if (talk is not null) Log(new(Math.Round(t, 2), talk.From, "message", talk.To, $"{talk.Type} {talk.State}") { Talk = talk });
+    }
+
     private void Account(Member m, double t)
     {
         var r = m.Report;
@@ -304,7 +322,7 @@ internal sealed class FleetRun : IAsyncDisposable
         if (!double.IsFinite(v) || !double.IsFinite(r.TruePosition.X + r.TruePosition.Y + r.TruePosition.Z)) { Failure = $"{m.Spec.Id} has a state that is not a number"; Finish("InvalidExperiment"); return; }
         m.Distance += v * StepS;
         if (v > 0.1) m.ActiveS += StepS; else m.IdleS += StepS;
-        foreach (string line in r.Log ?? []) Log(new(Math.Round(t, 2), m.Spec.Id, "vehicle", m.Spec.Name, line));
+        foreach (string line in r.Log ?? []) Log(new(Math.Round(t, 2), m.Spec.Id, "vehicle", m.Spec.Name, line) { Talk = _conversation.Of(m.Spec.Id, line) });
         if (r.Detail is not { } d) return;
         double span = StepS * m.Process.Config.DetailEvery;
         m.Detail = d;
@@ -312,7 +330,7 @@ internal sealed class FleetRun : IAsyncDisposable
         m.ActivityS[d.Activity] = m.ActivityS.GetValueOrDefault(d.Activity) + span;
         if (d.TaskId is not null) m.TaskS += span;
         if (d.Saturation > 0.01) m.SaturatedS += span;
-        (m.PhysicalOutputs, m.CSharpAllocations, m.HydRustCommands) = (d.PhysicalOutputs, d.CSharpAllocations, d.HydRustCommands);
+        (m.PhysicalOutputs, m.CSharpAllocations, m.HydRustCommands, m.HydRustFailed) = (d.PhysicalOutputs, d.CSharpAllocations, d.HydRustCommands, d.HydRustFailed);
         m.TruthReads += d.DecisionTruthReads;
         m.ComputeMax = Math.Max(m.ComputeMax, d.ComputeMs);
         m.ComputeSum += d.ComputeMs;
@@ -354,7 +372,7 @@ internal sealed class FleetRun : IAsyncDisposable
         for (; _contactsSeen < _world.Contacts.Count; _contactsSeen++)
         {
             var c = _world.Contacts[_contactsSeen];
-            Log(new(Math.Round(c.AtS, 2), "world", c.Kind, c.VehicleId, $"{c.VehicleId} and {c.OtherId}, {c.SeparationM:F2} m at ({c.Position.X:F0}, {c.Position.Y:F0}, {c.Position.Z:F1})"));
+            Log(new(Math.Round(c.AtS, 2), "world", c.Kind, c.VehicleId, $"{c.VehicleId} and {c.OtherId}, {(c.ImpactMps is { } hit ? $"{hit:F1} m/s down" : $"{c.SeparationM:F2} m")} at ({c.Position.X:F0}, {c.Position.Y:F0}, {c.Position.Z:F1})"));
         }
         foreach (var e in _world.Started)
         {
@@ -384,6 +402,8 @@ internal sealed class FleetRun : IAsyncDisposable
 
     private double Latency(string link) => _channel.Stats.LatencyS.GetValueOrDefault(link) is { Count: > 0 } l ? Math.Round(1000 * l.Skip(Math.Max(0, l.Count - 40)).Average(), 1) : 0;
 
+    private FleetVehicleFrameV1 AtItsStart(FleetVehicleSpec s) => new(s.Id, new(s.X, s.Y, s.Z), new(0, 0, 0), 0, 0, s.YawDeg, false, null, null, null, 0, Math.Round(_scenario.GroundZ(s.X, s.Y), 2));
+
     public FleetFrameV1 Frame(bool full, bool takeEvents = true, bool keepEvents = false)
     {
         double t = Time;
@@ -392,7 +412,7 @@ internal sealed class FleetRun : IAsyncDisposable
         var s = _channel.Stats;
         double Side(double v) => double.IsFinite(v) ? Math.Round(v, 2) : -1;
         var frame = new FleetFrameV1(Math.Round(t, 3), _operation.Phase, Finished ? ResultClass : "Running",
-            [.. _members.Select(m => new FleetVehicleFrameV1(m.Spec.Id, m.Report.TruePosition, m.Report.TrueVelocity, Math.Round(m.Report.RollDeg, 2), Math.Round(m.Report.PitchDeg, 2), Math.Round(m.Report.YawDeg, 2), !m.Process.Process.HasExited, m.Detail,
+            [.. _members.Select(m => m.Report is null ? AtItsStart(m.Spec) : new FleetVehicleFrameV1(m.Spec.Id, m.Report.TruePosition, m.Report.TrueVelocity, Math.Round(m.Report.RollDeg, 2), Math.Round(m.Report.PitchDeg, 2), Math.Round(m.Report.YawDeg, 2), !m.Process.Process.HasExited, m.Detail,
                 m.Error is { } e ? Math.Round(e, 3) : null, m.Cross is { } c ? Math.Round(c, 3) : null, Math.Round(m.Distance, 1), Math.Round(_scenario.GroundZ(m.Report.TruePosition.X, m.Report.TruePosition.Y), 2)))],
             [.. _scenario.Boats.Select(b => (b, _world.BoatAt(b, t))).Where(x => x.Item2.Present).Select(x => new FleetBoatFrameV1(x.b.Id, Math.Round(x.Item2.Position.X, 2), Math.Round(x.Item2.Position.Y, 2), Math.Round(Math.Atan2(x.Item2.Velocity.Y, x.Item2.Velocity.X) * 180 / Math.PI, 1), Math.Round(x.Item2.Velocity.Length, 2)))],
             new(Math.Round(wind.X, 2), Math.Round(wind.Y, 2), Math.Round(current.X, 3), Math.Round(current.Y, 3), Math.Round(Hydronom.Simulation.Environment.WaveSpectrumFactory.ComputeSignificantWaveHeightM(_world.Ocean.WaveComponents), 2), Math.Round(_world.Air.MeteorologicalVisibilityM),
@@ -478,7 +498,7 @@ internal sealed class FleetRun : IAsyncDisposable
         var stats = _channel.Stats;
         return new
         {
-            _o.ExperimentId, _o.RunId, ScenarioId = _scenario.Id, GitCommit = _commit, _o.Seed, DigitalTwinMode = _o.TwinMode, _o.LearningMode, TerminalStatus = ResultClass, OperationOutcome = _operation.Outcome, Evaluation, Failure,
+            _o.ExperimentId, _o.RunId, ScenarioId = _scenario.Id, GitCommit = _commit, _o.Seed, DigitalTwinMode = _o.TwinMode, _o.LearningMode, _o.AuthorizeNext, TerminalStatus = ResultClass, OperationOutcome = _operation.Outcome, Evaluation, Failure,
             SimSeconds = Math.Round(Time, 2), WallSeconds = Math.Round(_wall.Elapsed.TotalSeconds, 1), StepSeconds = StepS, Phase = _operation.Phase,
             Phases = _operation.Events.Where(e => e.Kind == "phase").Select(e => new { e.Subject, e.AtS }).ToArray(),
             Vehicles = _members.Select(m => new
@@ -486,7 +506,7 @@ internal sealed class FleetRun : IAsyncDisposable
                 VehicleId = m.Spec.Id, m.Spec.Name, DistanceM = Math.Round(m.Distance, 1), ActiveS = Math.Round(m.ActiveS, 1), IdleS = Math.Round(m.IdleS, 1), OnTaskS = Math.Round(m.TaskS, 1),
                 Energy = m.Detail?.Energy, SaturatedS = Math.Round(m.SaturatedS, 1), MeanPositionErrorM = Mean(m.ErrorSum, m.ErrorCount), MaxPositionErrorM = Math.Round(m.ErrorMax, 3),
                 MeanCrossTrackM = Mean(m.CrossSum, m.CrossCount), MaxCrossTrackM = Math.Round(m.CrossMax, 3), TwinForecasts = m.TwinForecasts, MeanTwinErrorM = Mean(m.TwinErrorSum, m.TwinErrorCount), TwinRisks = m.TwinRisks, TwinInterventions = m.TwinInterventions,
-                DecisionTruthReadCount = m.TruthReads, PhysicalOutputCount = m.PhysicalOutputs, CSharpAllocationCount = m.CSharpAllocations, m.HydRustCommands, RuntimePid = m.Process.Pid, m.Process.HydRustPid,
+                DecisionTruthReadCount = m.TruthReads, PhysicalOutputCount = m.PhysicalOutputs, CSharpAllocationCount = m.CSharpAllocations, m.HydRustCommands, HydRustSucceeded = m.HydRustCommands - m.HydRustFailed, m.HydRustFailed, RuntimePid = m.Process.Pid, m.Process.HydRustPid,
                 MeanComputeMsPerStep = Mean(m.ComputeSum, m.DetailCount * m.Process.Config.DetailEvery), ActivityS = m.ActivityS.ToDictionary(a => a.Key, a => Math.Round(a.Value, 1)),
                 FinalPosition = m.Report.TruePosition, TasksCompleted = _operation.Tasks.Count(q => q.Owner == m.Spec.Id && q.State == OperationTaskState.Completed && !q.Yields)
             }).ToArray(),
@@ -494,7 +514,7 @@ internal sealed class FleetRun : IAsyncDisposable
             Fleet = new
             {
                 _operation.Reassignments, _operation.Refusals, _operation.DuplicateOwnershipCount, StationDuplicates = _operation.Knowledge.DuplicateCount, StationExpired = _operation.Knowledge.ExpiredCount,
-                Collisions = _world.Contacts.Count(c => c.Kind is "Collision" or "Grounding"), NearMisses = _world.Contacts.Count(c => c.Kind == "NearMiss"),
+                Collisions = _world.Contacts.Count(c => c.Kind is "Collision" or "Grounding"), NearMisses = _world.Contacts.Count(c => c.Kind == "NearMiss"), HardLandings = _world.Contacts.Count(c => c.Kind == "HardLanding"),
                 MinVehicleSeparationM = double.IsFinite(_world.MinVehicleSeparationM) ? Math.Round(_world.MinVehicleSeparationM, 2) : (double?)null, MinObstacleSeparationM = double.IsFinite(_world.MinObstacleSeparationM) ? Math.Round(_world.MinObstacleSeparationM, 2) : (double?)null
             },
             Contacts = _world.Contacts,

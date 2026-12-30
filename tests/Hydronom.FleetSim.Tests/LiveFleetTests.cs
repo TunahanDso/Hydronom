@@ -43,10 +43,12 @@ public class LiveFleetTests
         {
             string id = v.GetProperty("VehicleId").GetString()!;
             Assert.Equal((0, 0, 0), (v.GetProperty("DecisionTruthReadCount").GetInt64(), v.GetProperty("PhysicalOutputCount").GetInt64(), v.GetProperty("CSharpAllocationCount").GetInt64()));
-            Assert.True(v.GetProperty("HydRustCommands").GetInt64() > 100, id);
+            Assert.True(v.GetProperty("HydRustSucceeded").GetInt64() > 100, id);
+            Assert.Equal(v.GetProperty("HydRustCommands").GetInt64(), v.GetProperty("HydRustSucceeded").GetInt64() + v.GetProperty("HydRustFailed").GetInt64());
             Assert.True(v.GetProperty("DistanceM").GetDouble() > 5, id);
             Assert.True(v.GetProperty("Energy").GetProperty("PropulsionWh").GetDouble() > 0, id);
             Assert.True(Gone(v.GetProperty("RuntimePid").GetInt32()) && Gone(v.GetProperty("HydRustPid").GetInt32()), $"a process of {id} is still there");
+            Assert.DoesNotContain(Path.GetPathRoot(Path.GetFullPath(folder))!.Replace("\\", "\\\\"), await File.ReadAllTextAsync(Path.Combine(folder, $"node-{id}.json")), StringComparison.OrdinalIgnoreCase); // No place of this computer.
         }
         Assert.Equal(0, s.GetProperty("Fleet").GetProperty("Collisions").GetInt32());
         Assert.Equal(0, s.GetProperty("Fleet").GetProperty("DuplicateOwnershipCount").GetInt32());
@@ -55,6 +57,25 @@ public class LiveFleetTests
         // Each record names one vehicle, and the estimate is not the truth.
         var frame = JsonDocument.Parse(File.ReadLines(Path.Combine(folder, "frames.jsonl")).Skip(60).First()).RootElement;
         foreach (var v in frame.GetProperty("Vehicles").EnumerateArray()) Assert.InRange(v.GetProperty("EstimateErrorM").GetDouble(), 1e-4, 5);
+        Directory.Delete(folder, true);
+    }
+
+    /// <summary>The aircraft used to lose all thrust with its satellites and fell from 40 m. Height and attitude do not come from a satellite.</summary>
+    [Fact]
+    public async Task Aircraft_that_loses_its_position_keeps_its_height_and_goes_on_afterwards()
+    {
+        string events = Path.Combine(Path.GetTempPath(), $"hydronom-gnss-{Guid.NewGuid():N}.json");
+        File.WriteAllText(events, """[{"Id":"dark","Kind":"GnssLost","Trigger":"time","DelayS":70,"DurationS":12,"Target":"bh-demirag"}]""");
+        var (s, _, folder) = await RunAsync("gnss", 130, "--skip-events", "*", "--events", events);
+        var seen = File.ReadLines(Path.Combine(folder, "frames.jsonl")).Select(l => JsonDocument.Parse(l).RootElement)
+            .Select(f => (T: f.GetProperty("T").GetDouble(), P: f.GetProperty("Vehicles").EnumerateArray().Single(v => v.GetProperty("Id").GetString() == "bh-demirag"))).ToArray();
+        double before = seen.Last(f => f.T < 70).P.GetProperty("Position").GetProperty("Z").GetDouble();
+        Assert.True(before > 15, $"it flew at {before} m");
+        foreach (var f in seen.Where(f => f.T is > 70 and < 84)) Assert.InRange(f.P.GetProperty("Position").GetProperty("Z").GetDouble(), before - 3, before + 8);
+        Assert.InRange(seen[^1].P.GetProperty("EstimateErrorM").GetDouble(), 0, 5);
+        Assert.True(seen.Where(f => f.T > 90).Max(f => Math.Abs(f.P.GetProperty("Velocity").GetProperty("X").GetDouble())) > 2, "it does not go on");
+        Assert.Equal(0, s.GetProperty("Fleet").GetProperty("Collisions").GetInt32());
+        File.Delete(events);
         Directory.Delete(folder, true);
     }
 

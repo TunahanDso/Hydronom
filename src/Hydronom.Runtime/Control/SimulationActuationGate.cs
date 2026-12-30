@@ -38,6 +38,7 @@ public sealed class SimulationActuationGate
     private DecisionCommand _lastDesired = DecisionCommand.Zero;
     private long _csharpAllocatorCallCount;
     private long _externalHydRustCommandCount;
+    private long _externalHydRustFailedCount;
     private long _physicalOutputCount;
     private ulong _nextExternalCommandId;
     private bool[]? _reportedHealth;
@@ -75,7 +76,10 @@ public sealed class SimulationActuationGate
     }
 
     public long CSharpAllocatorCallCount => Interlocked.Read(ref _csharpAllocatorCallCount);
+    /// <summary>Commands that were handed to hydrust-host, whatever became of them.</summary>
     public long ExternalHydRustCommandCount => Interlocked.Read(ref _externalHydRustCommandCount);
+    /// <summary>The part of them that the host did not carry out, or answered with a latched fault. The output was neutral then.</summary>
+    public long ExternalHydRustFailedCount => Interlocked.Read(ref _externalHydRustFailedCount);
     public long PhysicalOutputCount => Interlocked.Read(ref _physicalOutputCount);
     public HydRustHostExecutionResult? LastExternalHydRustResult => _lastExternalResult;
     public bool UsesExternalHydRustHost => _externalHydRustExecutor is not null;
@@ -167,7 +171,10 @@ public sealed class SimulationActuationGate
                 _lastExternalResult = rustRes;
 
                 if (!rustRes.Succeeded || rustRes.FaultLatched)
+                {
+                    Interlocked.Increment(ref _externalHydRustFailedCount);
                     return Neutral(mode, rustRes.DiagnosticReason);
+                }
 
                 _lastLimit = limited;
                 _lastDesired = desired;
