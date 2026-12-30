@@ -187,7 +187,9 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
 
     private bool _authorizeNext;
     /// <summary>A vehicle under water gets its next inspection ahead. Off unless the operator asks for it.</summary>
-    public bool AuthorizeNext { get => _authorizeNext; set => Set(ref _authorizeNext, value); }
+    private bool _advanced;
+    public bool Advanced { get => _advanced; set { if (Set(ref _advanced, value) && value) AuthorizeNext = false; } }
+    public bool AuthorizeNext { get => _authorizeNext; set { if (Set(ref _authorizeNext, value) && value) Advanced = false; } }
     private FleetChoice? _twinChoice;
     public FleetChoice? Twin { get => _twinChoice; set => Set(ref _twinChoice, value); }
     private FleetChoice? _learningChoice;
@@ -330,7 +332,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         string id = $"{DateTime.Now:yyyyMMdd-HHmmss}-s{Seed ?? 1:0}-{(Twin?.Value ?? "Shadow").ToLowerInvariant()}";
         string folder = Path.Combine(_recordings, id);
         string? events = Condition is { Value: not "nominal" } c ? Path.Combine(Path.GetDirectoryName(_program)!, "Scenarios", "campaign", c.Value + ".json") : null;
-        var request = new FleetRunRequest((int)(Seed ?? 1), Twin?.Value ?? "Shadow", Learning?.Value ?? "Fixed", _speed, folder, RecordHz, Scenario is { } map ? _scenarioFiles[map.Value] : null, events, id, AuthorizeNext);
+        var request = new FleetRunRequest((int)(Seed ?? 1), Twin?.Value ?? "Shadow", Learning?.Value ?? "Fixed", _speed, folder, RecordHz, Scenario is { } map ? _scenarioFiles[map.Value] : null, events, id, AuthorizeNext) { Advanced = Advanced };
         bool begin = startAtOnce;
         _lastState = null;
         try
@@ -616,6 +618,8 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         People = [new("", _text["fleet.talk.all"]), .. scene.Vehicles.Select(v => new FleetChoice(v.Id, v.Name)), new("GROUND", _text["fleet.source.operation"])];
         Raise(nameof(People));
         Person = People.FirstOrDefault(p => p.Value == Person?.Value) ?? People[0];
+        Routes = [];
+        Raise(nameof(Routes));
         Talks = [];
         Raise(nameof(Scene));
         Raise(nameof(Title));
@@ -654,11 +658,23 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
     /// <summary>The newest messages only. A film lays out a screen larger than its window, where a list draws just the rows inside the window.</summary>
     public int TalkLimit { get; set; } = int.MaxValue;
 
+    private string? _query;
+    private bool _aidOnly, _criticalOnly;
+    public string? TalkQuery { get => _query; set { if (Set(ref _query, value)) ShowTalks(); } }
+    public bool AidOnly { get => _aidOnly; set { if (Set(ref _aidOnly, value)) ShowTalks(); } }
+    public bool CriticalOnly { get => _criticalOnly; set { if (Set(ref _criticalOnly, value)) ShowTalks(); } }
+    public string[] Routes { get; private set; } = [];
+
     private void ShowTalks()
     {
         if (!_conversation || Scene is not { } scene || History is null) return;
         string? kept = _talk?.Key;
         var talks = FleetConversationLog.At(History.Events, _frame is { } f ? Until(f.T) : 0, Person?.Value ?? "", Channel?.Value ?? "", scene, _text);
+        Routes = _frame is { } current ? FleetTraffic.Routes(History.Events, Until(current.T), current.T) : [];
+        Raise(nameof(Routes));
+        var query = TalkQuery?.Trim() ?? "";
+        talks = talks.Where(t => (!AidOnly || t.IsAid) && (!CriticalOnly || t.Tone == FleetTalkTone.Bad || t.MessageType == "HazardNotice") &&
+            (query.Length == 0 || $"{t.Kind} {t.Words} {t.Tip} {t.From} {t.To} {t.State}".Contains(query, StringComparison.OrdinalIgnoreCase))).ToArray();
         Talks = talks.Count > TalkLimit ? [.. talks.Take(TalkLimit)] : talks;
         SelectedTalk = kept is null ? null : Talks.FirstOrDefault(t => t.Key == kept);
     }

@@ -31,7 +31,7 @@ public sealed class FleetConversation(string runId)
         if (frame.Type is nameof(VehicleTrack) or nameof(FleetHeartbeat) or "AisPosition") return null;
         if (FleetWire.Decode(frame.Text) is not { } e) return null;
         FleetTalkV1 Say(string about, string? exchange = null, long? sequence = null, string? verdict = null) =>
-            new(e.MessageId, e.MessageType, e.SourceNodeId, e.TargetNodeId, frame.Link, "queued", about) { Exchange = exchange, Sequence = sequence, Verdict = verdict };
+            new(e.MessageId, e.MessageType, e.SourceNodeId, e.TargetNodeId, frame.Link, "queued", about) { WireBytes = frame.Bytes, AidPayload = e.Payload is AidRequest or AidAnswer ? System.Text.Json.JsonSerializer.Serialize(e.Payload) : null, Exchange = exchange, Sequence = sequence, Verdict = verdict };
         return e.Payload switch
         {
             FleetCommand c => Say($"{c.CommandType} {c.Args.GetValueOrDefault("missionId")}".Trim(), $"{runId}/{c.CommandId}", long.TryParse(c.Args.GetValueOrDefault("meta.revision"), out long r) ? r : null),

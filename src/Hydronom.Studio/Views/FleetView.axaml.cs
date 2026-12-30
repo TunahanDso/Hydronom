@@ -270,6 +270,7 @@ public sealed partial class FleetView : UserControl, IDisposable
         else if (Scene is { } s) FrameText.Text = string.Join(" · ", _panes.Select(p => Localizer.Instance.Format("status.fps", p.View.FramesPerSecond, p.View.RenderMilliseconds))) + $" · {s.RenderSize.Width}×{s.RenderSize.Height}";
         if (ReferenceEquals(f.Frame, _shownFrame) && f.HeadSeconds == _shownHead) return;
         (_shownFrame, _shownHead) = (f.Frame, f.HeadSeconds);
+        if (f.Conversation && FollowTalk.IsChecked == true && f.Talks.Count > 0) TalkList.ScrollIntoView(0);
         if (Environment.TickCount64 - _plotsAt < 100 && (f.IsPlaying || f.State == FleetState.Running)) return;
         _plotsAt = Environment.TickCount64;
         Map.InvalidateVisual();

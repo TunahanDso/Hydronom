@@ -10,6 +10,8 @@ public enum FleetTalkTone { Neutral, Good, Waiting, Bad }
 /// <summary>One message as the operator reads it. The words are made from the type and the content of the message; the tip names the original.</summary>
 public sealed record FleetTalkRow(string Key, double T, string Time, string From, string To, string Channel, string Kind, string Sequence, string Words, string State, FleetTalkTone Tone, string Tip, string Color)
 {
+    public string MessageType { get; init; } = "";
+    public bool IsAid => MessageType is "AidRequest" or "AidAnswer" or "TrackQuery" or "TrackAnswer";
     public string StateColor => Tone switch { FleetTalkTone.Good => "#3FB37F", FleetTalkTone.Waiting => "#E0A93B", FleetTalkTone.Bad => "#E5605B", _ => "#93A1B1" };
 }
 
@@ -111,9 +113,9 @@ public static class FleetConversationLog
         };
         int vehicle = Array.FindIndex(scene.Vehicles, v => v.Id == t.From);
         string from = Name(t.From) + (t.Via is { } via ? $" ({Name(via)})" : "");
-        string tip = string.Join('\n', new[] { t.Type, t.MessageId, t.Exchange }.Where(s => !string.IsNullOrEmpty(s)));
+        string tip = string.Join('\n', new[] { t.Type, t.MessageId, t.Exchange, t.WireBytes is { } bytes ? $"{bytes} B" : null, e.Verdict, t.AidPayload }.Where(s => !string.IsNullOrEmpty(s)));
         return new($"{t.MessageId}/{t.Link}/{t.Via}/{(e.Old ? $"{e.T}/{t.Type}/{t.Sequence}" : "")}", e.T, FleetViewModel.Clock(e.T), from, Name(t.To), t.Link.Length > 0 ? text.Find("fleet.talk.link." + t.Link) ?? t.Link : "—", kind,
-            t.Sequence is { } n ? "#" + n.ToString(CultureInfo.InvariantCulture) : "", words, state, tone, tip, vehicle >= 0 ? FleetSceneBuilder.ColorOf(vehicle) : "#93A1B1");
+            t.Sequence is { } n ? "#" + n.ToString(CultureInfo.InvariantCulture) : "", words, state, tone, tip, vehicle >= 0 ? FleetSceneBuilder.ColorOf(vehicle) : "#93A1B1") { MessageType = t.Type };
     }
 
     private static string Said(string about, Localizer text) => string.Join(' ', about.Split(' ').Select(w => w.Contains(':') ? FleetViewModel.TaskName(w, text) : text.Find("fleet.talk.word." + w) ?? text.Find("fleet.activity." + w) ?? w));
