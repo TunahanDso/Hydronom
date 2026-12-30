@@ -695,14 +695,20 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         string? kept = _talk?.Key;
         var talks = FleetConversationLog.At(History.Events, _frame is { } f ? Until(f.T) : 0, Person?.Value ?? "", Channel?.Value ?? "", scene, _text,
             SenderFilter?.Value ?? "", ReceiverFilter?.Value ?? "", TypeFilter?.Value ?? "", _thread);
-        Traffic = _frame is { } current ? FleetTraffic.Edges(History.Events, Until(current.T), current.T) : [];
-        Routes = [.. Traffic.Select(edge => edge.Describe(_frame?.T ?? 0))];
-        Raise(nameof(Routes));
+        RefreshRoutes();
         var query = TalkQuery?.Trim() ?? "";
         talks = talks.Where(t => (!AidOnly || t.IsAid) && (!CriticalOnly || t.Tone == FleetTalkTone.Bad || t.MessageType == "HazardNotice") &&
             (query.Length == 0 || $"{t.Kind} {t.Words} {t.Tip} {t.From} {t.To} {t.State}".Contains(query, StringComparison.OrdinalIgnoreCase))).ToArray();
         Talks = talks.Count > TalkLimit ? [.. talks.Take(TalkLimit)] : talks;
         SelectedTalk = kept is null ? null : Talks.FirstOrDefault(t => t.Key == kept);
+    }
+
+    private void RefreshRoutes()
+    {
+        if (!_conversation || History is null) return;
+        Traffic = _frame is { } current ? FleetTraffic.Edges(History.Events, Until(current.T), current.T) : [];
+        Routes = [.. Traffic.Select(edge => edge.Describe(_frame?.T ?? 0).Replace("—", _text["fleet.talk.unmeasured"]))];
+        Raise(nameof(Routes));
     }
 
     private FleetTaskV1[]? _tasksShown;
@@ -748,6 +754,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
             Events = [.. RecentEvents(until)];
             ShowTalks();
         }
+        else if (_conversation) RefreshRoutes(); // Age and expiry also change during silence.
     }
 
     private int Until(double t)

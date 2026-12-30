@@ -280,6 +280,17 @@ public sealed partial class FleetView : UserControl, IDisposable
             Console.WriteLine($"P11 {language} rows={TalkList.ItemCount} links={model.Traffic.Length} shapes={LinkDiagram.Children.Count}");
             if (TalkList.ItemCount <= initial || model.Traffic.Length == 0 || LinkDiagram.Children.Count == 0) return false;
             NetworkButton.IsChecked = false;
+            var aid = history.Events.FirstOrDefault(e => e.Talk is { Type: "AidRequest", MessageId.Length: > 0 });
+            if (aid?.Talk is { } request)
+            {
+                model.Seek(Math.Min(history.EndSeconds, aid.T + 1));
+                model.TypeFilter = model.TalkTypes.First(t => t.Value == request.Type);
+                bool matched = model.Talks.Any(row => row.Exchange == request.Exchange &&
+                    row.Key.StartsWith(request.MessageId + "/", StringComparison.Ordinal));
+                Console.WriteLine($"P11 {language} {request.MessageId} exchange={request.Exchange} matched={matched}");
+                model.TypeFilter = null;
+                if (!matched) return false;
+            }
             model.Seek(0);
             if (model.Talks.Count != initial) return false;
         }

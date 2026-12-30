@@ -1345,6 +1345,7 @@
   "fleet.talk.thread": "Seçili konuşma",
   "fleet.talk.filters": "Filtreler",
   "fleet.talk.detail": "Ayrıntı",
+  "fleet.talk.unmeasured": "Bilinmiyor",
   "fleet.talk.legend": "Turkuaz RF · Sarı akustik · Kırmızı teslim yok · ↪ aktarma · ✓ teslim · × kayıp · ⊘ erişilemedi · kayıp oranı · gecikme · son teslim yaşı · alınan bayt · — bilinmiyor. Bant genişliği ölçülmedi.",
   "fleet.talk.title": "Filo Haberleşme Merkezi",
   "fleet.talk.query": "Tür veya metin",

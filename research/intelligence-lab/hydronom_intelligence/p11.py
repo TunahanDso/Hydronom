@@ -62,6 +62,33 @@ def run(sim, out, full, smoke=False, group=None):
             raise RuntimeError("Isolation failed: " + label)
 
 
+def check_conversations(folder, events):
+    """Join Studio's replay stream with local intentions and independent channel outcomes."""
+    sent = {(x["Requester"], x["Helper"], x["Sequence"], x["MessageId"])
+            for x in events if x["State"] == "Requested"}
+    seen, rendered, wire = set(), set(), set()
+    with (folder / "events.jsonl").open(encoding="utf-8-sig") as stream:
+        for line in stream:
+            if '"AidRequest"' not in line and '"AidAnswer"' not in line:
+                continue
+            talk = json.loads(line).get("Talk")
+            if not talk or talk["Type"] not in ("AidRequest", "AidAnswer"):
+                continue
+            if talk["Type"] == "AidRequest":
+                seen.add((talk["From"], talk["To"], talk["Sequence"], talk["MessageId"]))
+            if talk["State"] == "delivered":
+                rendered.add((talk["MessageId"], talk["At"], talk["Link"], talk["Type"]))
+    with (folder / "messages.jsonl").open(encoding="utf-8-sig") as stream:
+        for line in stream:
+            if '"AidRequest"' not in line and '"AidAnswer"' not in line:
+                continue
+            msg = json.loads(line)
+            if msg["what"] == "delivered" and msg["Type"] in ("AidRequest", "AidAnswer"):
+                wire.add((msg["MessageId"], msg["at"], msg["Link"], msg["Type"]))
+    return dict(matchedRequests=len(sent & seen), verifiedDeliveries=len(rendered & wire),
+                unmatchedRequests=len(sent ^ seen), deliveryMismatch=len(rendered ^ wire))
+
+
 def analyze(out, full, smoke=False, group=None):
     rows, pairs = [], {}
     for name, condition, seed, mode in plan(full, smoke, group):
@@ -111,6 +138,8 @@ def analyze(out, full, smoke=False, group=None):
         base_row["supportEvents"] = s.get("SupportEvents")
         base_row["sensorOutages"] = s.get("SensorOutages")
         events = s.get("Assistance") or []
+        if "Assistance" in s and all((folder / fn).is_file() for fn in ("events.jsonl", "messages.jsonl")):
+            base_row.update(check_conversations(folder, events))
         def exchanges(state):
             return {(x["Requester"], x["Helper"], x["Sequence"]) for x in events if x["State"] == state}
         requests = exchanges("Requested")
@@ -145,6 +174,8 @@ def analyze(out, full, smoke=False, group=None):
     if any(not r.get("verifiedMode") or r["exit"] != "0" or r["terminal"] in
            ("RuntimeFailure", "InvalidExperiment", "Unevaluated") for r in rows):
         raise RuntimeError("Technical gate failed. All planned rows retained, inference blocked.")
+    if any(r.get("unmatchedRequests") or r.get("deliveryMismatch") for r in rows):
+        raise RuntimeError("Assistance evidence mismatch. Compare events, messages and Runtime records.")
     if any(r["mode"] == "C" and any(r[k] for k in
            ("MultipleTasks", "MultipleVehicles", "PastDeadline", "StaleRestart", "RevisionRegression")) for r in rows):
         raise RuntimeError("Advanced execution authority violated. Inspect raw incidents.")

@@ -1345,6 +1345,7 @@
   "fleet.talk.thread": "Selected thread",
   "fleet.talk.filters": "Filters",
   "fleet.talk.detail": "Details",
+  "fleet.talk.unmeasured": "Unknown",
   "fleet.talk.legend": "Teal RF · Gold acoustic · Red no delivery · ↪ relay · ✓ delivered · × lost · ⊘ unreachable · loss rate · latency · age · bytes received · — unknown. Bandwidth unavailable.",
   "fleet.talk.title": "Fleet Communication Center",
   "fleet.talk.query": "Type or text",
