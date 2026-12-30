@@ -105,9 +105,22 @@ public static class GatewayTokenCodec
         }
 
         string signingInput = $"{parts[0]}.{parts[1]}";
-        byte[] expectedSig = HMACSHA256.HashData(signingKey, Encoding.ASCII.GetBytes(signingInput));
-        if (providedSig.Length != expectedSig.Length ||
-            !CryptographicOperations.FixedTimeEquals(providedSig, expectedSig))
+        byte[] expectedPrimary = HMACSHA256.HashData(signingKey, Encoding.ASCII.GetBytes(signingInput));
+        bool sigOk = providedSig.Length == expectedPrimary.Length &&
+                     CryptographicOperations.FixedTimeEquals(providedSig, expectedPrimary);
+
+        if (!sigOk)
+        {
+            byte[]? secondaryKey = options.ResolveSecondarySigningKeyBytes();
+            if (secondaryKey is not null)
+            {
+                byte[] expectedSecondary = HMACSHA256.HashData(secondaryKey, Encoding.ASCII.GetBytes(signingInput));
+                sigOk = providedSig.Length == expectedSecondary.Length &&
+                        CryptographicOperations.FixedTimeEquals(providedSig, expectedSecondary);
+            }
+        }
+
+        if (!sigOk)
         {
             return new TokenValidationOutcome(false, "TOKEN_SIGNATURE_INVALID");
         }
@@ -138,6 +151,9 @@ public static class GatewayTokenCodec
 
         if (options.RevokedTokenIds.Contains(payload.TokenId))
             return new TokenValidationOutcome(false, "TOKEN_REVOKED", payload, parsedRole);
+
+        if (options.RevokedOperatorIds.Contains(payload.SubjectId))
+            return new TokenValidationOutcome(false, "OPERATOR_REVOKED", payload, parsedRole);
 
         long nowUnix = new DateTimeOffset(utcNow).ToUnixTimeSeconds();
         long skew = Math.Max(0, options.ClockSkewSeconds);

@@ -125,6 +125,10 @@ public sealed class ProcessEndToEndTests
             };
             rtPsi.ArgumentList.Add("Hydronom.Runtime.dll");
             rtPsi.Environment["HYDRONOM_STOP_ON_STDIN_EOF"] = "1";
+            string commandKey = CommandServerAuthenticatedEnvelope.CreateEphemeralTestKey();
+            rtPsi.Environment[CommandServerOptions.DefaultHmacKeyEnvVar] = commandKey;
+            byte[] commandKeyBytes = CommandServerAuthenticatedEnvelope.ResolveKeyBytes(commandKey);
+            const string vehicleId = "hydronom-surface-mk1";
 
             runtimeProc = Process.Start(rtPsi)!;
             runtimeProc.OutputDataReceived += (_, e) => { if (e.Data is not null) lock (rtOut) rtOut.AppendLine(e.Data); };
@@ -226,8 +230,10 @@ public sealed class ProcessEndToEndTests
                 string? hello = await reader.ReadLineAsync();
                 Assert.NotNull(hello);
 
-                await writer.WriteLineAsync("{\"type\":\"Arm\"}");
-                await writer.WriteLineAsync("{\"type\":\"GoToPoint\",\"target\":{\"x\":3.0,\"y\":0.0,\"z\":0.0}}");
+                await writer.WriteLineAsync(CommandServerAuthenticatedEnvelope.SignJson("{\"type\":\"Arm\"}", vehicleId, commandKeyBytes));
+                _ = await reader.ReadLineAsync();
+                await writer.WriteLineAsync(CommandServerAuthenticatedEnvelope.SignJson("{\"type\":\"GoToPoint\",\"target\":{\"x\":3.0,\"y\":0.0,\"z\":0.0}}", vehicleId, commandKeyBytes));
+                _ = await reader.ReadLineAsync();
 
                 // 4. Observe forward position progression & arrival through Gateway /api/snapshot
                 double maxObservedX = double.MinValue;
@@ -258,8 +264,10 @@ public sealed class ProcessEndToEndTests
                 Assert.True(arrived, $"Vehicle did not advance sufficiently toward (3,0,0) via Gateway telemetry; maxObservedX={maxObservedX:F2}");
 
                 // 5. Send STOP + Disarm
-                await writer.WriteLineAsync("{\"type\":\"Stop\"}");
-                await writer.WriteLineAsync("{\"type\":\"Disarm\"}");
+                await writer.WriteLineAsync(CommandServerAuthenticatedEnvelope.SignJson("{\"type\":\"Stop\"}", vehicleId, commandKeyBytes));
+                _ = await reader.ReadLineAsync();
+                await writer.WriteLineAsync(CommandServerAuthenticatedEnvelope.SignJson("{\"type\":\"Disarm\"}", vehicleId, commandKeyBytes));
+                _ = await reader.ReadLineAsync();
                 await Task.Delay(150);
             }
 
