@@ -77,7 +77,21 @@ Aynı 5 tohum × 2 kip, `434d360f`:
 Bu on görevde yardımlaşan filo beş çiftin beşinde daha kısa sürede döndü (ortanca −86 s) ve Mavera daha az enerji harcadı. Beş çift az olduğundan ve ilk otuz görevde böyle bir fark görülmediğinden
 bu bir eğilimdir, kanıt değildir. Yakın geçiş sayısı azalmadı.
 
-<!-- c3 -->
+### Ayrı deney: önceden yetki
+
+Boğaz, yardımlaşma açık, tohum 1–5, `434d360f`. Tek fark `--authorize-next`:
+
+| | Yetki kapalı | Yetki açık |
+|---|---|---|
+| Tamamlanan görev | 1/5 | 1/5 (aynı tohum) |
+| Derun görev dışı süre, s | 578 (430–746) | 330 (265–381) |
+| Süre, s | 2922 (2787–3099) | 2659 (2495–2795) |
+| Derun rezerv üstü enerji, Wh | 15,5 | 19,5 |
+| Yakın geçiş, toplam | 3 | **7** (hepsi tohum 4) |
+| Ayrılan / dalgıcın bağlantısız başladığı iş | – | 41 / 37 |
+
+Dalgıç daha az bekledi ve bir işi iki kez yapan olmadı, ama tamamlanan görev sayısı değişmedi. Eksik hedef yine N1'dir: Derun onu en sona bırakır ve o anda haritanın öbür ucundadır.
+Tohum 4'teki yakın geçişler incelenmedi. Seçenek kapalı kalır.
 
 ## Testler
 
@@ -102,7 +116,7 @@ dotnet src/Hydronom.FleetSim/bin/Release/net8.0/Hydronom.FleetSim.dll compare ru
 
 ## Açık kalanlar
 
-- Boğaz haritası tamamlanabilir, ama düzeltilmiş kodla on görevin yalnız birinde tamamlandı. Ötekilerde sonradan beliren hedefe süre yetmiyor; işlerin sırasını en baştan daha iyi planlamak gerekir.
+- Boğaz haritası tamamlanabilir, ama düzeltilmiş kodla on görevin yalnız birinde tamamlandı. Ötekilerde sonradan beliren hedefe süre yetmiyor; bugünkü "en yakını önce" sırası yerine bütün turu hesaba katan bir sıralama gerekir.
 - `StateAuthorityManager` 50 m'den uzun sıçramayı uzun bir konum kaybından sonra da reddeder. Çok uzun kayıptan sonra dönüş bu yüzden gecikebilir.
 - Filo iletileri imzasızdır; gerçek bağlantı için HydroLink'te ayrı iş gerekir. Komut yolu: [P08-ATLAS-COMPARISON.md](P08-ATLAS-COMPARISON.md).
 - Donanım: gerçek GNSS/IMU kaydı olmadığından zaman hizalaması sınanmadı. Ölçülmemiş kayma sıfır sayılmadı.
