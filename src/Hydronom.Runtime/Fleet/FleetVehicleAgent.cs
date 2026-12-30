@@ -185,6 +185,7 @@ public sealed partial class FleetVehicleAgent
             Foresee();
         }
         if (_peerAssistance) { AskForTrack(); AskForHelp(); }
+        RepeatOrders();
         Talk();
     }
 
@@ -282,13 +283,16 @@ public sealed partial class FleetVehicleAgent
 
     private void Relay(HydronomEnvelope envelope, string arrivedOn)
     {
-        if (envelope.TargetNodeId == _config.VehicleId) return;
+        if (envelope.TargetNodeId == _config.VehicleId || AnswersFor(envelope, arrivedOn)) return;
+        HearAnswer(envelope, arrivedOn);
         foreach (string link in LinksNow.Where(l => l != arrivedOn))
         {
             bool wanted = arrivedOn == "acoustic"
                 ? true // What comes out of the water is for the station and the others above it.
                 : envelope.TargetNodeId != "BROADCAST" && _heard.TryGetValue(envelope.TargetNodeId, out var h) && h.Link == link;
-            if (wanted) Forward(envelope, [link]);
+            if (!wanted) continue;
+            Forward(envelope, [link]);
+            Hold(envelope, link);
         }
     }
 
