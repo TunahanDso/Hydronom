@@ -104,6 +104,7 @@ public sealed class FleetVehicleAgent
     {
         (_body, _ability, _config) = (body, ability, config);
         _knowledge = new(config.VehicleId);
+        _advanced = config.Settings?.GetValueOrDefault("Fleet:Advanced") == "true";
         _peerAssistance = config.Settings is null || !config.Settings.TryGetValue("Fleet:PeerAssistance", out var enabled)
             || bool.Parse(enabled);
         _identity = new(new NodeIdentity
@@ -156,6 +157,8 @@ public sealed class FleetVehicleAgent
             _trail.Add((Now, _body.Position, _body.YawDeg));
             if (_trail.Count > 240) _trail.RemoveRange(0, 60);
         }
+        if (_advanced && Now >= _executionEnd && _work is not null)
+            EndWork("Cancelled", "EXECUTION_WINDOW_ENDED");
         foreach (var m in step.Inbox ?? []) Receive(m);
         if (step.Swept is { Length: > 0 } swept) Sense(step.Returns ?? [], swept, step.SensedAt);
         if (Math.Round(Now * 20) % 4 != 0) return; // The rest runs at 5 Hz.
@@ -286,6 +289,10 @@ public sealed class FleetVehicleAgent
     // An acoustic broadcast is normally sent every 8 s. Ask a known surface peer
     // after two missed updates. Only one exchange can be outstanding per diver.
     private (string Peer, long Sequence, double SentS)? _waiting;
+    private readonly bool _advanced;
+    private readonly AssistanceInbox _inbox = new();
+    private double _executionEnd = double.PositiveInfinity;
+    private (string Peer, long Sequence, double StartWh, double StartS)? _helping;
     private readonly bool _peerAssistance;
     private long _querySequence;
     private double _lastQuery = double.NegativeInfinity;
@@ -342,7 +349,10 @@ public sealed class FleetVehicleAgent
         if (_unsureSince < 0) _unsureSince = Now;
         if (Now - _unsureSince < 10 || !LinksNow.Contains("acoustic") || _aid is { } last && Now - last.At < AidEveryS) return;
         var near = _peers.Where(p => p.Value.Direct && p.Value.Link == "acoustic" && p.Value.Track.Medium == "surface" && Now - p.Value.Track.AtSeconds < 120)
-            .OrderBy(p => Flat(p.Value.Track.At(Now) - _body.Position)).ThenBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key).FirstOrDefault();
+            .Select(p => (p.Key, Score: _advanced
+                ? AssistanceInbox.Bid(p.Value.Track.Offer, Flat(p.Value.Track.At(Now) - _body.Position), p.Value.Track.PositionStdM, Now - p.Value.Track.AtSeconds)
+                : Flat(p.Value.Track.At(Now) - _body.Position)))
+            .Where(p => double.IsFinite(p.Score)).OrderBy(p => p.Score).ThenBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key).FirstOrDefault();
         if (near is null) return;
         _aid = (near, ++_aidSequence, Now, false);
         Note($"asks {near} for help: position known to {_body.PositionStdM:F1} m");
@@ -353,18 +363,37 @@ public sealed class FleetVehicleAgent
     private void Help(string from, AidRequest a)
     {
         if (!Relays || !LinksNow.Contains("acoustic") || a.Sequence <= 0 || !(Now - a.AtSeconds is >= 0 and < 60) || !double.IsFinite(a.X + a.Y + a.StdM)) return;
+        if (_advanced)
+        {
+            bool known = _peers.TryGetValue(from, out var peer) && peer.Direct && peer.Link == "acoustic" &&
+                Now - peer.Track.AtSeconds is >= 0 and < 60;
+            if (_inbox.Check(from, a.Sequence, a.AtSeconds, Now, known) is { } reason)
+            {
+                Note($"aid {from} #{a.Sequence} ignored {reason}");
+                return;
+            }
+        }
         var target = new Vec3(a.X, a.Y, 0);
         double d = Math.Max(1, Flat(_body.Position - target)), reach = Math.Max(0, d - AidOffsetM);
         var goal = new Vec3(a.X + (_body.Position.X - a.X) * AidOffsetM / d, a.Y + (_body.Position.Y - a.Y) * AidOffsetM / d, 0);
         var cost = Energy.Way(reach + Math.Sqrt(Math.Pow(goal.X - _config.Home.X, 2) + Math.Pow(goal.Y - _config.Home.Y, 2)), 120, RatesAct);
+        if (_advanced) cost = Energy.Way(WayBetween(goal, _body.Position) + WayHome(goal), 120, RatesAct);
         string no = _emergency is not null ? $"LOCAL_{_emergency}" : !_body.KnowsPlace || _body.PositionStdM > AidStdM ? "NO_POSITION" : _recalled ? "RECALLED" : _work is { Kind: not ("station" or "local") } w ? $"AT_WORK {w.Id}"
             : _body.RemainingWh - cost.EnergyWh < ReserveWh ? "ENERGY" : reach > 0 && !HasWater(goal) ? "TOO_SHALLOW" : "";
+        if (_advanced && no.Length == 0)
+        {
+            no = _work is { Kind: "local" } ? "BUSY" : reach < 5 || a.StdM < AidStdM ? "NOT_NEEDED"
+                : Math.Abs(goal.X) > _config.AreaHalfM || Math.Abs(goal.Y) > _config.AreaHalfM ? "OUTSIDE_AREA"
+                : Now - _started + cost.Seconds > _ability.MaxOperatingS ? "OPERATING_TIME" : "";
+            Note(FormattableString.Invariant($"aid {from} #{a.Sequence} forecastWithReturnWh={cost.EnergyWh:F2}"));
+        }
         Send(from, new AidAnswer(a.Sequence, no, no.Length > 0 ? 0 : Math.Round(reach / Math.Max(0.1, _ability.CruiseMps))), MessagePriority.High, "acoustic");
         if (no.Length > 0) { Note($"cannot help {from}: {no}"); return; }
         if (reach < 5 || Now - _lastHelp < 45 && _work?.Id == "local:assist") return; // Near enough: the next pings do it.
         _lastHelp = Now;
         Note($"goes to help {from}: {reach:F0} m");
         if (_work is not null) EndWork("Cancelled", "ASSISTS_PEER");
+        if (_advanced) _helping = (from, a.Sequence, _body.DrawnWh, Now);
         Local("assist", () => PlanStation(goal));
     }
 
@@ -478,7 +507,12 @@ public sealed class FleetVehicleAgent
         }
         Vec3 R(Vec3 v, int d) => new(Math.Round(v.X, d), Math.Round(v.Y, d), Math.Round(v.Z, d));
         return new(_config.VehicleId, Math.Round(Now, 2), R(_body.Position, 1), R(_body.Velocity, 2), _ability.RadiusM, _ability.HalfHeightM, Math.Round(_body.PositionStdM, 1),
-            FleetSeparation.RankOf(_ability.ControlsHeight, _ability.PoweredLift), Submerged ? "water" : _ability.PoweredLift ? "air" : "surface", Activity, [.. way]);
+            FleetSeparation.RankOf(_ability.ControlsHeight, _ability.PoweredLift), Submerged ? "water" : _ability.PoweredLift ? "air" : "surface", Activity, [.. way])
+        {
+            Offer = !_advanced ? null : new(Relays && LinksNow.Contains("acoustic"),
+                _body.RemainingWh - ReserveWh - ReturnForecast(RatesAct).EnergyWh, _ability.CruiseMps, TaskId,
+                _emergency ?? (_recalled || !_body.KnowsPlace || _work is { Kind: not "station" } ? "UNAVAILABLE" : null))
+        };
     }
 
     // ---- Orders ----
@@ -489,6 +523,8 @@ public sealed class FleetVehicleAgent
         string? refusal;
         long revision = long.TryParse(c.Args.GetValueOrDefault("meta.revision"), NumberStyles.Integer, CultureInfo.InvariantCulture, out long r) ? r : 0;
         string task = c.Args.GetValueOrDefault("missionId") ?? "";
+        double until = Arg(c, "meta.executeUntil", double.NaN);
+        if (_advanced && (c.SourceNodeId != _config.GroundId || c.TargetNodeId != _config.VehicleId)) return;
         if (c.IsExpired(new DateTimeOffset(_body.NowUtc, TimeSpan.Zero))) refusal = "EXPIRED";
         else if (c.CommandType == "CancelMission")
         {
@@ -503,7 +539,15 @@ public sealed class FleetVehicleAgent
         }
         else if (c.CommandType == "AuthorizeNext") refusal = Reserve(c, task, revision);
         else if (c.CommandType != "AssignMission") refusal = "UNKNOWN_COMMAND";
-        else refusal = Judge(c, revision) ?? Accept(c, task, revision);
+        else if (_advanced && revision <= _over.GetValueOrDefault(task)) refusal = "STALE_REVISION";
+        else if (_advanced && c.Args.GetValueOrDefault("missionType") is not ("return" or "recover") &&
+            (!double.IsFinite(until) || until <= Now)) refusal = "EXECUTION_WINDOW_ENDED";
+        else
+        {
+            refusal = Judge(c, revision) ?? Accept(c, task, revision);
+            if (_advanced && refusal is null)
+                _executionEnd = c.Args.GetValueOrDefault("missionType") is "return" or "recover" ? double.PositiveInfinity : until;
+        }
         var result = new FleetCommandResult
         {
             ResultId = $"{_config.VehicleId}:{c.CommandId}", CommandId = c.CommandId, SourceNodeId = _config.VehicleId, TargetNodeId = c.SourceNodeId, Success = refusal is null,
@@ -679,6 +723,12 @@ public sealed class FleetVehicleAgent
     private void EndWork(string outcome, string reason, Dictionary<string, string>? result = null)
     {
         if (_work is not { } w) return;
+        _executionEnd = double.PositiveInfinity;
+        if (w.Id == "local:assist" && _helping is { } help)
+        {
+            Note(FormattableString.Invariant($"aid {help.Peer} #{help.Sequence} {outcome} {reason} elapsedS={Now-help.StartS:F1} drawnWh={_body.DrawnWh-help.StartWh:F3}"));
+            _helping = null;
+        }
         ReportWork("Ended", reason, outcome, result);
         Note($"task {w.Id} ended: {outcome} {reason}");
         // The end of a task must arrive. It is repeated, also beside new work, until the station confirms it.
