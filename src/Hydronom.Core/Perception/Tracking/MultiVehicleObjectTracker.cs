@@ -1,0 +1,379 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Hydronom.Core.Domain;
+using Hydronom.Core.Perception.Observations;
+using Hydronom.Core.Perception.World;
+
+namespace Hydronom.Core.Perception.Tracking;
+
+public enum TrackLifecycleState
+{
+    Tentative = 0,
+    Confirmed = 1,
+    Coasting = 2,
+    Lost = 3,
+    Reacquired = 4
+}
+
+public sealed record MultiVehicleTrackerOptions
+{
+    public double AssociationGateMeters { get; init; } = 12.0;
+    public double ReacquisitionGateMeters { get; init; } = 22.0;
+    public double ProcessNoiseMps { get; init; } = 0.6;
+    public double CoastingAfterSeconds { get; init; } = 6.0;
+    public double LostAfterSeconds { get; init; } = 18.0;
+    public double ConfirmMinConfidence { get; init; } = 0.85;
+    public int ConfirmMinIndependentObservations { get; init; } = 2;
+    public double ConfidenceDecayPerSecond { get; init; } = 0.015;
+    public double MismatchSigmaThreshold { get; init; } = 3.2;
+}
+
+public sealed record ObservationIngestionResult(
+    bool Accepted,
+    string? TrackId,
+    bool CreatedNewTrack,
+    bool ReacquiredTrack,
+    bool DuplicateOrEchoSuppressed,
+    bool ClassificationConflictDetected,
+    bool SpatialMismatchDetected,
+    string Reason);
+
+public sealed record TrackedObjectSnapshot(
+    string TrackId,
+    string CoordinateFrame,
+    WorldSarObjectCategory Classification,
+    Vec3 PositionWorld,
+    Vec3 VelocityWorld,
+    double PositionUncertaintyM,
+    double Confidence01,
+    TrackLifecycleState TrackState,
+    int DistinctSourceVehicleCount,
+    int DistinctSourceSensorCount,
+    int TotalAcceptedObservations,
+    int SuppressedEchoCount,
+    int ConflictCount,
+    int MismatchCount,
+    DateTime FirstObservedUtc,
+    DateTime LastObservedUtc,
+    IReadOnlyList<string> ContributingVehicles,
+    IReadOnlyList<WorldSarObjectCategory> ConflictingClassifications);
+
+/// <summary>
+/// P13 Section 11: Multi-sensor and multi-vehicle object tracker &amp; fusion engine.
+///
+/// Key guarantees:
+/// - Associates observations of the same physical object across distinct sensors &amp; vehicles.
+/// - Strictly prevents confidence echo/inflation: re-transmitting or duplicating an observation from
+///   the same original (SourceVehicleId, SensorId, CaptureTimestampUtc) or ObservationId is suppressed
+///   and NEVER increases track confidence or decreases uncertainty.
+/// - Tracks conflicting classifications, spatial mismatches, velocity prediction, age-based uncertainty growth,
+///   and Tentative -> Confirmed -> Coasting -> Lost -> Reacquired lifecycle transitions.
+/// </summary>
+public sealed class MultiVehicleObjectTracker
+{
+    private readonly MultiVehicleTrackerOptions _opt;
+    private readonly Dictionary<string, MutableTrack> _tracks = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _globalSeenObservationIds = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _globalSeenOriginKeys = new(StringComparer.Ordinal);
+    private readonly object _sync = new();
+    private long _nextTrackSeq;
+
+    public MultiVehicleObjectTracker(MultiVehicleTrackerOptions? options = null)
+    {
+        _opt = options ?? new MultiVehicleTrackerOptions();
+    }
+
+    public ObservationIngestionResult Ingest(PerceptionObservation observation, DateTime currentUtc)
+    {
+        if (observation is null)
+            return new(false, null, false, false, false, false, false, "NULL_OBSERVATION");
+
+        if (!observation.HasValidContract(out var failReason))
+            return new(false, null, false, false, false, false, false, $"INVALID_CONTRACT:{failReason}");
+
+        if (observation.IsExpiredAt(currentUtc))
+            return new(false, null, false, false, false, false, false, "EXPIRED_OBSERVATION");
+
+        lock (_sync)
+        {
+            AdvanceLifecycleLocked(currentUtc);
+
+            // ANTI-ECHO & DUPLICATE GUARD:
+            // Suppress exact duplicate ObservationId OR relayed copy of the exact same original capture!
+            string originKey = observation.CanonicalOriginKey;
+            if (_globalSeenObservationIds.Contains(observation.ObservationId) ||
+                _globalSeenOriginKeys.Contains(originKey))
+            {
+                // Attribute suppression to existing matching track if any
+                foreach (var t in _tracks.Values)
+                {
+                    if (t.SeenObservationIds.Contains(observation.ObservationId) || t.SeenOriginKeys.Contains(originKey))
+                    {
+                        t.SuppressedEchoCount++;
+                        return new(false, t.TrackId, false, false, true, false, false, "DUPLICATE_OR_ECHO_SUPPRESSED");
+                    }
+                }
+                return new(false, null, false, false, true, false, false, "DUPLICATE_OR_ECHO_SUPPRESSED");
+            }
+
+            // Find closest track in same CoordinateFrame within association / re-acquisition gate
+            MutableTrack? bestTrack = null;
+            double bestDist = double.PositiveInfinity;
+
+            foreach (var track in _tracks.Values)
+            {
+                if (!string.Equals(track.CoordinateFrame, observation.CoordinateFrame, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var predictedPos = PredictPosition(track, observation.CaptureTimestampUtc);
+                double dist = Distance3D(predictedPos, observation.PositionEstimate);
+                double gate = track.State == TrackLifecycleState.Lost
+                    ? _opt.ReacquisitionGateMeters
+                    : Math.Max(_opt.AssociationGateMeters, 2.5 * (track.UncertaintyM + observation.MeasurementUncertaintyM));
+
+                if (dist <= gate && dist < bestDist)
+                {
+                    bestDist = dist;
+                    bestTrack = track;
+                }
+            }
+
+            _globalSeenObservationIds.Add(observation.ObservationId);
+            _globalSeenOriginKeys.Add(originKey);
+
+            if (bestTrack is null)
+            {
+                _nextTrackSeq++;
+                string trackId = $"trk-{_nextTrackSeq:D5}";
+                var created = new MutableTrack(trackId, observation);
+                created.SeenObservationIds.Add(observation.ObservationId);
+                created.SeenOriginKeys.Add(originKey);
+                if (observation.Confidence01 >= _opt.ConfirmMinConfidence)
+                    created.State = TrackLifecycleState.Confirmed;
+                _tracks[trackId] = created;
+
+                return new(true, trackId, CreatedNewTrack: true, ReacquiredTrack: false,
+                    DuplicateOrEchoSuppressed: false, ClassificationConflictDetected: false,
+                    SpatialMismatchDetected: false, Reason: "TRACK_CREATED");
+            }
+
+            // Associate with existing track
+            bool wasLost = bestTrack.State == TrackLifecycleState.Lost;
+            var predPos = PredictPosition(bestTrack, observation.CaptureTimestampUtc);
+            double residual = Distance3D(predPos, observation.PositionEstimate);
+            double combinedSigma = Math.Max(0.25, Math.Sqrt(
+                bestTrack.UncertaintyM * bestTrack.UncertaintyM +
+                observation.MeasurementUncertaintyM * observation.MeasurementUncertaintyM));
+            bool spatialMismatch = residual > _opt.MismatchSigmaThreshold * combinedSigma;
+            if (spatialMismatch) bestTrack.MismatchCount++;
+
+            bool classConflict = bestTrack.Classification != observation.Classification &&
+                                 observation.Classification != WorldSarObjectCategory.Unknown;
+            if (classConflict)
+            {
+                bestTrack.ConflictCount++;
+                bestTrack.ConflictingClasses.Add(observation.Classification);
+            }
+
+            // Inverse-variance weighted position fusion
+            double dt = (observation.CaptureTimestampUtc - bestTrack.LastObservedUtc).TotalSeconds;
+            double varOld = Math.Max(0.04, bestTrack.UncertaintyM * bestTrack.UncertaintyM +
+                                           Math.Pow(_opt.ProcessNoiseMps * Math.Max(0.0, dt), 2));
+            double varNew = Math.Max(0.04, observation.MeasurementUncertaintyM * observation.MeasurementUncertaintyM);
+            double wNew = varOld / (varOld + varNew);
+            double wOld = 1.0 - wNew;
+
+            var prevPos = bestTrack.PositionWorld;
+            var fusedPos = new Vec3(
+                wOld * predPos.X + wNew * observation.PositionEstimate.X,
+                wOld * predPos.Y + wNew * observation.PositionEstimate.Y,
+                wOld * predPos.Z + wNew * observation.PositionEstimate.Z);
+
+            // Velocity estimate update (direct velocity measurement or finite-difference smoothing)
+            if (observation.VelocityEstimate is { } measVel)
+            {
+                bestTrack.VelocityWorld = new Vec3(
+                    0.5 * bestTrack.VelocityWorld.X + 0.5 * measVel.X,
+                    0.5 * bestTrack.VelocityWorld.Y + 0.5 * measVel.Y,
+                    0.5 * bestTrack.VelocityWorld.Z + 0.5 * measVel.Z);
+            }
+            else if (dt > 0.15 && dt < 15.0)
+            {
+                var impliedVel = new Vec3(
+                    (fusedPos.X - prevPos.X) / dt,
+                    (fusedPos.Y - prevPos.Y) / dt,
+                    (fusedPos.Z - prevPos.Z) / dt);
+                bestTrack.VelocityWorld = new Vec3(
+                    0.65 * bestTrack.VelocityWorld.X + 0.35 * impliedVel.X,
+                    0.65 * bestTrack.VelocityWorld.Y + 0.35 * impliedVel.Y,
+                    0.65 * bestTrack.VelocityWorld.Z + 0.35 * impliedVel.Z);
+            }
+
+            bestTrack.PositionWorld = fusedPos;
+            bestTrack.UncertaintyM = Math.Sqrt(1.0 / (1.0 / varOld + 1.0 / varNew));
+            if (spatialMismatch)
+                bestTrack.UncertaintyM *= 1.25;
+
+            // Independent confidence fusion (log-odds bounded update; dampened on class conflict or spatial mismatch)
+            if (classConflict)
+            {
+                bestTrack.Confidence01 = Clamp(bestTrack.Confidence01 * 0.90, 0.1, 0.98);
+                // Only switch dominant class if incoming observation has strictly higher confidence and no prior majority
+                if (observation.Confidence01 > bestTrack.Confidence01 + 0.15 && bestTrack.TotalAcceptedObservations <= 2)
+                    bestTrack.Classification = observation.Classification;
+            }
+            else if (spatialMismatch)
+            {
+                bestTrack.Confidence01 = Clamp(bestTrack.Confidence01 * 0.92, 0.1, 0.98);
+            }
+            else
+            {
+                double combined = 1.0 - (1.0 - bestTrack.Confidence01) * (1.0 - observation.Confidence01 * 0.65);
+                bestTrack.Confidence01 = Clamp(combined, 0.05, 0.99);
+            }
+
+            bestTrack.TotalAcceptedObservations++;
+            bestTrack.ContributingVehicles.Add(observation.SourceVehicleId);
+            bestTrack.ContributingSensors.Add($"{observation.SourceVehicleId}:{observation.SensorId}");
+            bestTrack.SeenObservationIds.Add(observation.ObservationId);
+            bestTrack.SeenOriginKeys.Add(originKey);
+            if (observation.CaptureTimestampUtc > bestTrack.LastObservedUtc)
+                bestTrack.LastObservedUtc = observation.CaptureTimestampUtc;
+
+            if (wasLost)
+            {
+                bestTrack.State = TrackLifecycleState.Reacquired;
+            }
+            else if (bestTrack.TotalAcceptedObservations >= _opt.ConfirmMinIndependentObservations ||
+                     bestTrack.Confidence01 >= _opt.ConfirmMinConfidence)
+            {
+                bestTrack.State = TrackLifecycleState.Confirmed;
+            }
+
+            return new(true, bestTrack.TrackId, CreatedNewTrack: false, ReacquiredTrack: wasLost,
+                DuplicateOrEchoSuppressed: false, ClassificationConflictDetected: classConflict,
+                SpatialMismatchDetected: spatialMismatch, Reason: wasLost ? "TRACK_REACQUIRED" : "TRACK_UPDATED");
+        }
+    }
+
+    public void AdvanceTime(DateTime currentUtc)
+    {
+        lock (_sync)
+            AdvanceLifecycleLocked(currentUtc);
+    }
+
+    public IReadOnlyList<TrackedObjectSnapshot> GetSnapshots(DateTime currentUtc)
+    {
+        lock (_sync)
+        {
+            AdvanceLifecycleLocked(currentUtc);
+            return _tracks.Values
+                .OrderBy(t => t.TrackId, StringComparer.Ordinal)
+                .Select(t => ToSnapshot(t, currentUtc))
+                .ToArray();
+        }
+    }
+
+    private void AdvanceLifecycleLocked(DateTime currentUtc)
+    {
+        foreach (var t in _tracks.Values)
+        {
+            double ageS = Math.Max(0.0, (currentUtc - t.LastObservedUtc).TotalSeconds);
+            if (ageS >= _opt.LostAfterSeconds)
+            {
+                t.State = TrackLifecycleState.Lost;
+            }
+            else if (ageS >= _opt.CoastingAfterSeconds && t.State != TrackLifecycleState.Lost)
+            {
+                t.State = TrackLifecycleState.Coasting;
+            }
+        }
+    }
+
+    private TrackedObjectSnapshot ToSnapshot(MutableTrack t, DateTime currentUtc)
+    {
+        double ageS = Math.Max(0.0, (currentUtc - t.LastObservedUtc).TotalSeconds);
+        var predPos = PredictPosition(t, currentUtc);
+        double decayedConf = Clamp(t.Confidence01 * Math.Exp(-_opt.ConfidenceDecayPerSecond * ageS), 0.01, 0.99);
+        double grownUnc = Math.Sqrt(t.UncertaintyM * t.UncertaintyM + Math.Pow(_opt.ProcessNoiseMps * ageS, 2));
+
+        return new TrackedObjectSnapshot(
+            t.TrackId,
+            t.CoordinateFrame,
+            t.Classification,
+            predPos,
+            t.VelocityWorld,
+            grownUnc,
+            decayedConf,
+            t.State,
+            t.ContributingVehicles.Count,
+            t.ContributingSensors.Count,
+            t.TotalAcceptedObservations,
+            t.SuppressedEchoCount,
+            t.ConflictCount,
+            t.MismatchCount,
+            t.FirstObservedUtc,
+            t.LastObservedUtc,
+            t.ContributingVehicles.OrderBy(v => v, StringComparer.OrdinalIgnoreCase).ToArray(),
+            t.ConflictingClasses.ToArray());
+    }
+
+    private static Vec3 PredictPosition(MutableTrack t, DateTime atUtc)
+    {
+        double dt = Math.Max(0.0, (atUtc - t.LastObservedUtc).TotalSeconds);
+        return new Vec3(
+            t.PositionWorld.X + t.VelocityWorld.X * dt,
+            t.PositionWorld.Y + t.VelocityWorld.Y * dt,
+            t.PositionWorld.Z + t.VelocityWorld.Z * dt);
+    }
+
+    private static double Distance3D(Vec3 a, Vec3 b)
+    {
+        double dx = a.X - b.X, dy = a.Y - b.Y, dz = a.Z - b.Z;
+        return Math.Sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    private static double Clamp(double v, double min, double max) =>
+        v < min ? min : (v > max ? max : v);
+
+    private sealed class MutableTrack
+    {
+        public string TrackId { get; }
+        public string CoordinateFrame { get; }
+        public WorldSarObjectCategory Classification { get; set; }
+        public Vec3 PositionWorld { get; set; }
+        public Vec3 VelocityWorld { get; set; }
+        public double UncertaintyM { get; set; }
+        public double Confidence01 { get; set; }
+        public TrackLifecycleState State { get; set; }
+        public int TotalAcceptedObservations { get; set; }
+        public int SuppressedEchoCount { get; set; }
+        public int ConflictCount { get; set; }
+        public int MismatchCount { get; set; }
+        public DateTime FirstObservedUtc { get; }
+        public DateTime LastObservedUtc { get; set; }
+        public HashSet<string> ContributingVehicles { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> ContributingSensors { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> SeenObservationIds { get; } = new(StringComparer.Ordinal);
+        public HashSet<string> SeenOriginKeys { get; } = new(StringComparer.Ordinal);
+        public HashSet<WorldSarObjectCategory> ConflictingClasses { get; } = new();
+
+        public MutableTrack(string trackId, PerceptionObservation first)
+        {
+            TrackId = trackId;
+            CoordinateFrame = first.CoordinateFrame;
+            Classification = first.Classification;
+            PositionWorld = first.PositionEstimate;
+            VelocityWorld = first.VelocityEstimate ?? Vec3.Zero;
+            UncertaintyM = first.MeasurementUncertaintyM;
+            Confidence01 = first.Confidence01;
+            State = TrackLifecycleState.Tentative;
+            TotalAcceptedObservations = 1;
+            FirstObservedUtc = first.CaptureTimestampUtc;
+            LastObservedUtc = first.CaptureTimestampUtc;
+            ContributingVehicles.Add(first.SourceVehicleId);
+            ContributingSensors.Add($"{first.SourceVehicleId}:{first.SensorId}");
+        }
+    }
+}
