@@ -824,6 +824,7 @@ public partial class CooperationTests
         public bool HasLeg => Goals.Count > 0;
         public string? LegName => Goals.Count > 0 ? Goals[^1].Name : null;
         public double? SpeedLimitMps { get; set; }
+        public bool Repositions { get; set; }
         public IReadOnlyList<Vec3> RemainingRoute { get; set; } = [];
         public List<(string Name, Vec3 To)> Goals = [];
         public IReadOnlyList<Vec3> Route = [];
@@ -1106,6 +1107,27 @@ public partial class CooperationTests
         for (int i = 0; i < 6 * 20; i++) said.AddRange(Ended());
         Assert.Contains("AT_DOCK", said);
         Assert.Equal("FleetSettle", b.Hull.Goals[^1].Name); // No new order that would move it again.
+    }
+
+    [Fact]
+    public void Vessel_that_begins_to_turn_back_to_its_dock_does_not_rest_there()
+    {
+        var b = new Boat();
+        b.Hull.Position = new(-6, 0, 0);
+        b.Order("return", x: 0, y: 0, commandId: "r");
+        for (int i = 0; i < 25; i++) b.Tick();
+        b.Hull.Goals.Clear();
+        b.Hull.Position = new(-1, 0, 0);
+        b.Hull.Legs++;
+        string[] Ended() => [.. b.Tick().Select(o => FleetWire.Decode(o.Text)?.Payload).OfType<FleetTaskReport>().Where(r => r.State == "Ended").Select(r => r.Reason)];
+        for (int i = 0; i < 3 * 20; i++) Assert.Empty(Ended());
+        (b.Hull.Repositions, b.Hull.Velocity) = (true, new(0.1, 0, 0)); // Slow and near, but the drives have just been told to move it.
+        for (int i = 0; i < 7 * 20; i++) Assert.Empty(Ended());
+        (b.Hull.Repositions, b.Hull.Velocity) = (false, Vec3.Zero);
+        for (int i = 0; i < 3 * 20; i++) Assert.Empty(Ended()); // The four seconds begin again.
+        var said = new List<string>();
+        for (int i = 0; i < 3 * 20; i++) said.AddRange(Ended());
+        Assert.Contains("AT_DOCK", said);
     }
 
     [Theory]

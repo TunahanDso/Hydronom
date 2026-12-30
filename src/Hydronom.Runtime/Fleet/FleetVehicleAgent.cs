@@ -29,6 +29,8 @@ public interface IFleetVehicleBody
     int CompletedLegs { get; }
     /// <summary>False while the drives that work cannot turn the vehicle without pushing it along. The control then keeps it clear by itself.</summary>
     bool CanSteer => true;
+    /// <summary>True while the control drives the vehicle back to the place that it holds. It moves then, or is about to.</summary>
+    bool Repositions => false;
     bool HasLeg { get; }
     /// <summary>Name of the order that the task manager works on. Null without one.</summary>
     string? LegName { get; }
@@ -756,10 +758,13 @@ public sealed partial class FleetVehicleAgent
     /// <summary>What "arrived" means for a kind of task, judged on the vehicle's own estimate. Passing by, stopping and holding a leg are the business of ArrivalRule.</summary>
     private (double Since, Vec3 At)? _rests;
 
-    /// <summary>At the place and staying there: less than 0.8 m of way in four seconds. A hull that still creeps towards its place has not arrived.</summary>
+    /// <summary>
+    /// At the place and staying there: less than 0.8 m of way in four seconds. A hull that still creeps towards its place has not arrived, and one that
+    /// has just begun to turn back to it is still slow but does not rest.
+    /// </summary>
     private bool Rests(string kind, Vec3 at, double radiusM)
     {
-        if (!Arrived(kind, at, radiusM)) { _rests = null; return false; }
+        if (!Arrived(kind, at, radiusM) || (kind != "Landing" && _body.Repositions)) { _rests = null; return false; }
         if (_rests is not { } r || Flat(_body.Position - r.At) > 0.8) { _rests = (Now, _body.Position); return false; }
         return Now - r.Since >= 4;
     }

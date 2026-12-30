@@ -163,6 +163,7 @@ partial class Program
         public string? LegName => _host.Tasks.CurrentTask?.Name;
         public double? SpeedLimitMps { set => _host.AdvisedSpeedLimitMps = value; }
         public bool CanSteer => _host.DriveHealth?.CanSteer ?? true;
+        public bool Repositions => _host.LastConsumedIntent is { DesiredForwardSpeedMps: > 0 };
         public bool HasLeg => !_host.Tasks.IsStandby && _host.Tasks.Snapshot().HasActiveTask;
         public IReadOnlyList<Vec3> RemainingRoute
         {
