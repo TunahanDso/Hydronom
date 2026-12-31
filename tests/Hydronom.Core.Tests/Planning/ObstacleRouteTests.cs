@@ -137,6 +137,35 @@ public sealed class ObstacleRouteTests
         Assert.True(path.Points.Skip(1).SkipLast(1).All(p => p.Position.Y < 0), "The obstacle goes to +Y, so behind it is -Y.");
     }
 
+    /// <summary>A wreck lies a little to the left of the way, so the shorter way around it is on the right. There the river bank begins.</summary>
+    [Fact]
+    public void WayAround_TakesTheSideThatHasWater()
+    {
+        var wreck = new HydronomWorldObject { Id = "o", Kind = "obstacle", X = 10, Y = 0.6, Radius = 1.5, IsBlocking = true };
+        PlannedPath Plan(Func<double, double, double>? water) => new ObstacleAwareGlobalPlanner().PlanGlobal(Context(Vec3.Zero, new Vec3(20, 0, 0), default, wreck) with { WaterBelowM = water });
+        double Side(PlannedPath p) => p.Points.Skip(1).SkipLast(1).Average(q => q.Position.Y);
+        double Bank(double x, double y) => 1.6 + 0.8 * y; // Less than 0.4 m to the right of -1.5 m.
+        Assert.True(Side(Plan(null)) < 0);
+        Assert.True(Side(Plan((_, _) => 5)) < 0);
+        var wet = Plan(Bank);
+        Assert.True(Side(wet) > 0);
+        Assert.True(wet.Points.All(p => Bank(p.Position.X, p.Position.Y) > 0.4));
+        // Water on neither side: the plan is no worse than without that knowledge.
+        Assert.Equal(Plan(null).Points.Select(p => p.Position), Plan((_, _) => 0.1).Points.Select(p => p.Position));
+    }
+
+    [Fact]
+    public void WayOutOfASafetyDistance_NeverLeadsOnABank()
+    {
+        double Bank(double x, double y) => -0.65 * x - 0.5;
+        // The wreck lies to the west and straight away from it is the bank in the east.
+        var away = DepthRule.AwayOverWater(new(-4.5, 0, 0), 1, 0, 2.5, Bank);
+        Assert.NotNull(away);
+        Assert.True(away.Value.X > -0.11 && Math.Abs(away.Value.Y) > 0.9, $"{away}");
+        Assert.Equal((-1.0, 0.0), DepthRule.AwayOverWater(new(-4.5, 0, 0), -1, 0, 2.5, Bank));
+        Assert.Null(DepthRule.AwayOverWater(new(-4.5, 0, 0), 1, 0, 2.5, (_, _) => 0.2));
+    }
+
     [Fact]
     public void NoRoute_GivesAnInvalidPlanWithTheReason()
     {

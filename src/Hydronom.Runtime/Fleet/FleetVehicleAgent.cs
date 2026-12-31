@@ -36,6 +36,8 @@ public interface IFleetVehicleBody
     string? LegName { get; }
     /// <summary>Limit from the forecast, on top of the speed that the task asks for. Null for none.</summary>
     double? SpeedLimitMps { set; }
+    /// <summary>Water below the keel at a place, as the vehicle knows it from its chart and its echo sounders. A way around an obstacle must not end on a bank.</summary>
+    Func<double, double, double>? WaterBelowM { set { } }
     IReadOnlyList<Vec3> RemainingRoute { get; }
     void Go(string name, IReadOnlyList<Vec3> route, double toleranceM, double? maxSpeedMps, bool loop);
     /// <summary>Leaves a dangerous place without slowing down because of the danger.</summary>

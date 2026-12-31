@@ -38,6 +38,9 @@ public sealed class RuntimePlanningHost
     /// <summary>How the vehicle turns. Set only for one that needs forward thrust to turn; others turn in place at a waypoint.</summary>
     public Func<TurnModel?>? TurnsByPushing { get; init; }
 
+    /// <summary>Water below the keel at a place, as the vehicle knows it. Null where depth is no limit.</summary>
+    public Func<double, double, double>? WaterBelowM { get; set; }
+
     public RuntimePlanningHost(
         IConfiguration config,
         ITaskManager taskManager,
@@ -190,6 +193,7 @@ public sealed class RuntimePlanningHost
             Goal = BuildGoal(task, state),
             WorldObjects = worldObjects,
             Diagnostics = diagnostics,
+            WaterBelowM = WaterBelowM,
             LookAheadMeters = ReadDouble("Planning:LookAheadMeters", 8.0),
             SafetyMarginMeters = ReadDouble("Planning:SafetyMarginMeters", 1.25),
             VehicleRadiusMeters = _hullRadiusM ?? ReadDouble("Planning:VehicleRadiusMeters", 0.75),

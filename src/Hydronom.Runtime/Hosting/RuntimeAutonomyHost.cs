@@ -110,6 +110,7 @@ public sealed class RuntimeAutonomyHost : IAsyncDisposable
     public long PhysicalOutputCount => _engine.PhysicalOutputCount;
     public int? ExternalHydRustHostPid => _engine.ExternalHydRustHostPid;
     public double? AdvisedSpeedLimitMps { set => _engine.AdvisedSpeedLimitMps = value; }
+    public Func<double, double, double>? WaterBelowM { get => _engine.WaterBelowM; set => _engine.WaterBelowM = value; }
     public HydRustHostExecutionResult? LastExternalHydRustResult => _engine.LastExternalHydRustResult;
     public LiveDigitalTwinRuntime DigitalTwinRuntime => _engine.DigitalTwinRuntime;
     public LiveDigitalTwinSession? DigitalTwinSession => _engine.DigitalTwinSession;

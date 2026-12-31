@@ -179,6 +179,7 @@ partial class Program
         public int CompletedLegs => _host.Tasks.LastReport.CompletedTaskCount;
         public string? LegName => _host.Tasks.CurrentTask?.Name;
         public double? SpeedLimitMps { set => _host.AdvisedSpeedLimitMps = value; }
+        public Func<double, double, double>? WaterBelowM { set => _host.WaterBelowM = value; }
         // Three of the four switches at the feet are pressed.
         public bool GearLoaded => _host.StandsOnItsGear;
         public double GroundZ { set => _host.GroundZ = value; }

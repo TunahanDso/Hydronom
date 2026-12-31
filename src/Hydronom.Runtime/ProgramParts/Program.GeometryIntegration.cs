@@ -3,6 +3,7 @@ using Hydronom.Core.Control;
 using Hydronom.Core.Domain;
 using Hydronom.Core.Modules;
 using Hydronom.Core.Modules.Control;
+using Hydronom.Core.Planning.Planners;
 using Hydronom.Runtime.Planning;
 using Hydronom.Runtime.Scenarios.Runtime;
 
@@ -225,7 +226,9 @@ partial class Program
         double finalRiskScore,
         double planningRiskScore,
         RuntimePlanningSnapshot? planningSnapshot,
-        VehicleCapabilityProfile capability)
+        VehicleCapabilityProfile capability,
+        Func<double, double, double>? waterBelowM = null,
+        double hullM = 0.75)
     {
         capability = capability.Sanitized();
 
@@ -298,6 +301,12 @@ partial class Program
             double distance = Math.Sqrt(awayX * awayX + awayY * awayY);
             if (distance > 1e-3) (awayX, awayY) = (awayX / distance, awayY / distance);
             else (awayX, awayY) = (-Math.Cos(yaw), -Math.Sin(yaw));
+            bool stays = false;
+            if (waterBelowM is not null)
+            {
+                if (DepthRule.AwayOverWater(state.Position, awayX, awayY, hullM, waterBelowM) is { } wet) (awayX, awayY) = wet;
+                else stays = true;
+            }
             double along = Math.Cos(yaw) * awayX + Math.Sin(yaw) * awayY;
             bool backwards = along < 0.0 && hasReverse;
 
@@ -309,6 +318,7 @@ partial class Program
             // Across the way out there is nothing to gain before the vehicle has turned.
             double share = Math.Abs(along) < 0.25 || (along < 0.0 && !hasReverse) ? 0.0 : Math.Abs(along);
             desiredSpeed = (backwards ? -share : share) * Math.Clamp(0.12 + risk * 0.14, 0.14, 0.30);
+            if (stays) (targetPosition, targetHeadingDeg, desiredSpeed) = (state.Position, state.Orientation.YawDeg, 0.0);
             recoveryMode = (backwards ? "reverse" : "forward") + (hasLateral ? "_lateral" : "") + (hasYaw ? "_yaw" : "") + "_depth_hold";
         }
         else if (!hasLateral && hasReverse)

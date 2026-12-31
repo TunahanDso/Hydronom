@@ -198,6 +198,8 @@ partial class Program
         public int? ExternalHydRustHostPid => _externalHydRustExecutor?.HostProcessId;
         /// <summary>Upper limit of the speed from a forecast above the single vehicle. Null for none.</summary>
         public double? AdvisedSpeedLimitMps { get; set; }
+        /// <summary>Water below the keel at a place, by the chart and the soundings of the vehicle. Null where depth is no limit.</summary>
+        public Func<double, double, double>? WaterBelowM { get => _planningHost.WaterBelowM; set => _planningHost.WaterBelowM = value; }
         public LiveDigitalTwinRuntime DigitalTwinRuntime => _digitalTwinRuntime;
         public LiveDigitalTwinSession? DigitalTwinSession => _digitalTwinSession;
         public TwinSnapshotV1? LastTwinSnapshot => _lastTwinSnapshot;
@@ -834,7 +836,7 @@ partial class Program
                         {
                             intent = BuildGeometryEscapeIntent(
                                 decisionState, geometrySnapshot, finalRiskScore, planningRiskScore, planningSnapshot,
-                                _controlModule.CapabilityProfile);
+                                _controlModule.CapabilityProfile, WaterBelowM, _activeVehicleContext.Profile?.Physical.CollisionRadiusM ?? 0.75);
                         }
                         else if (routeBlocked is not null)
                         {
@@ -855,7 +857,7 @@ partial class Program
                         {
                             intent = BuildGeometryEscapeIntent(
                                 decisionState, geometrySnapshot, finalRiskScore, planningRiskScore, planningSnapshot,
-                                _controlModule.CapabilityProfile);
+                                _controlModule.CapabilityProfile, WaterBelowM, _activeVehicleContext.Profile?.Physical.CollisionRadiusM ?? 0.75);
                         }
                         else if (hardBlocked)
                         {

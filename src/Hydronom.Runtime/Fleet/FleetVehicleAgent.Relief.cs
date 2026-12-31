@@ -428,6 +428,7 @@ public sealed partial class FleetVehicleAgent
     /// </summary>
     private bool KeepWater()
     {
+        _waterNow = null;
         if (_relief is null || _under.Count == 0 || !_body.HasEstimate || Submerged) return false;
         foreach (var k in _under.Where(k => Now - k.Value.At > 1.5).Select(k => k.Key).ToArray()) _under.Remove(k);
         double least = _under.Count == 0 ? double.PositiveInfinity : _under.Values.Min(k => k.UnderM);
@@ -445,6 +446,12 @@ public sealed partial class FleetVehicleAgent
             double nearer = Math.Min(0, _under.Values.Min(k => k.Mps) + 0.1) * stops;
             double corner = Hull.Min(h => water(p.X + h.Share * _ability.RadiusM * Math.Cos(heads + h.BearingDeg * Math.PI / 180), p.Y + h.Share * _ability.RadiusM * Math.Sin(heads + h.BearingDeg * Math.PI / 180)));
             then = Math.Min(then, corner + nearer);
+        }
+        _waterNow = water;
+        if (!_tellsWater && _ability.HalfHeightM > 0 && _config.Depths is not null)
+        {
+            _tellsWater = true;
+            _body.WaterBelowM = (x, y) => _waterNow?.Invoke(x, y) ?? -ChartZ(x, y) - _ability.HalfHeightM - Math.Max(0, -_body.Position.Z);
         }
         Drift();
         GiveRoom();
@@ -464,6 +471,7 @@ public sealed partial class FleetVehicleAgent
         var to = p;
         bool? backwards = null;
         water ??= WaterAround(p);
+        var met = Obstacles(p);
         foreach (double r in (double[])[8, 14, 20])
             for (int k = 0; k < 24; k++)
             {
@@ -473,7 +481,7 @@ public sealed partial class FleetVehicleAgent
                 double value = (length < 0.1 ? 0 : 6 * (c * x + s * y) / length) + Math.Min(6, -ChartZ(q.X, q.Y)) - 0.25 * r;
                 // A turn sweeps bow and stern over ground that the boat only wanted to leave. What the hull has below it on the way counts more than where the way ends.
                 foreach (bool astern in (bool[])[false, true])
-                    if (value + 12 * WaterOnTheWay(p, q, astern, water) is var all && all > best) (best, to, backwards) = (all, q, astern);
+                    if (value + 12 * WaterOnTheWay(p, q, astern, water, met) is var all && all > best) (best, to, backwards) = (all, q, astern);
             }
         if (double.IsNegativeInfinity(best)) to = p + (length < 0.1 ? new Vec3(-Math.Cos(_body.YawDeg * Math.PI / 180), -Math.Sin(_body.YawDeg * Math.PI / 180), 0) : new Vec3(x / length, y / length, 0)) * 8;
         var shallow = _under.MinBy(k => k.Value.UnderM);
@@ -518,6 +526,24 @@ public sealed partial class FleetVehicleAgent
         };
     }
 
+    /// <summary>The water below the keel by the echo sounders, close to a shoal. Everywhere else the chart says it.</summary>
+    private Func<double, double, double>? _waterNow;
+    private bool _tellsWater;
+
+    /// <summary>What a boat must not meet on its way off a shoal: what it sees itself, what the chart shows up to the keel, and who tells where it is.</summary>
+    private List<(Vec3 P, Vec3 V, double R)> Obstacles(Vec3 p)
+    {
+        var list = new List<(Vec3 P, Vec3 V, double R)>();
+        foreach (var e in _echoes)
+            if (e.Hits > 5 && Now - e.Last < 30) list.Add((e.P + (Flat(e.V) < 0.3 ? Vec3.Zero : e.V * Math.Min(10, Now - e.Last)), Flat(e.V) < 0.3 ? Vec3.Zero : e.V, e.R));
+        foreach (var c in _config.Chart)
+            if (c.TopZ - _riseM > -2 * _ability.HalfHeightM - 0.3) list.Add((new(c.X, c.Y, 0), Vec3.Zero, c.RadiusM));
+        foreach (var (_, k) in _peers)
+            if (Now - k.Track.AtSeconds < 15 && k.Track.Medium != "air" && k.Track.Position.Z > -3) list.Add((k.Track.At(Now), k.Track.Velocity, k.Track.RadiusM));
+        list.RemoveAll(o => Flat(o.P - p) - o.R > 40);
+        return list;
+    }
+
     /// <summary>Bow and sides of a hull as shares of the circle around it. It is about one and a half times as long as wide.</summary>
     private const double BowShare = 0.85, SideShare = 0.53;
     private static readonly (double BearingDeg, double Share)[] Hull = [(0, BowShare), (180, BowShare), (90, SideShare), (-90, SideShare), (32, 1), (-32, 1), (148, 1), (-148, 1)];
@@ -525,14 +551,17 @@ public sealed partial class FleetVehicleAgent
     /// <summary>
     /// The water below the shallowest part of the hull in the next seconds, when it goes to a place ahead or astern from where it is now, with the way that it still has:
     /// the least of it and the mean, so that of two ways that begin at the same shoal the one that leaves it sooner is better. More than a metre is enough. It turns at
-    /// some thirty degrees a second and pushes only as far as it points the right way.
+    /// some thirty degrees a second and pushes only as far as it points the right way. Something that it meets on the way counts like ground.
     /// </summary>
-    private double WaterOnTheWay(Vec3 p, Vec3 to, bool astern, Func<double, double, double> water)
+    private double WaterOnTheWay(Vec3 p, Vec3 to, bool astern, Func<double, double, double> water, List<(Vec3 P, Vec3 V, double R)> met)
     {
         const double dt = 0.5, turns = 28, gains = 0.4;
         double yaw = _body.YawDeg, most = Math.Min(1.2, _ability.CruiseMps), r = _ability.RadiusM, least = 1, sum = 0;
         int steps = 0;
         Vec3 v = _body.Velocity with { Z = 0 }, drift = _body.DriftMps;
+        double Room(double t) { double d = double.PositiveInfinity; foreach (var o in met) d = Math.Min(d, Flat(o.P + o.V * t - p) - o.R - r); return d; }
+        // Who lies close to something already only has to come no nearer.
+        double wantedRoom = Math.Min(1, Room(0)), room = wantedRoom;
         for (double t = 0; t < 9; t += dt)
         {
             double wanted = Math.Atan2(to.Y - p.Y, to.X - p.X) * 180 / Math.PI + (astern ? 180 : 0), off = Norm(wanted - yaw);
@@ -552,10 +581,13 @@ public sealed partial class FleetVehicleAgent
             }
             least = Math.Min(least, now);
             (sum, steps) = (sum + Math.Min(1, now), steps + 1);
+            room = Math.Min(room, Room(t + dt));
             if (Flat(to - p) < 2) break;
         }
         // Ground under the hull is worse than any detour.
-        return least + sum / steps - 5 * Math.Max(0, 0.3 - least);
+        // A place beside an obstacle is no goal for the planner: it would not go there at all.
+        bool occupied = met.Exists(o => Flat(o.P - to) - o.R - r < 1.5);
+        return least + sum / steps - 5 * Math.Max(0, 0.3 - least) - 2.5 * (wantedRoom - room) - (occupied ? 1.5 : 0);
     }
 
     public int PushesOff { get; private set; }

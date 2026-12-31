@@ -273,6 +273,44 @@ public sealed class GuardTests
         Assert.True(clear && least > 0, $"least {least:F2} m, pushed off {agent.PushesOff} times, {body.Backs.Count} astern, {body.Escapes.Count} ahead: {string.Join('\n', log)}");
     }
 
+    /// <summary>
+    /// The way off a shoal once led straight at a trunk that the boat had seen itself. The planner refused that goal, the boat went round in front of it and touched the bank.
+    /// The trunk drifts where the boat would go without it.
+    /// </summary>
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(0.4)]
+    public void A_boat_does_not_leave_a_shoal_for_a_place_that_something_else_has(double driftMps)
+    {
+        Vec3 Leaves(bool trunk)
+        {
+            var body = new Body { Position = new(-100, 0, 0) };
+            var agent = Agent(body, "surface_water", 0.02, body.Position, 2.47);
+            double shallow = 1.8;
+            var free = Run(agent, body, 14, t =>
+            {
+                if (t > 12) shallow = 0.2;
+                var at = new Vec3(-110, driftMps * (t - 13), 0) - body.Position;
+                double range = Math.Sqrt(at.X * at.X + at.Y * at.Y) - 1.3;
+                return (0, [.. Depths(shallow, 1.8), .. trunk ? new[] { new FleetReturnV1("sounder", "obstacle", range, Math.Atan2(at.Y, at.X) * 180 / Math.PI, 0, 2.6, 1, null) } : []]);
+            });
+            Assert.True(agent.PushesOff == 1, string.Join('\n', free));
+            return body.Backs.Count > 0 ? body.Backs[^1] : body.Escapes[^1];
+        }
+        double Room(Vec3 to)
+        {
+            double least = 99;
+            for (double s = 0; s <= 1; s += 0.05)
+            {
+                double x = -100 + (to.X + 100) * s, y = to.Y * s;
+                least = Math.Min(least, Math.Sqrt(Math.Pow(x + 110, 2) + Math.Pow(y - driftMps * 10 * s, 2)) - 1.3 - 2.47);
+            }
+            return least;
+        }
+        Assert.True(Room(Leaves(false)) < 1, "without the trunk it would go there");
+        Assert.True(Room(Leaves(true)) > 0.9, $"goes to {Leaves(true)}");
+    }
+
     [Fact]
     public void Hull_with_too_little_water_goes_to_the_deeper_side_and_keeps_going()
     {
