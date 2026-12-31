@@ -26,6 +26,12 @@ pub struct VehicleModel {
     pub center_of_buoyancy: Option<[f64; 3]>,
     #[serde(default)]
     pub thrusters: Vec<ThrusterModel>,
+    /// Landing place for an aircraft on top of a boat.
+    #[serde(default)]
+    pub deck: Option<DeckModel>,
+    /// Places for supply kits on the rack.
+    #[serde(default)]
+    pub kit_places: u32,
     #[serde(default)]
     pub sensors: Vec<SensorModel>,
     /// User geometry that replaces the parametric body. Its placement is visual and separate from the physical profile.
@@ -57,6 +63,15 @@ pub struct ThrusterModel {
     pub max_thrust_n: f64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeckModel {
+    pub length_m: f64,
+    pub width_m: f64,
+    /// Above the origin of the body.
+    pub height_m: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SensorModel {
@@ -85,10 +100,25 @@ impl VehicleModel {
             center_of_mass: [0.; 3],
             center_of_buoyancy: None,
             thrusters: vec![],
+            deck: None,
+            kit_places: 0,
             sensors: vec![],
             mesh: None,
             mesh_data: None,
         }
+    }
+
+    /// Where the kits stand, in the body frame, from the front to the back.
+    pub fn kit_places(&self) -> Vec<V3> {
+        let (l, w) = (self.length_m as f32, self.width_m as f32);
+        let z = self.rack_z() + 0.012;
+        (0..self.kit_places).map(|i| [l * 0.02 - (i / 2) as f32 * 0.24, if i % 2 == 0 { w * 0.17 } else { -w * 0.17 }, z]).collect()
+    }
+    /// Upper side of the rack of a ground vehicle.
+    fn rack_z(&self) -> f32 {
+        let h = self.height_m as f32;
+        let axle = self.thrusters.iter().find(|t| t.id.to_ascii_lowercase().contains("wheel")).map_or(-h * 0.25, |t| t.position[2] as f32);
+        axle + h * 0.42 + h * 0.2
     }
 
     pub fn parse(json: &str) -> Result<Self, VizError> {
@@ -101,6 +131,8 @@ impl VehicleModel {
             || dims.iter().any(|d| !d.is_finite() || *d <= 0. || *d > 500.)
             || m.thrusters.len() > 64
             || m.sensors.len() > 128
+            || m.kit_places > 16
+            || m.deck.is_some_and(|d| [d.length_m, d.width_m].iter().any(|v| !v.is_finite() || *v <= 0. || *v > 100.) || !d.height_m.is_finite() || d.height_m.abs() > 100.)
             || points.flatten().any(|v| !v.is_finite() || v.abs() > 1e5)
         {
             return Err(VizError::MalformedPayload);
@@ -456,8 +488,23 @@ pub fn build(m: &VehicleModel) -> BuiltModel {
         let axle = m.thrusters.iter().find(|t| wheel(t)).map(|t| t.position[2] as f32).unwrap_or(-h * 0.25);
         let body = axle + h * 0.42;
         b.rounded([0., 0., body], [l * 0.47, w * 0.32, h * 0.18], 0.25, DECK);
-        b.rounded([-l * 0.06, 0., body + h * 0.21], [l * 0.3, w * 0.26, h * 0.1], 0.3, ACCENT);
-        b.cuboid([-l * 0.06, 0., body + h * 0.315], [l * 0.4, w * 0.36, h * 0.02], PANEL);
+        if m.kit_places > 0 {
+            // An open rack for the kits, with a rail around it, and the electronics in front.
+            let z = m.rack_z();
+            b.cuboid([-l * 0.10, 0., z - h * 0.02], [l * 0.62, w * 0.72, h * 0.035], METAL);
+            for y in [-0.36f32, 0.36] {
+                b.cylinder([-l * 0.41, w * y, z + h * 0.16], [l * 0.21, w * y, z + h * 0.16], h * 0.018, ACCENT);
+                for x in [-0.41f32, -0.1, 0.21] {
+                    b.cylinder([l * x, w * y, z], [l * x, w * y, z + h * 0.16], h * 0.015, ACCENT);
+                }
+            }
+            b.cylinder([-l * 0.41, -w * 0.36, z + h * 0.16], [-l * 0.41, w * 0.36, z + h * 0.16], h * 0.018, ACCENT);
+            b.rounded([l * 0.33, 0., body + h * 0.21], [l * 0.10, w * 0.25, h * 0.12], 0.3, ACCENT);
+            b.cuboid([l * 0.33, 0., body + h * 0.335], [l * 0.12, w * 0.3, h * 0.02], PANEL);
+        } else {
+            b.rounded([-l * 0.06, 0., body + h * 0.21], [l * 0.3, w * 0.26, h * 0.1], 0.3, ACCENT);
+            b.cuboid([-l * 0.06, 0., body + h * 0.315], [l * 0.4, w * 0.36, h * 0.02], PANEL);
+        }
         b.cylinder([l * 0.49, -w * 0.3, body - h * 0.04], [l * 0.49, w * 0.3, body - h * 0.04], h * 0.04, DARK);
         for y in [-0.2f32, 0.2] {
             b.cylinder([l * 0.44, w * y, body + h * 0.04], [l * 0.475, w * y, body + h * 0.04], h * 0.05, HULL);
@@ -538,10 +585,14 @@ pub fn build(m: &VehicleModel) -> BuiltModel {
                 b.cylinder([l * x, -y, deck + h * 0.03], [l * x, y, deck + h * 0.03], h * 0.045, METAL);
             }
             b.cuboid([-l * 0.05, 0., deck + h * 0.09], [l * 0.52, y * 1.75, h * 0.05], DECK);
+            if let Some(d) = m.deck {
+                landing_deck(&mut b, &d, y, deck);
+            } else {
             b.cuboid([-l * 0.12, 0., deck + h * 0.22], [l * 0.27, w * 0.32, h * 0.22], HULL);
             b.cuboid([-l * 0.12, 0., deck + h * 0.34], [l * 0.24, w * 0.28, h * 0.025], PANEL);
             b.cuboid([l * 0.05, 0., deck + h * 0.2], [l * 0.05, w * 0.26, h * 0.14], ACCENT);
             b.cuboid([l * 0.28, 0., deck + h * 0.075], [l * 0.24, w * 0.12, h * 0.04], METAL);
+            }
             deck_top = deck + h * 0.1;
         } else {
             b.hull(0., l, w * 0.48, keel, deck, HULL);
@@ -560,6 +611,46 @@ pub fn build(m: &VehicleModel) -> BuiltModel {
     BuiltModel { body: b.vertices, rudder }
 }
 
+/// The place on a boat where an aircraft lands: a plate on struts with markings, a rail that folds out, contacts and lights.
+fn landing_deck(b: &mut MeshBuilder, d: &DeckModel, hull_y: f32, low: f32) {
+    let (l, w, z) = (d.length_m as f32, d.width_m as f32, d.height_m as f32);
+    let white = [0.95, 0.95, 0.93, 0.2];
+    b.cuboid([0., 0., z - 0.035], [l, w, 0.07], DECK);
+    for s in [-1., 1.] {
+        for x in [-0.42f32, -0.14, 0.14, 0.42] {
+            b.cylinder([l * x, s * hull_y, low], [l * x, s * w * 0.42, z - 0.05], 0.028, METAL);
+        }
+        b.cuboid([0., s * (w * 0.5 - 0.03), z + 0.004], [l, 0.05, 0.008], ACCENT);
+        b.cuboid([s * (l * 0.5 - 0.03), 0., z + 0.004], [0.05, w, 0.008], ACCENT);
+        // Safety net outside the edge.
+        for k in 0..9 {
+            let x = l * (k as f32 / 8. - 0.5);
+            b.cylinder([x, s * w * 0.5, z - 0.03], [x, s * (w * 0.5 + 0.16), z + 0.03], 0.008, DARK);
+        }
+        b.cylinder([-l * 0.5, s * (w * 0.5 + 0.16), z + 0.03], [l * 0.5, s * (w * 0.5 + 0.16), z + 0.03], 0.01, DARK);
+        for x in [-1f32, 1.] {
+            b.sphere([x * (l * 0.5 - 0.06), s * (w * 0.5 - 0.06), z + 0.02], [0.035, 0.035, 0.02], [0.35, 0.95, 0.45, 0.95]);
+        }
+    }
+    let r = l.min(w) * 0.38;
+    for k in 0..48 {
+        let (s0, c0) = (k as f32 / 48. * std::f32::consts::TAU).sin_cos();
+        let (s1, c1) = ((k + 1) as f32 / 48. * std::f32::consts::TAU).sin_cos();
+        let at = |s: f32, c: f32, q: f32| [c * q, s * q, z + 0.006];
+        b.quad(at(s0, c0, r - 0.05), at(s0, c0, r), at(s1, c1, r), at(s1, c1, r - 0.05), white);
+    }
+    b.cuboid([0., 0., z + 0.003], [0.08, r * 0.8, 0.008], white);
+    for s in [-1., 1.] {
+        b.cuboid([0., s * r * 0.4, z + 0.003], [r * 0.95, 0.08, 0.008], white);
+        // Contact rails of the charger, where the gear of the aircraft stands, and the clamps beside them.
+        b.cuboid([0., s * r * 0.21, z + 0.012], [r * 0.7, 0.045, 0.02], [0.80, 0.55, 0.22, 0.9]);
+        b.cuboid([-r * 0.42, s * r * 0.21, z + 0.03], [0.05, 0.10, 0.06], METAL);
+    }
+    // Charger and radio behind the plate.
+    b.rounded([-l * 0.5 - 0.22, 0., z - 0.10], [0.16, w * 0.22, 0.15], 0.25, HULL);
+    b.cuboid([-l * 0.5 - 0.22, 0., z + 0.055], [0.22, w * 0.34, 0.012], PANEL);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -573,6 +664,7 @@ mod tests {
             let json = format!(
                 r#"{{"profileId":"p","platformKind":"{kind}","layout":"{layout}","lengthM":1.35,"widthM":0.68,"heightM":0.38,
                 "thrusters":[{{"id":"a","position":[-0.58,0.26,-0.08],"direction":[1,0,0]}},{{"id":"wheel_b","position":[0.4,-0.26,0],"direction":[0,0,1]}}],
+                "deck":{{"lengthM":1,"widthM":0.7,"heightM":0.3}},"kitPlaces":4,
                 "sensors":[{{"id":"l","kind":"Lidar","position":[0.48,0,0.28],"fovDeg":240,"rangeM":35}}]}}"#
             );
             let built = build(&VehicleModel::parse(&json).unwrap());

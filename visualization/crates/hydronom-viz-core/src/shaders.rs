@@ -16,6 +16,11 @@ struct Globals {
     ground: vec4<f32>,        // south-west corner of the ground grid, its step, its columns (0 without ground)
     more: vec4<f32>,          // ground rows, number of waves, opacity of the water surface, sight under water
     waves: array<vec4<f32>, 16>, // amplitude, wave vector, phase
+    basin: vec4<f32>,         // 1 in a river basin, rain in mm/h, share of clouds, silt in the water
+    stream: vec4<f32>,        // south-west corner of the flow grid, its step, its points per side
+    land: vec4<f32>,          // south-west corner of the fine land, how far the river has risen, its flow against an ordinary day
+    far: vec4<f32>,           // south-west corner of the wide land, its step, its points per side
+    air: vec4<f32>,           // wind east and north, water in the soil, unused
 };
 @group(0) @binding(0) var<uniform> g: Globals;
 
@@ -50,8 +55,13 @@ fn horizon_color() -> vec3<f32> {
     if (g.env.x == WORKSHOP) { return vec3<f32>(0.42, 0.47, 0.53); }
     let day = clamp(g.sun.z * 3.0 + 0.15, 0.05, 1.0);
     let warm = clamp(1.0 - g.sun.z * 2.5, 0.0, 1.0);
-    return mix(vec3<f32>(0.56, 0.70, 0.84), vec3<f32>(0.95, 0.58, 0.36), warm * 0.75) * day;
+    let clear = mix(vec3<f32>(0.56, 0.70, 0.84), vec3<f32>(0.95, 0.58, 0.36), warm * 0.75) * day;
+    if (!basin()) { return clear; }
+    return mix(clear, vec3<f32>(0.52, 0.56, 0.60) * day * (1.0 - 0.35 * downpour()), overcast());
 }
+fn basin() -> bool { return g.basin.x > 0.5; }
+fn downpour() -> f32 { return clamp(g.basin.y / 30.0, 0.0, 1.0); }
+fn overcast() -> f32 { return smoothstep(0.45, 1.0, g.basin.z) * 0.92; }
 fn workshop(dir: vec3<f32>) -> vec3<f32> {
     return mix(vec3<f32>(0.030, 0.038, 0.048), vec3<f32>(0.075, 0.092, 0.112), smoothstep(-0.5, 0.7, dir.z));
 }
@@ -61,6 +71,27 @@ fn sky(dir: vec3<f32>, detail: bool) -> vec3<f32> {
     let up = max(dir.z, 0.0);
     var c = mix(horizon_color(), vec3<f32>(0.10, 0.27, 0.56) * day, pow(up, 0.45));
     let s = max(dot(dir, g.sun.xyz), 0.0);
+    if (basin()) {
+        let grey = overcast();
+        let lid = vec3<f32>(0.40, 0.44, 0.49) * day * (1.0 - 0.45 * downpour());
+        c = mix(c, mix(horizon_color(), lid, pow(up, 0.6)), grey);
+        c = c + vec3<f32>(1.0, 0.86, 0.66) * (0.22 * pow(s, 24.0)) * day * (1.0 - grey);
+        if (detail) {
+            c = c + vec3<f32>(9.0, 8.4, 7.2) * smoothstep(0.99955, 0.99985, s) * (1.0 - grey);
+            if (dir.z > 0.01) {
+                // Two layers: low clouds that the wind carries, and a lid that closes with the share of the sky that is covered.
+                let q = dir.xy / (dir.z + 0.10);
+                let drift = g.air.xy * g.cam_time.w * 0.0006;
+                let low = fbm(q * 1.35 + drift);
+                let edge = mix(0.74, 0.24, clamp(g.basin.z, 0.0, 1.0));
+                let cover = smoothstep(edge, edge + 0.26, low);
+                let light = smoothstep(edge, edge + 0.55, fbm(q * 1.35 + drift + g.sun.xy * 0.25));
+                let shade = mix(vec3<f32>(0.93, 0.94, 0.96), vec3<f32>(0.36, 0.39, 0.44), clamp(light * 0.75 + grey * 0.45 + downpour() * 0.3, 0.0, 1.0));
+                c = mix(c, shade * day, cover * smoothstep(0.01, 0.16, dir.z) * mix(0.9, 0.62, grey));
+            }
+        }
+        return c;
+    }
     c = c + vec3<f32>(1.0, 0.86, 0.66) * (0.22 * pow(s, 24.0)) * day;
     if (detail) {
         c = c + vec3<f32>(9.0, 8.4, 7.2) * smoothstep(0.99955, 0.99985, s);
@@ -73,7 +104,10 @@ fn sky(dir: vec3<f32>, detail: bool) -> vec3<f32> {
     }
     return c;
 }
-fn water_tint() -> vec3<f32> { return vec3<f32>(0.012, 0.115, 0.155); }
+fn water_tint() -> vec3<f32> {
+    if (basin()) { return mix(vec3<f32>(0.030, 0.105, 0.085), vec3<f32>(0.135, 0.098, 0.052), g.basin.w); }
+    return vec3<f32>(0.012, 0.115, 0.155);
+}
 // The eye is below the water, in an underwater scene or under a surface vessel.
 fn submerged() -> bool { return g.env.x == 1.0 || (g.env.x == 0.0 && g.cam_time.z < g.focus.w); }
 fn visibility() -> f32 {
@@ -86,7 +120,8 @@ fn water_sight() -> f32 { return select(14.0, g.more.w, g.more.w > 0.0); }
 // Light that the water itself sends to the eye. It belongs to the visible part of the way, so everything far fades to the colour of the background.
 fn scatter(up: f32, way: f32) -> vec3<f32> {
     let depth = clamp(1.0 + (g.cam_time.z + up * way * 0.6 - g.focus.w) * 0.045, 0.15, 1.0);
-    return (water_tint() * 2.3 + vec3<f32>(0.06, 0.22, 0.25) * pow(max(up, 0.0), 1.5)) * depth;
+    let above = select(vec3<f32>(0.06, 0.22, 0.25), water_tint() * 2.4, basin());
+    return (water_tint() * 2.3 + above * pow(max(up, 0.0), 1.5)) * depth * select(1.0, clamp(g.sun.w, 0.12, 1.0), basin());
 }
 fn fog(color_in: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     let to = world - g.cam_time.xyz;
@@ -105,7 +140,8 @@ fn fog(color_in: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
         color = color * t + water_tint() * 1.5 * (1.0 - t);
     }
     let v = visibility();
-    let k = 1.0 - exp(-pow(d / v, 1.6) * 2.4);
+    var k = 1.0 - exp(-pow(d / v, 1.6) * 2.4);
+    if (basin()) { k = k * g.air.w; }
     return mix(color, horizon_color(), k);
 }
 fn finish(linear: vec3<f32>) -> vec3<f32> {
@@ -163,21 +199,6 @@ fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
 "#;
 
 const ENVIRONMENT: &str = r#"
-@group(0) @binding(3) var ground_z: texture_2d<f32>;
-/// Height of the ground below a point of the picture, interpolated in the grid. Far below where there is no grid.
-fn ground_at(local: vec2<f32>) -> f32 {
-    if (g.ground.w < 2.0) { return -1000.0; }
-    let size = vec2<f32>(g.ground.w, g.more.x);
-    let q = (local - g.ground.xy) / g.ground.z;
-    if (q.x < 0.0 || q.y < 0.0 || q.x >= size.x - 1.0 || q.y >= size.y - 1.0) { return -1000.0; }
-    let i = vec2<i32>(floor(q));
-    let f = fract(q);
-    let a = textureLoad(ground_z, i, 0).x;
-    let b = textureLoad(ground_z, i + vec2<i32>(1, 0), 0).x;
-    let c = textureLoad(ground_z, i + vec2<i32>(0, 1), 0).x;
-    let d = textureLoad(ground_z, i + vec2<i32>(1, 1), 0).x;
-    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
 struct EnvOut { @builtin(position) pos: vec4<f32>, @location(0) world: vec3<f32>, @location(1) plane: vec2<f32> };
 
 fn wave(p: vec2<f32>, dir: vec2<f32>, len: f32, amp: f32) -> vec3<f32> {
@@ -226,7 +247,7 @@ fn fine_foam(d: f32) -> f32 { return 1.0 - smoothstep(250.0, 700.0, d); }
 fn vs_env(@location(0) polar: vec2<f32>) -> EnvOut {
     var o: EnvOut;
     let center = g.focus.xy;
-    let xy = center + polar;
+    let xy = center + polar * select(1.0, 1.8, basin());
     let r = length(polar);
     var z = g.focus.w;
     if (g.env.x == 0.0) { z = z + swell(xy + g.viewport.zw).x * (1.0 - smoothstep(60.0, 220.0, r)); }
@@ -237,10 +258,111 @@ fn vs_env(@location(0) polar: vec2<f32>) -> EnvOut {
     return o;
 }
 
+/// Slope of small waves that the stream carries along.
+/// `share` leaves out what is smaller than a pixel, which would only flicker.
+fn chop(p: vec2<f32>, share: vec3<f32>) -> vec2<f32> {
+    let e = 0.10;
+    var q = array<vec2<f32>, 3>(p, p + vec2<f32>(e, 0.0), p + vec2<f32>(0.0, e)); // Only a variable can be indexed in a loop.
+    var h = vec3<f32>(0.0);
+    for (var i = 0; i < 3; i = i + 1) {
+        h[i] = share.x * noise(q[i] * 0.9) + share.y * 0.55 * noise(q[i] * 2.3 + 11.0) + share.z * 0.30 * noise(q[i] * 5.9 + 5.0);
+    }
+    return (h.yz - h.xx) / e;
+}
+/// Rings of rain drops: height over a cell of 0.45 m with one drop in each second or so.
+fn rings(p: vec2<f32>) -> vec2<f32> {
+    let cell = floor(p / 0.45);
+    let born = hash2(cell);
+    let t = fract(g.cam_time.w * 0.9 + born);
+    let middle = (cell + 0.3 + 0.4 * vec2<f32>(hash2(cell + 31.0), hash2(cell + 77.0))) * 0.45;
+    let to = p - middle;
+    let r = length(to);
+    let ring = sin((r - t * 0.26) * 60.0) * exp(-pow((r - t * 0.26) * 22.0, 2.0)) * (1.0 - t);
+    return to / max(r, 1e-3) * ring;
+}
+/// The river: it flows as the world says, carries silt, foams where it is fast and shallow, and mirrors its banks.
+fn river(in: EnvOut, v: vec3<f32>, d: f32) -> vec4<f32> {
+    let foot = max(length(dpdx(in.plane)), length(dpdy(in.plane)));
+    let sun_light = vec3<f32>(1.0, 0.95, 0.86) * g.sun.w;
+    let depth = in.world.z - ground_at(in.world.xy);
+    if (depth < 0.0) { discard; }
+    let u = flow_at(in.world.xy) * g.land.w;
+    let speed = length(u);
+    let near = 1.0 - smoothstep(70.0, 420.0, d);
+    // Two copies of the pattern run with the stream and take turns, so that it moves and never tears.
+    let cycle = 5.0;
+    let a = fract(g.cam_time.w / cycle);
+    let b = fract(a + 0.5);
+    let w = abs(1.0 - 2.0 * a);
+    let pa = in.plane - u * (a - 0.5) * cycle;
+    let pb = in.plane - u * (b - 0.5) * cycle + 17.3;
+    let rough = (0.045 + 0.055 * min(speed, 2.5) + 0.007 * min(length(g.air.xy), 16.0)) * smoothstep(0.0, 0.5, depth) + 0.02;
+    let share = vec3<f32>(1.0) - smoothstep(vec3<f32>(0.18), vec3<f32>(0.62), foot * vec3<f32>(0.9, 2.3, 5.9));
+    var slope = mix(chop(pa, share), chop(pb, share), w) * rough;
+    slope = slope + swell(in.plane).yz * near;
+    if (g.basin.y > 0.2 && d < 45.0) {
+        slope = slope + (rings(in.plane) + rings(in.plane * 1.37 + 9.0)) * 0.34 * min(1.0, 0.3 + g.basin.y / 12.0) * (1.0 - smoothstep(12.0, 45.0, d)) * (1.0 - smoothstep(0.02, 0.09, foot));
+    }
+    let n = normalize(vec3<f32>(-slope, 1.0));
+    let shade = sun_visibility(in.world, vec3<f32>(0.0, 0.0, 1.0));
+    let nv = max(dot(n, v), 0.02);
+    // Waves that are too small to see still turn some of the mirror away.
+    let fresnel = 0.02 + mix(0.62, 0.90, share.x * share.y) * pow(1.0 - nv, 5.0);
+    var r = reflect(-v, n);
+    r.z = abs(r.z) + 0.01;
+    r = normalize(r);
+    // What stands on the banks shows in the water: the land, and trees where there is a wood.
+    var mirrored = sky(r, false);
+    let level = in.world.z;
+    let flat_way = normalize(r.xy + vec2<f32>(1e-4, 0.0));
+    let rise = r.z / max(length(r.xy), 1e-3);
+    var blocked = 0.0;
+    for (var i = 0; i < 5; i = i + 1) {
+        let s = 9.0 * pow(2.1, f32(i));
+        let q = in.world.xy + flat_way * s;
+        let top = ground_at(q) + select(0.0, 9.0, cover_near(q) == 3u);
+        blocked = max(blocked, smoothstep(-0.6, 1.4, top - level - rise * s) * step(level + 0.4, top));
+    }
+    let bank = vec3<f32>(0.050, 0.070, 0.035) * (0.35 + 0.9 * clamp(g.sun.w, 0.1, 1.0));
+    mirrored = mix(mirrored, bank, blocked * 0.88);
+    let sun_share = clamp(g.sun.w, 0.12, 1.1);
+    let silt = g.basin.w;
+    // Boils of silt, long along the stream.
+    let swirl = mix(fbm(pa * 0.045), fbm(pb * 0.045), w) - 0.45;
+    let deep = water_tint() * (0.80 + (0.10 + 0.45 * silt) * swirl);
+    let body = deep * mix(0.62, 1.0, shade) * sun_share * (0.75 + 0.5 * max(dot(n, g.sun.xyz), 0.0));
+    var color = mix(body, mirrored, fresnel);
+    let half_v = normalize(v + g.sun.xyz);
+    color = color + sun_light * pow(max(dot(n, half_v), 0.0), mix(70.0, 320.0, near)) * 1.6 * shade * (1.0 - overcast());
+    let sight = max(water_sight(), 0.1);
+    var alpha = clamp(1.0 - exp(-depth / (sight * 0.55)), 0.18, 1.0);
+    // Foam: streaks where the stream is fast, more where it is shallow as well, and a line along the land.
+    let lace = mix(noise(pa * 1.1) * 0.6 + noise(pa * 3.4) * 0.4, noise(pb * 1.1) * 0.6 + noise(pb * 3.4) * 0.4, w);
+    let wild = smoothstep(0.75, 2.4, speed * (1.0 + 0.9 * exp(-depth * 1.2)));
+    let streak = smoothstep(0.72 - 0.20 * wild, 0.90 - 0.10 * wild, lace) * wild * 0.85;
+    let lap = (1.0 - smoothstep(0.03, 0.32, depth)) * smoothstep(0.42, 0.78, lace + 0.12 * sin(g.cam_time.w * 1.3 + in.plane.x * 0.8));
+    let foam = clamp(streak + lap * 0.65, 0.0, 0.9) * (1.0 - smoothstep(250.0, 700.0, d));
+    let froth = mix(vec3<f32>(0.80, 0.84, 0.84), vec3<f32>(0.62, 0.54, 0.42), silt * 0.7) * sun_share * mix(0.6, 1.0, shade);
+    color = mix(color, froth, foam);
+    alpha = max(max(alpha, foam), fresnel);
+    alpha = alpha * g.more.z;
+    if (submerged()) {
+        let up = max(dot(n, -v), 0.0);
+        let window = smoothstep(0.60, 0.74, up);
+        color = mix(water_tint() * 2.6, sky(normalize(vec3<f32>(-v.xy * 0.75, -v.z)), false) * water_tint() * 9.0, window);
+        alpha = 0.96;
+    }
+    return vec4<f32>(color, alpha);
+}
+
 @fragment
 fn fs_env(in: EnvOut) -> @location(0) vec4<f32> {
     let v = normalize(g.cam_time.xyz - in.world);
     let d = length(g.cam_time.xyz - in.world);
+    if (basin() && g.env.x == 0.0) {
+        let water = river(in, v, d);
+        return vec4<f32>(finish(fog(water.rgb, in.world)), water.a);
+    }
     let sun_light = vec3<f32>(1.0, 0.95, 0.86) * g.sun.w;
     let fine = 1.0 - smoothstep(15.0, 90.0, d);
     var color: vec3<f32>;
@@ -324,6 +446,267 @@ fn fs_env(in: EnvOut) -> @location(0) vec4<f32> {
         alpha = max(alpha, line);
     }
     return vec4<f32>(out, alpha);
+}
+"#;
+
+/// The land around a point of the picture: heights, cover, stream and roads.
+const LAND_DATA: &str = r#"
+@group(0) @binding(3) var ground_z: texture_2d<f32>;
+@group(0) @binding(4) var far_z: texture_2d<f32>;
+@group(0) @binding(5) var near_cover: texture_2d<u32>;
+@group(0) @binding(6) var far_cover: texture_2d<u32>;
+@group(0) @binding(7) var flow: texture_2d<f32>;
+@group(0) @binding(8) var roads: texture_2d<f32>;
+@group(0) @binding(9) var smooth_sampler: sampler;
+fn height_in(map: texture_2d<f32>, q: vec2<f32>) -> f32 {
+    let i = vec2<i32>(floor(q));
+    let f = fract(q);
+    let a = textureLoad(map, i, 0).x;
+    let b = textureLoad(map, i + vec2<i32>(1, 0), 0).x;
+    let c = textureLoad(map, i + vec2<i32>(0, 1), 0).x;
+    let d = textureLoad(map, i + vec2<i32>(1, 1), 0).x;
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+fn inside(q: vec2<f32>, size: vec2<f32>) -> bool { return q.x >= 0.0 && q.y >= 0.0 && q.x < size.x - 1.0 && q.y < size.y - 1.0; }
+/// Height of the ground below a point of the picture, interpolated in the grid. Far below where there is no grid.
+fn ground_at(local: vec2<f32>) -> f32 {
+    if (g.ground.w < 2.0) { return -1000.0; }
+    let q = (local - g.ground.xy) / g.ground.z;
+    if (inside(q, vec2<f32>(g.ground.w, g.more.x))) { return height_in(ground_z, q) - g.land.z; }
+    if (g.far.w >= 2.0) {
+        let p = (local - g.far.xy) / g.far.z;
+        if (inside(p, vec2<f32>(g.far.w))) { return height_in(far_z, p) - g.land.z; }
+    }
+    return -1000.0;
+}
+fn cover_near(local: vec2<f32>) -> u32 {
+    let q = (local - g.ground.xy) / g.ground.z + 0.5;
+    if (g.basin.x < 0.5 || !inside(q, vec2<f32>(g.ground.w, g.more.x))) { return 1u; }
+    return textureLoad(near_cover, vec2<i32>(q), 0).x;
+}
+/// The mean stream of an ordinary day at a place, in metres per second.
+fn flow_at(local: vec2<f32>) -> vec2<f32> {
+    let q = (local - g.stream.xy) / g.stream.z;
+    if (g.stream.w < 2.0 || !inside(q, vec2<f32>(g.stream.w))) { return vec2<f32>(0.0); }
+    let i = vec2<i32>(q);
+    let f = fract(q);
+    return mix(mix(textureLoad(flow, i, 0).xy, textureLoad(flow, i + vec2<i32>(1, 0), 0).xy, f.x),
+               mix(textureLoad(flow, i + vec2<i32>(0, 1), 0).xy, textureLoad(flow, i + vec2<i32>(1, 1), 0).xy, f.x), f.y);
+}
+"#;
+
+const LAND: &str = r#"
+struct LandOut { @builtin(position) pos: vec4<f32>, @location(0) world: vec3<f32>, @location(1) normal: vec3<f32> };
+@vertex
+fn vs_land(@location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>) -> LandOut {
+    var o: LandOut;
+    o.world = vec3<f32>(pos.xy + g.land.xy, pos.z - g.land.z);
+    o.normal = normal;
+    o.pos = g.view_proj * vec4<f32>(o.world, 1.0);
+    return o;
+}
+/// What grows or lies there. The colours are looks: the world only knows the kind of cover.
+fn cover_color(kind: u32, p: vec2<f32>, large: f32, small: f32, near: f32) -> vec3<f32> {
+    switch (kind) {
+        case 0u: { return mix(vec3<f32>(0.115, 0.098, 0.070), vec3<f32>(0.175, 0.155, 0.118), small); }
+        case 2u: {
+            // Fields of some sixty metres, each with its own crop and its own direction of the rows.
+            let cell = floor(p / vec2<f32>(74.0, 58.0) + 0.35 * vec2<f32>(noise(p * 0.004), noise(p * 0.004 + 9.0)));
+            let kind_of = hash2(cell);
+            let turn = hash2(cell + 5.0) * 3.14159;
+            let rows = 0.5 + 0.5 * sin(dot(p, vec2<f32>(cos(turn), sin(turn))) * 7.0);
+            var c = mix(vec3<f32>(0.165, 0.190, 0.050), vec3<f32>(0.095, 0.150, 0.035), smoothstep(0.3, 0.6, kind_of));
+            c = mix(c, vec3<f32>(0.300, 0.225, 0.090), smoothstep(0.62, 0.64, kind_of));
+            c = mix(c, vec3<f32>(0.150, 0.105, 0.065), smoothstep(0.84, 0.86, kind_of));
+            return c * (0.80 + 0.28 * mix(0.5, rows, near) + 0.12 * small);
+        }
+        case 3u: { return mix(vec3<f32>(0.030, 0.044, 0.018), vec3<f32>(0.060, 0.068, 0.028), small) * (0.8 + 0.5 * large); }
+        case 4u: {
+            let bands = 0.5 + 0.5 * sin(p.x * 0.05 + p.y * 0.08 + large * 9.0);
+            return mix(vec3<f32>(0.150, 0.143, 0.132), vec3<f32>(0.265, 0.250, 0.225), small * 0.6 + bands * 0.3);
+        }
+        case 7u: { return mix(vec3<f32>(0.200, 0.180, 0.135), vec3<f32>(0.115, 0.140, 0.050), smoothstep(0.35, 0.62, large)) * (0.85 + 0.3 * small); }
+        case 8u: { return mix(vec3<f32>(0.230, 0.208, 0.165), vec3<f32>(0.150, 0.135, 0.100), small); }
+        default: { return mix(vec3<f32>(0.075, 0.115, 0.028), vec3<f32>(0.160, 0.175, 0.060), large * 0.55 + small * 0.45); }
+    }
+}
+@fragment
+fn fs_land(in: LandOut) -> @location(0) vec4<f32> {
+    let v = normalize(g.cam_time.xyz - in.world);
+    let d = length(g.cam_time.xyz - in.world);
+    let p = in.world.xy + g.viewport.zw;
+    let near = 1.0 - smoothstep(30.0, 180.0, d);
+    let mid = 1.0 - smoothstep(300.0, 1500.0, d);
+    let large = fbm(p * 0.021);
+    let small = mix(0.47, fbm(p * 0.9), mid);
+    var n = normalize(in.normal);
+    // The borders of the cover follow a ragged line and not the squares of its map.
+    let ragged = (vec2<f32>(noise(p * 0.21), noise(p * 0.21 + 40.0)) - 0.5) * 1.5;
+    var albedo = vec3<f32>(0.0);
+    var q = (in.world.xy - g.ground.xy) / g.ground.z;
+    let fine_land = inside(q, vec2<f32>(g.ground.w, g.more.x));
+    if (!fine_land) { q = (in.world.xy - g.far.xy) / g.far.z; }
+    q = q + ragged * select(0.35, 1.0, fine_land);
+    let size = select(vec2<f32>(g.far.w), vec2<f32>(g.ground.w, g.more.x), fine_land);
+    let base = clamp(floor(q), vec2<f32>(0.0), size - 2.0);
+    let f = smoothstep(vec2<f32>(0.0), vec2<f32>(1.0), clamp(q - base, vec2<f32>(0.0), vec2<f32>(1.0)));
+    var last = 99u;
+    var last_color = vec3<f32>(0.0);
+    for (var k = 0; k < 4; k = k + 1) {
+        let o = vec2<i32>(k & 1, k >> 1u);
+        let at = vec2<i32>(base) + o;
+        var kind: u32;
+        if (fine_land) { kind = textureLoad(near_cover, at, 0).x; } else { kind = textureLoad(far_cover, at, 0).x; }
+        if (kind != last) { last_color = cover_color(kind, p, large, small, near); last = kind; }
+        albedo = albedo + last_color * mix(1.0 - f.x, f.x, f32(o.x)) * mix(1.0 - f.y, f.y, f32(o.y));
+    }
+    // Steep ground is bare, and the highest is white.
+    let bare = smoothstep(0.86, 0.68, n.z + (small - 0.5) * 0.18);
+    albedo = mix(albedo, cover_color(4u, p, large, small, near), bare);
+    let height = in.world.z + g.land.z;
+    let snow = smoothstep(690.0, 860.0, height + 160.0 * (large - 0.5) + 60.0 * (n.z - 0.8));
+    albedo = mix(albedo, vec3<f32>(0.78, 0.81, 0.86), snow * smoothstep(0.55, 0.80, n.z));
+    var gloss = 0.0;
+    if (fine_land) {
+        let r = textureSampleLevel(roads, smooth_sampler, ((in.world.xy - g.ground.xy) + 0.5) / vec2<f32>(textureDimensions(roads)), 0.0);
+        let across = abs(r.z - 0.5019) * 2.0;
+        // Mud and gravel at the edge, then the road itself.
+        let verge = smoothstep(0.0, 0.6, max(r.x, r.y)) * 0.5;
+        albedo = mix(albedo, vec3<f32>(0.150, 0.128, 0.092) * (0.8 + 0.4 * small), verge);
+        let ruts = smoothstep(0.22, 0.32, across) * smoothstep(0.58, 0.44, across);
+        albedo = mix(albedo, mix(vec3<f32>(0.215, 0.168, 0.110), vec3<f32>(0.145, 0.108, 0.070), ruts * 0.8) * (0.75 + 0.5 * small), smoothstep(0.45, 0.75, r.y));
+        let tar = smoothstep(0.45, 0.62, r.x);
+        var top = vec3<f32>(0.052, 0.053, 0.056) * (0.82 + 0.35 * small);
+        // Width of a line on the road, wider than a pixel far away.
+        let line = 0.018 + fwidth(across) * 0.8;
+        let dash = smoothstep(0.10, 0.12, r.w) * smoothstep(0.42, 0.40, r.w);
+        let paint = (1.0 - smoothstep(line * 0.6, line, across)) * dash + (1.0 - smoothstep(line * 0.6, line, abs(across - 0.60)));
+        top = mix(top, vec3<f32>(0.60, 0.60, 0.57), clamp(paint, 0.0, 1.0) * 0.8 * (1.0 - smoothstep(150.0, 420.0, d)));
+        albedo = mix(albedo, top, tar);
+        gloss = tar * 0.45;
+    }
+    let e = 0.18;
+    if (near > 0.0) {
+        let bump = vec2<f32>(fbm((p + vec2<f32>(e, 0.0)) * 0.9) - small, fbm((p + vec2<f32>(0.0, e)) * 0.9) - small) / e;
+        n = normalize(n - vec3<f32>(bump * 0.42 * near * (1.0 - gloss), 0.0));
+        albedo = albedo * (0.86 + 0.28 * noise(p * 11.0) * near + 0.14 * (1.0 - near));
+    }
+    // Wet by the river that reaches it and by the rain.
+    let damp = clamp(max(1.0 - smoothstep(0.05, 0.7, in.world.z), smoothstep(0.35, 0.9, g.air.z) * 0.6), 0.0, 1.0);
+    albedo = albedo * mix(1.0, 0.62, damp);
+    gloss = max(gloss * (0.4 + damp), damp * 0.22);
+    var light = 1.0;
+    if (in.world.z < g.focus.w - 0.1) {
+        let c = p * 0.9;
+        let t = g.cam_time.w * 0.5;
+        let caustic = pow(1.0 - abs(noise(c + t) - noise(c * 1.3 - t)), 9.0);
+        light = mix(1.0, 0.75 + 1.0 * caustic, exp((in.world.z - g.focus.w) * 0.5) * (1.0 - g.basin.w) * (1.0 - overcast()));
+    }
+    let shade = sun_visibility(in.world, n);
+    let nl = max(dot(n, g.sun.xyz), 0.0) * shade;
+    let ambient = mix(vec3<f32>(0.08, 0.10, 0.09), horizon_color() * 0.72, n.z * 0.5 + 0.5);
+    var color = albedo * (vec3<f32>(1.0, 0.94, 0.84) * g.sun.w * nl * 2.1 * (1.0 - 0.6 * overcast()) + ambient);
+    var r2 = reflect(-v, n);
+    r2.z = abs(r2.z);
+    let fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+    color = color + sky(r2, false) * fresnel * gloss;
+    return vec4<f32>(finish(fog(color * light, in.world)), 1.0);
+}
+"#;
+
+const PLANT_PLACE: &str = r#"
+struct Plant { @location(3) at: vec3<f32>, @location(4) size: f32, @location(5) turn: f32, @location(6) shade: f32 };
+fn plant_point(pos: vec3<f32>, sway: f32, plant: Plant) -> vec3<f32> {
+    let s = sin(plant.turn);
+    let c = cos(plant.turn);
+    let q = vec3<f32>(c * pos.x - s * pos.y, s * pos.x + c * pos.y, pos.z * (0.88 + 0.24 * plant.shade)) * plant.size;
+    let wind = length(g.air.xy);
+    let gust = 0.6 + 0.4 * sin(g.cam_time.w * 1.7 + plant.at.x * 0.11 + plant.at.y * 0.07);
+    let lean = g.air.xy * (0.030 * sway * gust) + vec2<f32>(sin(g.cam_time.w * 3.1 + plant.shade * 60.0), cos(g.cam_time.w * 2.7 + plant.shade * 90.0)) * sway * 0.004 * wind;
+    return vec3<f32>(plant.at.xy + g.land.xy, plant.at.z - g.land.z) + q + vec3<f32>(lean * plant.size, 0.0);
+}
+"#;
+
+const PLANTS: &str = r#"
+struct LeafIn { @location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) color: vec4<f32> };
+struct LeafOut { @builtin(position) pos: vec4<f32>, @location(0) world: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) color: vec3<f32>, @location(3) low: f32 };
+@vertex
+fn vs_plant(leaf: LeafIn, plant: Plant) -> LeafOut {
+    var o: LeafOut;
+    let s = sin(plant.turn);
+    let c = cos(plant.turn);
+    o.world = plant_point(leaf.pos, leaf.color.a, plant);
+    o.normal = vec3<f32>(c * leaf.normal.x - s * leaf.normal.y, s * leaf.normal.x + c * leaf.normal.y, leaf.normal.z);
+    let tone = mix(vec3<f32>(0.80, 0.88, 0.78), vec3<f32>(1.25, 1.12, 0.86), plant.shade);
+    o.color = leaf.color.rgb * tone;
+    o.low = clamp(leaf.pos.z / 7.0, 0.0, 1.0);
+    o.pos = g.view_proj * vec4<f32>(o.world, 1.0);
+    return o;
+}
+@fragment
+fn fs_plant(in: LeafOut) -> @location(0) vec4<f32> {
+    let n = normalize(in.normal);
+    let albedo = pow(in.color, vec3<f32>(2.2)) * (0.82 + 0.36 * noise((in.world.xy + in.world.z) * 3.1));
+    let shade = sun_visibility(in.world, n);
+    // Leaves let some light through, so that the side away from the sun is not black.
+    let nl = clamp(dot(n, g.sun.xyz) * 0.72 + 0.28, 0.0, 1.0) * mix(0.35, 1.0, shade);
+    let ambient = mix(vec3<f32>(0.05, 0.065, 0.05), horizon_color() * 0.70, n.z * 0.5 + 0.5) * mix(0.45, 1.0, in.low);
+    let color = albedo * (vec3<f32>(1.0, 0.95, 0.82) * g.sun.w * nl * 1.9 * (1.0 - 0.6 * overcast()) + ambient);
+    return vec4<f32>(finish(fog(color, in.world)), 1.0);
+}
+"#;
+
+const LAND_SHADOW: &str = r#"
+@vertex
+fn vs_land_shadow_near(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> { return g.light_near * vec4<f32>(pos.xy + g.land.xy, pos.z - g.land.z, 1.0); }
+@vertex
+fn vs_land_shadow_far(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> { return g.light_wide * vec4<f32>(pos.xy + g.land.xy, pos.z - g.land.z, 1.0); }
+@vertex
+fn vs_plant_shadow_near(@location(0) pos: vec3<f32>, @location(2) color: vec4<f32>, plant: Plant) -> @builtin(position) vec4<f32> { return g.light_near * vec4<f32>(plant_point(pos, color.a, plant), 1.0); }
+@vertex
+fn vs_plant_shadow_far(@location(0) pos: vec3<f32>, @location(2) color: vec4<f32>, plant: Plant) -> @builtin(position) vec4<f32> { return g.light_wide * vec4<f32>(plant_point(pos, color.a, plant), 1.0); }
+"#;
+
+/// Drops that fall through the picture, on three cylinders around the eye. They fall with the wind and fast.
+const RAIN: &str = r#"
+struct RainOut { @builtin(position) pos: vec4<f32>, @location(0) ndc: vec2<f32> };
+@vertex
+fn vs_rain(@builtin(vertex_index) i: u32) -> RainOut {
+    var o: RainOut;
+    let p = vec2<f32>(f32((i << 1u) & 2u) * 2.0 - 1.0, f32(i & 2u) * 2.0 - 1.0);
+    o.pos = vec4<f32>(p, 1.0, 1.0);
+    o.ndc = p;
+    return o;
+}
+@fragment
+fn fs_rain(in: RainOut) -> @location(0) vec4<f32> {
+    if (submerged()) { return vec4<f32>(0.0); }
+    let a = g.inv_view_proj * vec4<f32>(in.ndc, 1.0, 1.0);
+    let b = g.inv_view_proj * vec4<f32>(in.ndc, 0.2, 1.0);
+    let dir = normalize(b.xyz / b.w - a.xyz / a.w);
+    let level = length(dir.xy);
+    if (level < 0.12) { return vec4<f32>(0.0); }
+    let turn = atan2(dir.y, dir.x);
+    let across = dot(g.air.xy, vec2<f32>(-sin(turn), cos(turn)));
+    let much = clamp(sqrt(g.basin.y / 40.0), 0.0, 1.0);
+    var share = 0.0;
+    var r = 2.2;
+    for (var k = 0; k < 3; k = k + 1) {
+        let z = dir.z / level * r;
+        // Drops fall at some eight metres a second; the wind slants their way.
+        let x = turn * r - across / 8.0 * z;
+        let wide = 0.055 * (1.0 + 0.5 * f32(k));
+        let column = floor(x / wide);
+        let born = hash2(vec2<f32>(column + 400.0, f32(k) * 13.0));
+        let fall = (z + g.cam_time.w * (7.5 + 1.5 * born) + born * 37.0) / 1.9;
+        let drop = hash2(vec2<f32>(column + 900.0, floor(fall) + f32(k) * 7.0));
+        let along = fract(fall);
+        let inside_drop = smoothstep(0.0, 0.05, along) * smoothstep(0.30, 0.10, along);
+        let middle = abs(fract(x / wide) - 0.5);
+        share = share + step(1.0 - 0.42 * much, drop) * inside_drop * smoothstep(0.16, 0.02, middle) * (0.34 - 0.07 * f32(k));
+        r = r * 2.3;
+    }
+    return vec4<f32>(finish(horizon_color() * 1.25), clamp(share * (0.5 + 0.7 * much), 0.0, 0.55) * smoothstep(0.12, 0.3, level));
 }
 "#;
 
@@ -458,14 +841,18 @@ pub struct ShaderModule {
     pub entry_points: &'static [&'static str],
 }
 
-pub fn modules() -> [ShaderModule; 5] {
+pub fn modules() -> [ShaderModule; 9] {
     let make = |name, parts: &[&str], entry_points| ShaderModule { name, source: parts.concat(), entry_points };
     [
         make("sky", &[COMMON, SKY], &["vs_sky", "fs_sky"]),
-        make("environment", &[COMMON, SHADOW_LOOKUP, ENVIRONMENT], &["vs_env", "fs_env"]),
+        make("environment", &[COMMON, SHADOW_LOOKUP, LAND_DATA, ENVIRONMENT], &["vs_env", "fs_env"]),
         make("mesh", &[COMMON, SHADOW_LOOKUP, MESH], &["vs_mesh", "fs_mesh"]),
         make("shadow", &[COMMON, SHADOW], &["vs_shadow_near", "vs_shadow_far", "fs_shadow"]),
         make("overlay", &[COMMON, OVERLAY], &["vs_flat", "vs_line", "fs_flat"]),
+        make("land", &[COMMON, SHADOW_LOOKUP, LAND_DATA, LAND], &["vs_land", "fs_land"]),
+        make("plants", &[COMMON, SHADOW_LOOKUP, PLANT_PLACE, PLANTS], &["vs_plant", "fs_plant"]),
+        make("land shadow", &[COMMON, PLANT_PLACE, LAND_SHADOW], &["vs_land_shadow_near", "vs_land_shadow_far", "vs_plant_shadow_near", "vs_plant_shadow_far"]),
+        make("rain", &[COMMON, RAIN], &["vs_rain", "fs_rain"]),
     ]
 }
 

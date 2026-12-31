@@ -132,6 +132,33 @@ fn local(world: &SceneWorld, p: [f64; 3]) -> V3 {
     [(p[0] - o.x) as f32, (p[1] - o.y) as f32, (p[2] - o.z) as f32]
 }
 
+/// Lifts an eye that would be in a hill, or behind one that hides what it looks at. Under water it keeps off the bed only.
+fn clear_of_land(world: &SceneWorld, eye: V3, look: V3) -> V3 {
+    let Some(land) = &world.land else { return eye };
+    let o = world.local_origin_world_m;
+    let ground = |p: V3| land.height(p[0] as f64 + o.x, p[1] as f64 + o.y) - (world.weather.rise_m + o.z) as f32;
+    let surface = -o.z as f32;
+    let mut e = eye;
+    if e[2] < surface {
+        e[2] = e[2].max(ground(e) + 0.4).min(surface.max(ground(e) + 0.4));
+        return e;
+    }
+    e[2] = e[2].max(ground(e) + 1.2);
+    let far = length(sub(e, look));
+    for _ in 0..24 {
+        // The last metres before the subject may touch: a vehicle on a road stands on the ground.
+        let hidden = (1..24).map(|k| k as f32 / 24.).filter(|t| t * far > 6.).any(|t| {
+            let p = add(look, scale(sub(e, look), t));
+            p[2] < ground(p) + 0.5
+        });
+        if !hidden {
+            break;
+        }
+        e[2] += far * 0.05 + 0.5;
+    }
+    e
+}
+
 pub fn resolve_camera(world: &SceneWorld) -> Option<ResolvedCamera> {
     let v = &world.view;
     let focus = world.focus();
@@ -174,12 +201,13 @@ pub fn resolve_camera(world: &SceneWorld) -> Option<ResolvedCamera> {
             (add(target, [distance * cp * ca, distance * cp * sa, distance * sp]), target, [0., 0., 1.])
         }
     };
+    let eye = if v.camera == ViewCamera::Onboard { eye } else { clear_of_land(world, eye, look) };
     let fov = (v.fov_deg as f32).to_radians();
     let projection = if v.orthographic {
         let half = distance * (fov * 0.5).tan();
         orthographic(half * aspect, half, -1500., 1500.)
     } else {
-        perspective(fov, aspect, (distance * 0.02).clamp(0.02, 1.), 4000.)
+        perspective(fov, aspect, (distance * 0.02).clamp(0.02, 1.), if world.land.is_some() { 16000. } else { 4000. })
     };
     let view_proj = mul(&projection, &look_at(eye, look, up));
     Some(ResolvedCamera { eye, view_proj, inv_view_proj: inverse(&view_proj)? })

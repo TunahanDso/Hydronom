@@ -3,6 +3,7 @@
 //! GPU rendering uses gpu::render. The CPU rasterizer is retained as a diagnostic reference.
 pub mod fleet;
 pub mod gpu;
+pub mod land;
 
 pub mod math;
 pub mod mesh_import;
@@ -149,6 +150,8 @@ pub struct SceneOverlayV1 {
     pub force_scale_m_per_n: f64,
     /// Reported rudder angle. Without it the rudder stays centred.
     pub rudder_deg: Option<f64>,
+    /// Supply kits that the vehicle says it still carries.
+    pub kits: Option<u32>,
 }
 
 /// Health of one mounted sensor: 0 good, 1 degraded or stale, 2 failed.
@@ -358,6 +361,9 @@ pub struct SceneWorld {
     pub vehicle_overlays: BTreeMap<String, SceneOverlayV1>,
     pub waves: Vec<fleet::WaveV1>,
     pub terrain: Option<fleet::Terrain>,
+    /// A river basin with its mountains. It takes the place of the terrain.
+    pub land: Option<std::sync::Arc<land::Land>>,
+    pub weather: land::Weather,
     pub paths: [Vec<fleet::PathV1>; fleet::PATH_SLOTS],
     /// Simulation time of the scene, for the phase of its waves.
     pub sim_time_s: f64,
@@ -402,6 +408,8 @@ impl SceneWorld {
             vehicle_overlays: BTreeMap::new(),
             waves: Vec::new(),
             terrain: None,
+            land: None,
+            weather: land::Weather::default(),
             paths: Default::default(),
             sim_time_s: 0.0,
             water_visibility_m: 0.0,

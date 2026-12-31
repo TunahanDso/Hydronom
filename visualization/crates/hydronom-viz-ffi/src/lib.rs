@@ -288,6 +288,47 @@ pub unsafe extern "C" fn viz_set_terrain(ctx: *mut VizContext, min_x: f64, min_y
     })
 }
 
+/// Land of a river basin: `land` is what `FleetSim land` writes, `works` the part `Basin` of the scene with bridges, roads and buildings. No bytes removes it.
+#[no_mangle]
+pub unsafe extern "C" fn viz_set_land(ctx: *mut VizContext, land: *const u8, land_len: usize, works: *const u8, works_len: usize) -> i32 {
+    if land_len == 0 {
+        return with_context(ctx, |world| {
+            world.land = None;
+            VIZ_OK
+        });
+    }
+    if land.is_null() || works.is_null() {
+        return VIZ_ERR_NULL_PTR;
+    }
+    let (land, works) = (slice::from_raw_parts(land, land_len), slice::from_raw_parts(works, works_len));
+    with_context(ctx, |world| match (std::str::from_utf8(land), std::str::from_utf8(works)) {
+        (Ok(l), Ok(k)) => match hydronom_viz_core::land::Land::parse(l, k) {
+            Ok(made) => {
+                world.land = Some(std::sync::Arc::new(made));
+                VIZ_OK
+            }
+            Err(_) => VIZ_ERR_DECODE,
+        },
+        _ => VIZ_ERR_DECODE,
+    })
+}
+
+/// Rain, clouds, wind and the state of the river for the frame that is shown, see `land::Weather`.
+#[no_mangle]
+pub unsafe extern "C" fn viz_set_weather(ctx: *mut VizContext, json_ptr: *const u8, json_len: usize) -> i32 {
+    if json_ptr.is_null() || json_len == 0 {
+        return VIZ_ERR_NULL_PTR;
+    }
+    let bytes = slice::from_raw_parts(json_ptr, json_len);
+    with_context(ctx, |world| match std::str::from_utf8(bytes).ok().and_then(|t| hydronom_viz_core::land::Weather::parse(t).ok()) {
+        Some(w) => {
+            world.weather = w;
+            VIZ_OK
+        }
+        None => VIZ_ERR_DECODE,
+    })
+}
+
 /// Replaces one of the lists of coloured paths. `json` is an array of paths, see `fleet::PathV1`.
 #[no_mangle]
 pub unsafe extern "C" fn viz_set_paths(ctx: *mut VizContext, slot: u32, json_ptr: *const u8, json_len: usize) -> i32 {

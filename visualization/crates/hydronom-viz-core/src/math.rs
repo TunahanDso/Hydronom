@@ -87,6 +87,9 @@ pub fn orthographic(half_w: f32, half_h: f32, near: f32, far: f32) -> Mat4 {
 }
 
 /// Body FLU to world ENU using the Runtime convention: positive pitch lowers the bow axis.
+pub fn scaling(s: V3) -> Mat4 {
+    [[s[0], 0., 0., 0.], [0., s[1], 0., 0.], [0., 0., s[2], 0.], [0., 0., 0., 1.]]
+}
 pub fn pose(position: V3, roll_deg: f64, pitch_deg: f64, yaw_deg: f64) -> Mat4 {
     let (sr, cr) = (roll_deg.to_radians().sin() as f32, roll_deg.to_radians().cos() as f32);
     let (sp, cp) = (pitch_deg.to_radians().sin() as f32, pitch_deg.to_radians().cos() as f32);
