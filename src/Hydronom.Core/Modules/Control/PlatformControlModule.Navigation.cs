@@ -52,7 +52,8 @@ namespace Hydronom.Core.Modules.Control
 
             double brakingMps2 = BrakingMps2(capability);
             double groundSpeed = SpeedForCrab(intent.DesiredForwardSpeedMps, intent.DistanceToStopM, brakingMps2);
-            var crab = Crab(targetHeadingDeg, groundSpeed, sternFirst && !OnWheels);
+            bool beforePlace = HoldsAgainstTheWater(capability) && (intent.DistanceToStopM ?? double.PositiveInfinity) < BeforePlaceM;
+            var crab = Crab(targetHeadingDeg, groundSpeed, sternFirst && !OnWheels, beforePlace);
             targetHeadingDeg = crab.HeadingDeg;
 
             var headingErrorDeg = NormalizeDeg(targetHeadingDeg - state.Orientation.YawDeg);
@@ -136,7 +137,7 @@ namespace Hydronom.Core.Modules.Control
             if (astern) gatedDesiredSpeed = absHeadingError < 85.0 ? -Math.Abs(gatedDesiredSpeed) : 0.0;
 
             // With the bow turned into the current only a part of the wanted speed lies ahead, and none or less when the way leads downstream.
-            if (!astern && !avoidanceMode && !bypassFollowMode && HoldsAgainstTheWater(capability))
+            if (!astern && !avoidanceMode && !bypassFollowMode && beforePlace)
             {
                 double open = (CrabLimitDeg(groundSpeed) - MaxCrabInWaterDeg) / (180.0 - MaxCrabInWaterDeg);
                 gatedDesiredSpeed *= 1.0 - open * (1.0 - crab.AheadShare);

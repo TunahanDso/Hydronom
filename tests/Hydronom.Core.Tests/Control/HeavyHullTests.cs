@@ -152,6 +152,40 @@ public sealed class HeavyHullTests
         Assert.True(worst < 2.5, $"arrived after {arrived:F0} s, then went {worst:F1} m away");
     }
 
+    /// <summary>
+    /// The way leads down the river, the bow points up it, and the guidance waits for the turn before it asks for speed. A vehicle that held itself against the water
+    /// meanwhile never turned: it hung at one place for five minutes, until a trunk came down the river.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 1.0)]
+    [InlineData(true, 1.0)]
+    [InlineData(false, 0.5)]
+    [InlineData(true, 0.5)]
+    public void Whoever_goes_down_the_river_does_not_hang_in_it(bool sideways, double current)
+    {
+        var control = new PlatformControlModule { CompensatesDrift = true };
+        control.SetDynamicsModel(Heavy with { SurgeForceLimitN = 323 });
+        control.SetCapabilityProfile(VehicleCapabilityProfile.Unknown with
+        {
+            PositiveSurgeAuthority = 380, NegativeSurgeAuthority = 220, PositiveYawAuthority = 190, NegativeYawAuthority = 190, HasReverseAuthority = true, ReverseConfidence = 1, CanGenerateYawMoment = true, CanGenerateLateralForce = sideways
+        });
+        var hull = new PlanarHull(320, I, 22, 32, 130, 320, DragL, DragQ);
+        var s = new PlanarState(60, 0, 0, 0, 0, 0);
+        double thrust = 0, moment = 0, there = double.NaN;
+        for (int k = 0; k < 300 * 20 && double.IsNaN(there); k++)
+        {
+            double bearing = Math.Atan2(-s.Y, -s.X) * 180 / Math.PI, yaw = s.Yaw * 180 / Math.PI, off = Math.Abs(Math.IEEERemainder(bearing - yaw, 360)), far = Math.Sqrt(s.X * s.X + s.Y * s.Y);
+            var intent = new ControlIntent(ControlIntentKind.Navigate, Vec3.Zero, bearing, off > 40 ? 0.12 : 0.7, 0, 0, false, true, true, 0, "test") { DistanceToStopM = far };
+            var state = VehicleState.Zero with { Position = new Vec3(s.X, s.Y, 0), LinearVelocity = new Vec3(s.Vx, s.Vy, 0), Orientation = new Orientation(0, 0, yaw), AngularVelocity = new Vec3(0, 0, s.Rate * 180 / Math.PI) };
+            var order = control.Update(intent, state, 0.05).Command;
+            (thrust, moment) = (thrust + (Math.Clamp(order.Fx, -220, 380) - thrust) * 0.2, moment + (Math.Clamp(order.Tz, -190, 190) - moment) * 0.2);
+            var through = hull.Step(s with { Vx = s.Vx + current }, thrust, 0, moment, new(0, 0), 0.05);
+            s = through with { X = through.X - 0.05 * current, Vx = through.Vx - current };
+            if (far < 12) there = k * 0.05;
+        }
+        Assert.InRange(there, 1, 120);
+    }
+
     /// <summary>The boat leaves the fast water in the middle of a river: over ground it slows down, and no drive is to blame.</summary>
     private static ActuatorHealthEstimator River(double flowChange, double share, int seed, out bool alarm)
     {
