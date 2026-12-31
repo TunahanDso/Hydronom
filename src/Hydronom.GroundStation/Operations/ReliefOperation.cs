@@ -437,6 +437,12 @@ public sealed class ReliefOperation : IFleetOperation
 
     private void Show(SupportCase s)
     {
+        // Whoever looked at a part of an area says what is left of it. Only that is asked for again.
+        if (s.State == SupportState.Failed && s.Call.Kind == "sweep" && s.Result?.GetValueOrDefault("gap")?.Split(',') is { Length: 4 } gap)
+        {
+            double[] g = [.. gap.Select(v => double.Parse(v, CultureInfo.InvariantCulture))];
+            _desk.Refine(s, g[0], g[1], 0, s.Call.StdM, s.Call.Urgency, new() { ["width"] = gap[2], ["height"] = gap[3] });
+        }
         var t = _tasks.Find(q => q.Id == s.Call.CallId);
         if (t is null) _tasks.Add(t = new() { Id = s.Call.CallId, Kind = s.Call.Kind, Domain = "any", CreatedS = _now });
         var before = t.State;

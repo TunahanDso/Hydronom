@@ -30,7 +30,7 @@ public sealed class GuardTests
         public double InitialWh => 266;
         public int CompletedLegs => 0;
         public bool HasLeg { get; set; }
-        public string? LegName => null;
+        public string? LegName { get; set; }
         public double? SpeedLimitMps { get; set; }
         public IReadOnlyList<Vec3> RemainingRoute => [];
         public readonly List<Vec3> Escapes = [];
@@ -38,6 +38,8 @@ public sealed class GuardTests
         public bool GearLoaded { get; set; }
         public void Go(string name, IReadOnlyList<Vec3> route, double toleranceM, double? maxSpeedMps, bool loop) { Legs.Add((name, maxSpeedMps, route[^1])); HasLeg = (route[^1] - Position) is var d && d.X * d.X + d.Y * d.Y > 9; }
         public void Escape(Vec3 to, double speedMps) { Escapes.Add(to); HasLeg = true; }
+        public readonly List<Vec3> Backs = [];
+        public void Back(string name, IReadOnlyList<Vec3> route, double speedMps) { Backs.Add(route[0]); (HasLeg, LegName) = (true, name); }
         public void Vertical(string name, double z) => HasLeg = true;
         public void Hold(string name, Vec3 at) => HasLeg = true;
         public void Clear() => HasLeg = false;
@@ -116,10 +118,12 @@ public sealed class GuardTests
         var body = new Body { Position = new(-100, 0, 0) };
         var agent = Agent(body, "surface_water", 0.02, body.Position);
         Run(agent, body, 5, _ => (0, Depths(0.2, 1.8)));
-        Assert.True(body.Escapes[0].X < -105, $"went to {body.Escapes[0].X:F0}");
+        // The deeper side lies behind it: astern, not in a turn that would bring the hull still nearer to the bank.
+        Assert.True(body.Backs[0].X < -105, $"went to {body.Backs[0].X:F0}");
         // One decision, not a new one with every measurement.
         Assert.Equal(1, agent.PushesOff);
-        Assert.Single(body.Escapes);
+        Assert.Single(body.Backs);
+        Assert.Empty(body.Escapes);
     }
 
     [Fact]
@@ -174,6 +178,33 @@ public sealed class GuardTests
         Run(agent, body, 60, _ => (0, null), _ => { body.RemainingWh -= 0.005; body.DrawnWh += 0.005; });
         Assert.True(body.Legs.First(l => l.Name.Contains("Return", StringComparison.Ordinal)).To.Z >= 60 - 1e-6);
     }
+
+    [Fact]
+    public void Wheels_that_spin_in_the_mud_back_out_and_then_rest_instead_of_emptying_the_battery()
+    {
+        var body = new Body { Position = new(-60, 0, 0), RemainingWh = 300 };
+        var agent = Agent(body, "ground", 0.02, new(100, 0, 0));
+        double before = 300;
+        // It drives ten meters, then its wheels only turn: 1300 W, and it does not move in any direction any more.
+        var log = Run(agent, body, 900, _ => (0, null), t =>
+        {
+            if (!body.HasLeg) return;
+            if (body.Position.X < -50) { body.Position += new Vec3(0.05, 0, 0); body.DrawnWh += 0.0014; body.RemainingWh -= 0.0014; return; }
+            body.DrawnWh += 1300 * 0.05 / 3600;
+            body.RemainingWh -= 1300 * 0.05 / 3600;
+        });
+        Assert.True(agent.BoggedDown == 1 && body.Backs.Count > 0, string.Join('\n', log));
+        Assert.True(body.Backs[0].X < -51, $"{body.Backs[0]}");
+        // Spinning all the time would have taken 300 Wh.
+        Assert.True(before - body.RemainingWh < 40, $"{before - body.RemainingWh:F0} Wh");
+    }
+
+    [Theory]
+    [InlineData(LandTravel.Field, 0.45, 0.25, true)]
+    [InlineData(LandTravel.Field, 0.75, 0.25, false)]
+    [InlineData(LandTravel.Meadow, 0.95, 0.05, true)]
+    [InlineData(LandTravel.Asphalt, 0.95, 0.25, true)]
+    public void Soaked_soil_closes_slopes_that_dry_soil_carries(byte cover, double soil, double slope, bool goes) => Assert.Equal(goes, double.IsFinite(LandTravel.SecondsPerMeter(cover, slope, soil)));
 
     [Fact]
     public void Aircraft_that_landed_beside_its_charger_hops_over_to_it()

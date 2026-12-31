@@ -147,7 +147,7 @@ public static class ConfluenceScenario
             Chargers = [new("istasyon-sarj", pad[0], pad[1], 3.5, 400, 0.88)],
             Vehicles =
             [
-                new(Demirag, "Demirağ", "confluence_demirag_rescue_scout", pad[0], pad[1], pad[2], 90, 266, source, 6.0, 0.85, 0.25, 0.3, ["rf"]),
+                new(Demirag, "Demirağ", "confluence_demirag_rescue_scout", pad[0], pad[1], pad[2], 90, 266, source, 10.0, 0.85, 0.25, 0.3, ["rf"]),
                 new(Mavera, "Mavera", "confluence_mavera_rescue_support", dock[0], dock[1], 0, heading, 2400, source, 1.9, 0.85, 0.45, 1.6, ["rf", "acoustic"]) { Deck = new(2.6, 2.4, 0.55, 0.7, 150, 1.5, 400, 0.88) },
                 new(Derun, "Derun", "confluence_derun_survey", water[0], water[1], -0.12, heading, 180, source, 0.7, 0.9, 0.15, 0.02, ["rf", "acoustic"]),
                 new(Arazi, "Arazi", "confluence_arazi_logistics", R(wheels.X), R(wheels.Y), Z(wheels.X, wheels.Y), 0, 480, source, 2.0, 0.85, 0.3, 0.4, ["rf"])

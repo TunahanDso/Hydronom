@@ -40,6 +40,8 @@ public interface IFleetVehicleBody
     void Go(string name, IReadOnlyList<Vec3> route, double toleranceM, double? maxSpeedMps, bool loop);
     /// <summary>Leaves a dangerous place without slowing down because of the danger.</summary>
     void Escape(Vec3 to, double speedMps);
+    /// <summary>Drives a way with the stern ahead. Who cannot do that drives it forwards.</summary>
+    void Back(string name, IReadOnlyList<Vec3> route, double speedMps) => Go(name, route, 1.2, speedMps, false);
     void Vertical(string name, double z);
     /// <summary>Up or down to a height over a given place, and not over the one where it happens to be.</summary>
     void Descend(string name, Vec3 to) => Vertical(name, to.Z);
@@ -130,6 +132,8 @@ public sealed partial class FleetVehicleAgent
         public Vec3 Target;
         public string Sensor = "";
         public SurveyedArea? Area;
+        /// <summary>The same for a camera near the ground.</summary>
+        public PatrolCover? Cover;
         /// <summary>Spread of the place that the order names. The station says it, or a boat with satellites is assumed.</summary>
         public double TargetStdM = 1.5;
         public AbsenceEvidence? Absence;
@@ -236,7 +240,7 @@ public sealed partial class FleetVehicleAgent
         RefreshObstacles();
         Guard();
         if (_work is null && _next is not null) BeginNext();
-        if (KeepWater() || KeepDry() || Evade()) SetPace(1);
+        if (KeepWater() || FreeWheels() || KeepDry() || Evade()) SetPace(1);
         else
         {
             RunSteps();

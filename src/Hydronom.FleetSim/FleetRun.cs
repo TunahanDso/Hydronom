@@ -406,7 +406,7 @@ internal sealed class FleetRun : IAsyncDisposable
         if (_tick % 100 == 1 && _world.Basin is { } b)
         {
             var wind = _world.Air.Sample(new(_scenario.BaseX, _scenario.BaseY, 10), t).TotalWindWorldMps;
-            _relief!.Read(new(Math.Round(t, 1), Math.Round(b.RiseM, 2), Math.Round(b.RainMmPerHour, 1), Math.Round(wind.X, 1), Math.Round(wind.Y, 1)), t);
+            _relief!.Read(new(Math.Round(t, 1), Math.Round(b.RiseM, 2), Math.Round(b.RainMmPerHour, 1), Math.Round(wind.X, 1), Math.Round(wind.Y, 1)) { SoilWater = Math.Round(b.SoilWater, 2) }, t);
         }
         foreach (var m in _members) if (m.Spec.Id is var id && _world.KitsOf(id) > 0) _world.HandOver(id, m.Report.Orders);
         for (; _deliveriesSeen < _world.Deliveries.Count; _deliveriesSeen++)

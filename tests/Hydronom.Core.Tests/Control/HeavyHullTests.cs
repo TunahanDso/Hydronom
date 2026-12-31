@@ -73,6 +73,37 @@ public sealed class HeavyHullTests
         Assert.Equal(2 * 4 * 2.25 * (wanted - w) + (3.4 + 6.2 * wanted) * wanted, TurnModel.MomentNm(e, w, 2.25, 8, 3.4, 6.2), 9);
     }
 
+    /// <summary>A boat that comes in at 1.5 m/s has to go to a place behind it. The way it still runs ahead, and where its bow points in the end.</summary>
+    private static (double RunsM, double YawDeg, double EndX) GoesBack(bool backwards)
+    {
+        var control = Control(Heavy, 380, 190);
+        var hull = new PlanarHull(320, I, 22, 32, 130, 320, DragL, DragQ);
+        var s = new PlanarState(0, 0, 0, 1.5, 0, 0);
+        double most = 0, thrust = 0, moment = 0;
+        for (int k = 0; k < 12 * 20; k++)
+        {
+            var target = new Vec3(-8, 0.5, 0);
+            var intent = new ControlIntent(ControlIntentKind.Navigate, target, Math.Atan2(target.Y - s.Y, target.X - s.X) * 180 / Math.PI, 1.2, 0, 0, false, true, true, 0, "test") { Backwards = backwards };
+            var state = VehicleState.Zero with { Position = new Vec3(s.X, s.Y, 0), LinearVelocity = new Vec3(s.Vx, s.Vy, 0), Orientation = new Orientation(0, 0, s.Yaw * 180 / Math.PI), AngularVelocity = new Vec3(0, 0, s.Rate * 180 / Math.PI) };
+            var order = control.Update(intent, state, 0.05).Command;
+            (thrust, moment) = (thrust + (Math.Clamp(order.Fx, -220, 380) - thrust) * 0.05 / 0.25, moment + (Math.Clamp(order.Tz, -190, 190) - moment) * 0.05 / 0.25);
+            s = hull.Step(s, thrust, 0, moment, new(0, 0), 0.05);
+            most = Math.Max(most, s.X);
+        }
+        return (most, s.Yaw * 180 / Math.PI, s.X);
+    }
+
+    [Fact]
+    public void Astern_a_boat_stops_sooner_than_in_a_turn_and_keeps_its_bow()
+    {
+        var astern = GoesBack(true);
+        var turning = GoesBack(false);
+        Assert.InRange(astern.RunsM, 0.5, 2.6);
+        Assert.True(astern.RunsM < 0.7 * turning.RunsM, $"astern {astern.RunsM:F1} m, in a turn {turning.RunsM:F1} m");
+        Assert.InRange(Math.Abs(astern.YawDeg), 0, 25);
+        Assert.True(astern.EndX < -3, $"ends at {astern.EndX:F1}");
+    }
+
     /// <summary>The boat leaves the fast water in the middle of a river: over ground it slows down, and no drive is to blame.</summary>
     private static ActuatorHealthEstimator River(double flowChange, double share, int seed, out bool alarm)
     {

@@ -219,6 +219,14 @@ partial class Program
 
         public Vec3 DriftMps => _host.DriftWorldMps;
 
+        public void Back(string name, IReadOnlyList<Vec3> route, double speedMps)
+        {
+            var task = TaskDefinition.Route(name, route, false);
+            task.Completion = task.Completion with { AcceptanceRadiusM = 1.2 };
+            task.Spatial = task.Spatial with { MinSpeedMps = speedMps, MaxSpeedMps = speedMps, Backwards = true };
+            SetTask(task);
+        }
+
         public void Escape(Vec3 to, double speedMps)
         {
             var task = TaskDefinition.Route("FleetEvade", [to], false);

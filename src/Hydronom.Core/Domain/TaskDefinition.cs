@@ -496,6 +496,9 @@ namespace Hydronom.Core.Domain
         /// </summary>
         public bool HeightsAreGround { get; init; }
 
+        /// <summary>The way is driven backwards, for example out of mud by the track that led into it. Only vehicles on wheels do that.</summary>
+        public bool Backwards { get; init; }
+
         public double? MaxSpeedMps { get; init; }
 
         /// <summary>

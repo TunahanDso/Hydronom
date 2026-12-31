@@ -20,7 +20,11 @@ public sealed record WayNotice(string NoticeId, string SeenBy, double AtS, strin
 }
 
 /// <summary>The station reads its river gauge and its weather mast and tells everybody.</summary>
-public sealed record BasinBulletin(double AtS, double RiseM, double RainMmPerHour, double WindEastMps, double WindNorthMps);
+public sealed record BasinBulletin(double AtS, double RiseM, double RainMmPerHour, double WindEastMps, double WindNorthMps)
+{
+    /// <summary>Share of the pores of the soil that are full of water, from the probe beside the mast. Null when the station has none.</summary>
+    public double? SoilWater { get; init; }
+}
 
 /// <summary>Place and motion of a deck, as the boat that carries it measures them.</summary>
 public sealed record DeckBeacon(string VehicleId, double AtS, double X, double Y, double DeckZ, double East, double North, double YawDeg, double YawRateDegS, double RollDeg, double PitchDeg, double StdM, bool Ready)

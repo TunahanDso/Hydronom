@@ -907,6 +907,7 @@ partial class Program
                             intent = intent with { DesiredForwardSpeedMps = allowed };
                         if (AdvisedSpeedLimitMps is { } advised && intent.DesiredForwardSpeedMps > advised)
                             intent = intent with { DesiredForwardSpeedMps = advised };
+                        if (taskSnapshot.Task?.Spatial.Backwards == true) intent = intent with { Backwards = true };
                         intent = KeepClearOfObstacles(intent, decisionState, routeKeepsClear, nowUtc);
 
                         if (!hardBlocked && !geometryHardBlocked && taskForDecision != null)

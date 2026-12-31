@@ -47,6 +47,9 @@ namespace Hydronom.Core.Modules.Control
                 ? NormalizeDeg(intent.TargetHeadingDeg)
                 : NormalizeDeg(geometricHeadingDeg);
 
+            bool sternFirst = intent.Backwards && capability.HasReverseAuthority;
+            if (sternFirst) targetHeadingDeg = NormalizeDeg(targetHeadingDeg + 180.0);
+
             double brakingMps2 = BrakingMps2(capability);
             var crab = Crab(targetHeadingDeg, SpeedForCrab(intent.DesiredForwardSpeedMps, intent.DistanceToStopM, brakingMps2));
             targetHeadingDeg = crab.HeadingDeg;
@@ -127,6 +130,10 @@ namespace Hydronom.Core.Modules.Control
                     Math.Min(minimumBypassSpeed, speedLimit));
             }
 
+            // Astern the pull is backwards from the first moment: a boat before a bank has no room for a turn.
+            bool astern = sternFirst && !OnWheels;
+            if (astern) gatedDesiredSpeed = absHeadingError < 85.0 ? -Math.Abs(gatedDesiredSpeed) : 0.0;
+
             var gatedSpeedError = gatedDesiredSpeed - forwardSpeed;
 
             var dyn = DynamicsModel;
@@ -178,12 +185,14 @@ namespace Hydronom.Core.Modules.Control
                 if (absHeadingError >= 85.0 && fx > 0.0)
                     fx = 0.0;
 
-                if (!intent.AllowReverse && fx < 0.0 && !(avoidanceMode && forwardSpeed > 0.05))
+                if (!intent.AllowReverse && !astern && fx < 0.0 && !(avoidanceMode && forwardSpeed > 0.05))
                     fx = 0.0;
             }
 
             // Slowing down is not driving backwards, so it needs no permission to reverse.
             double brakeForceN = BrakeInTimeN(forwardSpeed, intent.DistanceToStopM, brakingMps2, MaxBrakeForceN(capability));
+            // Whoever is told to go astern while still running ahead has nothing ahead to run on for.
+            if (astern && forwardSpeed > 0.1) brakeForceN = -MaxBrakeForceN(capability);
             bool braking = brakeForceN < 0.0 || (fx < 0.0 && forwardSpeed > 0.05 && capability.HasReverseAuthority);
             if (brakeForceN < 0.0) fx = Math.Min(fx, brakeForceN);
 
@@ -234,12 +243,12 @@ namespace Hydronom.Core.Modules.Control
             var tz = StopTurnInTimeNm(TurnMomentNm(headingErrorDeg, yawRateDeg, capability) ?? yawCommandNorm * MaxTzNm, headingErrorDeg, yawRateDeg, capability);
 
             // Slowing down does not tighten a turn that comes from the push itself; it only starts the turn later.
-            if (intent.TurnKeepsClear == true && (intent.DistanceToStopM is not { } way || forwardSpeed <= SpeedToStopWithinMps(Math.Max(0.0, way), brakingMps2)))
+            if (intent.TurnKeepsClear == true && !astern && (intent.DistanceToStopM is not { } way || forwardSpeed <= SpeedToStopWithinMps(Math.Max(0.0, way), brakingMps2)))
                 fx = Math.Max(fx, Math.Min(Math.Abs(tz) * capability.SurgeNPerYawNm, MaxFxN));
 
             // Without reverse thrust there is no turn without a push. Refusing the push would leave the vehicle where it is.
             // The push is the one of a slow turn: more of it does not make the turn tighter, only faster.
-            if (turnAlign && !braking && forwardSpeed < TurningSpeedMps && intent.TurnKeepsClear != false)
+            if (turnAlign && !braking && !astern && forwardSpeed < TurningSpeedMps && intent.TurnKeepsClear != false)
                 fx = Math.Max(fx, Math.Min(Math.Abs(tz) * capability.SurgeNPerYawNm, ComputeSpeedFeedForwardFx(TurningSpeedMps, dyn)));
 
             if (intent.TurnKeepsClear == false && capability.SurgeNPerYawNm > 0.0) (fx, tz) = (Math.Min(fx, 0.0), 0.0);
@@ -278,11 +287,13 @@ namespace Hydronom.Core.Modules.Control
                 rawCommand,
                 capability,
                 avoidanceMode,
-                intent.AllowReverse || braking);
+                intent.AllowReverse || braking || astern);
             if (brakeForceN < -MaxFxN)
                 command = command with { Fx = Math.Max(brakeForceN, -MaxBrakeForceN(capability)) };
+            else if (astern && fx < -MaxFxN)
+                command = command with { Fx = Math.Max(fx, -MaxBrakeForceN(capability)) }; // A heavy hull needs more than the general bound, as ahead.
             command = MoveInAir(command, state, headingErrorDeg, gatedDesiredSpeed, intent.DistanceToStopM, intent.AllowReverse, capability, crab.AheadShare, crab.DriftAheadMps);
-            command = MoveOnWheels(command, state, headingErrorDeg, gatedDesiredSpeed, dt, capability, holds: false);
+            command = MoveOnWheels(command, state, headingErrorDeg, sternFirst ? -gatedDesiredSpeed : gatedDesiredSpeed, dt, capability, holds: false);
 
             var mode = geometryEscapeRecoveryMode
                 ? "GEOMETRY_ESCAPE_RECOVERY_CONTROL"

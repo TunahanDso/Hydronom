@@ -286,9 +286,18 @@ public static class LandTravel
     /// <summary>Steepest ground for the plan. The tyres hold more on dry ground and less in the mud.</summary>
     public const double MaxSlope = 0.30;
 
-    public static double SecondsPerMeter(byte cover, double slope)
+    /// <summary>
+    /// Steepest ground for the plan when the soil holds this much water: a wheel in mud loses grip and sinks in at the same time. Half full makes no difference yet;
+    /// in soaked fields and on soaked banks a small vehicle gets on only where it is level. Rough planning values, on the safe side of usual tyre figures.
+    /// </summary>
+    public static double SteepestOn(byte cover, double soilWater) => MaxSlope - Math.Clamp((soilWater - 0.45) / 0.5, 0, 1) * cover switch
+    {
+        Field or Shore => 0.30, Meadow => 0.20, Dirt or Village => 0.10, _ => 0
+    };
+
+    public static double SecondsPerMeter(byte cover, double slope, double soilWater = 0)
     {
         double speed = cover switch { Asphalt or Bridge => 2.2, Dirt => 2.0, Village => 1.7, Meadow => 1.3, Field => 1.0, Rock => 0.9, Shore => 0.7, _ => 0 };
-        return speed <= 0 || slope > MaxSlope && cover != Bridge ? double.PositiveInfinity : (1 + 3 * Math.Max(0, slope - 0.05)) / speed;
+        return speed <= 0 || slope > SteepestOn(cover, soilWater) && cover != Bridge ? double.PositiveInfinity : (1 + 3 * Math.Max(0, slope - 0.05)) / speed;
     }
 }
