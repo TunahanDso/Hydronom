@@ -1352,13 +1352,8 @@ partial class Program
                 var (rawActuatorForceBody, rawActuatorTorqueBody) = ThroughSimulatedDrives(gated, _currentDtSeconds);
                 var force = rawActuatorForceBody;
                 var torque = rawActuatorTorqueBody;
-                var physics = ApplySailEnvironment(gated, ref force, ref torque, out var sailEval);
-                ApplyEnvironmentalDisturbance(ref force, out var envDisturbance);
-                torque += HydrostaticRightingBodyNm();
-                var candidate = IntegrateSyntheticStateIfNeeded(
-                    _state, force, torque,
-                    _currentDtSeconds, physics, _world, _runtime, externalApplied,
-                    ref _loopState, out syntheticIntegrated, out var marineDiag, isPlanarSurfaceOrGround, isAerialMedium);
+                ApplySailEnvironment(gated, ref force, ref torque, out var sailEval);
+                syntheticIntegrated = StepPlant(force, torque, _currentDtSeconds, externalApplied, out var candidate, out var envDisturbance, out var marineDiag);
                 if (syntheticIntegrated)
                 {
                     RecordLastPhysicsStepDiagnostics(

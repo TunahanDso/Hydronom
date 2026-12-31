@@ -9,19 +9,6 @@ partial class Program
         private readonly SimSurroundings _surroundings = new(-100.0);
         private Vec3 _externalForceWorldN;
 
-        /// <summary>
-        /// A submerged body turns until its center of buoyancy is above its center of mass. Off unless the host asks for it, because the earlier
-        /// scenarios were accepted without it. Without it nothing takes away a roll that a disturbance has left.
-        /// </summary>
-        private Vec3 HydrostaticRightingBodyNm()
-        {
-            if (!_activeVehicleContext.IsUnderwater || !ReadBool(_config, "Simulation:HydrostaticRighting", false) || _activeVehicleContext.Profile?.Physical is not { Buoyancy: { Enabled: true } b } physical) return Vec3.Zero;
-            var arm = b.CenterOfBuoyancyM - physical.Mass.CenterOfMassM;
-            var f = _state.Orientation.WorldToBody(new Vec3(0, 0, b.FluidDensityKgM3 * b.DisplacedVolumeM3 * _world.GravityMps2));
-            return new Vec3(arm.Y * f.Z - arm.Z * f.Y, arm.Z * f.X - arm.X * f.Z, arm.X * f.Y - arm.Y * f.X);
-        }
-
-
         /// <summary>Height of the bottom under this vehicle, given by the shared world. Only the simulated DVL reads it, never a decision.</summary>
         public double SimulatedSeabedZ { get => _surroundings.SeabedZ; set => _surroundings.SeabedZ = double.IsFinite(value) ? value : throw new ArgumentOutOfRangeException(nameof(value)); }
 

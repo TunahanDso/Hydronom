@@ -33,21 +33,15 @@ namespace Hydronom.Core.Domain
             Orientation orientation,
             Vec3 linearVelocityWorld,
             double massKg,
-            Vec3? profileHydroLinearDrag = null)
+            Vec3? profileHydroLinearDrag = null,
+            Vec3 windWorldMps = default)
         {
             double safeMass = double.IsFinite(massKg) && massKg > 0.0 ? massKg : 1.0;
             var gravBody = orientation.WorldToBody(new Vec3(0.0, 0.0, -safeMass * StandardGravityMps2));
-            var vBody = orientation.WorldToBody(linearVelocityWorld);
-
-            double dLinX = SurgeDragNPerMps(profileHydroLinearDrag);
-            double dLinY = profileHydroLinearDrag is { } h2
-                ? Math.Max(MinFuselageLinearDragY, h2.Y * 6.0)
-                : 3.5;
-            double dLinZ = profileHydroLinearDrag is { } h3
-                ? Math.Max(MinFuselageLinearDragZ, h3.Z * 6.0)
-                : MinFuselageLinearDragZ;
-
-            var dragBody = new Vec3(-dLinX * vBody.X, -dLinY * vBody.Y, -dLinZ * vBody.Z);
+            // The fuselage meets the air, not the ground: drag follows the speed against the wind.
+            var vBody = orientation.WorldToBody(linearVelocityWorld - windWorldMps);
+            var c = FuselageDragNPerMps(profileHydroLinearDrag);
+            var dragBody = new Vec3(-c.X * vBody.X, -c.Y * vBody.Y, -c.Z * vBody.Z);
             var netBody = actuatorForceBody + gravBody + dragBody;
             double dragLossW = Math.Max(0.0, -Vec3.Dot(dragBody, vBody));
             return new AerialFlightForceBreakdown(actuatorForceBody, gravBody, dragBody, netBody, dragLossW);
@@ -57,6 +51,12 @@ namespace Hydronom.Core.Domain
         public static double SurgeDragNPerMps(Vec3? profileHydroLinearDrag) =>
             profileHydroLinearDrag is { } h ? Math.Max(MinFuselageLinearDragX, h.X * 6.0) : 2.0;
 
+        /// <summary>Drag of the fuselage along its three axes in N per m/s of airspeed.</summary>
+        public static Vec3 FuselageDragNPerMps(Vec3? profileHydroLinearDrag) => new(
+            SurgeDragNPerMps(profileHydroLinearDrag),
+            profileHydroLinearDrag is { } y ? Math.Max(MinFuselageLinearDragY, y.Y * 6.0) : 3.5,
+            profileHydroLinearDrag is { } z ? Math.Max(MinFuselageLinearDragZ, z.Z * 6.0) : MinFuselageLinearDragZ);
+
         /// <summary>
         /// Adds body-frame gravity and fuselage aerodynamic drag to the applied thruster wrench force.
         /// </summary>
@@ -65,8 +65,9 @@ namespace Hydronom.Core.Domain
             Orientation orientation,
             Vec3 linearVelocityWorld,
             double massKg,
-            Vec3? profileHydroLinearDrag = null) =>
-            ComputeDetailed(actuatorForceBody, orientation, linearVelocityWorld, massKg, profileHydroLinearDrag).NetForceBodyN;
+            Vec3? profileHydroLinearDrag = null,
+            Vec3 windWorldMps = default) =>
+            ComputeDetailed(actuatorForceBody, orientation, linearVelocityWorld, massKg, profileHydroLinearDrag, windWorldMps).NetForceBodyN;
 
         /// <summary>
         /// Computes exact hover gravity-trim thrust in Newtons for a given mass.

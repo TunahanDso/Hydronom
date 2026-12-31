@@ -282,6 +282,7 @@ namespace Hydronom.Core.Modules.Control
             if (brakeForceN < -MaxFxN)
                 command = command with { Fx = Math.Max(brakeForceN, -MaxBrakeForceN(capability)) };
             command = MoveInAir(command, state, headingErrorDeg, gatedDesiredSpeed, intent.DistanceToStopM, intent.AllowReverse, capability, crab.AheadShare, crab.DriftAheadMps);
+            command = MoveOnWheels(command, state, headingErrorDeg, gatedDesiredSpeed, dt, capability, holds: false);
 
             var mode = geometryEscapeRecoveryMode
                 ? "GEOMETRY_ESCAPE_RECOVERY_CONTROL"
@@ -376,6 +377,9 @@ namespace Hydronom.Core.Modules.Control
                 command = command with { Fx = Math.Max(fx, -MaxBrakeForceN(capability)) };
             command = MoveInAir(command, state, headingErrorDeg, Math.Max(0.0, targetBody.X), Math.Max(0.0, targetBody.X), intent.AllowReverse, capability,
                 1.0, driftAhead);
+            // Only a vehicle on its wheels can roll back to its place as easily as ahead.
+            if (OnWheels)
+                command = MoveOnWheels(command, state, headingErrorDeg, Math.Abs(targetBody.X) < 0.1 ? 0.0 : Math.Clamp(0.6 * targetBody.X, capability.HasReverseAuthority ? -0.4 : 0.0, 0.4), dt, capability, holds: true);
 
             return new ControlOutput(
                 command,

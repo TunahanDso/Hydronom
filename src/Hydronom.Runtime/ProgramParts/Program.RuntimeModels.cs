@@ -74,7 +74,6 @@ partial class Program
         public long TickIndex;
         public long PeriodTicks;
         public long NextLoopTicks;
-        public bool LoggedSyntheticStateNotice;
         public string? LastTaskSignature;
 
         public static LoopRuntimeState Create(int tickMs)
@@ -84,7 +83,6 @@ partial class Program
                 TickIndex = 0,
                 PeriodTicks = ComputePeriodTicks(tickMs),
                 NextLoopTicks = Stopwatch.GetTimestamp(),
-                LoggedSyntheticStateNotice = false,
                 LastTaskSignature = null
             };
         }

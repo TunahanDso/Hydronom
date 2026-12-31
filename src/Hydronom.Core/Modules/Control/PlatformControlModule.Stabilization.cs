@@ -15,6 +15,7 @@ namespace Hydronom.Core.Modules.Control
         private double _depthIntegralN;
         private const double DepthIntegralKiNPerMSec = 12.0;
         private const double MaxDepthIntegralN = 45.0;
+        private const double WaterIntegralKiNPerMSec = 3.0;
         // Rotors also turn the vehicle level. In the air they never go below this share of the hover lift, not even to sink faster.
         private const double MinAirborneLiftShare = 0.3;
         private const double GroundHeightM = 0.10;
@@ -111,7 +112,10 @@ namespace Hydronom.Core.Modules.Control
                 }
                 else
                 {
-                    _depthIntegralN = 0.0;
+                    // In the water the hull carries nearly all of the weight. The rest is known from the profile, and what it does not know shows as a steady error.
+                    _depthIntegralN = dyn.WeightInWaterN is not { } weight || state.Position.Z > -GroundHeightM ? 0.0
+                        : Math.Abs(verticalVelocity) < 0.1 && Math.Abs(depthError) < 0.6 ? Math.Clamp(_depthIntegralN + depthError * WaterIntegralKiNPerMSec * dt, -0.3 * MaxFzN, 0.3 * MaxFzN) : _depthIntegralN;
+                    integralTrim = (dyn.WeightInWaterN ?? 0.0) + _depthIntegralN;
                 }
 
                 fz = hoverTrim + integralTrim + heaveDragFf + (hasHoverTrim ? lift :
