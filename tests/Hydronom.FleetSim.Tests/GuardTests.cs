@@ -140,6 +140,27 @@ public sealed class GuardTests
         Assert.Contains(body.Legs, l => l.To.X < 100);
     }
 
+    /// <summary>The station gives little time to begin. The work alone took as long as that, so no aircraft could ever say yes.</summary>
+    [Fact]
+    public void Aircraft_with_enough_energy_offers_to_pass_words_on()
+    {
+        var body = new Body { Position = new(0, 0, 0), GearLoaded = true };
+        var agent = Agent(body, "air", 0.02, Vec3.Zero);
+        Run(agent, body, 20, _ => (0, null));
+        body.NowS = Math.Round(body.NowS + 0.05, 2);
+        FleetInboxV1 From(string from, string to, object payload, string id) => new("rf", FleetWire.Encode(FleetWire.Envelope(from, to, payload, Epoch.AddSeconds(body.NowS), id: id)), false);
+        agent.Update(new((long)Math.Round(body.NowS * 20), 0, 0, new(0, 0, 0), 0)
+        {
+            Inbox = [From("y", "BROADCAST", new VehicleTrack("y", body.NowS, new(150, 0, 3), Vec3.Zero, 1, 0.5, 1, 1, "ground", "Deliver", []), "t1"),
+                From("GROUND", "BROADCAST", new SupportCall("role-y", 1, "GROUND", "relay", 150, 0, 0, 60, 0.65, body.NowS + 4, body.NowS + 240) { With = new() { ["vehicle"] = "y" } }, "c1")],
+            SensedAt = body.NowS
+        });
+        var said = agent.Drain();
+        var offers = said.Outbox.Select(m => FleetWire.Decode(m.Text)?.Payload).OfType<SupportOffer>().ToList();
+        Run(agent, body, 1, _ => (0, null));
+        Assert.True(offers.Count == 1 && offers[0].Possible, offers.Count == 0 ? string.Join('\n', said.Log) : offers[0].Reason);
+    }
+
     private static FleetReturnV1[] Depths(double bow, double stern) => [.. new[] { (0.0, bow), (90.0, 2.0), (180.0, stern), (-90.0, 2.0) }.Select(q => new FleetReturnV1("sounder", "bottom", q.Item2, q.Item1, -90, 0, 1, null))];
 
     [Fact]

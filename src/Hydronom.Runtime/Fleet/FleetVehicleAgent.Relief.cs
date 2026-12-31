@@ -603,7 +603,8 @@ public sealed partial class FleetVehicleAgent
             if (_ability.PoweredLift && c.Kind is "search" or "sweep" or "scout" && (_missed is not { } before || Now - before.HeardS > 60 || c.Urgency >= before.Urgency)) _missed = (at, c.Urgency, wh + WaitAtHomeWh + ReserveWh, Now);
             return No($"ENERGY_{N(stored, "0")}_NEEDS_{N(wh + WaitAtHomeWh + ReserveWh, "0")}");
         }
-        if (Now + wait + arrives + work > c.DeadlineS) return No("TOO_LATE");
+        // To pass words on or to keep somebody in sight has no end of its own. There the deadline says until when it is worth beginning.
+        if (Now + wait + arrives + (c.Kind is "relay" or "track" ? 0 : work) > c.DeadlineS) return No("TOO_LATE");
         return new(c.CallId, c.Revision, _config.VehicleId, "", Math.Round(wait + arrives), Math.Round(work), Math.Round(wh, 1), Math.Round(left, 1), Math.Round(importance, 2), Math.Round(confidence, 2));
     }
 
@@ -1080,12 +1081,13 @@ public sealed partial class FleetVehicleAgent
                     if (far > 70 && !drifts) { Enter("Going", "Way"); return false; }
                     // On wheels it can stop at once. A boat that is still moving would drift on toward the bank.
                     if (Rolls && far <= HandOverM && far >= Math.Min(3, _ability.RadiusM + 1)) { Enter("Handing", "HandOver"); still = Now; return false; }
-                    if ((Beside(aim, tries) ?? Beside(aim, 0)) is not { } beside) { Note($"no place beside ({aim.X:F0},{aim.Y:F0})"); return Fail("NO_WAY"); }
+                    // Below a steep bank the only water that is deep enough can lie at the very end of the reach.
+                    if ((Beside(aim, tries) ?? Beside(aim, 0) ?? (Rolls ? null : Beside(aim, -3))) is not { } beside) { Note($"no place beside ({aim.X:F0},{aim.Y:F0})"); return Fail("NO_WAY"); }
                     stand = beside;
                     if (Now - since > 300) return Fail("TIMEOUT_Approach");
                     if (drifts && far <= HandOverM - 0.5) { Enter("Handing", "HandOver"); still = Now; return false; }
                     // Near enough and nearly at rest: there is no reason to go still closer to the bank.
-                    if (!Rolls && !drifts && far <= HandOverM - 1.5 && Flat(_body.Velocity) < 0.5) { stand = p with { Z = 0 }; Enter("Handing", "HandOver"); still = Now; return false; }
+                    if (!Rolls && !drifts && far <= Math.Max(HandOverM - 1.5, Flat(aim - beside) + 0.3) && Flat(_body.Velocity) < 0.5) { stand = p with { Z = 0 }; Enter("Handing", "HandOver"); still = Now; return false; }
                     // Before a bank a boat does not brake at the last moment: the last meters are slow all the way.
                     bool creeps = !Rolls && !drifts && Flat(beside - p) < 10;
                     switch (Travel(creeps ? "Creep" : "Approach", beside, 1.5, Rolls ? 1.2 : creeps ? 0.5 : drifts ? 1.5 : 1.0))
@@ -1126,7 +1128,7 @@ public sealed partial class FleetVehicleAgent
         if (_entry is { } e && ReferenceEquals(e.Map, map) && Flat(e.For - at) < 2 && e.At is not null) return (1, e.At);
         var here = To(_body.Position.X, _body.Position.Y);
         Vec3? best = null;
-        double least = double.PositiveInfinity, within = Math.Max(HandOverM, 2 * std);
+        double least = double.PositiveInfinity, within = Math.Max(Rolls ? HandOverM : HandOverM + 0.5, 2 * std);
         // The nearest place that the vehicle can get to. A place that is a little farther but on this side of the water is better than one beyond it.
         int rings = (int)Math.Ceiling(within / (within < 24 ? 1.5 : 4));
         for (int ring = 0; ring <= rings; ring++)
@@ -1136,9 +1138,11 @@ public sealed partial class FleetVehicleAgent
                 // Where somebody stands, nobody else can stand: the planner would refuse that place at the very end of the way.
                 if (std < 8 && r < _ability.RadiusM + 3.5) continue;
                 double x = at.X + r * Math.Cos(k * Math.PI / 12), y = at.Y + r * Math.Sin(k * Math.PI / 12);
-                if (!map.Free(x, y) || here.Seconds(x, y) is not { } s) continue;
+                // Beside a steep bank the only place with enough water can lie between the cells of the map. The way leads to the cell next to it.
+                (double X, double Y)? by = map.Free(x, y) ? (x, y) : std < 14 && !Rolls && !_ability.ControlsHeight && Floats(x, y) ? map.NearestFree(x, y, 6) : null;
+                if (by is not { } to || here.Seconds(to.X, to.Y) is not { } s) continue;
                 double cost = r * 3 + s * 0.2;
-                if (cost < least) (least, best) = (cost, new(x, y, 0));
+                if (cost < least) (least, best) = (cost, new(to.X, to.Y, 0));
             }
         _entry = (map, at, best);
         return (1, best);
