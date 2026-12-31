@@ -1,0 +1,434 @@
+using System.Globalization;
+using Hydronom.Core.Communication;
+using Hydronom.Core.Domain;
+using Hydronom.Core.Fleet;
+using Hydronom.Core.Fleet.Operation;
+
+namespace Hydronom.GroundStation.Operations;
+
+/// <summary>How much the vehicles do together. The world, the vehicles and the calls are the same in each mode.</summary>
+public enum ReliefMode
+{
+    /// <summary>Each call goes to one carrier that has to find the place alone. What a vehicle learns stays with it.</summary>
+    Independent,
+    /// <summary>Sights, blocked roads and measured passages are told to all, and the station divides search and delivery.</summary>
+    Sharing,
+    /// <summary>The vehicles also ask each other for support and pass messages on.</summary>
+    Support,
+    /// <summary>The aircraft may also take energy from the boat with the deck.</summary>
+    Energy
+}
+
+/// <summary>A call for help as it reaches the station. Nobody knows yet whether it is true.</summary>
+/// <param name="Adrift">The caller says that it is on the water and drifts.</param>
+public sealed record ReliefCall(string Id, double X, double Y, double StdM, string Text, int People, double Urgency, bool Adrift = false);
+
+/// <summary>A place on the river that the chart marks as doubtful. A boat may only pass when somebody measured a gap.</summary>
+public sealed record DoubtfulPassage(string Id, string Name, double X, double Y, double AlongX, double AlongY, double HalfWidthM);
+
+public sealed record ReliefPlan(string OperationId, ReliefMode Mode, string[] Vehicles, IReadOnlyDictionary<string, Vec3> Homes, double NominalS, double MaxS, SurveyArea[] Areas, DoubtfulPassage[] Passages)
+{
+    /// <summary>The station keeps its people out for at least this long, because calls may still come.</summary>
+    public double WatchS { get; init; } = 1800;
+    /// <summary>Mean current of the river at a place, from its chart. It says where something that drifts may be by now. Null: nobody knows it.</summary>
+    public Func<double, double, (double East, double North)>? Current { get; init; }
+    /// <summary>Time that everybody needs to come home before the end.</summary>
+    public double RecallBeforeEndS { get; init; } = 700;
+}
+
+/// <summary>
+/// Leads the rescue in the basin. It starts with nothing but the map and hears of people by calls and by what the vehicles see. From what is missing about each
+/// case follows what is asked for: a place that is only roughly known has to be searched, a known one needs somebody who can carry supplies there. Who does it
+/// is decided by the offers of the vehicles. No step of the story is laid down here.
+/// </summary>
+public sealed class ReliefOperation : IFleetOperation
+{
+    private const double KnownPlaceM = 14, SearchPatienceS = 200, QuietS = 240, LostS = 300;
+
+    private sealed class Casualty
+    {
+        public required OperationCandidate Shown;
+        public ReliefCall? Call;
+        public double X, Y, StdM, Urgency, SinceS;
+        public string? PersonId;
+        public bool Located, Closed;
+        public double? NoSearcherSinceS;
+        public int Refuted, Searches;
+        public double ToldWay;
+        /// <summary>Tracks that were this one before the river carried it out of their reach.</summary>
+        public readonly HashSet<string> Was = new(StringComparer.Ordinal);
+        /// <summary>What a search found belongs to somebody else who called. This one is still to be looked for.</summary>
+        public bool Again;
+        /// <summary>The last word of a carrier that was already used.</summary>
+        public Dictionary<string, string>? Used;
+    }
+
+    private readonly ReliefPlan _plan;
+    private readonly DateTime _epoch;
+    private readonly string _me;
+    private readonly SupportDesk _desk;
+    private readonly PersonTracker _people = new();
+    private readonly List<Casualty> _cases = [];
+    private readonly List<OperationTask> _tasks = [];
+    private readonly List<OperationCandidate> _candidates = [];
+    private readonly List<OperationEvent> _events = [], _newEvents = [];
+    private readonly List<HydronomEnvelope> _out = [];
+    private readonly HashSet<string> _seen = new(StringComparer.Ordinal), _lost = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (double At, FleetHeartbeat Beat)> _heard = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, WayNotice> _ways = new(StringComparer.Ordinal);
+    private double _now, _lastTick = double.NegativeInfinity, _busyS;
+    private long _messages;
+    private int _found, _doubles;
+    private bool _recalled;
+
+    public ReliefOperation(ReliefPlan plan, DateTime epochUtc, string groundId = "GROUND")
+    {
+        (_plan, _epoch, _me) = (plan, epochUtc, groundId);
+        _desk = new(groundId) { Changed = Show };
+    }
+
+    public string Phase { get; private set; } = "Initialization";
+    public bool Finished { get; private set; }
+    public string Outcome { get; private set; } = "Running";
+    public IReadOnlyList<OperationTask> Tasks => _tasks;
+    public IReadOnlyList<OperationCandidate> Candidates => _candidates;
+    public IReadOnlyList<OperationEvent> Events => _events;
+    public IReadOnlyList<SupportCase> Supports => _desk.Cases;
+    public int Reassignments => _desk.Reassignments;
+    public int Refusals { get; private set; }
+    public int DuplicateOwnershipCount => 0; // One case has one holder by construction; the referee checks the vehicles themselves.
+    public long StationDuplicates => _doubles + _people.Doubles;
+    public long StationExpired => 0;
+
+    private DateTime Utc => _epoch.AddSeconds(_now);
+    private static string N(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
+    private static double Read(Dictionary<string, string>? r, string key, double otherwise) => double.TryParse(r?.GetValueOrDefault(key), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : otherwise;
+
+    private void Tell(string kind, string subject, string text)
+    {
+        var e = new OperationEvent(Math.Round(_now, 2), kind, subject, text);
+        _events.Add(e);
+        _newEvents.Add(e);
+    }
+
+    private void Enter(string phase)
+    {
+        if (Phase == phase) return;
+        Phase = phase;
+        Tell("phase", phase, "");
+    }
+
+    private void Send(string to, object payload, MessagePriority priority) => _out.Add(FleetWire.Envelope(_me, to, payload, Utc, priority, $"{_plan.OperationId}-{++_messages}"));
+
+    public (HydronomEnvelope[] Messages, OperationEvent[] Events) Drain()
+    {
+        foreach (var (to, message) in _desk.Drain()) Send(to, message, message is SupportCall ? MessagePriority.Normal : MessagePriority.High);
+        var r = (_out.ToArray(), _newEvents.ToArray());
+        _out.Clear();
+        _newEvents.Clear();
+        return r;
+    }
+
+    // ---- What the station hears ----
+
+    /// <summary>Somebody called. The station writes it down as a case and nothing more.</summary>
+    public void Take(ReliefCall call, double now)
+    {
+        _now = now;
+        Tell("call", call.Id, $"({N(call.X)},{N(call.Y)}) ±{N(call.StdM)} m, {call.People} kişi, aciliyet {N(call.Urgency)}: {call.Text}");
+        var known = _cases.Find(c => !c.Closed && c.Call is null && Far(c, call.X, call.Y) < 2 * call.StdM);
+        if (known is not null) { known.Call = call; known.Urgency = Math.Max(known.Urgency, call.Urgency); Tell("call-known", call.Id, $"belongs to {known.Shown.Id}"); return; }
+        Add(call.Id, call, call.X, call.Y, call.StdM, call.Urgency, "call");
+    }
+
+    public void Read(BasinBulletin bulletin, double now)
+    {
+        _now = now;
+        Send("BROADCAST", bulletin, MessagePriority.Normal);
+    }
+
+    private static double Far(Casualty c, double x, double y) => Math.Sqrt((c.X - x) * (c.X - x) + (c.Y - y) * (c.Y - y));
+
+    private Casualty Add(string id, ReliefCall? call, double x, double y, double std, double urgency, string by)
+    {
+        var shown = new OperationCandidate { Id = id, Position = new(x, y, 0), StdM = std, FirstSeenBy = by, FirstSeenS = _now, Confidence = 0.5, Status = "Called" };
+        _candidates.Add(shown);
+        var c = new Casualty { Shown = shown, Call = call, X = x, Y = y, StdM = std, Urgency = urgency, SinceS = _now };
+        _cases.Add(c);
+        _busyS = _now;
+        return c;
+    }
+
+    public void Receive(HydronomEnvelope envelope, double now)
+    {
+        _now = now;
+        if (!_seen.Add(envelope.MessageId)) { _doubles++; return; }
+        string from = envelope.SourceNodeId;
+        switch (envelope.Payload)
+        {
+            case FleetHeartbeat h:
+                if (_lost.Remove(from)) Tell("reconnected", from, "");
+                _heard[from] = (now, h);
+                break;
+            case SupportOffer o when envelope.TargetNodeId == _me:
+                if (!o.Possible) Refusals++;
+                Tell(o.Possible ? "offer" : "refusal", o.CallId, o.Possible ? $"{o.Helper}: {N(o.ArrivesInS)} s, {N(o.EnergyWh)} Wh, {N(o.ReserveAfterWh)} Wh left, confidence {N(o.Confidence)}" : $"{o.Helper}: {o.Reason}");
+                _desk.Receive(now, o);
+                break;
+            case SupportAnswer or SupportUpdate when envelope.TargetNodeId == _me: _desk.Receive(now, envelope.Payload); break;
+            case PersonReport p when _plan.Mode != ReliefMode.Independent: _people.Add(p, "kisi"); break;
+            case WayNotice w when _plan.Mode != ReliefMode.Independent:
+                if (_ways.TryAdd(w.NoticeId, w)) Tell("way", w.NoticeId, $"{w.Kind} for {w.For} at ({N(w.X)},{N(w.Y)}), seen by {w.SeenBy}");
+                break;
+        }
+    }
+
+    // ---- What follows from it ----
+
+    public void Tick(double now)
+    {
+        _now = now;
+        if (Finished || now - _lastTick < 1 - 1e-6) return;
+        _lastTick = now;
+        if (Phase == "Initialization")
+        {
+            if (_heard.Count < _plan.Vehicles.Length && now < 30) return;
+            Enter("Response");
+            foreach (var a in _plan.Areas)
+                _desk.Open(now, new($"tara-{a.Id}", 0, _me, "sweep", a.X, a.Y, 0, 0, 0.25, 0, _plan.MaxS - _plan.RecallBeforeEndS - 200) { With = new() { ["width"] = N(a.WidthM), ["height"] = N(a.HeightM) } });
+            foreach (var p in _plan.Passages)
+                _desk.Open(now, new($"olc-{p.Id}", 0, _me, "sound", p.X, p.Y, 0, 0, 0.6, 0, _plan.MaxS - _plan.RecallBeforeEndS - 400)
+                { With = new() { ["alongX"] = p.AlongX.ToString("0.####", CultureInfo.InvariantCulture), ["alongY"] = p.AlongY.ToString("0.####", CultureInfo.InvariantCulture), ["half"] = N(p.HalfWidthM), ["passage"] = p.Id } });
+        }
+        foreach (string id in _plan.Vehicles)
+            if (now - (_heard.TryGetValue(id, out var h) ? h.At : 0) > LostS && _lost.Add(id)) Tell("lost", id, $"not heard for {LostS} s");
+        foreach (var c in _cases)
+        {
+            if (c.Call is not { Adrift: true } || c.Closed && c.Shown.Status != "Served") continue;
+            if (c.Located && SeenAgo(c) < 12) continue;
+            Drift(c);
+            // Seen once, but the river has carried it on since. Beyond this doubt somebody has to look for it again before a boat finds it.
+            if (!c.Closed && c.Located && c.StdM > 35 && _desk.Find("ulastir-" + c.Shown.Id) is not { IsHeld: true }) (c.Located, c.Again, c.Searches) = (false, true, Math.Min(c.Searches, 1));
+        }
+        Match();
+        foreach (var c in _cases) if (!c.Closed && !_recalled) Need(c);
+        if (_plan.Mode != ReliefMode.Independent && Every(ref _toldWays, 60)) foreach (var w in _ways.Values) Send("BROADCAST", w, MessagePriority.Normal);
+        _desk.Tick(now);
+        End();
+    }
+
+    private double _toldWays;
+    private bool Every(ref double last, double s) { if (_now - last < s) return false; last = _now; return true; }
+
+    /// <summary>What the vehicles saw goes to the call that it fits, or is a new case.</summary>
+    private void Match()
+    {
+        foreach (var p in _people.People)
+        {
+            var (x, y) = p.At(_now);
+            var held = _cases.Where(c => c.PersonId is { } id && _people.Resolve(id) == p.Id).ToArray();
+            // Two calls that were given two tracks of one person: the one who was called for nearer to there keeps them, the other is looked for again.
+            foreach (var other in held.Length < 2 ? [] : held.OrderBy(c => c.Shown.Status == "Served" ? 0 : 1).ThenBy(c => c.Call is { } q ? Math.Sqrt(Math.Pow(q.X - x, 2) + Math.Pow(q.Y - y, 2)) / q.StdM : 9).Skip(1))
+                Mistaken(other, held[0].Shown.Id);
+            var own = _cases.Find(c => c.PersonId is { } id && _people.Resolve(id) == p.Id);
+            if (own is not null) own.PersonId = p.Id;
+            if (own is null)
+            {
+                if (p.LogOdds < PersonTracker.Likely || _cases.Exists(c => c.Was.Contains(p.Id))) continue;
+                // On the water, where the river has carried somebody who was seen before: the same one, also after the hand-over.
+                if (_plan.Current is { } river && river(x, y) is var flow && Math.Abs(flow.East) + Math.Abs(flow.North) > 0.03 &&
+                    _cases.Find(c => c.Call is { Adrift: true } && c.PersonId is not null && SeenAgo(c) > 12 && Far(c, x, y) < 2.5 * c.StdM + 25) is { } drifter)
+                {
+                    Tell("case-followed", drifter.Shown.Id, $"seen again at ({N(x)},{N(y)}), {N(Far(drifter, x, y))} m from where the river should have it");
+                    drifter.Was.Add(_people.Resolve(drifter.PersonId!));
+                    drifter.PersonId = p.Id;
+                    (drifter.X, drifter.Y, drifter.StdM) = (x, y, p.StdAt(_now));
+                    continue;
+                }
+                if (_cases.Exists(c => c.PersonId is not null && Far(c, x, y) < 6 + 2 * p.StdAt(_now))) continue; // Beside somebody who is known: it will turn out to be the same one.
+                own = _cases.Where(c => c.PersonId is null && (!c.Closed || c.Shown.Status == "NothingThere") && Far(c, x, y) < 2.5 * c.StdM + 15).OrderBy(c => Far(c, x, y)).FirstOrDefault();
+                // Two tracks of one person: the known one is as near as both doubts allow.
+                if (own is null && _cases.Exists(c => c.PersonId is not null && Far(c, x, y) < 12 + 2 * p.StdAt(_now))) continue;
+                own ??= Add($"bulunan-{++_found}", null, x, y, p.StdM, 0.8, p.SeenBy.First());
+                if (own.Closed) Tell("case-again", own.Shown.Id, $"{p.Id} was seen there after all");
+                (own.PersonId, own.Closed) = (p.Id, false);
+                Tell("located", own.Shown.Id, $"at ({N(x)},{N(y)}) ±{N(p.StdM)} m by {string.Join(", ", p.SeenBy)}");
+                _busyS = _now;
+            }
+            if (own.Closed) continue;
+            if (own.Call is { Adrift: true } && own.Located && _now - p.AtS >= 12) continue; // The river says more about it now than the last look.
+            if (p.LogOdds < 0) { Unsee(own, "looks speak against it"); continue; }
+            (own.X, own.Y, own.StdM, own.Located) = (x, y, p.StdAt(_now), true);
+            (own.Shown.Position, own.Shown.StdM, own.Shown.Confidence) = (new(x, y, 0), own.StdM, 1 / (1 + Math.Exp(-p.LogOdds)));
+            if (own.Shown.Status is "Called" or "NothingThere") own.Shown.Status = "Located";
+            if (p.Supplied) Close(own, "Served", "kits were handed over");
+        }
+    }
+
+    private double SeenAgo(Casualty c) => c.PersonId is { } id && _people.People.FirstOrDefault(p => p.Id == _people.Resolve(id)) is { } p ? _now - p.AtS : double.PositiveInfinity;
+
+    private void Mistaken(Casualty c, string of)
+    {
+        if (c.Closed) { c.PersonId = null; return; }
+        Tell("case-again", c.Shown.Id, $"what was found there is the person of {of}");
+        (c.PersonId, c.Located, c.Again, c.Shown.Status) = (null, false, true, "Called");
+        if (c.Call is { } call) (c.X, c.Y, c.StdM) = (call.X, call.Y, call.StdM);
+        if (_desk.Find("ulastir-" + c.Shown.Id) is { IsOpen: true } s) _desk.Cancel(_now, s, "WRONG_PERSON");
+        if (c.Call is { Adrift: true }) for (double t = c.SinceS; t < _now; t += 1) Drift(c);
+    }
+
+    /// <summary>Somebody without an engine goes where the river goes. The chart knows its mean current; what it does not know makes the place less certain.</summary>
+    private void Drift(Casualty c)
+    {
+        if (_plan.Current is not { } river) return;
+        var (east, north) = river(c.X, c.Y);
+        double pace = Math.Sqrt(east * east + north * north);
+        (c.X, c.Y, c.StdM) = (c.X + east, c.Y + north, Math.Min(150, c.StdM + 0.25 * pace));
+        (c.Shown.Position, c.Shown.StdM) = (new(c.X, c.Y, 0), c.StdM);
+    }
+
+    /// <summary>The line on which the river carries it, from behind to ahead of where it should be when somebody gets there.</summary>
+    private string? Stream(Casualty c)
+    {
+        if (_plan.Current is not { } river || c.Call is not { Adrift: true }) return null;
+        const double lead = 100;
+        List<Vec3> Follow(double way, int sign)
+        {
+            var line = new List<Vec3>();
+            double x = c.X, y = c.Y;
+            for (double done = 0, step = 5; done < way; done += step)
+            {
+                var (east, north) = river(x, y);
+                double pace = Math.Sqrt(east * east + north * north);
+                if (pace < 0.03) break;
+                (x, y) = (x + sign * east / pace * step, y + sign * north / pace * step);
+                if (done % 40 < step) line.Add(new(x, y, 0));
+            }
+            return line;
+        }
+        var (e, n) = river(c.X, c.Y);
+        var back = Follow(1.6 * c.StdM, -1);
+        back.Reverse();
+        var all = back.Append(new Vec3(c.X, c.Y, 0)).Concat(Follow(1.6 * c.StdM + lead * Math.Sqrt(e * e + n * n), 1)).ToArray();
+        return all.Length < 2 ? null : string.Join(';', all.Select(p => $"{N(Math.Round(p.X))},{N(Math.Round(p.Y))}"));
+    }
+
+    private void Unsee(Casualty c, string why)
+    {
+        (c.PersonId, c.Located) = (null, false);
+        if (++c.Refuted >= 1) Close(c, "NothingThere", why);
+    }
+
+    private void Close(Casualty c, string status, string why)
+    {
+        if (c.Closed) return;
+        (c.Closed, c.Shown.Status) = (true, status);
+        if (status == "Served") c.Shown.Confidence = 1;
+        Tell("case-closed", c.Shown.Id, $"{status}: {why}");
+        foreach (string kind in (string[])["bul-", "ulastir-"]) if (_desk.Find(kind + c.Shown.Id) is { IsOpen: true } s) _desk.Cancel(_now, s, status.ToUpperInvariant());
+        _busyS = _now;
+    }
+
+    private void Need(Casualty c)
+    {
+        SupportCase Ask(string prefix, string kind)
+        {
+            // Whoever goes there has to know who was found already, so that nobody is taken for somebody else.
+            var with = new Dictionary<string, string>();
+            string known = string.Join(';', _cases.Where(q => q != c && q.PersonId is not null && Far(q, c.X, c.Y) < 4 * c.StdM + 80).Select(q => $"{N(q.X)},{N(q.Y)}"));
+            if (known.Length > 0) with["known"] = known;
+            if (Stream(c) is { } stream) with["way"] = stream;
+            return _desk.Open(_now, new(prefix + c.Shown.Id, 0, _me, kind, Math.Round(c.X, 1), Math.Round(c.Y, 1), 0, Math.Round(c.StdM, 1), c.Urgency, 0, _plan.MaxS - _plan.RecallBeforeEndS - 120) { With = with.Count > 0 ? with : null });
+        }
+        var search = _desk.Find("bul-" + c.Shown.Id);
+        var deliver = _desk.Find("ulastir-" + c.Shown.Id);
+        foreach (var s in (SupportCase?[])[search, deliver]) if (s is { IsOpen: true })
+            {
+                var with = s.Call.With;
+                if (c.Call is { Adrift: true } && Every(ref c.ToldWay, 15) && Stream(c) is { } way) with = new(with ?? []) { ["way"] = way };
+                _desk.Refine(s, Math.Round(c.X, 1), Math.Round(c.Y, 1), 0, Math.Round(c.StdM, 1), c.Urgency, with);
+            }
+        if (deliver?.State == SupportState.Completed) { Close(c, "Served", $"by {deliver.Helper}"); return; }
+        // Somebody stood there and looked at all of it.
+        if (deliver is { Result: { } said } && !ReferenceEquals(said, c.Used) && said.GetValueOrDefault("verdict") == "nothing") { c.Used = said; Unsee(c, $"nobody there, says {deliver.Helper}"); return; }
+        bool known = c.Located || c.StdM <= KnownPlaceM;
+        if (!known && _plan.Mode != ReliefMode.Independent)
+        {
+            if (search is null || c.Again && !search.IsOpen) { c.Again = false; c.Searches++; Ask("bul-", "search"); return; }
+            if (search.State == SupportState.Completed)
+            {
+                // On a river "nothing there" is already old when it is said. Another look goes to where it should be by now.
+                if (c.Call is { Adrift: true } && c.Searches < 3) { c.Again = true; return; }
+                if (search.Result?.GetValueOrDefault("verdict") == "nothing" && Read(search.Result, "coverage", 0) >= 0.85) { Close(c, "NothingThere", $"{search.Helper} saw {N(100 * Read(search.Result, "coverage", 0))} % of the place"); return; }
+                known = true; // The search left it open. Whoever brings the kits looks from close by.
+            }
+            else if (search.IsHeld) c.NoSearcherSinceS = null;
+            else if (_now - (c.NoSearcherSinceS ??= _now) > SearchPatienceS || !search.IsOpen) known = true;
+        }
+        else known = true;
+        if (known && deliver is null) { Ask("ulastir-", "deliver"); Enter("Relief"); }
+        if (deliver is { IsOpen: false }) Close(c, "Unreached", deliver.Reason);
+    }
+
+    private void Recall(string id)
+    {
+        var home = _plan.Homes[id];
+        _desk.Open(_now, new($"don-{id}", 0, _me, "return", home.X, home.Y, home.Z, 1, 1, 0, _plan.MaxS), id);
+    }
+
+    /// <summary>Who is far away on a slow way has to turn round before the others.</summary>
+    private void RecallEarly()
+    {
+        foreach (var (id, (_, beat)) in _heard)
+            if (_desk.Find("don-" + id) is null && Read(beat.Metadata as Dictionary<string, string> ?? new(beat.Metadata), "homeS", 0) is var way && way > 0 && _now > _plan.MaxS - 1.25 * way - 90 && _plan.Homes.ContainsKey(id))
+            {
+                Tell("recall", id, $"needs {N(way)} s to come home");
+                Recall(id);
+            }
+    }
+
+    private void End()
+    {
+        if (!_recalled) RecallEarly();
+        bool open = _cases.Exists(c => !c.Closed) || _desk.Cases.Any(c => c.IsOpen && c.Call.Kind is "sweep");
+        if (open) _busyS = _now;
+        if (!_recalled && ((_now >= _plan.WatchS && _now - _busyS > QuietS) || _now >= _plan.MaxS - _plan.RecallBeforeEndS))
+        {
+            _recalled = true;
+            Enter("Return");
+            foreach (var c in _desk.Cases.Where(c => c.IsOpen).ToArray()) _desk.Cancel(_now, c, "RECALL");
+            foreach (var c in _cases) Close(c, "Unreached", "the operation ends");
+            foreach (string id in _plan.Vehicles) Recall(id);
+        }
+        if (!_recalled) return;
+        var ways = _desk.Cases.Where(c => c.Call.Kind == "return").ToArray();
+        if (ways.All(c => !c.IsOpen || _lost.Contains(c.Directed!)) || _now >= _plan.MaxS - 5)
+        {
+            Outcome = ways.All(c => c.State == SupportState.Completed) && _cases.All(c => c.Shown.Status is "Served" or "NothingThere") ? "Completed" : "Partial";
+            Finished = true;
+            Enter("Finished");
+            Tell("outcome", Outcome, $"{_cases.Count(c => c.Shown.Status == "Served")} served, {_cases.Count(c => c.Shown.Status == "NothingThere")} without anybody, {_cases.Count(c => c.Shown.Status == "Unreached")} not reached");
+        }
+    }
+
+    // ---- The record ----
+
+    private void Show(SupportCase s)
+    {
+        var t = _tasks.Find(q => q.Id == s.Call.CallId);
+        if (t is null) _tasks.Add(t = new() { Id = s.Call.CallId, Kind = s.Call.Kind, Domain = "any", CreatedS = _now });
+        var before = t.State;
+        t.State = s.State switch
+        {
+            SupportState.Completed => OperationTaskState.Completed, SupportState.Failed when !s.IsOpen => OperationTaskState.Failed, SupportState.Cancelled => OperationTaskState.Cancelled,
+            SupportState.Negotiating => OperationTaskState.Offered, SupportState.Accepted or SupportState.Assigned => OperationTaskState.Authorized,
+            SupportState.EnRoute or SupportState.Assisting => OperationTaskState.Active, SupportState.Requested => OperationTaskState.Waiting, _ => OperationTaskState.Ready
+        };
+        if (t.Owner is not null && s.Helper is not null && t.Owner != s.Helper) t.Handovers++;
+        (t.Owner, t.Revision, t.Reason, t.Progress, t.Target) = (s.IsHeld || !s.IsOpen ? s.Helper : null, s.Call.Revision, s.Reason, s.Progress, new(s.Call.X, s.Call.Y, s.Call.Z));
+        if (t.State == OperationTaskState.Active) t.StartedS ??= _now;
+        if (!t.IsOpen) t.EndedS = _now;
+        if (s.Result is { } r) t.Result = r;
+        Tell("support", s.Call.CallId, $"{s.State} r{s.Call.Revision}{(s.Helper is { } h ? " " + h : "")}{(s.Reason.Length > 0 ? " " + s.Reason : "")}");
+    }
+}
