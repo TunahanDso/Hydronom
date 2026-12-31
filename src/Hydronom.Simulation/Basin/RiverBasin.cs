@@ -8,12 +8,15 @@ public enum BasinCover : byte { Water, Meadow, Field, Forest, Rock, Asphalt, Dir
 /// <param name="HalfLengthM">Half of the way from bank head to bank head.</param>
 public sealed record BasinBridge(string Id, string Name, string River, double X, double Y, double AlongX, double AlongY, double HalfLengthM, double HalfWidthM, double DeckZ, double HeadZ)
 {
+    /// <summary>The slab that carries the road from the bank head onto the bridge: the ground falls away already before the deck begins.</summary>
+    public const double ApproachSlabM = 4;
+
     /// <summary>Height of the road on the bridge over the level of the river before the flood. Null beside it.</summary>
     public double? Deck(double x, double y, double margin = 0)
     {
         double u = (x - X) * AlongX + (y - Y) * AlongY, v = (y - Y) * AlongX - (x - X) * AlongY;
-        if (Math.Abs(u) > HalfLengthM || Math.Abs(v) > HalfWidthM + margin) return null;
-        double k = u / HalfLengthM;
+        if (Math.Abs(u) > HalfLengthM + ApproachSlabM || Math.Abs(v) > HalfWidthM + margin) return null;
+        double k = Math.Min(1, Math.Abs(u) / HalfLengthM);
         return HeadZ + (DeckZ - HeadZ) * (1 - k * k);
     }
 }
@@ -63,6 +66,9 @@ public sealed class RiverBasin
         Bridges = [Bridge("cinar-koprusu", "Çınar Köprüsü", RiverNetwork.East, -470), Bridge("kirik-kopru", "Kırık Köprü", RiverNetwork.Main, -520), Bridge("tas-kopru", "Taş Köprü", RiverNetwork.North, -500), Bridge("guney-koprusu", "Güney Köprüsü", RiverNetwork.Main, 715)];
         Places = Settle();
         Roads = Build();
+        // The rescue centre stands on made ground above the highest flood, and its roads lead up to it.
+        var centre = Places.First(p => p.Id == "umut-istasyonu");
+        Raise(centre.X, centre.Y, CentreZ, 32, 18);
         foreach (var road in Roads) Grade(road);
         Parallel.For(0, CoarseN, y => { for (int x = 0; x < CoarseN; x++) _coarse[y * CoarseN + x] = (float)Land(-SpanM / 2 + x * CoarseStepM, -SpanM / 2 + y * CoarseStepM); });
         RoadDistance(0, 0, out _); // Fills the cells before several threads ask.
@@ -302,6 +308,20 @@ public sealed class RiverBasin
             double k = 1 - Smooth(wide, shoulder, d);
             _fine[i] = (float)(_fine[i] + (height - _fine[i]) * k);
         }
+    }
+
+    /// <summary>Height of the rescue centre over the mean level of the river. The highest wave of all disasters stays more than a meter below it.</summary>
+    public const double CentreZ = 3.8;
+
+    private void Raise(double x, double y, double z, double flatM, double skirtM)
+    {
+        for (int j = 0; j < FineN; j++)
+            for (int i = 0; i < FineN; i++)
+            {
+                double d = Math.Sqrt(Math.Pow(-FineHalfM + i * FineStepM - x, 2) + Math.Pow(-FineHalfM + j * FineStepM - y, 2));
+                ref float at = ref _fine[j * FineN + i];
+                if (d < flatM + skirtM && at >= 0.15f && at < z) at = (float)(at + (z - at) * (1 - Smooth(flatM, flatM + skirtM, d)));
+            }
     }
 
     private const double NearRoadM = 60;

@@ -44,6 +44,8 @@ public sealed class FleetChannel(IReadOnlyDictionary<string, FleetLinkSpec> link
     /// <summary>Extra loss (0..1) on a link kind, or on "link/node" for one node. 1 is an outage.</summary>
     public Dictionary<string, double> Disturbance { get; } = [];
     public Action<string, FleetFrame, string?>? Trace { get; set; }
+    /// <summary>Loss in dB that the land between two antennas adds. Null for open water.</summary>
+    public Func<Vec3, Vec3, double>? LandLossDb { get; set; }
 
     /// <param name="listens">False for a station that only transmits, such as the beacon of a boat.</param>
     public void Place(string node, Vec3 position, string[] nodeLinks, bool listens = true)
@@ -122,7 +124,9 @@ public sealed class FleetChannel(IReadOnlyDictionary<string, FleetLinkSpec> link
             double d = (node.Position - from).Length;
             double extra = Math.Max(Disturbance.GetValueOrDefault(frame.Link), Math.Max(Disturbance.GetValueOrDefault($"{frame.Link}/{id}"), Disturbance.GetValueOrDefault($"{frame.Link}/{frame.From}")));
             // Loss grows with the fourth power of the distance and is total at the edge of the range.
-            double loss = 1 - (1 - link.BaseLoss) * (1 - Math.Min(1, Math.Pow(d / link.RangeM, 4))) * (1 - extra);
+            // The same law takes the dB of a ridge as a longer way: forty of them are ten times the distance.
+            double far = link.Medium == "air" && LandLossDb is { } land ? d * Math.Pow(10, land(from, node.Position) / 40) : d;
+            double loss = 1 - (1 - link.BaseLoss) * (1 - Math.Min(1, Math.Pow(far / link.RangeM, 4))) * (1 - extra);
             var noise = Noise(frame, id, start);
             bool lost = noise.NextDouble() < loss, twice = noise.NextDouble() < link.DuplicateShare;
             double jitter = -Math.Log(1 - noise.NextDouble()) * link.JitterS, again = 0.2 + noise.NextDouble() * 1.5;
