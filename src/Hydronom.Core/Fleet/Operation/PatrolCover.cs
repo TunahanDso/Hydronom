@@ -27,6 +27,9 @@ public sealed class PatrolCover
     /// <summary>Whoever looked has seen what can be seen from its ways.</summary>
     public bool Finished { get; set; }
     public bool Covers(double x, double y, double width, double height) => Math.Abs(x - _x) < 1 && Math.Abs(y - _y) < 1 && Math.Abs(width - _width) < 1 && Math.Abs(height - _height) < 1;
+    /// <summary>Whether a box lies within this area.</summary>
+    public bool Holds(double x, double y, double width, double height) =>
+        Math.Abs(x - _x) + width / 2 < _width / 2 + 6 && Math.Abs(y - _y) + height / 2 < _height / 2 + 6;
     public (double X, double Y) Middle(int i) => (_x - _width / 2 + (i % _columns + 0.5) * _width / _columns, _y - _height / 2 + (i / _columns + 0.5) * _height / _rows);
 
     /// <param name="detection">Chance that this picture would have shown somebody at a place. 0 where the camera cannot look.</param>

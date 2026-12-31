@@ -170,7 +170,7 @@ public sealed class ReliefOperation : IFleetOperation
             if (_now - at is < SilentS or > LostS || _heard.TryGetValue(id, out var h) && _now - h.At < SilentS) continue;
             if (!_desk.Cases.Any(c => c.Helper == id && c.IsHeld && c.Call.Kind is "deliver" or "return")) continue;
             if (_desk.Find("role-" + id) is { } before && (before.IsOpen || _now - (before.EndedS ?? 0) < 120)) continue;
-            _desk.Open(_now, new($"role-{id}", 0, _me, "relay", Math.Round(p.X, 1), Math.Round(p.Y, 1), 0, 60, 0.65, 0, _now + 240));
+            _desk.Open(_now, new($"role-{id}", 0, _me, "relay", Math.Round(p.X, 1), Math.Round(p.Y, 1), 0, 60, 0.65, 0, _now + 240) { With = new() { ["vehicle"] = id } });
         }
     }
 
@@ -346,6 +346,9 @@ public sealed class ReliefOperation : IFleetOperation
         _busyS = _now;
     }
 
+    /// <summary>Whoever waits for long is in more danger than the first word said, and must not be put off for ever by newer calls.</summary>
+    private double Urgency(Casualty c) => Math.Round(Math.Min(1, c.Urgency + Math.Min(0.3, (_now - c.SinceS) / 3000)), 2);
+
     private void Need(Casualty c)
     {
         SupportCase Ask(string prefix, string kind)
@@ -355,7 +358,7 @@ public sealed class ReliefOperation : IFleetOperation
             string known = string.Join(';', _cases.Where(q => q != c && q.PersonId is not null && Far(q, c.X, c.Y) < 4 * c.StdM + 80).Select(q => $"{N(q.X)},{N(q.Y)}"));
             if (known.Length > 0) with["known"] = known;
             if (Stream(c) is { } stream) with["way"] = stream;
-            return _desk.Open(_now, new(prefix + c.Shown.Id, 0, _me, kind, Math.Round(c.X, 1), Math.Round(c.Y, 1), 0, Math.Round(c.StdM, 1), c.Urgency, 0, _plan.MaxS - _plan.RecallBeforeEndS - 120) { With = with.Count > 0 ? with : null });
+            return _desk.Open(_now, new(prefix + c.Shown.Id, 0, _me, kind, Math.Round(c.X, 1), Math.Round(c.Y, 1), 0, Math.Round(c.StdM, 1), Urgency(c), 0, _plan.MaxS - _plan.RecallBeforeEndS - 120) { With = with.Count > 0 ? with : null });
         }
         var search = _desk.Find("bul-" + c.Shown.Id);
         var deliver = _desk.Find("ulastir-" + c.Shown.Id);
@@ -363,7 +366,7 @@ public sealed class ReliefOperation : IFleetOperation
             {
                 var with = s.Call.With;
                 if (c.Call is { Adrift: true } && Every(ref c.ToldWay, 15) && Stream(c) is { } way) with = new(with ?? []) { ["way"] = way };
-                _desk.Refine(s, Math.Round(c.X, 1), Math.Round(c.Y, 1), 0, Math.Round(c.StdM, 1), c.Urgency, with);
+                _desk.Refine(s, Math.Round(c.X, 1), Math.Round(c.Y, 1), 0, Math.Round(c.StdM, 1), Urgency(c), with);
             }
         if (deliver?.State == SupportState.Completed)
         {

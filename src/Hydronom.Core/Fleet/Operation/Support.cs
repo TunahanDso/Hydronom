@@ -67,7 +67,7 @@ public sealed class SupportCase
     public string? Directed { get; init; }
     /// <summary>How long its holder may work on without a word. Longer when nobody else could take over: then waiting for the radio costs nobody anything.</summary>
     internal double LeaseS { get; set; }
-    internal double DecideAtS, AskAgainAtS;
+    internal double DecideAtS, AskAgainAtS, RepeatAtS;
     internal bool Asked;
     public bool IsOpen => State is not (SupportState.Completed or SupportState.Rejected or SupportState.Cancelled or SupportState.Failed);
     public bool IsHeld => State is SupportState.Negotiating or SupportState.Accepted or SupportState.Assigned or SupportState.EnRoute or SupportState.Assisting;
@@ -89,7 +89,7 @@ public sealed class SupportCase
 public sealed class SupportDesk(string self, double answerS = 4, double leaseS = 150)
 {
     /// <summary>The clocks agree to this much, and a message may be under way for so long.</summary>
-    private const double GraceS = 6, MostLeaseS = 600;
+    private const double GraceS = 6, MostLeaseS = 600, RepeatS = 3;
     private readonly List<SupportCase> _cases = [];
     private readonly List<(string To, object Message)> _out = [];
 
@@ -102,6 +102,8 @@ public sealed class SupportDesk(string self, double answerS = 4, double leaseS =
     public Func<SupportCall, SupportOffer, string?>? Declines { get; set; }
     /// <summary>Work that changed hands because the time of its holder ran out or it gave up.</summary>
     public int Reassignments { get; private set; }
+    /// <summary>Awards that went out again because no answer came.</summary>
+    public int Repeats { get; private set; }
 
     public static double Weight(SupportCall call, SupportOffer o) =>
         o.ArrivesInS + 0.5 * o.WorkS + 240 * o.OwnImportance + 400 * (1 - o.Confidence) + 90 * o.EnergyWh / Math.Max(5, o.EnergyWh + o.ReserveAfterWh);
@@ -156,6 +158,13 @@ public sealed class SupportDesk(string self, double answerS = 4, double leaseS =
             if (c.IsHeld)
             {
                 if (c.State == SupportState.Negotiating && now > c.DecideAtS) { Release(now, c, "NO_ANSWER_TO_AWARD", c.UntilS); continue; }
+                // One lost frame must not cost the whole lease: the same award goes out again until its answer is there.
+                if (c.State == SupportState.Negotiating && now >= c.RepeatAtS)
+                {
+                    c.RepeatAtS = now + RepeatS;
+                    _out.Add((c.Helper!, new SupportAward(c.Call, c.Helper!, Math.Round(c.UntilS, 1))));
+                    Repeats++;
+                }
                 if (c.State != SupportState.Negotiating && now > c.UntilS + GraceS) Release(now, c, "LEASE_ENDED", 0);
                 continue;
             }
@@ -195,6 +204,7 @@ public sealed class SupportDesk(string self, double answerS = 4, double leaseS =
     {
         (c.Helper, c.UntilS, c.DecideAtS, c.AwardedS, c.HeardS, c.ArrivesInS) = (helper, now + leaseS, now + 3 * answerS, now, now, arrivesInS);
         c.Awards++;
+        c.RepeatAtS = now + RepeatS;
         c.To(now, SupportState.Negotiating, helper);
         _out.Add((helper, new SupportAward(c.Call, helper, Math.Round(c.UntilS, 1))));
         Changed?.Invoke(c);

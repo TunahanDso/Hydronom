@@ -431,8 +431,8 @@ public sealed partial class FleetVehicleAgent
         if (_relief is null || _under.Count == 0 || !_body.HasEstimate || Submerged) return false;
         foreach (var k in _under.Where(k => Now - k.Value.At > 1.5).Select(k => k.Key).ToArray()) _under.Remove(k);
         double least = _under.Count == 0 ? double.PositiveInfinity : _under.Values.Min(k => k.UnderM);
-        // Before a bank the water goes as fast as the boat comes nearer. What will be left when it has stopped counts, and stopping takes longer from more speed.
-        double stops = 1 + 1.5 * Flat(_body.Velocity), then = _under.Count == 0 ? double.PositiveInfinity : _under.Values.Min(k => k.UnderM + Math.Min(0, k.Mps + 0.1) * stops);
+        // Before a bank the water goes as fast as the boat comes nearer. What will be left when it has stopped counts; astern it takes 2.6 m from 1.5 m/s.
+        double stops = 0.7 + 0.9 * Flat(_body.Velocity), then = _under.Count == 0 ? double.PositiveInfinity : _under.Values.Min(k => k.UnderM + Math.Min(0, k.Mps + 0.1) * stops);
         var p = _body.Position with { Z = 0 };
         Drift();
         GiveRoom();
@@ -466,7 +466,7 @@ public sealed partial class FleetVehicleAgent
         Notice("blocked", "surface", p.X + (_ability.RadiusM + 0.5) * Math.Cos(b), p.Y + (_ability.RadiusM + 0.5) * Math.Sin(b), 0.5);
         PushesOff++;
         // The same bank once more: then the chart is wrong by more than one place, and the boat stays farther off.
-        if (_banks.Exists(o => Flat(o - p) < 8)) { _shut.Add((p.X + (_ability.RadiusM + 0.5) * Math.Cos(b), p.Y + (_ability.RadiusM + 0.5) * Math.Sin(b), _ability.RadiusM + 5)); _mapVersion++; }
+        if (_banks.Exists(o => Flat(o - p) < 8)) { _shut.Add((p.X + (_ability.RadiusM + 0.5) * Math.Cos(b), p.Y + (_ability.RadiusM + 0.5) * Math.Sin(b), _ability.RadiusM + 2.5)); _mapVersion++; }
         _banks.Add(p);
         _pushesOff = (Now, to);
         _legSpeed = null;
@@ -553,7 +553,7 @@ public sealed partial class FleetVehicleAgent
                 "scout" => WayOf(c).Zip(WayOf(c).Skip(1), (p, q) => Flat(q - p)).Sum() / _ability.CruiseMps + 10,
                 "track" or "relay" => 240, _ => 60
             };
-            back = Flat(at - new Vec3(_config.Home.X, _config.Home.Y, 0)) / _ability.CruiseMps + 50;
+            back = Flat(at - new Vec3(_config.Home.X, _config.Home.Y, 0)) / _ability.CruiseMps + 65;
             if (_visibilityM is { } sight) confidence = Math.Clamp(sight / 900, 0.2, 1);
         }
         else if (c.Kind == "deliver")
@@ -594,6 +594,8 @@ public sealed partial class FleetVehicleAgent
         {
             // Not enough for all of it. A good part is worth the flight: what is left stays known and is done later or by somebody else.
             double perS = Math.Max(Energy.MeasuredMovingW, Energy.NominalMovingW) / 3600, seconds = work + left / perS;
+            // From the charger half a search costs the same way out and back as a whole one. A little more patience, and it can be finished.
+            if (_chargesAtHome && _body.RemainingWh < 0.9 * _body.InitialWh) return No($"CHARGES_FOR_IT_{N(stored, "0")}_NEEDS_{N(wh + WaitAtHomeWh + ReserveWh, "0")}");
             if (seconds > 60 && seconds > 0.35 * work) { confidence *= seconds / work; wh += left; (work, left) = (seconds, 0); }
         }
         if (left < 0)
@@ -662,9 +664,10 @@ public sealed partial class FleetVehicleAgent
         if (_work is { } w && w.Id == c.CallId)
         {
             if (c.Revision < w.Revision) return;
+            bool again = a.UntilS == w.UntilS && c.Revision == w.Revision; // The same award once more: the answer has not arrived.
             (w.Revision, w.UntilS, w.Urgency, w.Call) = (c.Revision, a.UntilS, c.Urgency, c);
             if (w.Kind == "deliver" && Flat(new Vec3(c.X, c.Y, 0) - w.Target) > 6) (w.Target, w.TargetStdM) = (new(c.X, c.Y, 0), Math.Max(1, c.StdM));
-            if (!w.Answered) { w.Answered = true; Answer(""); }
+            if (!w.Answered || again) { w.Answered = true; Answer(""); }
             return;
         }
         if (_queued is { } q && q.Call.CallId == c.CallId) { if (c.Revision >= q.Call.Revision) { _queued = (c, a.UntilS); Answer(""); } return; }
@@ -1123,6 +1126,19 @@ public sealed partial class FleetVehicleAgent
 
     private (WayMap Map, Vec3 For, Vec3? At)? _entry;
 
+    /// <summary>
+    /// Whether the hull floats at this very place with the usual water below it, whichever way it points. The map asks for the middles of its cells only, and beside a
+    /// steep bank that is too coarse: the one place from which somebody can be reached lies between two of them.
+    /// </summary>
+    private bool Floats(double x, double y)
+    {
+        double deep = -(_ability.HalfHeightM + ReliefKeelM), around = _ability.RadiusM + 1;
+        bool Off(double px, double py, double r) => Math.Pow(px - x, 2) + Math.Pow(py - y, 2) > r * r;
+        return ChartZ(x, y) < deep && Rim.All(q => ChartZ(x + around * q.X, y + around * q.Y) < deep)
+            && _shut.All(s => Off(s.X, s.Y, s.R)) && _ways.Values.All(w => w.Kind != "blocked" || w.For != "surface" || Off(w.X, w.Y, w.RadiusM + _ability.RadiusM + 0.8))
+            && _config.Chart.All(c => c.TopZ - _riseM <= -_ability.HalfHeightM - 0.8 || Off(c.X, c.Y, c.RadiusM + _ability.RadiusM + 1.5));
+    }
+
     /// <summary>A place to stand at beside somebody: near enough to hand over, and not so near that it becomes a danger.</summary>
     private Vec3? Beside(Vec3 person, int tries)
     {
@@ -1134,7 +1150,10 @@ public sealed partial class FleetVehicleAgent
             for (int k = 0; k < 24; k++)
             {
                 double x = person.X + r * Math.Cos(k * Math.PI / 12), y = person.Y + r * Math.Sin(k * Math.PI / 12);
-                if (!map.Free(x, y) || here.Seconds(x, y) is not { } s) continue;
+                double? way = null;
+                if (map.Free(x, y)) way = here.Seconds(x, y);
+                else if (!Rolls && !_ability.ControlsHeight && Floats(x, y) && map.NearestFree(x, y, 6) is { } by) way = here.Seconds(by.X, by.Y) + 5;
+                if (way is not { } s) continue;
                 // On the water it has to stay there against the current, so it wants room around it.
                 if (!Rolls) { s += 6 * (far - r); for (int q = 0; q < 8; q++) if (!map.Free(x + 7 * Math.Cos(q * Math.PI / 4), y + 7 * Math.Sin(q * Math.PI / 4))) s += 15; else if (ChartZ(x + 4 * Math.Cos(q * Math.PI / 4), y + 4 * Math.Sin(q * Math.PI / 4)) > -(_ability.HalfHeightM + ReliefKeelM + 0.6)) s += 8; }
                 if (s < least) (least, best) = (s, new(x, y, 0));
@@ -1174,7 +1193,7 @@ public sealed partial class FleetVehicleAgent
     private PatrolCover CoverOf(SupportCall c)
     {
         double width = Math.Clamp(Number(c.With ?? [], "width", 4 * c.StdM), 40, 600), height = Math.Clamp(Number(c.With ?? [], "height", 4 * c.StdM), 40, 600);
-        return _covers.TryGetValue(c.CallId, out var known) && known.Covers(c.X, c.Y, width, height) ? known : _covers[c.CallId] = new(c.X, c.Y, width, height);
+        return _covers.TryGetValue(c.CallId, out var known) && (known.Covers(c.X, c.Y, width, height) || known.Finished && known.Holds(c.X, c.Y, width, height)) ? known : _covers[c.CallId] = new(c.X, c.Y, width, height);
     }
 
     /// <summary>Where to begin, and which share of what is still open lies beside a way of this vehicle.</summary>
@@ -1213,10 +1232,34 @@ public sealed partial class FleetVehicleAgent
         int goal = -1;
         double still = double.NaN;
         var stop = Vec3.Zero;
+        // What may be somebody gets a second look from near by before the way goes on.
+        var looked = new HashSet<string>(StringComparer.Ordinal);
+        (string Id, double Since, Vec3 Stop, bool There)? closer = null;
+        bool LooksCloser(Vec3 p)
+        {
+            if (closer is { } c1)
+            {
+                if (Now - c1.Since < 75 && _persons.People.FirstOrDefault(o => o.Id == c1.Id) is { LogOdds: > -1.5 and < PersonTracker.Likely })
+                {
+                    if (!c1.There && Travel("LookCloser", c1.Stop, 2.5, Rolls ? 1.2 : 0.7) != Going.OnTheWay) closer = c1 with { There = true, Since = Now - 60 };
+                    if (closer.Value.There) Stay("LookCloser");
+                    return true;
+                }
+                closer = null;
+                goal = -1;
+            }
+            if (looked.Count >= 6 || _persons.People.Where(o => !looked.Contains(o.Id) && o.LogOdds is > -1 and < PersonTracker.Likely && Now - o.AtS < 60).Select(o => (o.Id, o.X, o.Y, D: Flat(new Vec3(o.X, o.Y, 0) - p)))
+                .Where(o => o.D < 60).OrderBy(o => o.D).ThenBy(o => o.Id, StringComparer.Ordinal).FirstOrDefault() is not { Id: not null } d) return false;
+            looked.Add(d.Id);
+            if (NearestStop(d.X, d.Y, 24) is not { } near || To(near.X, near.Y).Seconds(p.X, p.Y) is null) return false;
+            closer = (d.Id, Now, new(near.X, near.Y, 0), false);
+            return true;
+        }
         bool Tick()
         {
             if (!_body.KnowsPlace) return false;
             var p = _body.Position;
+            if (LooksCloser(p)) return false;
             if (goal >= 0 && !cover.Open(goal)) goal = -1;
             if (goal < 0)
             {
@@ -1369,12 +1412,63 @@ public sealed partial class FleetVehicleAgent
     }
 
     /// <summary>Hangs high between the station and somebody whom the station does not hear.</summary>
+    /// <summary>
+    /// Where the aircraft hears both, by the chart: with free sight to the vehicle and to the station, and with the longer of the two ways as short as it gets.
+    /// </summary>
+    private Vec3 RelayPost(Vec3 vehicle)
+    {
+        var station = new Vec3(_config.Home.X, _config.Home.Y, Math.Max(0, ChartZ(_config.Home.X, _config.Home.Y)) + 3);
+        vehicle = vehicle with { Z = Math.Max(0, ChartZ(vehicle.X, vehicle.Y)) + 1 };
+        double Hidden(Vec3 a, Vec3 b)
+        {
+            double length = Flat(b - a), worst = 0;
+            for (double d = 12; d < length - 6; d += 12) { var p = a + (b - a) * (d / length); worst = Math.Max(worst, ChartZ(p.X, p.Y) + 4 - p.Z); }
+            return worst;
+        }
+        var (best, post) = (double.PositiveInfinity, vehicle);
+        foreach (double up in (double[])[70, 95])
+            for (double share = 0; share <= 0.75; share += 0.125)
+            {
+                var p = vehicle + (station - vehicle) * share;
+                p = p with { Z = Math.Max(0, ChartZ(p.X, p.Y)) + up };
+                double cost = Math.Max((p - vehicle).Length, (p - station).Length) + up + 60 * (Hidden(p, vehicle) + Hidden(p, station));
+                if (cost < best) (best, post) = (cost, p);
+            }
+        return post;
+    }
+
+    /// <summary>
+    /// The aircraft goes where it hears both and passes on what each of them says. It goes along when the vehicle does, and it is free again as soon as the two hear
+    /// each other without it.
+    /// </summary>
     private void PlanRelay()
     {
         var w = _work!;
-        Climb(w.Target, 70);
-        _steps.Add(new("Relay", () => _body.Go("FleetRelay", Ring(w.Target with { Z = Math.Max(0, ChartZ(w.Target.X, w.Target.Y)) + 70 }, 20, 8, 0), 6, 4, true), () => Now - _stepStart > 180, 200));
-        _steps.Add(new("Relayed", () => EndWork("Completed", "RELAYED"), () => true));
+        string id = w.Call?.With?.GetValueOrDefault("vehicle") ?? "";
+        (VehicleTrack Track, double HeardS)? Other() => _peers.TryGetValue(id, out var p) ? (p.Track, p.HeardS) : null;
+        Vec3 Place() => Other() is { } p && Now - p.HeardS < 60 ? p.Track.At(Now) : w.Target;
+        var post = RelayPost(Place());
+        long before = Relayed;
+        double heardS = double.NaN, backS = double.NaN;
+        Climb(post, 70);
+        _steps.Add(new("Relay", () => _body.Go("FleetRelay", Ring(post, 15, 8, 0), 6, 4, true), () =>
+        {
+            double since = Now - _stepStart;
+            if (Other() is { } other && Now - other.HeardS < 10)
+            {
+                heardS = Now;
+                if (other.Track.SeeksGround) backS = double.NaN; else if (double.IsNaN(backS)) backS = Now;
+            }
+            if (since > 40 && Now - backS > 30) { EndWork("Completed", "LINK_BACK", new() { ["passedOn"] = (Relayed - before).ToString(CultureInfo.InvariantCulture) }); return true; }
+            if (since > 90 && !(Now - heardS < 90)) { EndWork("Failed", "NOT_HEARD_FROM_HERE"); return true; }
+            if (Every("relay-post", 10) && RelayPost(Place()) is var next && Flat(next - post) > 60)
+            {
+                post = next;
+                _body.Go("FleetRelay", Ring(post, 15, 8, 0), 6, 4, true);
+            }
+            return since > 600;
+        }, 700));
+        _steps.Add(new("Relayed", () => EndWork("Completed", "RELAYED", new() { ["passedOn"] = (Relayed - before).ToString(CultureInfo.InvariantCulture) }), () => true));
     }
 
     // ---- To measure a passage ----

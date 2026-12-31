@@ -66,10 +66,34 @@ public sealed class SupportDeskTests
         for (double t = Answer; t < Answer + Lease + Grace; t++)
         {
             desk.Tick(t);
-            Assert.DoesNotContain(desk.Drain(), m => m.Message is SupportCall or SupportAward);
+            var said = desk.Drain();
+            Assert.DoesNotContain(said, m => m.Message is SupportCall);
+            // The award itself may be said again, but only the same one: to the same helper, with the same revision and the same end.
+            Assert.All(said, m => Assert.True(m is { To: "arazi", Message: SupportAward { Helper: "arazi", Call.Revision: 1 } a } && a.UntilS == Answer + Lease || m.Message is SupportCancel));
         }
         desk.Tick(Answer + Lease + Grace + 1);
         Assert.Contains(desk.Drain(), m => m.Message is SupportCall { Revision: 2 });
+    }
+
+    [Fact]
+    public void An_award_that_is_lost_once_costs_seconds_and_not_a_lease()
+    {
+        var desk = new SupportDesk("ground", Answer, Lease);
+        var c = desk.Open(0, Call());
+        desk.Tick(0);
+        desk.Receive(1, Offer(c, "arazi"));
+        desk.Tick(Answer);
+        desk.Drain(); // Nobody hears this one.
+        double heard = double.NaN;
+        for (double t = Answer; t < 30 && double.IsNaN(heard); t += 0.5)
+        {
+            desk.Tick(t);
+            if (desk.Drain().Any(m => m.Message is SupportAward)) desk.Receive(heard = t, new SupportAnswer(c.Call.CallId, 1, "arazi", true, ""));
+        }
+        Assert.InRange(heard, Answer, Answer + 4);
+        Assert.Equal((SupportState.Accepted, 1L), (c.State, c.Call.Revision));
+        desk.Tick(heard + 5);
+        Assert.DoesNotContain(desk.Drain(), m => m.Message is SupportAward);
     }
 
     [Fact]
