@@ -220,13 +220,14 @@ public sealed class MetricsAndEvaluatorTests
     }
 
     [Fact]
-    public void Base_commit_probe_marks_moving_obstacles_unsupported()
+    public void Integrated_probe_distinguishes_motion_from_stale_obstacle_tracks()
     {
         string checkout = ApplicabilityCheckout();
         var surface = InterfaceProbe.Probe(checkout, "test");
         Assert.True(surface.Supported["sil_session"]);
         Assert.True(surface.Supported["abort_at_tick"]);
-        Assert.False(surface.Supported["moving_obstacles"]);
+        Assert.True(surface.Supported["moving_obstacles"]);
+        Assert.False(surface.Supported["stale_obstacle_tracks"]);
         Assert.False(surface.Supported["delayed_position"]);
         Assert.False(surface.Supported["actuator_degradation"]);
         Assert.False(surface.Supported["mid_mission_retarget"]);

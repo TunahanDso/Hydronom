@@ -50,7 +50,8 @@ public static class InterfaceProbe
         Support("gps_static_loss", telemetryText.Contains("EnableGps") && telemetryText.Contains("SensorSource"),
             "VehicleProfile:SensorSource=Config + Runtime:TelemetrySummary:EnableGps is missing.");
 
-        bool moving = silText.Contains("VelocityXMps") || silText.Contains("VelocityYMps");
+        bool moving = silText.Contains("VelocityXMps") && silText.Contains("VelocityYMps") &&
+            silText.Contains("UpsertDynamicSensorObstacle") && silText.Contains("obs.At(seconds)");
         Support("moving_obstacles", moving,
             "Program.SilSession.ReadSilObstacles does not read VelocityXMps/VelocityYMps, so moving obstacles stay static.");
 
@@ -66,7 +67,7 @@ public static class InterfaceProbe
         Support("mid_mission_retarget", retarget,
             "--sil-session has no mid-mission retarget command.");
 
-        bool stale = moving && (silText.Contains("TrackAge") || silText.Contains("StaleObstacle") || silText.Contains("ObservationAge"));
+        bool stale = moving && (silText.Contains("TrackAge") || silText.Contains("StaleObstacle") || silText.Contains("ObstacleObservationAge"));
         Support("stale_obstacle_tracks", stale,
             "Stale moving-obstacle tracks are not exposed by --sil-session.");
 
