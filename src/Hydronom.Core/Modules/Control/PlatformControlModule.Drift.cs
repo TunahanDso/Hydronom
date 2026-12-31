@@ -48,21 +48,30 @@ namespace Hydronom.Core.Modules.Control
         }
 
         /// <summary>Heading that gives the wanted course over ground, and the share of the ground speed that then lies ahead of the vehicle.</summary>
-        private (double HeadingDeg, double AheadShare, double DriftAheadMps) Crab(double courseDeg, double groundSpeedMps)
+        /// <param name="astern">The bow points against the course. The water then carries the stern first, and the bow has to lean the other way.</param>
+        private (double HeadingDeg, double AheadShare, double DriftAheadMps) Crab(double courseDeg, double groundSpeedMps, bool astern = false)
         {
             if (!CompensatesDrift || DriftWorldMps.Length < 0.02) return (courseDeg, 1.0, 0.0);
             double c = courseDeg * Math.PI / 180.0, speed = Math.Max(0.15, groundSpeedMps);
-            double east = speed * Math.Cos(c) - DriftWorldMps.X, north = speed * Math.Sin(c) - DriftWorldMps.Y;
+            double side = astern ? -1.0 : 1.0, east = speed * Math.Cos(c) - side * DriftWorldMps.X, north = speed * Math.Sin(c) - side * DriftWorldMps.Y;
             double heading = courseDeg;
             if (east * east + north * north > 0.01)
             {
                 double off = NormalizeDeg(Math.Atan2(north, east) * 180.0 / Math.PI - courseDeg);
                 // On the water the bow stays near the course: what lies ahead of it is what the vehicle can see.
-                heading = NormalizeDeg(courseDeg + (InAir ? off : Math.Clamp(off, -MaxCrabInWaterDeg, MaxCrabInWaterDeg)));
+                // A slow boat before its place has to turn into the current as far as it takes: with its side to the water it would be carried away.
+                double most = CrabLimitDeg(speed);
+                heading = NormalizeDeg(courseDeg + (InAir ? off : Math.Clamp(off, -most, most)));
             }
             double h = heading * Math.PI / 180.0;
             return (heading, Math.Cos(h - c), DriftWorldMps.X * Math.Cos(h) + DriftWorldMps.Y * Math.Sin(h));
         }
+
+        private static double CrabLimitDeg(double groundSpeedMps) => MaxCrabInWaterDeg + (180.0 - MaxCrabInWaterDeg) * Math.Clamp((1.0 - groundSpeedMps) / 0.5, 0.0, 1.0);
+
+        /// <summary>A hull that can only push along its length, in water that carries it away.</summary>
+        private bool HoldsAgainstTheWater(VehicleCapabilityProfile capability) =>
+            CompensatesDrift && !InAir && !OnWheels && !capability.CanGenerateLateralForce && DriftWorldMps.Length > 0.2;
 
         /// <summary>Ground speed with which the vehicle still comes to rest at the end of the way.</summary>
         private double SpeedForCrab(double wantedMps, double? stopDistanceM, double brakingMps2)

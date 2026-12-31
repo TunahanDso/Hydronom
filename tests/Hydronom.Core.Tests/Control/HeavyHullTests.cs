@@ -104,6 +104,54 @@ public sealed class HeavyHullTests
         Assert.True(astern.EndX < -3, $"ends at {astern.EndX:F1}");
     }
 
+    /// <summary>
+    /// A boat that cannot push sideways comes to a place in a river and stays there. Greatest distance from the place after it has arrived, and the greatest way that
+    /// it runs past it on the side it comes from.
+    /// </summary>
+    private static (double ArrivedS, double WorstM) StaysInCurrent(double east, double north, double fromDeg)
+    {
+        var control = new PlatformControlModule { CompensatesDrift = true };
+        control.SetDynamicsModel(Heavy with { SurgeForceLimitN = 323 });
+        control.SetCapabilityProfile(VehicleCapabilityProfile.Unknown with
+        {
+            PositiveSurgeAuthority = 380, NegativeSurgeAuthority = 220, PositiveYawAuthority = 190, NegativeYawAuthority = 190, HasReverseAuthority = true, ReverseConfidence = 1, CanGenerateYawMoment = true
+        });
+        var hull = new PlanarHull(320, I, 22, 32, 130, 320, DragL, DragQ);
+        double a = fromDeg * Math.PI / 180, arrived = double.NaN, worst = 0, thrust = 0, moment = 0;
+        var s = new PlanarState(-25 * Math.Cos(a), -25 * Math.Sin(a), a, 0.8 * Math.Cos(a), 0.8 * Math.Sin(a), 0);
+        for (int k = 0; k < 240 * 20; k++)
+        {
+            double far = Math.Sqrt(s.X * s.X + s.Y * s.Y), bearing = Math.Atan2(-s.Y, -s.X) * 180 / Math.PI;
+            var intent = far > 1.5
+                ? new ControlIntent(ControlIntentKind.Navigate, Vec3.Zero, bearing, 0.5, 0, 0, false, true, true, 0, "test") { DistanceToStopM = far }
+                : new ControlIntent(ControlIntentKind.HoldPosition, Vec3.Zero, 0, 0, 0, 0, true, true, true, 0, "test");
+            var state = VehicleState.Zero with { Position = new Vec3(s.X, s.Y, 0), LinearVelocity = new Vec3(s.Vx, s.Vy, 0), Orientation = new Orientation(0, 0, s.Yaw * 180 / Math.PI), AngularVelocity = new Vec3(0, 0, s.Rate * 180 / Math.PI) };
+            var order = control.Update(intent, state, 0.05).Command;
+            (thrust, moment) = (thrust + (Math.Clamp(order.Fx, -220, 380) - thrust) * 0.05 / 0.25, moment + (Math.Clamp(order.Tz, -190, 190) - moment) * 0.05 / 0.25);
+            var through = hull.Step(s with { Vx = s.Vx - east, Vy = s.Vy - north }, thrust, 0, moment, new(0, 0), 0.05);
+            s = through with { X = through.X + 0.05 * east, Y = through.Y + 0.05 * north, Vx = through.Vx + east, Vy = through.Vy + north };
+            if (double.IsNaN(arrived) && far < 1.5) arrived = k * 0.05;
+            if (!double.IsNaN(arrived)) worst = Math.Max(worst, far);
+        }
+        return (arrived, worst);
+    }
+
+    [Theory]
+    [InlineData(0, 0, 0)]
+    [InlineData(-0.9, 0, 0)]
+    [InlineData(0.9, 0, 0)]
+    [InlineData(0, 0.9, 0)]
+    [InlineData(-0.5, -0.75, 26)]
+    [InlineData(-0.5, -0.75, 150)]
+    [InlineData(0.6, -0.6, 90)]
+    public void In_a_current_a_boat_stays_where_it_was_sent_with_its_bow_against_the_water(double east, double north, double fromDeg)
+    {
+        var (arrived, worst) = StaysInCurrent(east, north, fromDeg);
+        Assert.InRange(arrived, 1, 200);
+        // The place beside a bank has a hull's radius of room, no more.
+        Assert.True(worst < 2.5, $"arrived after {arrived:F0} s, then went {worst:F1} m away");
+    }
+
     /// <summary>The boat leaves the fast water in the middle of a river: over ground it slows down, and no drive is to blame.</summary>
     private static ActuatorHealthEstimator River(double flowChange, double share, int seed, out bool alarm)
     {

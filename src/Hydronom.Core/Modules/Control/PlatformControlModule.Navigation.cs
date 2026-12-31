@@ -51,7 +51,8 @@ namespace Hydronom.Core.Modules.Control
             if (sternFirst) targetHeadingDeg = NormalizeDeg(targetHeadingDeg + 180.0);
 
             double brakingMps2 = BrakingMps2(capability);
-            var crab = Crab(targetHeadingDeg, SpeedForCrab(intent.DesiredForwardSpeedMps, intent.DistanceToStopM, brakingMps2));
+            double groundSpeed = SpeedForCrab(intent.DesiredForwardSpeedMps, intent.DistanceToStopM, brakingMps2);
+            var crab = Crab(targetHeadingDeg, groundSpeed, sternFirst && !OnWheels);
             targetHeadingDeg = crab.HeadingDeg;
 
             var headingErrorDeg = NormalizeDeg(targetHeadingDeg - state.Orientation.YawDeg);
@@ -133,6 +134,13 @@ namespace Hydronom.Core.Modules.Control
             // Astern the pull is backwards from the first moment: a boat before a bank has no room for a turn.
             bool astern = sternFirst && !OnWheels;
             if (astern) gatedDesiredSpeed = absHeadingError < 85.0 ? -Math.Abs(gatedDesiredSpeed) : 0.0;
+
+            // With the bow turned into the current only a part of the wanted speed lies ahead, and none or less when the way leads downstream.
+            if (!astern && !avoidanceMode && !bypassFollowMode && HoldsAgainstTheWater(capability))
+            {
+                double open = (CrabLimitDeg(groundSpeed) - MaxCrabInWaterDeg) / (180.0 - MaxCrabInWaterDeg);
+                gatedDesiredSpeed *= 1.0 - open * (1.0 - crab.AheadShare);
+            }
 
             var gatedSpeedError = gatedDesiredSpeed - forwardSpeed;
 
@@ -347,8 +355,10 @@ namespace Hydronom.Core.Modules.Control
             var headingDeg = intent.TargetHeadingDeg;
             double away = Math.Sqrt(dx * dx + dy * dy);
             // A vehicle that can only push ahead holds its place by facing what carries it away.
-            var crab = InAir ? Crab(Math.Atan2(dy, dx) * 180.0 / Math.PI, SpeedForCrab(away, away, 0.0)) : Crab(headingDeg, 0.0);
-            if (InAir && CompensatesDrift && DriftWorldMps.Length > 0.3) headingDeg = crab.HeadingDeg;
+            bool intoTheWater = HoldsAgainstTheWater(capability);
+            var crab = InAir ? Crab(Math.Atan2(dy, dx) * 180.0 / Math.PI, SpeedForCrab(away, away, 0.0))
+                : intoTheWater ? Crab(Math.Atan2(dy, dx) * 180.0 / Math.PI, Math.Min(0.3, 0.2 * away)) : Crab(headingDeg, 0.0);
+            if (InAir && CompensatesDrift && DriftWorldMps.Length > 0.3 || intoTheWater) headingDeg = crab.HeadingDeg;
             double driftAhead = !CompensatesDrift ? 0.0 : DriftWorldMps.X * Math.Cos(state.Orientation.YawDeg * Math.PI / 180.0) + DriftWorldMps.Y * Math.Sin(state.Orientation.YawDeg * Math.PI / 180.0);
 
             var fx = targetBody.X * HoldNPerM() + ComputeSpeedFeedForwardFx(-driftAhead, DynamicsModel) - velocityBody.X * HoldDampingNsPerM(DynamicsModel.SurgeDragLinear);
