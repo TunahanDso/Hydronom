@@ -236,7 +236,7 @@ public sealed partial class FleetVehicleAgent
         RefreshObstacles();
         Guard();
         if (_work is null && _next is not null) BeginNext();
-        if (Evade()) SetPace(1);
+        if (KeepWater() || KeepDry() || Evade()) SetPace(1);
         else
         {
             RunSteps();
@@ -1164,7 +1164,10 @@ public sealed partial class FleetVehicleAgent
         if (_ability.PoweredLift)
         {
             double high = _relief is null ? Math.Max(18, Math.Min(_body.Position.Z, 40)) : RidgeZ(_body.Position, c) + 30;
-            if (Up < 1.5)
+            // A few meters beside its place a short hop is enough. All the way up and down would take energy that is better kept.
+            bool hop = _relief is not null && _body.GearLoaded && Flat(_body.Position - c) < 15;
+            if (hop) high = Floor + 6;
+            if (Up < 1.5 || _relief is not null && _body.GearLoaded)
             {
                 if (_body.KnowsPlace && (_relief is null ? _body.Position.Z < 0.35 : _body.GearLoaded) && Flat(_body.Position - c) <= 3.5)
                 {
@@ -1177,9 +1180,11 @@ public sealed partial class FleetVehicleAgent
                 _steps.Add(PadClear("TakeoffClear"));
                 _steps.Add(Height("Takeoff", () => high));
             }
-            _steps.Add(Leg("Return", () => [new(c.X, c.Y, high)], 6));
-            if (_relief is not null) high = Floor + 18;
-            _steps.Add(Leg("AbovePad", () => [new(c.X, c.Y, high)], 1.5, 1.2, 200));
+            // It costs nearly as much to stay in the air as to go fast there. Whoever has to come home for its battery takes less out of it at a higher speed.
+            _steps.Add(Leg("Return", () => [new(c.X, c.Y, high)], 6, _relief is not null && _emergency == "ENERGY_RETURN" ? FleetVehicleSettings.HurryShare * _ability.CruiseMps : null));
+            // Its own height: the legs read theirs when they begin, so one variable for both would take the flight over the mountains down to the pad.
+            double above = _relief is null ? high : hop ? Floor + 6 : Floor + 18;
+            _steps.Add(Leg("AbovePad", () => [new(c.X, c.Y, above)], 1.5, 1.2, 200));
             PlanLanding(c);
         }
         else if (_ability.ControlsHeight)
@@ -1261,6 +1266,8 @@ public sealed partial class FleetVehicleAgent
                 // A place to wait at need not be exact. When something lies on it, the vehicle waits where it is.
                 if (++_blocks >= 3 && w.Kind == "station") { _blocks = 0; EndWork("Completed", "NEAR_STATION_BLOCKED"); return; }
                 Note($"{step.Name} begins again");
+                // Whoever came down on the way has to take off first.
+                if (_relief is not null && _ability.PoweredLift && _body.GearLoaded && step.Name == "Return") { _steps.Clear(); _stepDone = 0; PlanReturn(new(_config.Home.X, _config.Home.Y, _config.Home.Z)); }
                 (_stepBegun, _blockedSince) = (false, -1);
             }
         }
@@ -1390,6 +1397,7 @@ public sealed partial class FleetVehicleAgent
                 case "obstacle": Track(r, pose, at); break;
                 case "mark" or "object": Observe(r, Place(r), pose, at); break;
                 case "deck": SeeDeck(r, pose, at, Place(r)); break;
+                case "bottom": Sound(r, at); break;
                 case "transponder" when !_independent && r.Label is { } peer:
                     var p = Place(r);
                     double std = Math.Sqrt(Math.Pow(_body.PositionStdM, 2) + Math.Pow(0.6 + 0.004 * r.RangeM, 2) + Math.Pow(r.RangeM * 0.021, 2));
@@ -1845,14 +1853,17 @@ public sealed partial class FleetVehicleAgent
 
     private readonly Queue<(double At, double Left, double Drawn)> _drain = new();
 
-    /// <summary>A battery that loses more than the drives and computers take is failing. What it may lose on the first quarter minute of the way home is kept for it.</summary>
-    private double DrainMarginWh()
+    /// <summary>
+    /// What a battery loses in a second beyond what the drives and computers take. It is failing then, and nobody knows when that ends: the whole way home is
+    /// reckoned with the loss that is measured now.
+    /// </summary>
+    private double LossWhPerS()
     {
         if (_drain.Count == 0 || Now - _drain.Last().At >= 1) _drain.Enqueue((Now, _body.RemainingWh, _body.DrawnWh));
         while (_drain.Count > 0 && Now - _drain.Peek().At > 6) _drain.Dequeue();
         if (_drain.Count == 0 || _drain.Peek() is var a && Now - a.At < 3) return 0;
         double lost = (a.Left - _body.RemainingWh - (_body.DrawnWh - a.Drawn)) / (Now - a.At);
-        return lost < 0.02 ? 0 : Math.Min(0.1 * _body.InitialWh, 15 * lost);
+        return lost < 0.02 ? 0 : lost;
     }
 
     private void Guard()
@@ -1862,10 +1873,10 @@ public sealed partial class FleetVehicleAgent
         if (_docking is { } dock && (dock.OnDeck || dock.Phase == "Descend")) return;
         var back = SafeReturn();
         bool home = _recalled && (_work is null || _work.Kind is "return" or "recover");
-        if (_emergency is null && !home && !AtHome && _body.RemainingWh - back.EnergyWh < PlanningReserve(back.EnergyWh) + DrainMarginWh())
+        if (_emergency is null && !home && !AtHome && _body.RemainingWh - back.EnergyWh < PlanningReserve(back.EnergyWh) + LossWhPerS() * back.Seconds)
         {
             _emergency = "ENERGY_RETURN";
-            Note($"returns on its own: {_body.RemainingWh:F1} Wh left, the way back takes {back.EnergyWh:F1} Wh, reserve {ReserveWh:F1} Wh");
+            Note($"returns on its own: {_body.RemainingWh:F1} Wh left, the way back takes {back.EnergyWh:F1} Wh, reserve {ReserveWh:F1} Wh" + (LossWhPerS() is > 0 and var loss ? $", the battery loses {loss * 60:F1} Wh a minute" : ""));
             EndWork("Failed", "ENERGY_RETURN");
             GoHome();
             return;

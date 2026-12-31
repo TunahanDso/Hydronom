@@ -73,7 +73,7 @@ partial class Program
             ["Runtime:TelemetrySummary:Enabled"] = "true", ["Runtime:TelemetrySummary:Every"] = "1", ["Runtime:TelemetrySummary:VehicleId"] = c.VehicleId, ["Runtime:TelemetrySummary:RuntimeId"] = $"runtime-{c.VehicleId}",
             ["Runtime:TelemetrySummary:RandomSeed"] = c.Seed.ToString(CultureInfo.InvariantCulture), ["Runtime:TelemetrySummary:EnableDefaultSimSensors"] = "true",
             ["Simulation:Start:Enabled"] = "true", ["Simulation:Start:X"] = N(c.Start.X), ["Simulation:Start:Y"] = N(c.Start.Y), ["Simulation:Start:Z"] = N(c.Start.Z), ["Simulation:Start:YawDeg"] = N(c.StartYawDeg),
-            ["Planning:DesiredCruiseSpeedMps"] = N(c.CruiseMps), ["Planning:MaxPlanSpeedMps"] = N(c.CruiseMps * 1.05), ["Planning:SafetyMarginMeters"] = "3.5", ["Control:EstimateDriveHealth"] = "true", ["Control:CompensateDrift"] = "true", ["Control:SurgeForceShare"] = N(c.SurgeForceShare),
+            ["Planning:DesiredCruiseSpeedMps"] = N(c.CruiseMps), ["Planning:MaxPlanSpeedMps"] = N(c.CruiseMps * (c.Land is not null && profile.Simulation.Medium == Hydronom.Core.Simulation.Environment.SimMediumKind.Air ? Hydronom.Runtime.Fleet.FleetVehicleSettings.HurryShare : 1.05)), ["Planning:SafetyMarginMeters"] = "3.5", ["Control:EstimateDriveHealth"] = "true", ["Control:CompensateDrift"] = "true", ["Control:SurgeForceShare"] = N(c.SurgeForceShare),
             ["ActiveDigitalTwin:Mode"] = c.TwinMode, ["ActiveDigitalTwin:SilEnergyWh"] = N(c.BatteryWh),
             // The forecast must not depend on the load of the computer that runs the simulation.
             ["ActiveDigitalTwin:RolloutDeadlineMs"] = "2000", ["ActiveDigitalTwin:AllowRolloutWithObstacles"] = "true", ["ActiveDigitalTwin:EnableEcoCruise"] = "true",

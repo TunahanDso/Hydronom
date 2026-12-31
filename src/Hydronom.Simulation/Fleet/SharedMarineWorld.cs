@@ -14,6 +14,9 @@ public readonly record struct VehicleTruth(Vec3 Position, Vec3 Velocity, double 
     public string? OnDeckOf { get; init; }
     /// <summary>The boat has opened its deck and waits for an aircraft.</summary>
     public bool DeckOpen { get; init; }
+    /// <summary>Half the length and half the beam of a floating hull. Zero: only its middle is looked at when it comes near the bottom.</summary>
+    public double HalfLengthM { get; init; }
+    public double HalfBeamM { get; init; }
 }
 
 /// <summary>
@@ -390,6 +393,7 @@ public sealed class SharedMarineWorld
                     if (me.Position.Z > 8 && Due(id, s, 2)) { used.Add(s); Aerial(id, me, s, found); }
                     if (me.OnDeckOf is null && _s.Vehicles.Any(v => v.Deck is not null) && !IsActive("SensorLost", $"{id}/{s}") && Due(id, "deck-marker", 10)) DeckMarker(id, me, found, used);
                     break;
+                case "sounder" when !me.Rotors && !me.Wheels && Due(id, s, 4): used.Add(s); Soundings(id, me, s, found); break;
                 case "transponder" when me.Position.Z < 0.3 && Due(id, s, 0.2): used.Add(s); Transponder(id, me, s, found); break;
             }
         swept = [.. used];
@@ -634,8 +638,39 @@ public sealed class SharedMarineWorld
                 Note(id, me, "slope", me.TiltDeg > 50 ? "Collision" : null, 0);
                 continue;
             }
-            double under = low - Ground(me.Position.X, me.Position.Y);
+            double under = low - HullGround(me);
             Note(id, me, "ground", under <= 0 ? "Grounding" : null, under);
+        }
+    }
+
+    /// <summary>Highest ground under a hull: its middle, bow, stern, sides and quarters. A long boat touches with its bow long before its middle does.</summary>
+    private double HullGround(VehicleTruth me)
+    {
+        double top = Ground(me.Position.X, me.Position.Y), c = Math.Cos(me.YawDeg / Degrees), s = Math.Sin(me.YawDeg / Degrees);
+        if (me.HalfLengthM <= 0) return top;
+        foreach (var (u, v) in HullPoints)
+        {
+            double a = u * me.HalfLengthM, b = v * me.HalfBeamM;
+            top = Math.Max(top, Ground(me.Position.X + a * c - b * s, me.Position.Y + a * s + b * c));
+        }
+        return top;
+    }
+
+    private static readonly (double, double)[] HullPoints = [(1, 0), (-1, 0), (0, 1), (0, -1), (0.8, 0.8), (0.8, -0.8), (-0.8, 0.8), (-0.8, -0.8)];
+
+    /// <summary>
+    /// Four single-beam echo sounders in the hull: bow, port, stern, starboard. The bearing says which one, the width how far it sits from the middle, and the range
+    /// is the water below the keel there. From 0.1 to 60 m, with 5 cm and one percent of noise.
+    /// </summary>
+    private void Soundings(string id, VehicleTruth me, string sensor, List<GeometricReturn> found)
+    {
+        var dice = Dice($"{id}/{sensor}");
+        double low = me.Position.Z - me.HalfHeightM;
+        foreach (double bearing in (double[])[0, 90, 180, -90])
+        {
+            double off = bearing is 0 or 180 ? me.HalfLengthM : me.HalfBeamM, a = (me.YawDeg + bearing) / Degrees;
+            double under = low - Ground(me.Position.X + off * Math.Cos(a), me.Position.Y + off * Math.Sin(a)), noise = Gauss(dice);
+            if (under is > 0.1 and < 60) found.Add(new(sensor, "bottom", Math.Max(0, under + noise * (0.05 + 0.01 * under)), bearing, -90, off, 1, null));
         }
     }
 

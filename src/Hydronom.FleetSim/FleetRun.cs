@@ -155,6 +155,7 @@ internal sealed class FleetRun : IAsyncDisposable
             if (Has("ImagingSonar")) sensors.Add("sonar");
             if (Has("Camera")) sensors.Add(where == "air" ? "aerial-camera" : where == "surface" ? "surface-camera" : where == "ground" ? "ground-camera" : "underwater-camera");
             if (where == "surface" && spec.Links.Contains("acoustic")) sensors.Add("transponder");
+            if (where == "surface" && Has("Altimeter")) sensors.Add("sounder");
             var home = where == "air" ? P(_scenario.Pad) : where == "surface" ? P(_scenario.Dock) : where == "ground" ? new(spec.X, spec.Y, spec.Z) : P(_scenario.RecoveryPoint);
             var chart = _scenario.Solids.Where(o => o.Charted).Select(o => new FleetChartObjectV1(o.Id, o.Kind, o.X, o.Y, o.RadiusM, o.BottomZ, o.TopZ)).ToArray();
             var config = new FleetNodeConfigV1(spec.Id, spec.Name, options.ProfilesRoot, spec.ProfileId, options.RunId, _scenario.Id, options.Seed * 101 + _members.Count, new(spec.X, spec.Y, spec.Z), spec.YawDeg,
@@ -327,7 +328,9 @@ internal sealed class FleetRun : IAsyncDisposable
         Energise(t);
         _world.Advance(t, _members.ToDictionary(m => m.Spec.Id, m => new VehicleTruth(V3(m.Report.TruePosition), V3(m.Report.TrueVelocity), m.Report.YawDeg, m.Profile.Physical.CollisionRadiusM, m.Spec.HalfHeightM, m.Medium == "air")
         { Wheels = m.Medium == "ground", TiltDeg = Math.Acos(Math.Clamp(Math.Cos(m.Report.RollDeg * Math.PI / 180) * Math.Cos(m.Report.PitchDeg * Math.PI / 180), -1, 1)) * 180 / Math.PI,
-            OnDeckOf = _docks.Find(q => q.Guest == m && q.Dock.Stands).Dock?.Boat, DeckOpen = m.Orders.Contains("deck-open") }));
+            OnDeckOf = _docks.Find(q => q.Guest == m && q.Dock.Stands).Dock?.Boat, DeckOpen = m.Orders.Contains("deck-open"),
+            // The older sea missions are judged by the middle of the hull, and their records have to stay comparable.
+            HalfLengthM = _scenario.Land is not null && m.Medium == "surface" ? m.Profile.Physical.LengthM / 2 : 0, HalfBeamM = _scenario.Land is not null && m.Medium == "surface" ? m.Profile.Physical.WidthM / 2 : 0 }));
         ApplyDisturbances();
         if (_relief is not null) Relief(t);
         Exchange(t);

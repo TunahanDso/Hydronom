@@ -126,6 +126,31 @@
         "mount": "forward",
         "basis": "blue-horizon scenario assumption"
       }
+    },
+    {
+      "id": "usv_sounder",
+      "name": "Hull Echo Sounders (experimental, simulated)",
+      "kind": "Altimeter",
+      "positionM": {
+        "x": 0,
+        "y": 0,
+        "z": -0.45
+      },
+      "rotationDeg": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "fieldOfViewDeg": 0,
+      "rangeM": 60,
+      "updateRateHz": 4,
+      "isPrimary": true,
+      "isRequiredForAutonomy": false,
+      "isEnabled": true,
+      "sourceName": "usv.sounder",
+      "tags": {
+        "coordinateConvention": "FLU"
+      }
     }
   ],
   "tags": {

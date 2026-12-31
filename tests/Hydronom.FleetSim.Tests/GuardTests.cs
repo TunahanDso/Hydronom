@@ -1,0 +1,214 @@
+using Hydronom.Contracts;
+using Hydronom.Core.Domain;
+using Hydronom.Core.Fleet;
+using Hydronom.Core.Fleet.Operation;
+using Hydronom.Core.Fusion.Estimation;
+using Hydronom.Runtime.Fleet;
+using Hydronom.Simulation.Basin;
+using Hydronom.Simulation.Fleet;
+using Xunit;
+
+namespace Hydronom.FleetSim.Tests;
+
+/// <summary>What a vehicle does by itself when the river, the bank or its battery are not as planned. No rule here knows a place or a name.</summary>
+public sealed class GuardTests
+{
+    private static readonly DateTime Epoch = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    private sealed class Body : IFleetVehicleBody
+    {
+        public double NowS { get; set; } = 1;
+        public DateTime NowUtc => Epoch.AddSeconds(NowS);
+        public bool HasEstimate => true;
+        public Vec3 Position { get; set; }
+        public Vec3 Velocity => Vec3.Zero;
+        public double YawDeg => 0;
+        public double PositionStdM => 0.4;
+        public double? HeightOverGroundM => 15;
+        public double RemainingWh { get; set; } = 250;
+        public double DrawnWh { get; set; }
+        public double InitialWh => 266;
+        public int CompletedLegs => 0;
+        public bool HasLeg { get; set; }
+        public string? LegName => null;
+        public double? SpeedLimitMps { get; set; }
+        public IReadOnlyList<Vec3> RemainingRoute => [];
+        public readonly List<Vec3> Escapes = [];
+        public readonly List<(string Name, double? Speed, Vec3 To)> Legs = [];
+        public bool GearLoaded { get; set; }
+        public void Go(string name, IReadOnlyList<Vec3> route, double toleranceM, double? maxSpeedMps, bool loop) { Legs.Add((name, maxSpeedMps, route[^1])); HasLeg = (route[^1] - Position) is var d && d.X * d.X + d.Y * d.Y > 9; }
+        public void Escape(Vec3 to, double speedMps) { Escapes.Add(to); HasLeg = true; }
+        public void Vertical(string name, double z) => HasLeg = true;
+        public void Hold(string name, Vec3 at) => HasLeg = true;
+        public void Clear() => HasLeg = false;
+        public void SetObstacle(string id, string kind, double x, double y, double radiusM, bool active) { }
+        public void SeeObstacle(string id, Vec3 position, double radiusM, double uncertaintyM, Vec3 velocity, double lifeS, bool own) { }
+        public void FreeObstacle(string id) { }
+        public PositionFixResult Fix(ExternalPositionFix fix) => new(true, 0, 1, 1, "OK");
+    }
+
+    /// <summary>Ground that rises evenly to the east, 2 cm on each meter, and passes the level of the water at x = 0.</summary>
+    private static FleetDepthChartV1 Ramp(double perM = 0.02)
+    {
+        const int n = 101;
+        return new(-200, -200, 4, n, [.. from j in Enumerable.Range(0, n) from i in Enumerable.Range(0, n) select (-200 + 4 * i) * perM]);
+    }
+
+    private static FleetVehicleAgent Agent(Body body, string domain, double perM, Vec3 home)
+    {
+        bool air = domain == "air";
+        var ability = new FleetVehicleAbility("x", "X", "p", domain, [domain], air ? ["aerial-survey"] : ["cargo"], 1.2, domain == "surface_water" ? 0.45 : 0.3, 6, 1.5, 0, 4000, 0.22, air, air, ["rf"]);
+        return new(body, ability, new("x", "X", "", "p", "run", "s", 1, new(body.Position.X, body.Position.Y, body.Position.Z), 0, 266, 6, 0.5, 0.3, ["rf"], new(home.X, home.Y, home.Z), [], 200, "Shadow", "Fixed", "", 1, "GROUND")
+        {
+            Depths = Ramp(perM), Land = new(-200, -200, 4, 101, [.. Enumerable.Repeat(LandTravel.Meadow, 101 * 101)]), Settings = new() { ["Fleet:Relief"] = "Energy" }, Kits = 2, HomeChargerW = air ? 400 : 0
+        });
+    }
+
+    private static string[] Run(FleetVehicleAgent agent, Body body, double seconds, Func<double, (double RiseM, FleetReturnV1[]? Returns)> world, Action<double>? each = null)
+    {
+        var said = new List<string>();
+        double until = body.NowS + seconds, told = double.NegativeInfinity;
+        long tick = (long)Math.Round(body.NowS * 20);
+        while (body.NowS < until)
+        {
+            body.NowS = Math.Round(++tick / 20.0, 2);
+            each?.Invoke(body.NowS);
+            var (rise, returns) = world(body.NowS);
+            FleetInboxV1[]? inbox = null;
+            if (body.NowS - told >= 10)
+            {
+                told = body.NowS;
+                inbox = [new("rf", FleetWire.Encode(FleetWire.Envelope("GROUND", "BROADCAST", new BasinBulletin(body.NowS, rise, 0, 0, 0), Epoch, id: "g" + tick)), false)];
+            }
+            agent.Update(new(tick, 0, 0, new(0, 0, 0), 0) { Inbox = inbox, Returns = returns, Swept = returns is null ? null : ["sounder"], SensedAt = body.NowS });
+            said.AddRange(agent.Drain().Log);
+        }
+        return [.. said];
+    }
+
+    [Fact]
+    public void Wheels_that_wait_go_up_before_the_river_reaches_them()
+    {
+        var body = new Body { Position = new(60, 0, 1.2) };
+        var agent = Agent(body, "ground", 0.02, body.Position);
+        var log = Run(agent, body, 240, t => (0.003 * t, null));
+        Assert.True(body.Escapes.Count > 0, string.Join('\n', log));
+        var to = body.Escapes[0];
+        // It leaves while its own place is still dry.
+        Assert.True(to.X > 60, $"went to {to.X:F0}");
+        Assert.Equal(1, Math.Min(1, agent.ClimbsUp));
+    }
+
+    [Fact]
+    public void Wheels_stay_where_the_river_does_not_come_up()
+    {
+        var body = new Body { Position = new(60, 0, 1.2) };
+        var agent = Agent(body, "ground", 0.02, body.Position);
+        Run(agent, body, 240, _ => (0.5, null));
+        Assert.Equal(0, agent.ClimbsUp);
+    }
+
+    private static FleetReturnV1[] Depths(double bow, double stern) => [.. new[] { (0.0, bow), (90.0, 2.0), (180.0, stern), (-90.0, 2.0) }.Select(q => new FleetReturnV1("sounder", "bottom", q.Item2, q.Item1, -90, 0, 1, null))];
+
+    [Fact]
+    public void Hull_with_too_little_water_goes_to_the_deeper_side_and_keeps_going()
+    {
+        var body = new Body { Position = new(-100, 0, 0) };
+        var agent = Agent(body, "surface_water", 0.02, body.Position);
+        Run(agent, body, 5, _ => (0, Depths(0.2, 1.8)));
+        Assert.True(body.Escapes[0].X < -105, $"went to {body.Escapes[0].X:F0}");
+        // One decision, not a new one with every measurement.
+        Assert.Equal(1, agent.PushesOff);
+        Assert.Single(body.Escapes);
+    }
+
+    [Fact]
+    public void Hull_with_enough_water_does_not_leave()
+    {
+        var body = new Body { Position = new(-100, 0, 0) };
+        var agent = Agent(body, "surface_water", 0.02, body.Position);
+        Run(agent, body, 20, _ => (0, Depths(0.6, 1.8)));
+        Assert.Equal(0, agent.PushesOff);
+    }
+
+    [Fact]
+    public void Failing_battery_ends_the_work_while_there_is_still_enough_for_the_way_home_and_the_loss()
+    {
+        (double? LeftWh, string[] Log) Fly(double lossWhPerS)
+        {
+            var body = new Body { Position = new(150, 0, 60), RemainingWh = 200 };
+            var agent = Agent(body, "air", 0, new(-150, 0, 0));
+            double? at = null;
+            string[] log = [];
+            // It loses energy that no load has drawn.
+            for (int s = 0; s < 120; s++)
+            {
+                log = [.. log, .. Run(agent, body, 1, _ => (0, null), _ => { body.RemainingWh -= (0.1 + lossWhPerS) * 0.05; body.DrawnWh += 0.1 * 0.05; })];
+                if (at is null && log.Any(l => l.Contains("returns on its own", StringComparison.Ordinal))) at = body.RemainingWh;
+            }
+            return (at, log);
+        }
+        Assert.Null(Fly(0).LeftWh);
+        var failing = Fly(0.9);
+        // 300 m home take 50 s at cruise: 45 Wh are lost on the way, about 5 Wh are drawn, and 0.22 of 266 Wh stay untouched.
+        Assert.True(failing.LeftWh is > 0.22 * 266 + 45 + 5, $"left at {failing.LeftWh:F0} Wh");
+        Assert.Contains(failing.Log, l => l.Contains("the battery loses", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Aircraft_with_an_empty_battery_flies_home_faster_than_it_cruises()
+    {
+        var body = new Body { Position = new(150, 0, 60), RemainingWh = 72 };
+        var agent = Agent(body, "air", 0, new(-150, 0, 0));
+        Run(agent, body, 120, _ => (0, null), _ => { body.RemainingWh -= 0.005; body.DrawnWh += 0.005; });
+        var home = body.Legs.First(l => l.Name.Contains("Return", StringComparison.Ordinal));
+        Assert.Equal(6 * FleetVehicleSettings.HurryShare, home.Speed!.Value, 6);
+    }
+
+    [Fact]
+    public void Way_home_leads_over_the_mountain_and_not_at_the_height_of_the_pad()
+    {
+        // The ground is 30 m high below the aircraft and falls all the way to its pad.
+        var body = new Body { Position = new(150, 0, 90), RemainingWh = 72 };
+        var agent = Agent(body, "air", 0.2, new(-150, 0, -30));
+        Run(agent, body, 60, _ => (0, null), _ => { body.RemainingWh -= 0.005; body.DrawnWh += 0.005; });
+        Assert.True(body.Legs.First(l => l.Name.Contains("Return", StringComparison.Ordinal)).To.Z >= 60 - 1e-6);
+    }
+
+    [Fact]
+    public void Aircraft_that_landed_beside_its_charger_hops_over_to_it()
+    {
+        var body = new Body { Position = new(-143, 0, 0), RemainingWh = 90, GearLoaded = true };
+        var agent = Agent(body, "air", 0, new(-150, 0, 0));
+        var log = Run(agent, body, 60, _ => (0, null));
+        Assert.Contains(log, l => l.Contains("hops over", StringComparison.Ordinal));
+    }
+
+    /// <summary>A long hull touches with its bow while deep water lies below its middle.</summary>
+    [Fact]
+    public void Bow_on_a_bank_is_a_grounding_also_when_the_middle_floats()
+    {
+        var s = ConfluenceScenario.Build(1, "normal");
+        string boat = s.Vehicles.First(v => v.Id.Contains("mavera", StringComparison.Ordinal)).Id;
+        (double X, double Y, double Yaw)? found = null;
+        const double half = 2.1, beam = 1.3, draft = 0.45;
+        for (double y = -500; y < 500 && found is null; y += 3)
+            for (double x = -500; x < 500 && found is null; x += 3)
+                for (int k = 0; k < 8 && found is null; k++)
+                {
+                    double yaw = k * 45, c = Math.Cos(yaw * Math.PI / 180), q = Math.Sin(yaw * Math.PI / 180);
+                    if (s.GroundZ(x, y) < -draft - 0.4 && s.GroundZ(x + half * c, y + half * q) > -draft + 0.1) found = (x, y, yaw);
+                }
+        Assert.NotNull(found);
+        bool Grounds(double halfLength, double halfBeam)
+        {
+            var w = new SharedMarineWorld(s, 1);
+            var all = s.Vehicles.ToDictionary(v => v.Id, v => new VehicleTruth(new(v.X, v.Y, v.Z), Vec3.Zero, v.YawDeg, 1, v.HalfHeightM, v.Id.Contains("demirag", StringComparison.Ordinal)));
+            all[boat] = new VehicleTruth(new(found.Value.X, found.Value.Y, 0), Vec3.Zero, found.Value.Yaw, 1, draft, false) { HalfLengthM = halfLength, HalfBeamM = halfBeam };
+            w.Advance(0.05, all);
+            return w.Contacts.Any(c => c.VehicleId == boat && c.Kind == "Grounding");
+        }
+        Assert.True(Grounds(half, beam));
+        Assert.False(Grounds(0, 0)); // The old rule looked below the middle only.
+    }
+}

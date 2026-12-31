@@ -76,7 +76,7 @@ public sealed partial class FleetVehicleAgent
             case SupportOffer or SupportAnswer or SupportUpdate when mine: _desk?.Receive(Now, envelope.Payload); return true;
             case PersonReport p when Shares: _persons.Add(p, _config.VehicleId); return true;
             case WayNotice w when Shares: Learn(w); return true;
-            case BasinBulletin b when _bulletin is null || b.AtS > _bulletin.AtS: (_bulletin, _riseM) = (b, b.RiseM); return true;
+            case BasinBulletin b when _bulletin is null || b.AtS > _bulletin.AtS: (_bulletin, _riseM) = (b, b.RiseM); Gauge(b.AtS, b.RiseM); return true;
             case SupportCall or SupportAward or SupportCancel or SupportReceipt or SupportOffer or SupportAnswer or SupportUpdate or PersonReport or WayNotice or BasinBulletin: return true;
         }
         return false;
@@ -141,7 +141,8 @@ public sealed partial class FleetVehicleAgent
     /// <summary>Where this vehicle can go, by the chart, the river gauge and everything that somebody found on the way.</summary>
     private WayMap Ways()
     {
-        if (_wayMap is { } known && known.Version == _mapVersion && Math.Abs(known.Rise - _riseM) < 0.15) return known.Map;
+        double soon = Rolls ? RisesM(FloodAheadS) : 0;
+        if (_wayMap is { } known && known.Version == _mapVersion && Math.Abs(known.Rise - _riseM - soon) < 0.15) return known.Map;
         _fields.Clear();
         double half = _config.AreaHalfM;
         int n = (int)Math.Ceiling(2 * half / MapCellM);
@@ -187,14 +188,20 @@ public sealed partial class FleetVehicleAgent
                 Strip(d, 12, u => Math.Abs(u - at) > free);
             }
         double pace = 1 / Math.Max(0.1, _ability.CruiseMps), deep = -(_ability.HalfHeightM + ReliefKeelM + (_ability.ControlsHeight ? 0.8 : 0));
+        double around = _ability.RadiusM + 1;
         double Cost(double x, double y)
         {
             if (shut[Math.Min(n - 1, (int)((y + half) / MapCellM)) * n + Math.Min(n - 1, (int)((x + half) / MapCellM))]) return double.PositiveInfinity;
             double z = ChartZ(x, y);
-            if (!Rolls) return Math.Max(z, Math.Max(ChartZ(x - 2, y), ChartZ(x + 2, y))) < deep ? pace : double.PositiveInfinity;
+            if (!Rolls)
+            {
+                // The whole hull has to float, whichever way it points, also when the vehicle is a meter beside the place where it believes to be.
+                for (int k = 0; k < 8 && z < deep; k++) z = Math.Max(z, ChartZ(x + around * Rim[k].X, y + around * Rim[k].Y));
+                return z < deep ? pace : double.PositiveInfinity;
+            }
             byte cover = CoverAt(x, y);
             if (cover == LandTravel.Bridge) return double.PositiveInfinity; // Only along its line, from end to end.
-            if (z < 0.35) return double.PositiveInfinity;
+            if (z < DryM + soon) return double.PositiveInfinity; // Dry now is not enough where the river comes up while somebody is on the way.
             // Whether it can be driven follows from the slope. The steepest side makes it dearer: the edge of a bank beside a level road is as steep as the bank.
             double Rise(double dx, double dy) => Math.Max(Math.Abs(ChartZ(x + dx, y + dy) - z), Math.Abs(ChartZ(x - dx, y - dy) - z)) / 3;
             double sx = (ChartZ(x + 3, y) - ChartZ(x - 3, y)) / 6, sy = (ChartZ(x, y + 3) - ChartZ(x, y - 3)) / 6, rx = Rise(3, 0), ry = Rise(0, 3);
@@ -208,11 +215,158 @@ public sealed partial class FleetVehicleAgent
         }
         var stand = !Rolls ? null : bridges.Where(b => !fallen.Contains(b) && !_shut.Any(s => Over(b).On(s.X, s.Y) is not null)).Select(Over).ToArray();
         var map = new WayMap(half, MapCellM, Cost, Rolls ? 7 : _ability.ControlsHeight ? 6 : 12, stand);
-        _wayMap = (_mapVersion, _riseM, map);
+        _wayMap = (_mapVersion, _riseM + soon, map);
         return map;
     }
 
-    private const double ReliefKeelM = 0.7;
+    /// <summary>Water that a hull wants below its keel on the chart. Whoever measures the depth below itself needs less for the errors of the chart.</summary>
+    private double ReliefKeelM => _sounds ? 0.5 : 0.7;
+    private bool _sounds;
+    private static readonly (double X, double Y)[] Rim = [.. Enumerable.Range(0, 8).Select(k => (Math.Cos(k * Math.PI / 4), Math.Sin(k * Math.PI / 4)))];
+
+    /// <summary>
+    /// Nearest place to stop at. A boat that stops loses the grip of its way: wind and current set it aside while it turns. So there has to be free water around it.
+    /// </summary>
+    private (double X, double Y)? NearestStop(double x, double y, double within)
+    {
+        var map = Ways();
+        if (Rolls) return map.NearestFree(x, y, within);
+        for (double r = 0; r <= within; r += 2)
+            for (int k = 0; k < (r == 0 ? 1 : 16); k++)
+            {
+                double u = x + r * Math.Cos(k * Math.PI / 8), v = y + r * Math.Sin(k * Math.PI / 8);
+                if (map.Free(u, v) && Rim.All(q => map.Free(u + 6 * q.X, v + 6 * q.Y))) return (u, v);
+            }
+        return null;
+    }
+
+    // ---- Water below the keel ----
+
+    private readonly Dictionary<double, (double At, double UnderM)> _under = [];
+    private (double Since, Vec3 To)? _pushesOff;
+    private const double LeastWaterM = 0.35;
+
+    private void Sound(FleetReturnV1 r, double at)
+    {
+        _under[r.BearingDeg] = (at, r.RangeM);
+        if (!_sounds) { _sounds = true; _mapVersion++; }
+    }
+
+    // ---- Dry ground below the wheels ----
+
+    private const double DryM = 0.35, FloodAheadS = 240;
+    private readonly Queue<(double AtS, double RiseM)> _gauge = new();
+    private double _risesMps;
+    private (double Since, Vec3 To)? _climbs;
+
+    /// <summary>The river gauge of the last minutes says how fast the water comes up.</summary>
+    private void Gauge(double atS, double riseM)
+    {
+        _gauge.Enqueue((atS, riseM));
+        while (_gauge.Count > 2 && atS - _gauge.ElementAt(1).AtS >= 60) _gauge.Dequeue();
+        var first = _gauge.Peek();
+        if (atS - first.AtS >= 20) _risesMps = Math.Max(0, (riseM - first.RiseM) / (atS - first.AtS));
+    }
+
+    private double RisesM(double withinS) => Math.Min(1.2, _risesMps * withinS);
+
+    private bool OnBridge(Vec3 p) => (_config.Land?.Bridges ?? []).Concat(_config.Land?.Doubtful ?? []).Any(b =>
+    {
+        double dx = b.BX - b.AX, dy = b.BY - b.AY, l = Math.Sqrt(dx * dx + dy * dy), u = ((p.X - b.AX) * dx + (p.Y - b.AY) * dy) / l, v = Math.Abs(-(p.X - b.AX) * dy + (p.Y - b.AY) * dx) / l;
+        return u > -10 && u < l + 10 && v < 7;
+    });
+
+    /// <summary>
+    /// A wheeled vehicle leaves ground that the river takes. Driving, it turns away from water that has come over its road; waiting, it goes up before the water is there.
+    /// The nearest higher ground counts that it can reach in a straight line without going down first.
+    /// </summary>
+    private bool KeepDry()
+    {
+        if (_relief is null || !Rolls || !_body.HasEstimate || !_body.KnowsPlace) return false;
+        var p = _body.Position with { Z = 0 };
+        if (_climbs is { } on)
+        {
+            if (Now - on.Since < 0.5 || Now - on.Since < 90 && _body.HasLeg && Flat(on.To - p) > 2.5) return true;
+            _climbs = null;
+            (_stepBegun, _travel) = (false, null);
+            return false;
+        }
+        double here = ChartZ(p.X, p.Y);
+        if (here >= DryM + (_body.HasLeg ? 0 : RisesM(FloodAheadS)) || OnBridge(p) || !Every("keep-dry", 5)) return false;
+        double wanted = DryM + RisesM(FloodAheadS) + 0.3, least = double.PositiveInfinity;
+        Vec3? to = null;
+        for (double r = 6; r <= 160 && to is null; r += 4)
+            for (int k = 0; k < 32; k++)
+            {
+                double c = Math.Cos(k * Math.PI / 16), s = Math.Sin(k * Math.PI / 16), before = here, worst = 0;
+                if (ChartZ(p.X + r * c, p.Y + r * s) < wanted || !Ways().Free(p.X + r * c, p.Y + r * s)) continue;
+                bool goes = true;
+                for (double q = 3; q <= r && goes; q += 3)
+                {
+                    double z = ChartZ(p.X + q * c, p.Y + q * s);
+                    worst = Math.Max(worst, Math.Abs(z - before) / 3);
+                    goes = z > here - 0.15 && worst < 0.35 && CoverAt(p.X + q * c, p.Y + q * s) != LandTravel.Bridge;
+                    before = z;
+                }
+                if (goes && worst < least) (least, to) = (worst, p + new Vec3(r * c, r * s, 0));
+            }
+        if (to is not { } up) { if (Every("no-dry", 120)) Note($"the water comes to ({p.X:F0},{p.Y:F0}) and no higher ground is near"); return false; }
+        Note($"the water comes: {here:F2} m above it at ({p.X:F0},{p.Y:F0}), {_risesMps * 60:F2} m a minute; goes up to ({up.X:F0},{up.Y:F0})");
+        ClimbsUp++;
+        _climbs = (Now, up);
+        _legSpeed = null;
+        _body.Escape(up, _ability.CruiseMps);
+        return true;
+    }
+
+    public int ClimbsUp { get; private set; }
+
+    /// <summary>
+    /// The last word on a bank or a shoal that is not where the chart has it belongs to the own echo sounders. With too little water below any part of the hull
+    /// everything else waits: the boat goes to the side with more water, and the place is closed on its map and told to the others.
+    /// </summary>
+    private bool KeepWater()
+    {
+        if (_relief is null || _under.Count == 0 || !_body.HasEstimate || Submerged) return false;
+        foreach (var k in _under.Where(k => Now - k.Value.At > 1.5).Select(k => k.Key).ToArray()) _under.Remove(k);
+        double least = _under.Count == 0 ? double.PositiveInfinity : _under.Values.Min(k => k.UnderM);
+        var p = _body.Position with { Z = 0 };
+        if (_pushesOff is { } off)
+        {
+            if (Now - off.Since < 0.5 || Now - off.Since < 25 && _body.HasLeg && (least < 1.1 || Flat(off.To - p) > 3)) return true;
+            _pushesOff = null;
+            (_stepBegun, _travel) = (false, null);
+            Note($"has {(double.IsFinite(least) ? $"{least:F1} m of" : "enough")} water below the keel again");
+            return false;
+        }
+        if (least >= LeastWaterM) return false;
+        // Which way it gets deeper, by what each side measures; where they agree, the chart decides.
+        double x = 0, y = 0;
+        foreach (var (bearing, k) in _under) { double a = (_body.YawDeg + bearing) * Math.PI / 180, w = Math.Min(3, k.UnderM); (x, y) = (x + w * Math.Cos(a), y + w * Math.Sin(a)); }
+        double length = Math.Sqrt(x * x + y * y), best = double.NegativeInfinity;
+        var to = p;
+        foreach (double r in (double[])[8, 14, 20])
+            for (int k = 0; k < 24; k++)
+            {
+                double c = Math.Cos(k * Math.PI / 12), s = Math.Sin(k * Math.PI / 12);
+                var q = p + new Vec3(r * c, r * s, 0);
+                if (!Ways().Free(q.X, q.Y)) continue;
+                double value = (length < 0.1 ? 0 : 6 * (c * x + s * y) / length) + Math.Min(6, -ChartZ(q.X, q.Y)) - 0.25 * r;
+                if (value > best) (best, to) = (value, q);
+            }
+        if (double.IsNegativeInfinity(best)) to = p + (length < 0.1 ? new Vec3(-Math.Cos(_body.YawDeg * Math.PI / 180), -Math.Sin(_body.YawDeg * Math.PI / 180), 0) : new Vec3(x / length, y / length, 0)) * 8;
+        var shallow = _under.MinBy(k => k.Value.UnderM);
+        double b = (_body.YawDeg + shallow.Key) * Math.PI / 180;
+        Note($"only {least:F2} m of water below the keel at ({p.X:F0},{p.Y:F0}): goes off to ({to.X:F0},{to.Y:F0})");
+        Notice("blocked", "surface", p.X + (_ability.RadiusM + 0.5) * Math.Cos(b), p.Y + (_ability.RadiusM + 0.5) * Math.Sin(b), 0.5);
+        PushesOff++;
+        _pushesOff = (Now, to);
+        _legSpeed = null;
+        _body.Escape(to, _ability.CruiseMps);
+        return true;
+    }
+
+    public int PushesOff { get; private set; }
 
     private WayMap.Field To(double x, double y)
     {
@@ -263,8 +417,10 @@ public sealed partial class FleetVehicleAgent
         if (Busy && !now)
         {
             var w = _work!;
-            if (c.Urgency > w.Urgency + 0.25 && w.Kind is "sweep" or "search" or "scout") importance = w.Urgency;
-            else if (_queued is not null) return No("BUSY");
+            // A search that is left goes on later where it stopped, so not much is lost by it. Somebody in more danger also goes before whoever only waits for this vehicle.
+            // Somebody who is being looked for already is not left for the next one who is hardly in more danger.
+            if (w.Kind is "sweep" or "scout" && c.Urgency > w.Urgency + 0.15 || w.Kind == "search" && c.Urgency > w.Urgency + 0.25) importance = w.Urgency;
+            else if (_queued is { } next && next.Call.Urgency >= c.Urgency - 0.05) return No("BUSY");
             else if (OnTheWay(c)) wait = 0;
             else (wait, from) = (Math.Max(15, w.EndsAtS - Now), w.Target);
         }
@@ -278,6 +434,7 @@ public sealed partial class FleetVehicleAgent
             work = c.Kind switch
             {
                 "sweep" or "search" when rest is { } r => r.Zip(r.Skip(1), (p, q) => Flat(q - p)).Sum() / (0.85 * _ability.CruiseMps) + 20,
+                "search" when WayOf(c) is { Length: >= 2 } line => 2 * line.Zip(line.Skip(1), (p, q) => Flat(q - p)).Sum() / (0.85 * _ability.CruiseMps) + 30,
                 "sweep" or "search" => Math.Max(1, Math.Ceiling((Math.Min(width, height) - swath * 0.3) / swath)) * (Math.Max(width, height) + swath) / (0.85 * _ability.CruiseMps) + 20,
                 "scout" => WayOf(c).Zip(WayOf(c).Skip(1), (p, q) => Flat(q - p)).Sum() / _ability.CruiseMps + 10,
                 "track" or "relay" => 240, _ => 60
@@ -288,8 +445,11 @@ public sealed partial class FleetVehicleAgent
         else if (c.Kind == "deliver")
         {
             // The place is only known so well. How much of where the person may be can this vehicle get near to?
-            var (share, nearest) = Reach(at, c.StdM);
-            if (nearest is not { } goal || share < 0.25 || c.StdM < 4 && Beside(at, 0) is null) return No("NO_WAY");
+            var stream = WayOf(c);
+            // Whoever drifts passes a place on the bank in a few seconds. Ten seconds beside each other need somebody who can go along.
+            if (Rolls && stream.Length >= 2) return No("CANNOT_FOLLOW_ON_WATER");
+            var (share, nearest) = stream.Length >= 2 ? ReachLine(stream, from) : Reach(at, c.StdM);
+            if (nearest is not { } goal || share < 0.25 || stream.Length < 2 && c.StdM < 4 && Beside(at, 0) is null) return No("NO_WAY");
             if (SecondsTo(goal, from) is not { } way || SecondsTo(goal, new(_config.Home.X, _config.Home.Y, 0)) is not { } home) return No("NO_WAY");
             (arrives, work, back, confidence) = (way * 1.15, 40 + Math.Max(0, c.StdM - 10) * 4, home * 1.15, share);
         }
@@ -304,7 +464,14 @@ public sealed partial class FleetVehicleAgent
         double busy = _docking is { Phase: not "Ask" } ? 0 : Math.Max(0, wait);
         double wh = Energy.Way((arrives + back) * Math.Max(0.1, _ability.CruiseMps), work + busy, RatesAct).EnergyWh;
         wh = Math.Max(wh, (arrives + back + work + busy) * Math.Max(Energy.MeasuredMovingW, Energy.NominalMovingW) * (_ability.PoweredLift ? 1 : 0.8) / 3600);
+        if (LossWhPerS() > 0) return No("BATTERY_FAILING");
         double left = stored - wh - WaitAtHomeWh - ReserveWh;
+        if (left < 0 && _ability.PoweredLift && c.Kind is "search" or "sweep")
+        {
+            // Not enough for all of it. A good part is worth the flight: what is left stays known and is done later or by somebody else.
+            double perS = Math.Max(Energy.MeasuredMovingW, Energy.NominalMovingW) / 3600, seconds = work + left / perS;
+            if (seconds > 60 && seconds > 0.35 * work) { confidence *= seconds / work; wh += left; (work, left) = (seconds, 0); }
+        }
         if (left < 0)
         {
             if (_ability.PoweredLift && c.Kind is "search" or "sweep" or "scout" && (_missed is not { } before || Now - before.HeardS > 60 || c.Urgency >= before.Urgency)) _missed = (at, c.Urgency, wh + WaitAtHomeWh + ReserveWh, Now);
@@ -336,6 +503,20 @@ public sealed partial class FleetVehicleAgent
         return ((double)near / samples, first);
 
         Vec3? Access(Vec3 p, double within) => home.Nearest(p.X, p.Y, within) is { } q ? new Vec3(q.X, q.Y, 0) : null;
+    }
+
+    /// <summary>The same for somebody who drifts along a line: how much of it can be reached, and its nearest place.</summary>
+    private (double Share, Vec3? Nearest) ReachLine(Vec3[] line, Vec3 from)
+    {
+        int open = 0;
+        (double S, Vec3? P) best = (double.PositiveInfinity, null);
+        foreach (var q in line)
+        {
+            if (Ways().NearestFree(q.X, q.Y, 30) is not { } free || SecondsTo(new(free.X, free.Y, 0), from) is not { } s) continue;
+            open++;
+            if (s < best.S) best = (s, new(free.X, free.Y, 0));
+        }
+        return ((double)open / line.Length, best.P);
     }
 
     private void Offer(SupportCall c)
@@ -388,7 +569,7 @@ public sealed partial class FleetVehicleAgent
             Start(c, a.UntilS);
             return;
         }
-        if (Busy && o.OwnImportance <= 0) { _queued = (c, a.UntilS); Answer(""); Say(c, SupportState.Assigned, "AFTER_" + _work!.Id, o.ArrivesInS); return; }
+        if (Busy && o.OwnImportance <= 0) { if (_queued is { } later) { _over[later.Call.CallId] = later.Call.Revision; Give(later.Call, "LEFT_FOR_" + c.CallId); } _queued = (c, a.UntilS); Answer(""); Say(c, SupportState.Assigned, "AFTER_" + _work!.Id, o.ArrivesInS); return; }
         Drop("LEFT_FOR_" + c.CallId);
         Answer("");
         Start(c, a.UntilS);
@@ -662,6 +843,7 @@ public sealed partial class FleetVehicleAgent
         var passed = new List<(Vec3 P, double At)>();
         double lost = double.NaN, firstSeen = double.NaN;
         Vec3? spot = null, stand = null;
+        bool began = false;
         void Enter(string next, string activity) { (state, since) = (next, Now); if (Activity != activity) { Activity = activity; ReportWork("Active", activity); } }
         bool Fail(string reason, string? verdict = null)
         {
@@ -694,6 +876,7 @@ public sealed partial class FleetVehicleAgent
             {
                 case "Along":
                     if (sees) { Enter("Approach", "Approach"); return false; }
+                    if (!began) since = Now; // The way there is no part of the search.
                     if (Now - since > 700) return Fail("NOT_FOUND");
                     var open = WayOf(w.Call!).Where(q => !passed.Exists(o => Flat(o.P - q) < 7)).ToArray();
                     if (open.Length == 0)
@@ -705,10 +888,12 @@ public sealed partial class FleetVehicleAgent
                     }
                     var ahead = open.MinBy(q => Flat(q - p));
                     if (Ways().NearestFree(ahead.X, ahead.Y, 30) is not { } next || To(next.X, next.Y).Seconds(p.X, p.Y) is null) { passed.Add((ahead, Now)); return false; }
-                    if (Travel("Along", new(next.X, next.Y, 0), 8, 1.6) != Going.OnTheWay) passed.Add((ahead, Now));
+                    if (Travel("Along", new(next.X, next.Y, 0), 8, began ? 1.6 : null) != Going.OnTheWay) { passed.Add((ahead, Now)); began = true; }
                     return false;
                 case "Going":
                     if (seen && Flat(aim - p) < 45) { Enter("Approach", "Approach"); return false; }
+                    // The line of the river can be reached somewhere else than just where they are thought to be now.
+                    if (drifts && !sees) { w.AtPlaceS ??= Now; passed.Clear(); Enter("Along", "LookForPerson"); return false; }
                     var (share, first) = Entry(aim, std);
                     if (first is not { } entry) { Note($"no place to begin at near ({aim.X:F0},{aim.Y:F0}) ±{std:F1} m"); return Fail("NO_WAY"); }
                     switch (Travel("Way", entry, Math.Max(4, Math.Min(12, std * 0.5))))
@@ -728,7 +913,7 @@ public sealed partial class FleetVehicleAgent
                         // The next place to look from: as near to the likeliest unseen spot as the vehicle can get.
                         if (w.Absence.NextSpot(std, 8) is not { } unseen) return Fail("NOT_FOUND");
                         spots++;
-                        if (Ways().NearestFree(unseen.X, unseen.Y, 24) is not { } near || To(near.X, near.Y).Seconds(p.X, p.Y) is null) { w.Absence.Give(unseen, 8); return false; }
+                        if (NearestStop(unseen.X, unseen.Y, 24) is not { } near || To(near.X, near.Y).Seconds(p.X, p.Y) is null) { w.Absence.Give(unseen, 8); return false; }
                         (spot, still) = (new(near.X, near.Y, 0), double.NaN);
                         return false;
                     }
@@ -1157,6 +1342,7 @@ public sealed partial class FleetVehicleAgent
     // ---- Energy at the own place ----
 
     private bool _chargesAtHome;
+    private double _besideSince;
 
     /// <summary>On its pad at the station an aircraft takes what the charger gives. With enough in the battery it is ready again.</summary>
     private void ChargeAtHome()
@@ -1165,6 +1351,10 @@ public sealed partial class FleetVehicleAgent
         double full = _body.RemainingWh / _body.InitialWh;
         _chargesAtHome = stands && full < (_chargesAtHome ? 0.97 : 0.93);
         if (_chargesAtHome) _orders.Add("charge"); else if (stands) _orders.Remove("charge");
+        // It came down beside the charger, because its place was not known well enough then. Now it is: over to the charger with a hop.
+        bool beside = _config.HomeChargerW > 0 && _body.GearLoaded && _body.ChargingW <= 0 && _work is null && _next is null && _docking is null && full < 0.93 && Flat(_body.Position - new Vec3(_config.Home.X, _config.Home.Y, 0)) is > 3.3 and < 15;
+        if (!beside || !_body.KnowsPlace || _body.PositionStdM > 1.2) _besideSince = Now;
+        else if (Now - _besideSince > 15 && Every("hop", 90)) { Note("stands beside the charger: hops over to it"); GoHome(); }
         // Home and at the charger the emergency is over. What the battery allows from now on is judged call by call.
         if (_emergency == "ENERGY_RETURN" && stands && _body.RemainingWh > ReserveWh + 0.04 * _body.InitialWh) { _emergency = null; Note("is home at the charger: takes calls again as far as the battery goes"); }
     }
