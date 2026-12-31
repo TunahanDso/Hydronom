@@ -22,6 +22,7 @@ if (args.Length == 0 || args[0] is not ("run" or "serve" or "evaluate" or "compa
         Hydronom.FleetSim campaign landings --out <folder> [--seeds 1,2,3,4,5]   the aircraft lands in wind, without satellites, radio or energy; writes landings.csv
         Hydronom.FleetSim campaign confluence --out <folder> [--seeds 1,2,3] [--variants normal,storm,torrent] [--groups A,B,C,D]   the rescue in the basin; writes operations.csv
         Hydronom.FleetSim campaign decks --out <folder> [--seeds 1,2,3,4] [--conditions calm,wind-9]   the aircraft takes energy from the boat; writes decks.csv
+        Hydronom.FleetSim campaign relays --out <folder> [--seeds 1,2,3,4] [--conditions mast] [--groups B,C]   somebody has to pass a word on; writes relays.csv
         Hydronom.FleetSim campaign energy|sensors --out <folder> [--seeds 3,5]   whole missions with one battery loss, or with one failed sensor
         Hydronom.FleetSim trace <record> --vehicle <id> --at <s> --seconds <s>   the chain from the sensors to the drives
           --order <tour|nearest>  marks are visited by the cost of the whole tour (default), or always the nearest first
@@ -92,11 +93,12 @@ try
             "sensors" => Campaign.Sensors(seeds.Length > 0 ? seeds : [3, 5]),
             "confluence" => ConfluenceCampaigns.Operations(seeds.Length > 0 ? seeds : [1, 2, 3], Names("--variants"), Names("--groups")),
             "decks" => ConfluenceCampaigns.Decks(seeds.Length > 0 ? seeds : [1, 2, 3, 4], Names("--conditions")),
-            _ => throw new ArgumentException("campaign needs a plan: missions, drive-faults, landings, energy, sensors, confluence or decks")
+            "relays" => ConfluenceCampaigns.Relays(seeds.Length > 0 ? seeds : [1, 2, 3, 4], Names("--conditions"), Names("--groups")),
+            _ => throw new ArgumentException("campaign needs a plan: missions, drive-faults, landings, energy, sensors, confluence, decks or relays")
         };
         string[] passOn = [.. ((string[])["--runtime", "--hydrust", "--profiles", "--record-hz", "--scenario", "--order"]).Where(o => Opt(o) is not null).SelectMany(o => new[] { o, Opt(o)! })];
         int bad = await Campaign.FlyAsync(runs, goal, (int)Num("--parallel", 4), passOn, Console.Out);
-        if (plan is not ("drive-faults" or "landings" or "confluence" or "decks")) RecordedRuns.Evaluate(goal, Path.Combine(home, "Scenarios"), Opt("--scenario"), null);
+        if (plan is not ("drive-faults" or "landings" or "confluence" or "decks" or "relays")) RecordedRuns.Evaluate(goal, Path.Combine(home, "Scenarios"), Opt("--scenario"), null);
         return bad > 0 ? 1 : 0;
     }
     bool Order() => (Opt("--order") ?? "tour") switch { "tour" => false, "nearest" => true, var o => throw new ArgumentException($"--order is tour or nearest, not {o}") };
@@ -123,10 +125,11 @@ try
         LearnedModels.AddTo(settings, models);
     }
     string? ground = Opt("--scenario");
-    if (Opt("--variant") is { } variant || Opt("--deck-trial") is { } && (variant = "") is { })
+    if (Opt("--variant") is { } variant || (Opt("--deck-trial") ?? Opt("--relay-trial")) is { } && (variant = "") is { })
     {
         // The basin comes from its seed. What was made is kept with the record, so the run can be repeated and judged without this program.
-        var made = Opt("--deck-trial") is { } trial ? Hydronom.Simulation.Fleet.DeckTrialScenario.Build((int)Num("--basin", seed), trial) : Hydronom.Simulation.Fleet.ConfluenceScenario.Build((int)Num("--basin", seed), variant);
+        var made = Opt("--deck-trial") is { } trial ? Hydronom.Simulation.Fleet.DeckTrialScenario.Build((int)Num("--basin", seed), trial)
+            : Opt("--relay-trial") is { } chain ? Hydronom.Simulation.Fleet.RelayTrialScenario.Build((int)Num("--basin", seed), chain) : Hydronom.Simulation.Fleet.ConfluenceScenario.Build((int)Num("--basin", seed), variant);
         string folder = Path.GetFullPath(Opt("--out") ?? Path.Combine(Path.GetTempPath(), "hydronom-fleet", runId));
         Directory.CreateDirectory(folder);
         File.WriteAllText(ground = Path.Combine(folder, "scenario.json"), JsonSerializer.Serialize(made, new JsonSerializerOptions { WriteIndented = true }));

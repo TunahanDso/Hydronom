@@ -14,6 +14,8 @@ public sealed record CampaignRun(string Id, int Seed, string Twin, string Learni
     public string[] Options { get; init; } = [];
     /// <summary>Condition of a landing on the boat.</summary>
     public string? Deck { get; init; }
+    /// <summary>Condition of a trial of the relay chains.</summary>
+    public string? Relay { get; init; }
 }
 
 /// <summary>Which drive of the boat fails, and when.</summary>
@@ -119,6 +121,7 @@ public static class Campaign
         if (runs.Any(r => r.Drive is not null)) await File.WriteAllTextAsync(Path.Combine(output, "drive-faults.csv"), DriveTable(runs, output), new UTF8Encoding(false));
         if (runs.Any(r => r.Lands)) await File.WriteAllTextAsync(Path.Combine(output, "landings.csv"), LandingTable(runs, output), new UTF8Encoding(false));
         if (runs.Any(r => r.Deck is not null)) await File.WriteAllTextAsync(Path.Combine(output, "decks.csv"), ConfluenceCampaigns.DeckTable(runs, output), new UTF8Encoding(false));
+        else if (runs.Any(r => r.Relay is not null)) await File.WriteAllTextAsync(Path.Combine(output, "relays.csv"), RelayRecords.Table(runs, output), new UTF8Encoding(false));
         else if (runs.Any(r => r.Options.Length > 0)) await File.WriteAllTextAsync(Path.Combine(output, "operations.csv"), ConfluenceCampaigns.OperationTable(runs, output), new UTF8Encoding(false));
         return failed;
     }

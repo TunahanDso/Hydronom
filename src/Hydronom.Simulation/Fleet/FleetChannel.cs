@@ -43,6 +43,8 @@ public sealed class FleetChannel(IReadOnlyDictionary<string, FleetLinkSpec> link
     public FleetChannelStats Stats { get; } = new();
     /// <summary>Extra loss (0..1) on a link kind, or on "link/node" for one node. 1 is an outage.</summary>
     public Dictionary<string, double> Disturbance { get; } = [];
+    /// <summary>Share of its range that a node with a damaged antenna has left. It weakens what the node sends and what it hears.</summary>
+    public Dictionary<string, double> RangeShare { get; } = [];
     public Action<string, FleetFrame, string?>? Trace { get; set; }
     /// <summary>Loss in dB that the land between two antennas adds. Null for open water.</summary>
     public Func<Vec3, Vec3, double>? LandLossDb { get; set; }
@@ -126,6 +128,7 @@ public sealed class FleetChannel(IReadOnlyDictionary<string, FleetLinkSpec> link
             // Loss grows with the fourth power of the distance and is total at the edge of the range.
             // The same law takes the dB of a ridge as a longer way: forty of them are ten times the distance.
             double far = link.Medium == "air" && LandLossDb is { } land ? d * Math.Pow(10, land(from, node.Position) / 40) : d;
+            if (link.Medium == "air") far /= Math.Clamp(Math.Min(RangeShare.GetValueOrDefault(id, 1), RangeShare.GetValueOrDefault(frame.From, 1)), 0.01, 1);
             double loss = 1 - (1 - link.BaseLoss) * (1 - Math.Min(1, Math.Pow(far / link.RangeM, 4))) * (1 - extra);
             var noise = Noise(frame, id, start);
             bool lost = noise.NextDouble() < loss, twice = noise.NextDouble() < link.DuplicateShare;

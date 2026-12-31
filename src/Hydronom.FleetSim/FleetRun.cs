@@ -382,6 +382,7 @@ internal sealed class FleetRun : IAsyncDisposable
     private void ApplyDisturbances()
     {
         _channel.Disturbance.Clear();
+        _channel.RangeShare.Clear();
         // In the mountains a shadow belongs to the way between two antennas, and the world adds it there.
         foreach (var shadow in _scenario.Basin is null ? _scenario.Shadows : [])
             foreach (var member in _members)
@@ -392,7 +393,8 @@ internal sealed class FleetRun : IAsyncDisposable
                 _channel.Disturbance[route] = Math.Max(_channel.Disturbance.GetValueOrDefault(route), shadow.Loss);
             }
         foreach (var e in _world.Active)
-            if (e.Event.Kind is "RfOutage" or "AcousticNoise")
+            if (e.Event is { Kind: "WeakAntenna", Target: { } node }) _channel.RangeShare[node] = e.Event.A;
+            else if (e.Event.Kind is "RfOutage" or "AcousticNoise")
             {
                 string link = e.Event.Kind == "RfOutage" ? "rf" : "acoustic", key = e.Event.Target is { } who ? $"{link}/{who}" : link;
                 _channel.Disturbance[key] = Math.Max(_channel.Disturbance.GetValueOrDefault(key), e.Event.A > 0 ? e.Event.A : 1);

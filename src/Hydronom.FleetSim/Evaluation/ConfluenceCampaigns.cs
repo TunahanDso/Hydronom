@@ -26,6 +26,14 @@ public static partial class ConfluenceCampaigns
            select new CampaignRun($"{c.Name}-s{seed}", seed, "Disabled", "Fixed", []) { Options = ["--deck-trial", c.Name, "--relief", "Energy"], Deck = c.Name }
     ];
 
+    /// <summary>Trials of the chains that carry a word on, with the vehicles helping each other (C) and only sharing what they know (B).</summary>
+    public static CampaignRun[] Relays(IEnumerable<int> seeds, string[]? conditions, string[]? groups) =>
+    [
+        .. from c in RelayTrialScenario.Conditions where conditions is null || conditions.Contains(c.Name)
+           from g in Groups where (groups ?? c.Groups).Contains(g.Group) from seed in seeds
+           select new CampaignRun($"{g.Group}-{c.Name}-s{seed}", seed, "Disabled", "Fixed", []) { Options = ["--relay-trial", c.Name, "--relief", g.Relief], Relay = c.Name }
+    ];
+
     /// <summary>The records are judged. What was read is packed, so that hundreds of them fit on a disk; nothing of it is left out.</summary>
     public static void Pack(string folder)
     {

@@ -146,6 +146,7 @@ public static class ReliefCauses
         bool begun = bring.SelectMany(c => c.Steps).Any(q => q.State is "Assigned" or "EnRoute" or "Assisting");
         var failed = bring.SelectMany(c => c.Steps).Where(q => q.State is "Failed" or "Cancelled" or "Reassigned" && q.By is not ("" or "GROUND") && q.Reason.Length > 0).ToArray();
         string? refused = Mostly(bring);
+        if (begun && failed.Length > 0 && failed[^1] is { } last && Plain(last.Reason).Contains("RECALL", StringComparison.Ordinal)) return (Late, $"{last.By} was on its way when the operation ended at {last.AtS:F0} s");
         if (nearestM <= HandOverM && begun) return (NotDelivered, $"a carrier was {nearestM:F1} m away; {Ends(bring)}");
         if (begun && failed.Length > 0 && Plain(failed[^1].Reason) is var why && why != "LEFT_FOR_OTHER" && (refused is null || Of(why) != Late))
             return (Of(why), $"{failed[^1].By} gave up at {failed[^1].AtS:F0} s: {why}{(refused is null ? "" : $"; afterwards {refused}")}");
