@@ -682,6 +682,17 @@ public sealed partial class FleetVehicleAgent
             Answer("");
             return;
         }
+        if (c.Kind == "return" && _recallAfter is null && AtThePerson() && TimeToFinish(c) is > 20 and var spare)
+        {
+            // Somebody is a few metres away, and the kit is on board. The hand-over takes seconds, and the way home still has its time.
+            (_recallAfter, _recallBy, _recalled) = ((c, a.UntilS), Now + Math.Min(MostFinishS, spare), true);
+            if (_queued is { } later) Give(later.Call, "RECALLED");
+            _queued = null;
+            Note($"finishes {_work!.Id} before it goes home, for {N(_recallBy - Now, "0")} s at most");
+            Answer("");
+            return;
+        }
+        if (c.Kind == "return" && _recallAfter is not null) { _recallAfter = (c, a.UntilS); Answer(""); return; }
         if (c.Kind == "return") { Drop("RECALLED"); if (_queued is { } lost) Give(lost.Call, "RECALLED"); _queued = null; Answer(""); Start(c, a.UntilS); return; }
         var o = Judge(c, false);
         if (!o.Possible) { Answer(o.Reason); return; }
@@ -712,7 +723,15 @@ public sealed partial class FleetVehicleAgent
         return SecondsTo(stop, _body.Position) is { } there && SecondsTo(goal, stop) is { } on && SecondsTo(goal, _body.Position) is { } straight && 1.15 * (there + on - straight) + 45 <= MostDetourS;
     }
 
-    private const double MostDetourS = 180;
+    private const double MostDetourS = 180, MostFinishS = 120;
+    private double _recallBy;
+
+    /// <summary>It carries a kit to somebody who is seen, or stands so near to a well known place that it is there within a minute and a half.</summary>
+    private bool AtThePerson() => _kits > 0 && _work is { Kind: "deliver" } w && (Activity is "Approach" or "HandOver" ||
+        w.TargetStdM < 12 && Flat(w.Target - _body.Position) < 60 && SecondsTo(w.Target, _body.Position) is < 90);
+
+    /// <summary>Seconds that are left after the way home, with a tenth more for the way and half a minute for the end of it.</summary>
+    private double TimeToFinish(SupportCall home) => home.DeadlineS - Now - 1.1 * (To(_config.Home.X, _config.Home.Y).Seconds(_body.Position.X, _body.Position.Y) ?? double.PositiveInfinity) - 30;
 
     private void Drop(string why) { if (Busy) EndWork("Cancelled", why); }
 
@@ -788,6 +807,7 @@ public sealed partial class FleetVehicleAgent
         if (_ability.PoweredLift && _docking is not { Phase: not ("Ask" or "Go") }) _body.GroundZ = Up < 25 && Flat(_body.Position - new Vec3(_config.Home.X, _config.Home.Y, 0)) < 12 ? Floor : ChartZ(_body.Position.X, _body.Position.Y);
         if (_relief is null) return;
         if (_work is { } w && !w.Id.StartsWith("local:", StringComparison.Ordinal) && w.Kind != "return" && Now > w.UntilS) EndWork("Cancelled", "LEASE_ENDED");
+        if (_recallAfter is { } home && _work is not { Id: "local:charge" } && _docking is not { OnDeck: true } && (!Busy || !AtThePerson() || Now > _recallBy)) { _recallAfter = null; Drop("RECALLED"); Start(home.Call, home.UntilS); return; }
         if (_queued is { } old && Now > old.UntilS) { _over[old.Call.CallId] = old.Call.Revision; _queued = null; }
         bool comesDown = _ability.PoweredLift && _work is { Kind: "local" } && Up is > 0.3 and < 7 && Activity.StartsWith("L", StringComparison.Ordinal);
         if (!Busy && _queued is { } next && !comesDown && _body.HasEstimate)

@@ -395,6 +395,9 @@ public sealed class ReliefOperation : IFleetOperation
         if (deliver is { IsOpen: false }) Close(c, "Unreached", deliver.Reason);
     }
 
+    private readonly Dictionary<Casualty, double> _finishing = [];
+    private SupportCase? Delivery(Casualty c) => _desk.Find("ulastir-" + c.Shown.Id);
+
     private void Recall(string id)
     {
         var home = _plan.Homes[id];
@@ -421,11 +424,20 @@ public sealed class ReliefOperation : IFleetOperation
         {
             _recalled = true;
             Enter("Return");
-            foreach (var c in _desk.Cases.Where(c => c.IsOpen).ToArray()) _desk.Cancel(_now, c, "RECALL");
-            foreach (var c in _cases) Close(c, "Unreached", "the operation ends");
+            // A hand-over that is under way takes seconds. Nobody turns round a few metres before somebody who waits.
+            foreach (var c in _cases.Where(c => !c.Closed && Delivery(c) is { State: SupportState.Assisting, Reason: "Approach" or "HandOver" })) _finishing[c] = _now + 150;
+            var last = _finishing.Keys.Select(Delivery).ToHashSet();
+            foreach (var c in _desk.Cases.Where(c => c.IsOpen && !last.Contains(c)).ToArray()) _desk.Cancel(_now, c, "RECALL");
+            foreach (var c in _cases) if (!_finishing.ContainsKey(c)) Close(c, "Unreached", "the operation ends");
             foreach (string id in _plan.Vehicles) Recall(id);
         }
         if (!_recalled) return;
+        foreach (var (c, until) in _finishing.ToArray())
+        {
+            if (Delivery(c) is { State: SupportState.Completed }) Need(c);
+            else if (Delivery(c) is not { IsHeld: true } || _now > until) Close(c, "Unreached", "the operation ends");
+            if (c.Closed) _finishing.Remove(c);
+        }
         var ways = _desk.Cases.Where(c => c.Call.Kind == "return").ToArray();
         if (ways.All(c => !c.IsOpen || _lost.Contains(c.Directed!)) || _now >= _plan.MaxS - 5)
         {

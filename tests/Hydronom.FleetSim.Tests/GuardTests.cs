@@ -110,6 +110,36 @@ public sealed class GuardTests
         Assert.Equal(0, agent.ClimbsUp);
     }
 
+    [Theory]
+    [InlineData(1000, true)]
+    [InlineData(80, false)]
+    public void A_recall_waits_for_a_hand_over_that_is_nearly_done_only_while_the_way_home_has_time(double leftS, bool finishes)
+    {
+        var body = new Body { Position = new(100, 0, 2) };
+        var agent = Agent(body, "ground", 0.02, new(60, 0, 1.2));
+        long n = 0;
+        FleetInboxV1 From(object payload) => new("rf", FleetWire.Encode(FleetWire.Envelope("GROUND", "x", payload, Epoch, id: "s" + ++n)), false);
+        string[] Hear(object payload)
+        {
+            body.NowS = Math.Round(body.NowS + 0.05, 2);
+            agent.Update(new((long)Math.Round(body.NowS * 20), 0, 0, new(0, 0, 0), 0) { Inbox = [From(payload)], SensedAt = body.NowS });
+            return agent.Drain().Log;
+        }
+        Run(agent, body, 20, _ => (0, null));
+        Hear(new SupportAward(new("ulastir-1", 1, "GROUND", "deliver", 140, 0, 0, 3, 1, 0, 5000), "x", body.NowS + 600));
+        var log = Run(agent, body, 5, _ => (0, null)).ToList();
+        Assert.True(body.HasLeg, string.Join('\n', log)); // It is on its way, 40 m from somebody whose place is known.
+        log = [.. Hear(new SupportAward(new("don-x", 1, "GROUND", "return", 60, 0, 1.2, 1, 1, 0, body.NowS + leftS), "x", body.NowS + 600))];
+        log.AddRange(Run(agent, body, 5, _ => (0, null)));
+        Assert.Equal(finishes, log.Exists(l => l.Contains("finishes ulastir-1", StringComparison.Ordinal)));
+        Assert.Equal(!finishes, log.Exists(l => l.Contains("ulastir-1 ended", StringComparison.Ordinal) && l.Contains("RECALLED", StringComparison.Ordinal)));
+        if (!finishes) return;
+        // The person is not found, and the patience has an end.
+        log = [.. Run(agent, body, 125, _ => (0, null))];
+        Assert.True(log.Exists(l => l.Contains("ulastir-1 ended", StringComparison.Ordinal)), string.Join('\n', log));
+        Assert.Contains(body.Legs, l => l.To.X < 100);
+    }
+
     private static FleetReturnV1[] Depths(double bow, double stern) => [.. new[] { (0.0, bow), (90.0, 2.0), (180.0, stern), (-90.0, 2.0) }.Select(q => new FleetReturnV1("sounder", "bottom", q.Item2, q.Item1, -90, 0, 1, null))];
 
     [Fact]

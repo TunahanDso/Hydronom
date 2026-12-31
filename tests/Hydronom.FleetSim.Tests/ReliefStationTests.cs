@@ -55,8 +55,8 @@ public sealed class ReliefStationTests
             }
         }
 
-        public void Update(string helper, string call, SupportState state, Dictionary<string, string>? result = null) =>
-            Say(helper, new SupportUpdate(call, Station.Supports.Single(s => s.Call.CallId == call).Call.Revision, helper, state, _now, 0.5, 60, "") { Result = result });
+        public void Update(string helper, string call, SupportState state, Dictionary<string, string>? result = null, string reason = "") =>
+            Say(helper, new SupportUpdate(call, Station.Supports.Single(s => s.Call.CallId == call).Call.Revision, helper, state, _now, 0.5, 60, reason) { Result = result });
     }
 
     private static SupportOffer? Carrier(SupportCall c) => c.Kind == "deliver" ? new(c.CallId, c.Revision, "kara", "", 300, 60, 20, 300, 0, 1) : null;
@@ -95,6 +95,28 @@ public sealed class ReliefStationTests
         var call = r.Calls.First(c => c.Call.Kind == "relay");
         Assert.InRange(call.T, 100, 115);
         Assert.Equal((900, 400), (call.Call.X, call.Call.Y)); // The last place that it told itself.
+    }
+
+    [Theory]
+    [InlineData("HandOver", true)]
+    [InlineData("Deliver", false)]
+    public void The_end_of_the_operation_lets_a_hand_over_finish_but_no_way_there(string activity, bool finishes)
+    {
+        var r = new Radio(ReliefMode.Sharing);
+        void Work(double t)
+        {
+            if (t > 2910 && t % 5 == 0 && r.Station.Supports.Any(s => s.Call.CallId == "ulastir-ihbar-1" && s.IsHeld)) r.Update("kara", "ulastir-ihbar-1", finishes ? SupportState.Assisting : SupportState.EnRoute, reason: activity);
+        }
+        r.Run(2900, Carrier);
+        r.Station.Take(new("ihbar-1", 900, 400, 5, "", 1, 1), 2900);
+        r.Run(3310, Carrier, Work); // 700 s before the end everybody is called home.
+        Assert.Contains(r.Awards, a => a.Award.Call.CallId == "don-kara");
+        var delivery = r.Station.Supports.Single(s => s.Call.CallId == "ulastir-ihbar-1");
+        Assert.Equal(finishes, delivery.IsOpen);
+        if (!finishes) return;
+        r.Update("kara", "ulastir-ihbar-1", SupportState.Completed, new() { ["x"] = "900", ["y"] = "404", ["std"] = "1", ["verdict"] = "supplied" });
+        r.Run(3320, Carrier);
+        Assert.Equal("Served", r.Station.Candidates.Single(c => c.Id == "ihbar-1").Status);
     }
 
     [Fact]
