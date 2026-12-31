@@ -58,7 +58,8 @@ namespace Hydronom.Core.Planning.Models
             if (!double.IsFinite(value))
                 return 0.0;
 
-            return Math.Clamp(value, -3.0, 6.0);
+            // Only a guard against nonsense. How fast a vehicle may go is said by its plan and its data sheet: at 6 m/s this line once held back an aircraft that reckoned with 10.
+            return Math.Clamp(value, -60.0, 60.0);
         }
 
         private static double SafeSigned(double value, double fallback, double absMax)
