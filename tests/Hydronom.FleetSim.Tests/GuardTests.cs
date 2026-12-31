@@ -1,4 +1,5 @@
 using Hydronom.Contracts;
+using Hydronom.Core.Communication;
 using Hydronom.Core.Control.Degraded;
 using Hydronom.Core.Domain;
 using Hydronom.Core.Fleet;
@@ -38,13 +39,24 @@ public sealed class GuardTests
         public readonly List<Vec3> Escapes = [];
         public readonly List<(string Name, double? Speed, Vec3 To)> Legs = [];
         public bool GearLoaded { get; set; }
-        public void Go(string name, IReadOnlyList<Vec3> route, double toleranceM, double? maxSpeedMps, bool loop) { Legs.Add((name, maxSpeedMps, route[^1])); HasLeg = (route[^1] - Position) is var d && d.X * d.X + d.Y * d.Y > 9; }
-        public void Escape(Vec3 to, double speedMps) { Escapes.Add(to); HasLeg = true; }
+        /// <summary>Where the last order sends the vehicle.</summary>
+        public (Vec3 To, double Mps)? Goal { get; private set; }
+        public void Go(string name, IReadOnlyList<Vec3> route, double toleranceM, double? maxSpeedMps, bool loop) { (Goal, LegName) = ((route[^1], maxSpeedMps ?? 1.4), name); Legs.Add((name, maxSpeedMps, route[^1])); HasLeg = (route[^1] - Position) is var d && d.X * d.X + d.Y * d.Y > 9; }
+        public void Escape(Vec3 to, double speedMps) { Escapes.Add(to); (HasLeg, LegName, Goal) = (true, "FleetEvade", (to, 0.8)); }
         public readonly List<Vec3> Backs = [];
         public void Back(string name, IReadOnlyList<Vec3> route, double speedMps) { Backs.Add(route[0]); (HasLeg, LegName) = (true, name); }
         public void Vertical(string name, double z) => HasLeg = true;
-        public void Hold(string name, Vec3 at) => HasLeg = true;
-        public void Clear() => HasLeg = false;
+        public void Hold(string name, Vec3 at) => (HasLeg, LegName, Goal) = (true, name, (at, 0.8));
+        public void Clear() => (HasLeg, Goal) = (false, null);
+        /// <summary>One step of 50 ms: it turns at 30 degrees a second and goes where the bow points.</summary>
+        public void Move()
+        {
+            if (Goal is not { } g || new Vec3(g.To.X - Position.X, g.To.Y - Position.Y, 0) is var left && left.Length < 0.5) { Velocity = Vec3.Zero; if (LegName != "FleetSettle") HasLeg = false; return; }
+            double turn = Math.IEEERemainder(Math.Atan2(left.Y, left.X) * 180 / Math.PI - YawDeg, 360);
+            YawDeg += Math.Clamp(turn, -1.5, 1.5);
+            Velocity = Math.Abs(turn) > 40 ? Vec3.Zero : left * (g.Mps / left.Length);
+            Position += Velocity * 0.05;
+        }
         public void SetObstacle(string id, string kind, double x, double y, double radiusM, bool active) { }
         public void SeeObstacle(string id, Vec3 position, double radiusM, double uncertaintyM, Vec3 velocity, double lifeS, bool own) { }
         public void FreeObstacle(string id) { }
@@ -200,6 +212,119 @@ public sealed class GuardTests
         Assert.Contains(body.Legs, l => l.Name.EndsWith("LookAshore", StringComparison.Ordinal));
         var (seen, all) = agent.SeenOf("tara-kiyi", (x, _) => x < 15);
         Assert.True(seen > 0.9 * all, $"{seen} of {all}: {string.Join('\n', log)}");
+    }
+
+    /// <summary>
+    /// A trunk drifts at a waiting diver whose sonar looks 55 degrees to each side. It turns to get out of the way, and with that the trunk is out of the picture. That it is
+    /// not seen any more does not mean that it is gone: the diver went back to its place, and the trunk hit it.
+    /// </summary>
+    [Theory]
+    [InlineData(64)]
+    [InlineData(100)]
+    [InlineData(20)]
+    public void What_drifts_out_of_the_picture_still_comes(double yaw)
+    {
+        var body = new Body { Position = new(-100, 0, 0), YawDeg = yaw };
+        var agent = Agent(body, "surface_water", 0.02, body.Position, 0.3);
+        double least = double.PositiveInfinity;
+        Vec3 Trunk(double t) => new(-86 - 0.29 * (t - 20), 29.4 - 0.49 * (t - 20), 0);
+        var log = Run(agent, body, 130, t =>
+        {
+            var to = Trunk(t) - body.Position;
+            double d = Math.Sqrt(to.X * to.X + to.Y * to.Y), bearing = Math.IEEERemainder(Math.Atan2(to.Y, to.X) * 180 / Math.PI - body.YawDeg, 360);
+            least = Math.Min(least, d - 1.3 - 0.3);
+            return (0, Math.Abs(bearing) < 55 && d < 30 ? [new FleetReturnV1("sonar", "obstacle", d - 1.3, bearing, 0, 2.6, 1, null)] : []);
+        }, _ => body.Move(), "sonar");
+        Assert.True(agent.Evasions > 0, string.Join('\n', log));
+        Assert.True(least > 1.5, $"{least:F1} m: {string.Join('\n', log)}");
+        // It did not flee for ever either.
+        Assert.True((body.Position - new Vec3(-100, 0, 0)).Length < 30, $"{body.Position}");
+    }
+
+    /// <summary>
+    /// On its way to the deck of a boat the aircraft hears of somebody in the water. What it still has is enough for them, so it does not land first: it once came down on the
+    /// deck, went up again without any energy, and called that a charge. And the call for energy ends with the meeting, or the boat waits for a guest who never comes.
+    /// </summary>
+    [Fact]
+    public void Somebody_in_the_water_comes_before_a_charge_that_is_not_needed_for_them()
+    {
+        var body = new Body { Position = new(-60, 0, 40), RemainingWh = 180 };
+        var agent = Agent(body, "air", 0.02, new(190, 900, 2));
+        long n = 0;
+        var sent = new List<HydronomEnvelope>();
+        string[] Hear(string from, object payload)
+        {
+            body.NowS = Math.Round(body.NowS + 0.05, 2);
+            agent.Update(new((long)Math.Round(body.NowS * 20), 0, 0, new(0, 0, 0), 0) { Inbox = [new("rf", FleetWire.Encode(FleetWire.Envelope(from, "x", payload, Epoch.AddSeconds(body.NowS), id: "s" + ++n)), false)], SensedAt = body.NowS });
+            var said = agent.Drain();
+            sent.AddRange(said.Outbox.Select(o => FleetWire.Decode(o.Text)).OfType<HydronomEnvelope>());
+            return said.Log;
+        }
+        var log = new List<string>();
+        void Wait(double s) { for (int i = 0; i < s * 20; i++) log.AddRange(Hear("GROUND", new BasinBulletin(body.NowS, 0, 0, 0, 0))); }
+        while (body.NowS < 60 && !sent.Exists(e => e.Payload is SupportCall { Kind: "charge" })) Wait(0.5);
+        var call = sent.Select(e => e.Payload).OfType<SupportCall>().First(c => c.Kind == "charge");
+        log.AddRange(Hear("b", new SupportOffer(call.CallId, call.Revision, "b", "", 60, 300, 60, 900, 0.2, 1) { With = new() { ["x"] = "-150", ["y"] = "20", ["giveWh"] = "60", ["powerW"] = "352" } }));
+        Wait(8);
+        Assert.True(sent.Exists(e => e.Payload is SupportAward), string.Join('\n', log));
+        var award = sent.Select(e => e.Payload).OfType<SupportAward>().First(a => a.Helper == "b");
+        log.AddRange(Hear("b", new SupportAnswer(call.CallId, award.Call.Revision, "b", true, "")));
+        Wait(6);
+        Assert.Contains(log, l => l.StartsWith("dock Approaching", StringComparison.Ordinal));
+        log.Clear();
+        sent.Clear();
+        log.AddRange(Hear("GROUND", new SupportAward(new("bul-1", 1, "GROUND", "search", -120, -60, 0, 20, 0.9, 0, 5000), "x", body.NowS + 600)));
+        Wait(12);
+        Assert.True(log.Exists(l => l.Contains("local:charge ended: Cancelled URGENT_CALL", StringComparison.Ordinal)), string.Join('\n', log));
+        Assert.Contains(sent, e => e.TargetNodeId == "b" && e.Payload is SupportCancel c && c.CallId == call.CallId);
+        // The boat says that its guest is gone. Nobody asks for another one.
+        sent.Clear();
+        Hear("b", new SupportUpdate(call.CallId, award.Call.Revision, "b", SupportState.Failed, body.NowS, 0, 0, "GUEST_WENT_Aborted"));
+        Wait(30);
+        Assert.DoesNotContain(sent, e => e.Payload is SupportCall { Kind: "charge" } or SupportAward);
+    }
+
+    /// <summary>
+    /// Somebody waits on the bank, and an aircraft says again and again where. The boat lies along the bank with its camera on the water. It has to look at them itself
+    /// before the rack opens, also when the station took them for drifting: a kit was once handed over on the word of the aircraft alone, and nobody could confirm it.
+    /// </summary>
+    [Fact]
+    public void A_kit_goes_only_to_somebody_whom_the_own_camera_has_shown()
+    {
+        var body = new Body { Position = new(-8, -60, 0), YawDeg = 90 };
+        var agent = Agent(body, "surface_water", 0.4, new(-60, -80, 0));
+        var person = new Vec3(3, 0, 0);
+        long n = 0;
+        bool shown = false, early = false, open = false;
+        var log = new List<string>();
+        void Tick(object? payload, FleetReturnV1[]? returns)
+        {
+            body.NowS = Math.Round(body.NowS + 0.05, 2);
+            body.Move();
+            agent.Update(new((long)Math.Round(body.NowS * 20), 0, 0, new(0, 0, 0), 0)
+            {
+                Inbox = payload is null ? null : [new("rf", FleetWire.Encode(FleetWire.Envelope("GROUND", payload is SupportAward ? "x" : "BROADCAST", payload, Epoch.AddSeconds(body.NowS), id: "s" + ++n)), false)],
+                Returns = returns, Swept = returns is null ? null : ["surface-camera"], SensedAt = body.NowS
+            });
+            log.AddRange(agent.Drain().Log);
+        }
+        for (int i = 0; i < 400; i++) Tick(i % 200 == 0 ? new BasinBulletin(body.NowS, 0, 0, 0, 0) : null, null);
+        PersonReport Told() => new("p" + n, "air-1", "aerial-camera", body.NowS, person.X, person.Y, 1.5, 2.5);
+        for (int i = 0; i < 6; i++) Tick(Told(), null);
+        Tick(new SupportAward(new("ulastir-1", 1, "GROUND", "deliver", person.X, person.Y, 0, 3, 1, 0, 5000) { With = new() { ["way"] = "3,-40;3,0;3,40" } }, "x", body.NowS + 900), null);
+        for (int i = 0; i < 6000 && !open; i++)
+        {
+            var to = person - body.Position;
+            double d = Math.Sqrt(to.X * to.X + to.Y * to.Y), bearing = Math.IEEERemainder(Math.Atan2(to.Y, to.X) * 180 / Math.PI - body.YawDeg, 360);
+            // Bushes: they are only seen from close by, and only by whoever looks at them.
+            bool sees = Math.Abs(bearing) < 45 && d < 10.4;
+            shown |= sees;
+            Tick(i % 200 == 0 ? new BasinBulletin(body.NowS, 0, 0, 0, 0) : i % 100 == 50 ? Told() : null, sees ? [new FleetReturnV1("surface-camera", "mark", d, bearing, 0, 0.6, 1.5, null)] : []);
+            if (agent.EquipmentOrders?.Any(o => o.StartsWith("supply:", StringComparison.Ordinal)) == true) (open, early) = (true, !shown);
+        }
+        string legs = string.Join(' ', body.Legs.Select(l => $"{l.Name}({l.To.X:F0},{l.To.Y:F0})").Distinct());
+        Assert.False(early, $"{body.Position} {body.YawDeg:F0} {string.Join('\n', log)} | {legs}");
+        Assert.True(open, $"{body.Position} {body.YawDeg:F0} {string.Join('\n', log)} | {legs}");
     }
 
     /// <summary>The station gives little time to begin. The work alone took as long as that, so no aircraft could ever say yes.</summary>

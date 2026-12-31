@@ -930,6 +930,10 @@ public sealed partial class FleetVehicleAgent
         if (_relief is null) return;
         if (_work is { } w && !w.Id.StartsWith("local:", StringComparison.Ordinal) && w.Kind != "return" && Now > w.UntilS) EndWork("Cancelled", "LEASE_ENDED");
         if (_recallAfter is { } home && _work is not { Id: "local:charge" } && _docking is not { OnDeck: true } && (!Busy || !AtThePerson() || Now > _recallBy)) { _recallAfter = null; Drop("RECALLED"); Start(home.Call, home.UntilS); return; }
+        // A call for energy belongs to one meeting. When that is over nobody may take the call again: a boat left its search five times for a guest that was long gone.
+        if (_desk is not null)
+            foreach (var over in _desk.Cases.Where(c => c.IsOpen && c.Call.Kind == "charge" && (c.Call.CallId != _docking?.Process.CallId ? !c.IsHeld || Now - _lastDockingAt > 10 : _docking.Phase != "Ask" && !c.IsHeld)).ToArray())
+                _desk.Cancel(Now, over, "MEETING_IS_OVER");
         if (_queued is { } old && Now > old.UntilS) { _over[old.Call.CallId] = old.Call.Revision; _queued = null; }
         bool comesDown = _ability.PoweredLift && _work is { Kind: "local" } && Up is > 0.3 and < 7 && Activity.StartsWith("L", StringComparison.Ordinal);
         if (!Busy && _queued is { } next && !comesDown && _body.HasEstimate)
@@ -1090,6 +1094,17 @@ public sealed partial class FleetVehicleAgent
 
     // ---- To hand supplies over ----
 
+    /// <summary>Open water behind a stop, from where the vehicle comes up to it with its bow at a place.</summary>
+    private Vec3? RunUp(Vec3 stop, Vec3 at)
+    {
+        double d = Flat(stop - at);
+        if (d < 0.5) return null;
+        double east = (stop.X - at.X) / d, north = (stop.Y - at.Y) / d;
+        for (double back = RunUpM; back >= 8; back -= 3)
+            if (Enumerable.Range(1, (int)(back / 2)).All(k => Ways().Free(stop.X + 2 * k * east, stop.Y + 2 * k * north))) return new(stop.X + back * east, stop.Y + back * north, 0);
+        return null;
+    }
+
     /// <summary>Not the one who is looked for: somebody who has got supplies, or who belongs to another call.</summary>
     private Func<PersonTracker.Person, bool> NotTaken(SupportCall? c)
     {
@@ -1113,8 +1128,9 @@ public sealed partial class FleetVehicleAgent
         int spots = 0, tries = 0, kits = _kits, rounds = 0;
         // Places on the line of the river that were looked at. The line itself changes with every word of the station.
         var passed = new List<(Vec3 P, double At)>();
-        double lost = double.NaN, firstSeen = double.NaN;
-        Vec3? spot = null, stand = null, ahead = null;
+        double lost = double.NaN;
+        int faced = 0;
+        Vec3? spot = null, stand = null, ahead = null, runUp = null;
         bool began = false;
         void Enter(string next, string activity) { (state, since) = (next, Now); if (Activity != activity) { Activity = activity; ReportWork("Active", activity); } }
         bool Fail(string reason, string? verdict = null)
@@ -1132,9 +1148,27 @@ public sealed partial class FleetVehicleAgent
             if (person is not null && !seen && person.OddsOf(NearCamera) < -2.2 && person.LogOdds < PersonTracker.Likely) return Fail("NOBODY_THERE", "nothing");
             var aim = person is { } q && (seen || q.LogOdds >= PersonTracker.Likely) ? new Vec3(q.At(Now).X, q.At(Now).Y, 0) : w.Target with { Z = 0 };
             double std = person is not null && aim != w.Target ? Math.Max(1, person.StdAt(Now)) : w.TargetStdM;
+            // A kit goes only to somebody whom the own camera has shown. It looks ahead, so a boat that lies along the bank comes up once more with its bow at them.
+            bool BowOn(Vec3? place)
+            {
+                runUp = !Rolls && faced < 2 && place is { } s ? RunUp(s, aim) : null;
+                if (runUp is null) return false;
+                (stand, spot) = (place, null);
+                faced++;
+                Enter("Back", "LookForPerson");
+                return true;
+            }
+            void Hand()
+            {
+                if (seen) { Enter("Handing", "HandOver"); still = Now; }
+                else if (!BowOn(stand)) Enter("Looking", "LookForPerson");
+            }
             // Somebody who drifts is only there where somebody sees them now. The word of the station says along which line to look.
             bool sees = person is not null && Now - person.AtS < 15, drifts = w.Call is { } said && WayOf(said).Length >= 2 || !Rolls && sees && person!.Moves && person.SpeedMps >= DriftMeeting.FastMps;
             if (drifts && state is "Approach" or "Handing" && !sees) { _orders.Clear(); passed.Clear(); Enter("Along", "LookForPerson"); }
+            // Who goes by with the river is met on the way. Everybody else has to be in front of the own camera first, whoever told where they are.
+            bool passing = drifts && person is { Moves: true } && person.SpeedMps >= DriftMeeting.FastMps;
+            void Meet() { if (passing || seen) { Enter("Handing", "HandOver"); still = Now; } else Hand(); }
             bool NoWay(Vec3 to)
             {
                 // The river gauge or a word from others may just have changed the map. One new look at it, then it is certain.
@@ -1179,11 +1213,12 @@ public sealed partial class FleetVehicleAgent
                     if (seen) { Enter("Approach", "Approach"); return false; }
                     w.Absence ??= new(aim, std * 1.15, 110);
                     if (w.Absence.LogRatio(std) <= -Answer) return Fail("NOBODY_THERE", "nothing");
-                    if (Now - since > 420 || spots > 40) return Fail("NOT_FOUND");
+                    // Before it gives up it comes up to the place itself with its bow at it.
+                    if (Now - since > 420 || spots > 40) return !BowOn(Beside(aim, 0)) && Fail("NOT_FOUND");
                     if (spot is not { } look)
                     {
                         // The next place to look from: as near to the likeliest unseen spot as the vehicle can get.
-                        if (w.Absence.NextSpot(std, 8) is not { } unseen) return Fail("NOT_FOUND");
+                        if (w.Absence.NextSpot(std, 8) is not { } unseen) return !BowOn(Beside(aim, 0)) && Fail("NOT_FOUND");
                         spots++;
                         if (NearestStop(unseen.X, unseen.Y, 24) is not { } near || To(near.X, near.Y).Seconds(p.X, p.Y) is null) { w.Absence.Give(unseen, 8); return false; }
                         (spot, still) = (new(near.X, near.Y, 0), double.NaN);
@@ -1198,12 +1233,22 @@ public sealed partial class FleetVehicleAgent
                         if (Now - still > 2.5) { w.Absence.Give(look, 5); spot = null; } // What cannot be seen from here will not be seen from here later either.
                     }
                     return false;
+                case "Back" or "Face":
+                    if (seen) { Enter("Approach", "Approach"); return false; }
+                    bool facing = state == "Face";
+                    switch (Travel(facing ? "LookAshore" : "RunUp", facing ? stand!.Value : runUp!.Value, facing ? 1 : 4, facing ? 0.7 : 1.3))
+                    {
+                        case Going.NoWay: Enter("Looking", "LookForPerson"); break;
+                        case Going.There: if (facing) Enter("Looking", "LookForPerson"); else Enter("Face", "LookForPerson"); break;
+                        default: if (Now - since > 120) Enter("Looking", "LookForPerson"); break;
+                    }
+                    return false;
                 case "Approach":
                     if (person is null) { Enter("Looking", "LookForPerson"); return false; }
                     double far = Flat(aim - p);
                     if (far > 70 && !drifts) { Enter("Going", "Way"); return false; }
                     // On wheels it can stop at once. A boat that is still moving would drift on toward the bank.
-                    if (Rolls && far <= HandOverM && far >= Math.Min(3, _ability.RadiusM + 1)) { Enter("Handing", "HandOver"); still = Now; return false; }
+                    if (Rolls && seen && far <= HandOverM && far >= Math.Min(3, _ability.RadiusM + 1)) { Hand(); return false; }
                     if (Now - since > 300) return Fail("TIMEOUT_Approach");
                     if (drifts && person.Moves && person.SpeedMps >= DriftMeeting.FastMps && !Rolls)
                     {
@@ -1226,16 +1271,16 @@ public sealed partial class FleetVehicleAgent
                     // Below a steep bank the only water that is deep enough can lie at the very end of the reach.
                     if ((Beside(aim, tries) ?? Beside(aim, 0) ?? (Rolls ? null : Beside(aim, -3))) is not { } beside) { Note($"no place beside ({aim.X:F0},{aim.Y:F0})"); return Fail("NO_WAY"); }
                     stand = beside;
-                    if (drifts && far <= HandOverM - 0.5) { Enter("Handing", "HandOver"); still = Now; return false; }
+                    if (drifts && far <= HandOverM - 0.5) { Meet(); return false; }
                     // Near enough and nearly at rest: there is no reason to go still closer to the bank.
-                    if (!Rolls && !drifts && far <= Math.Max(HandOverM - 1.5, Flat(aim - beside) + 0.3) && Flat(_body.Velocity) < 0.5) { stand = p with { Z = 0 }; Enter("Handing", "HandOver"); still = Now; return false; }
+                    if (!Rolls && !drifts && far <= Math.Max(HandOverM - 1.5, Flat(aim - beside) + 0.3) && Flat(_body.Velocity) < 0.5) { stand = p with { Z = 0 }; Hand(); return false; }
                     // Before a bank a boat does not brake at the last moment: the last meters are slow all the way.
                     bool creeps = !Rolls && !drifts && Flat(beside - p) < 10;
                     switch (Travel(creeps ? "Creep" : "Approach", beside, 1.5, Rolls ? 1.2 : creeps ? 0.5 : drifts ? 1.5 : 1.0))
                     {
                         case Going.NoWay: return NoWay(beside);
                         case Going.OnTheWay: lost = double.NaN; break;
-                        case Going.There: Enter("Handing", "HandOver"); still = Now; break;
+                        case Going.There: Meet(); break;
                     }
                     return false;
                 default: // Handing
@@ -1243,7 +1288,7 @@ public sealed partial class FleetVehicleAgent
                     if (drifts && ahead is null) _body.Clear();
                     else if (!Rolls && stand is { } place && Flat(place - p) < 15) { if (_body.LegName != "FleetHandOver" || !_body.HasLeg) _body.Hold("FleetHandOver", place); }
                     else Stay("HandOver");
-                    _orders.Add("supply:" + w.Id);
+                    if (seen) _orders.Add("supply:" + w.Id); else _orders.Remove("supply:" + w.Id);
                     if (_kits < kits)
                     {
                         _orders.Clear();
@@ -1411,13 +1456,7 @@ public sealed partial class FleetVehicleAgent
             if (cover.Seen(i)) continue;
             var (x, y) = cover.Middle(i);
             if (NearestStop(x, y, PatrolLaneM / 2) is not null || NearestStop(x, y, AshoreM) is not { } stop || !InSight(new(stop.X, stop.Y, 0), x, y)) continue;
-            double d = Math.Sqrt(Math.Pow(stop.X - x, 2) + Math.Pow(stop.Y - y, 2)), east = (stop.X - x) / d, north = (stop.Y - y) / d;
-            for (double back = RunUpM; back >= 8; back -= 3)
-            {
-                if (!Enumerable.Range(1, (int)(back / 2)).All(k => Ways().Free(stop.X + 2 * k * east, stop.Y + 2 * k * north))) continue;
-                looks.Add((i, new(stop.X + back * east, stop.Y + back * north, 0), new(stop.X, stop.Y, 0)));
-                break;
-            }
+            if (RunUp(new(stop.X, stop.Y, 0), new(x, y, 0)) is { } begin) looks.Add((i, begin, new(stop.X, stop.Y, 0)));
         }
         return looks;
     }

@@ -93,6 +93,9 @@ public sealed partial class FleetVehicleAgent
         return _odometer;
     }
 
+    /// <summary>Somebody in need waits, and what is in the battery now is enough to help and to come back. Then no charger is worth the time.</summary>
+    private bool UrgentAndAble() => _queued is { } q && q.Call.Urgency >= 0.7 && Judge(q.Call, true, _body.RemainingWh) is { Possible: true, ReserveAfterWh: >= SpareForWorkWh };
+
     /// <summary>All ways to have energy for the work that is left, with the time until the vehicle can go on with it.</summary>
     private EnergyOption[] EnergyOptions(SupportOffer? offer, double targetWh)
     {
@@ -204,9 +207,12 @@ public sealed partial class FleetVehicleAgent
     private void LeaveDocking(string reason)
     {
         if (_docking is not { } d || d.Phase == "Ask") return;
+        // It left the meeting of its own will, for somebody who cannot wait. The boat did nothing wrong, and may be asked again.
+        bool leaves = reason == "URGENT_CALL";
+        if (leaves) { d.Process.To(Now, DockState.Aborted, reason); d.Process.To(Now, DockState.MissionResumed, _queued?.Call.CallId ?? ""); }
         if (!d.Process.Over) { if (!d.Process.To(Now, DockState.EmergencyRecovery, reason)) { d.Process.To(Now, DockState.Aborted, reason); d.Process.To(Now, DockState.EmergencyRecovery, reason); } }
         // What stopped it once, for example a dark camera, stops it a few minutes later as well.
-        _energyNotBefore = Math.Max(_energyNotBefore, Now + 600);
+        if (!leaves) _energyNotBefore = Math.Max(_energyNotBefore, Now + 600);
         d.Want = "off";
         Ask(d);
         if (_desk?.Find(d.Process.CallId) is { IsOpen: true } c) _desk.Cancel(Now, c, reason);
@@ -282,6 +288,8 @@ public sealed partial class FleetVehicleAgent
         {
             if (_desk?.Find(d.Process.CallId) is not { } ask || !ask.IsOpen || !ask.IsHeld) { EndWork("Failed", "BOAT_GAVE_UP"); return false; }
             if (d.Leave is { } leave) { EndWork("Cancelled", leave); return false; }
+            // It is judged before the landing. Once a vehicle came down on the deck and went up again at once, because the battery it had was enough all along.
+            if (Every("urgent-before-landing", 2) && UrgentAndAble()) { EndWork("Cancelled", "URGENT_CALL"); return false; }
         }
         if (d.Phase == "Descend" && d.UpM > CommitUpM && d.Leave is { } off) { EndWork("Cancelled", off); return false; }
         switch (d.Phase)
@@ -365,7 +373,7 @@ public sealed partial class FleetVehicleAgent
                 if (flows) { d.NoCurrentAt = -1; d.Process.To(Now, DockState.Charging, "", new() { ["storedWh"] = Math.Round(_body.RemainingWh, 1), ["powerW"] = Math.Round(_body.ChargingW) }); }
                 else if (d.NoCurrentAt < 0) d.NoCurrentAt = Now;
                 // What waits is worth leaving for as soon as the battery carries all of it with something to spare. Less would only bring the vehicle back here.
-                bool full = _body.RemainingWh >= d.TargetWh, urgent = _queued is { } q && q.Call.Urgency >= 0.7 && Judge(q.Call, true, _body.RemainingWh) is { Possible: true, ReserveAfterWh: >= SpareForWorkWh };
+                bool full = _body.RemainingWh >= d.TargetWh, urgent = UrgentAndAble();
                 bool enough = _body.RemainingWh > ReserveWh + SafeReturn().EnergyWh + 12;
                 if (full || urgent || d.Leave is not null && enough)
                 {
@@ -399,7 +407,8 @@ public sealed partial class FleetVehicleAgent
                     d.OnDeck = false;
                     d.Process.To(Now, DockState.MissionResumed, _queued?.Call.CallId ?? "", new() { ["storedWh"] = Math.Round(_body.RemainingWh, 1), ["gainedWh"] = Math.Round(_body.RemainingWh - d.ChargeFromWh, 1) });
                     Ask(d);
-                    EndWork("Completed", "RECHARGED");
+                    // Without energy from the boat it was no charge, whatever the reason was.
+                    if (_body.RemainingWh - d.ChargeFromWh > 1) EndWork("Completed", "RECHARGED"); else EndWork("Cancelled", "LEFT_WITHOUT_ENERGY");
                     return false;
                 }
                 if (inPhase > 30) { d.OnDeck = false; EndWork("Failed", "TAKE_OFF"); }
@@ -624,7 +633,7 @@ public sealed partial class FleetVehicleAgent
                 break;
             case "released":
                 _orders.Add("deck-open");
-                if (feet == 0 && (want == "off" || Now - c.Since > 8)) { EndWork("Completed", "CHARGED", Result()); return false; }
+                if (feet == 0 && (want == "off" || Now - c.Since > 8)) { EndWork(GivenWh(c) > 0.5 ? "Completed" : "Failed", GivenWh(c) > 0.5 ? "CHARGED" : "NOTHING_GIVEN", Result()); return false; }
                 if (feet > 0 && Now - c.Since > 60) { _orders.Add("clamp"); Enter("contact", "OnDeck", "GUEST_STAYS"); }
                 break;
         }

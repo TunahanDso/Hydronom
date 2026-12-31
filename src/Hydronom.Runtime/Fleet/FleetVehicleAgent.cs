@@ -1498,7 +1498,13 @@ public sealed partial class FleetVehicleAgent
         }
         // A boat that tells its own course knows it better than a few seconds of echoes from its long hull do.
         bool Told(Echo e) => _peers.Any(q => q.Key.StartsWith("contact:", StringComparison.Ordinal) && Now - q.Value.Track.AtSeconds < 15 && Flat(q.Value.Track.At(Now) - e.P) < 6 + e.R);
-        foreach (var e in _echoes) if (e.Hits > 6 && Now - e.Last < 2 && Now - e.First > 2 && e.Explained is null && !Told(e)) Look(e.Id, e.P + e.V * (Now - e.Last), e.V, e.R, 0.5);
+        foreach (var e in _echoes)
+        {
+            if (e.Hits <= 6 || e.Explained is not null || Told(e)) continue;
+            double unseen = Now - e.Last;
+            // Whatever left the picture still comes the same way. A diver turned aside, lost the trunk out of its sonar, went back to its place, and was hit there.
+            if (unseen < 2 ? Now - e.First > 2 : DriftsOn(e)) Look(e.Id, e.P + e.V * unseen, e.V, e.R, 0.5 + 0.06 * Math.Max(0, unseen - 2));
+        }
         foreach (var (id, p) in _peers)
         {
             if (Now - p.Track.AtSeconds > 15 || p.Track.Medium == "air" || p.Track.Position.Z < -3) continue;
@@ -1753,7 +1759,7 @@ public sealed partial class FleetVehicleAgent
     {
         if (!_told.Remove(id)) return;
         _body.FreeObstacle(id);
-        _echoes.RemoveAll(e => e.Id == id && IsFixed(e) && Now - e.Last > 2);
+        _echoes.RemoveAll(e => e.Id == id && (IsFixed(e) || Flat(e.V) >= 0.4) && Now - e.Last > 2);
     }
 
     private void SeeFreePlaces(FleetReturnV1[] returns, string[] swept, (Vec3 Position, double Yaw) pose)
@@ -1772,7 +1778,9 @@ public sealed partial class FleetVehicleAgent
                     // Whatever returns from there, or from in front of it, leaves the question open.
                     return !returns.Any(r => r.Sensor == sensor && r.Kind == "obstacle" && r.RangeM < d + t.R + 3 && Math.Abs(Norm(r.BearingDeg - bearing)) < half + Math.Atan2(r.WidthM / 2, Math.Max(0.5, r.RangeM)) * 180 / Math.PI + 2);
                 }
-                t.Empty = Empty(t.At) && Empty(t.Later) ? t.Empty + 1 : 0;
+                // Something that drifts is looked for where it must be by now.
+                bool gone = _echoes.Find(e => e.Id == id) is { } moving && DriftsOn(moving) ? Empty(moving.P + moving.V * (Now - moving.Last)) : Empty(t.At) && Empty(t.Later);
+                t.Empty = gone ? t.Empty + 1 : 0;
                 if (t.Empty >= 4) Forget(id);
             }
         }
@@ -1786,6 +1794,10 @@ public sealed partial class FleetVehicleAgent
             if (!id.StartsWith("contact:", StringComparison.Ordinal) && Now - p.HeardS < 15 && Flat(p.Track.At(Now) - e.P) < 4 + p.Track.PositionStdM + _body.PositionStdM) return id;
         return null;
     }
+
+    /// <summary>It moved steadily when it was last seen, not long ago, and nobody has found its place empty since.</summary>
+    private bool DriftsOn(Echo e) => Now - e.Last < DriftMemoryS && e.Hits >= SeenOften && e.Last - e.First > 3 && Flat(e.V) >= 0.4;
+    private const double DriftMemoryS = 45;
 
     private static bool IsFixed(Echo e) => e.Hits >= SeenOften && e.Last - e.First > SeenLongS && e.V.Length < 0.45;
 
@@ -1801,6 +1813,9 @@ public sealed partial class FleetVehicleAgent
         foreach (var e in _echoes)
             if (e.Explained is null && IsFixed(e) && Now - e.Last > 2 && _told.ContainsKey(e.Id) && Every("remembered:" + e.Id, 2))
                 _body.SeeObstacle(e.Id, e.P, e.R, 0.4 + Math.Min(3, Math.Sqrt(e.StdM * e.StdM + _body.PositionStdM * _body.PositionStdM) * (1 - Math.Exp(-(Now - e.Last) / 40))), Vec3.Zero, 40, true);
+        foreach (var e in _echoes)
+            if (e.Explained is null && Now - e.Last > 2 && DriftsOn(e) && _told.ContainsKey(e.Id))
+                _body.SeeObstacle(e.Id, e.P + e.V * (Now - e.Last), e.R, 0.5 + 0.06 * (Now - e.Last), e.V, 4, true);
         // Peers on the same level are obstacles that move as they told. The one that gives way keeps a wider berth.
         if (OwnTrack is not { } own) return;
         foreach (var (id, peer) in _peers)
@@ -1868,7 +1883,10 @@ public sealed partial class FleetVehicleAgent
         if (_drain.Count == 0 || Now - _drain.Last().At >= 1) _drain.Enqueue((Now, _body.RemainingWh, _body.DrawnWh));
         while (_drain.Count > 0 && Now - _drain.Peek().At > 6) _drain.Dequeue();
         if (_drain.Count == 0 || _drain.Peek() is var a && Now - a.At < 3) return 0;
-        double lost = (a.Left - _body.RemainingWh - (_body.DrawnWh - a.Drawn)) / (Now - a.At);
+        // It fails when it loses in the older and in the newer half of these seconds. A meter that corrects itself once does so in one of them.
+        var mid = _drain.LastOrDefault(q => Now - q.At >= (Now - a.At) / 2 - 1e-6);
+        static double Rate((double At, double Left, double Drawn) from, (double At, double Left, double Drawn) to) => (from.Left - to.Left - (to.Drawn - from.Drawn)) / Math.Max(0.5, to.At - from.At);
+        double lost = Math.Min(Rate(a, mid), Rate(mid, (Now, _body.RemainingWh, _body.DrawnWh)));
         return lost < 0.02 ? 0 : lost;
     }
 
