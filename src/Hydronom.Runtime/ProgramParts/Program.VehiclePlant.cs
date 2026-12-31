@@ -34,7 +34,7 @@ partial class Program
                 VehiclePlantModel model;
                 if (_activeVehicleContext.Profile is { } profile)
                 {
-                    model = VehiclePlantProfile.Model(profile, p.MassKg, p.Inertia, p.LinearDragBody, p.QuadraticDragBody, p.AngularLinearDragBody, p.AngularQuadraticDragBody, _world.GravityMps2, _world.WaterDensityKgM3);
+                    model = VehiclePlantProfile.Model(profile, p.MassKg, p.Inertia, p.LinearDragBody, p.QuadraticDragBody, p.AngularLinearDragBody, p.AngularQuadraticDragBody, _world.GravityMps2, _world.WaterDensityKgM3, p.AddedVolumeM3);
                     if (model.Medium == PlantMedium.Air && !ReadBool(_config, "Simulation:EnableAerialFlightPhysics", true))
                         model = model with { Medium = PlantMedium.Underwater, LinearDragBody = p.LinearDragBody, QuadraticDragBody = p.QuadraticDragBody, Gear = null };
                     // The sail model brings the drag, the heeling force and the righting moment of its hull itself.

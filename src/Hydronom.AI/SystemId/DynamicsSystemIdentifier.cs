@@ -109,7 +109,8 @@ public sealed record DynamicsModelParameters(
             double.IsFinite(v) && v > 0.0
                 ? v : fallback;
 
-        var body = VehiclePlantProfile.Model(profile, massKg, inertia, linDrag, quadDrag, angLinDrag, angQuadDrag);
+        // The mass is found from how the vehicle speeds up. That says nothing about its weight in water, which stays that of the data sheet.
+        var body = VehiclePlantProfile.Model(profile, massKg, inertia, linDrag, quadDrag, angLinDrag, angQuadDrag, addedVolumeM3: VehiclePlantProfile.CarriedWaterM3(profile, massKg));
         var gear = body.Medium == PlantMedium.Ground ? body.Gear : null;
         return new DynamicsModelParameters(
             ModelLabel: label,

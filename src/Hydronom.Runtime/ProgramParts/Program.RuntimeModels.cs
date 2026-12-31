@@ -36,7 +36,11 @@ partial class Program
         Vec3 AngularQuadraticDragBody,
         double MaxSyntheticLinearSpeed,
         double MaxSyntheticAngularSpeedDeg
-    );
+    )
+    {
+        /// <summary>Water that the simulated body displaces beyond its profile.</summary>
+        public double AddedVolumeM3 { get; init; }
+    }
 
     /// <summary>
     /// External pose reconciliation ayarları.
