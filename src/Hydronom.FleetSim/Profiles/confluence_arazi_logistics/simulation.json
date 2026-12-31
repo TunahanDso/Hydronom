@@ -1,0 +1,12 @@
+{
+  "medium": "Ground",
+  "physicsModel": "ground_ugv_terrain_6dof_v1",
+  "defaultTimeStepSeconds": 0.01,
+  "maxSimulationSpeedMps": 4.5,
+  "maxSimulationAngularSpeedDegps": 120.0,
+  "enableGravity": true,
+  "enableBuoyancy": false,
+  "enableHydrodynamicDrag": false,
+  "enableCollision": true,
+  "enableTetherSimulation": false
+}

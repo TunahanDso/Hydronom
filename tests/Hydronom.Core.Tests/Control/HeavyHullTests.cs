@@ -1,0 +1,113 @@
+using Hydronom.Core.Control;
+using Hydronom.Core.Control.Degraded;
+using Hydronom.Core.Domain;
+using Hydronom.Core.Modules.Control;
+using Xunit;
+
+namespace Hydronom.Core.Tests.Control;
+
+/// <summary>The ranges and gains of the controller were made for boats of 20 kg. A hull of 320 kg needs more moment and a calmer hand; the light ones keep theirs.</summary>
+public sealed class HeavyHullTests
+{
+    private const double I = 640, DragL = 170, DragQ = 260;
+    private static readonly ControlDynamicsAdaptation Heavy = ControlDynamicsAdaptation.Disabled with
+        { SurgeMassKg = 320, SurgeDragLinear = 22, SurgeDragQuadratic = 32, YawInertiaKgM2 = I, YawDragLinear = DragL, YawDragQuadratic = DragQ };
+    private static readonly ControlDynamicsAdaptation Light = ControlDynamicsAdaptation.Disabled with
+        { SurgeMassKg = 16.5, SurgeDragLinear = 6.2, SurgeDragQuadratic = 11.8, YawInertiaKgM2 = 2.25, YawDragLinear = 3.4, YawDragQuadratic = 6.2 };
+
+    private static PlatformControlModule Control(ControlDynamicsAdaptation hull, double surgeN, double yawNm)
+    {
+        var c = new PlatformControlModule();
+        c.SetDynamicsModel(hull);
+        c.SetCapabilityProfile(VehicleCapabilityProfile.Unknown with
+        {
+            PositiveSurgeAuthority = surgeN, NegativeSurgeAuthority = 0.6 * surgeN, PositiveYawAuthority = yawNm, NegativeYawAuthority = yawNm, HasReverseAuthority = true, ReverseConfidence = 1,
+            CanGenerateYawMoment = true
+        });
+        return c;
+    }
+
+    /// <summary>Turns from north to a new heading while it holds its place. The drives follow the order as fast as the limiter lets them.</summary>
+    private static (double SettledS, double SwingDeg, double MostNm) Turn(ControlDynamicsAdaptation hull, double surgeN, double yawNm, double byDeg)
+    {
+        var control = Control(hull, surgeN, yawNm);
+        var intent = new ControlIntent(ControlIntentKind.HoldPosition, Vec3.Zero, byDeg, 0, 0, 0, true, true, true, 0, "test");
+        double yaw = 0, rate = 0, given = 0, act = 0, settled = 0, most = 0, low = double.MaxValue, high = double.MinValue;
+        const double dt = 0.05;
+        for (int k = 0; k < 60 / dt; k++)
+        {
+            var state = VehicleState.Zero with { Orientation = new Orientation(0, 0, yaw * 180 / Math.PI), AngularVelocity = new Vec3(0, 0, rate * 180 / Math.PI) };
+            double order = control.Update(intent, state, dt).Command.Tz, step = Math.Max(15, yawNm) * dt;
+            given += Math.Clamp(order - given, -step, step);
+            act += (given - act) * dt / 0.25;
+            most = Math.Max(most, Math.Abs(order));
+            rate += dt * (act - hull.YawDragLinear * rate - hull.YawDragQuadratic * rate * Math.Abs(rate)) / hull.YawInertiaKgM2;
+            yaw += dt * rate;
+            double deg = yaw * 180 / Math.PI;
+            if (Math.Abs(deg - byDeg) > 3) settled = k * dt;
+            if (k * dt > 40) (low, high) = (Math.Min(low, deg), Math.Max(high, deg));
+        }
+        return (settled, high - low, most);
+    }
+
+    [Theory]
+    [InlineData(20)]
+    [InlineData(90)]
+    [InlineData(-150)]
+    public void A_heavy_hull_turns_in_reasonable_time_and_comes_to_rest(double byDeg)
+    {
+        var (settled, swing, most) = Turn(Heavy, 380, 300, byDeg);
+        Assert.InRange(settled, 0.5, Math.Abs(byDeg) / 15 + 8);
+        Assert.True(swing < 1, $"swings by {swing:F1} degrees");
+        Assert.InRange(most, 50, 300);
+    }
+
+    [Fact]
+    public void A_light_hull_keeps_the_general_bound_and_the_quick_response()
+    {
+        var (_, swing, most) = Turn(Light, 64, 13, 90);
+        Assert.InRange(most, 4, 8.0001);
+        Assert.True(swing < 1);
+        // 4 rad/s, critically damped, as before.
+        double e = 0.05, w = 0.02, wanted = 0.5 * 4 * e;
+        Assert.Equal(2 * 4 * 2.25 * (wanted - w) + (3.4 + 6.2 * wanted) * wanted, TurnModel.MomentNm(e, w, 2.25, 8, 3.4, 6.2), 9);
+    }
+
+    /// <summary>The boat leaves the fast water in the middle of a river: over ground it slows down, and no drive is to blame.</summary>
+    private static ActuatorHealthEstimator River(double flowChange, double share, int seed, out bool alarm)
+    {
+        var hull = new PlanarHull(320, I, 22, 32, 130, 320, DragL, DragQ);
+        LevelThruster[] pair = [new(-1.9, 1.0, 1, 0, -110, 190), new(-1.9, -1.0, 1, 0, -110, 190)];
+        var estimate = new ActuatorHealthEstimator(hull, pair) { FlowChangeMps = flowChange };
+        var random = new Random(seed);
+        double Gauss() => Math.Sqrt(-2 * Math.Log(1 - random.NextDouble())) * Math.Cos(2 * Math.PI * random.NextDouble());
+        var s = new PlanarState(0, 0, 0, 0, 0, 0);
+        alarm = false;
+        for (int k = 0; k < 200 * 20; k++)
+        {
+            double t = k * 0.05, course = 0.5 * Math.Sin(t / 14), east = t % 80 < 40 ? 0 : -1.2 * Math.Min(1, (t % 80 - 40) / 8), north = 0.4 * Math.Sin(t / 20);
+            double u = Math.Cos(s.Yaw) * (s.Vx - east) + Math.Sin(s.Yaw) * (s.Vy - north), surge = Math.Clamp(110 + 300 * (1.7 - u), -200, 340);
+            double moment = TurnModel.MomentNm(Math.IEEERemainder(course - s.Yaw, 2 * Math.PI), s.Rate, I, 166, DragL, DragQ);
+            double[] order = [Math.Clamp(surge / 2 - moment / 2, -110, 190), Math.Clamp(surge / 2 + moment / 2, -110, 190)], given = [.. order];
+            if (t > 60) given[0] *= share;
+            // The hull moves with the water: what it feels is the speed through it.
+            var through = hull.Step(s with { Vx = s.Vx - east, Vy = s.Vy - north }, given[0] + given[1], 0, given[1] - given[0], new(0, 0), 0.05);
+            s = through with { Vx = through.Vx + east, Vy = through.Vy + north };
+            estimate.Observe(s with { Vx = s.Vx + 0.03 * Gauss(), Vy = s.Vy + 0.03 * Gauss(), Rate = s.Rate + 0.008 * Gauss() }, order, true, 0.05);
+            if (share == 1 && !estimate.AllGood) alarm = true;
+        }
+        return estimate;
+    }
+
+    [Fact]
+    public void A_changing_current_is_no_lost_drive()
+    {
+        for (int seed = 1; seed <= 6; seed++) { River(0.1, 1, seed, out bool alarm); Assert.False(alarm, $"seed {seed}"); }
+    }
+
+    [Fact]
+    public void A_dead_drive_is_still_found_in_a_river()
+    {
+        for (int seed = 1; seed <= 6; seed++) Assert.InRange(River(0.1, 0, seed, out _).Of(0).Share, -0.1, 0.3);
+    }
+}

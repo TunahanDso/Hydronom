@@ -83,11 +83,11 @@ namespace Hydronom.Core.Modules.Control
                 if (hasHoverTrim)
                 {
                     lift = AerialHeightForceN(depthError, Safe(state.LinearVelocity.Z), hoverTrim, maxPosFz, massScale);
-                    minFz = state.Position.Z > GroundHeightM ? MinAirborneLiftShare * hoverTrim : 0.0;
+                    minFz = state.Position.Z > GroundZ + GroundHeightM ? MinAirborneLiftShare * hoverTrim : 0.0;
                     // At a thrust limit, as on the ground at take-off, more integral only adds overshoot later.
                     double wanted = hoverTrim + _depthIntegralN + lift;
                     liftSaturated = depthError > 0.0 ? wanted >= maxPosFz : wanted <= minFz;
-                    if (intent.DesiredDepthMeters <= 0.05 && state.Position.Z <= 0.10)
+                    if (intent.DesiredDepthMeters <= GroundZ + 0.05 && state.Position.Z <= GroundZ + 0.10)
                     {
                         _depthIntegralN *= 0.85;
                     }

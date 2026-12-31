@@ -198,6 +198,13 @@ partial class Program
             configuredFxRate ??= Math.Max(limiter.ThrottleRatePerSec, capability.MaxPositiveSurgeN);
             configuredTzRate ??= Math.Max(limiter.RudderRatePerSec, 2.0 * capability.MaxYawAuthorityNm);
         }
+        else if (activeVehicleContext?.Profile is { Simulation.Medium: Hydronom.Core.Simulation.Environment.SimMediumKind.SurfaceWater } boat)
+        {
+            // The drives of a heavy boat go through their range in a few seconds like those of a light one. In Newtons that is a faster change.
+            var capability = PlatformCapabilityEvaluator.EvaluateStatic(boat);
+            if (0.5 * capability.MaxPositiveSurgeN > limiter.ThrottleRatePerSec) configuredFxRate ??= 0.5 * capability.MaxPositiveSurgeN;
+            if (capability.MaxYawAuthorityNm > limiter.RudderRatePerSec) configuredTzRate ??= capability.MaxYawAuthorityNm;
+        }
 
         limiter.SetAxisRates(
             fx: configuredFxRate,

@@ -1,0 +1,26 @@
+{
+  "schema": "hydronom.vehicle-profile.v1",
+  "profileId": "confluence_arazi_logistics",
+  "name": "ARAZİ Logistics (experimental)",
+  "version": "1.0.0",
+  "platformKind": "GroundVehicle",
+  "includes": [
+    "identity.json",
+    "physical.json",
+    "actuation.json",
+    "sensors.json",
+    "simulation.json",
+    "communication.json",
+    "safety.json",
+    "fleet.json"
+  ],
+  "tags": {
+    "domain": "ground",
+    "platform": "ugv",
+    "family": "arazi",
+    "role": "ground_rover",
+    "package": "vehicle_profile",
+    "experimental": "true",
+    "project": "operation-confluence-p12"
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "schema": "hydronom.vehicle-communication.v1",
+  "vehicleId": "cf-derun",
+  "links": [
+    {
+      "id": "surface_rf",
+      "kind": "RfModem",
+      "displayName": "Surface RF (antenna above water only)",
+      "isPrimary": true,
+      "supportsVideo": false,
+      "supportsTelemetry": true,
+      "supportsCommand": true,
+      "maxPayloadBytes": 1024,
+      "expectedLatencyMs": 60
+    },
+    {
+      "id": "acoustic_modem",
+      "kind": "AcousticModem",
+      "displayName": "Acoustic Modem",
+      "isPrimary": false,
+      "supportsVideo": false,
+      "supportsTelemetry": true,
+      "supportsCommand": true,
+      "maxPayloadBytes": 512,
+      "expectedLatencyMs": 900
+    }
+  ],
+  "routing": {
+    "canRelayChildVehicle": false,
+    "childVehicleIds": []
+  }
+}

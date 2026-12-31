@@ -1,0 +1,27 @@
+{
+  "schema": "hydronom.vehicle-profile.v1",
+  "profileId": "confluence_demirag_rescue_scout",
+  "name": "DEMİRAĞ Rescue Scout (experimental)",
+  "version": "1.0.0",
+  "platformKind": "AerialVehicle",
+  "includes": [
+    "identity.json",
+    "physical.json",
+    "actuation.json",
+    "sensors.json",
+    "simulation.json",
+    "communication.json",
+    "safety.json",
+    "fleet.json"
+  ],
+  "tags": {
+    "domain": "air",
+    "platform": "vtol_uav",
+    "role": "civil_observation_vtol",
+    "package": "vehicle_profile",
+    "vtolModelMaturity": "validated_envelope",
+    "derivedFrom": "hydronom_vtol_demirag_2026",
+    "experimental": "true",
+    "project": "operation-confluence-p12"
+  }
+}

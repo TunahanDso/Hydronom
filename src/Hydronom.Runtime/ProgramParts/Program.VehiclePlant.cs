@@ -16,6 +16,14 @@ partial class Program
         /// <summary>Everything that acted on the simulated body in the last step.</summary>
         public PlantStepReport? LastPlantStep { get; private set; }
 
+        /// <summary>Three of the four switches at the feet are pressed: it stands, also where the ground is high above the level of the sea.</summary>
+        internal bool StandsOnItsGear => LastPlantStep is { } feet && feet.FeetOnGround + feet.FeetOnDeck >= 3;
+
+        internal double GroundZ { set => _controlModule.GroundZ = value; }
+        internal Hydronom.Core.Modules.Control.HoverGoal? Hover { set => _controlModule.Hover = value; }
+        /// <summary>Motion of the water or the air as the control has found it from its own push and the speed over ground.</summary>
+        internal Vec3 DriftWorldMps => _controlModule.DriftWorldMps;
+
         /// <summary>The simulated body. Its mass and drag are those of <see cref="_physics"/>, which may differ on purpose from what the vehicle believes about itself.</summary>
         private VehiclePlant Plant
         {

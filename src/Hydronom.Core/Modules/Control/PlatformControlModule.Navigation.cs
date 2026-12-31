@@ -415,7 +415,7 @@ namespace Hydronom.Core.Modules.Control
         /// <summary>Deceleration that the vehicle can count on. 0 without reverse thrust or without a known mass.</summary>
         private double BrakingMps2(VehicleCapabilityProfile capability) =>
             DynamicsModel.SurgeMassKg > 0.0 && capability.HasReverseAuthority && capability.ReverseConfidence > 0.05
-                ? BrakingShare * Math.Min(MaxFxN, capability.NegativeSurgeAuthority) / DynamicsModel.SurgeMassKg : 0.0;
+                ? BrakingShare * Math.Min(Math.Max(MaxFxN, DynamicsModel.SurgeDragLinear > 0.0 ? 0.35 * FirmBrakeMps2 * DynamicsModel.SurgeMassKg : 0.0), capability.NegativeSurgeAuthority) / DynamicsModel.SurgeMassKg : 0.0;
 
         /// <summary>Highest speed from which the vehicle still stops within the way: with reverse thrust, or else by its drag alone.</summary>
         private double SpeedToStopWithinMps(double wayM, double brakingMps2)
@@ -441,7 +441,7 @@ namespace Hydronom.Core.Modules.Control
         /// </summary>
         private double? TurnMomentNm(double headingErrorDeg, double yawRateDeg, VehicleCapabilityProfile capability)
         {
-            double authority = Math.Min(MaxTzNm, Math.Min(capability.PositiveYawAuthority, capability.NegativeYawAuthority));
+            double authority = Math.Min(MaxTurnNm, Math.Min(capability.PositiveYawAuthority, capability.NegativeYawAuthority));
             if (DynamicsModel.YawInertiaKgM2 <= 0.0 || authority <= 0.0) return null;
             return TurnModel.MomentNm(headingErrorDeg * Math.PI / 180.0, yawRateDeg * Math.PI / 180.0, DynamicsModel.YawInertiaKgM2, authority,
                 DynamicsModel.YawDragLinear, DynamicsModel.YawDragQuadratic);
@@ -454,7 +454,7 @@ namespace Hydronom.Core.Modules.Control
         private double StopTurnInTimeNm(double momentNm, double headingErrorDeg, double yawRateDeg, VehicleCapabilityProfile capability)
         {
             double inertia = DynamicsModel.YawInertiaKgM2;
-            double authority = Math.Min(MaxTzNm, Math.Min(capability.PositiveYawAuthority, capability.NegativeYawAuthority));
+            double authority = Math.Min(MaxTurnNm, Math.Min(capability.PositiveYawAuthority, capability.NegativeYawAuthority));
             double error = headingErrorDeg * Math.PI / 180.0, rate = yawRateDeg * Math.PI / 180.0;
             if (inertia <= 0.0 || authority <= 0.0 || error * rate <= 0.0 || Math.Abs(rate) < 0.1) return momentNm;
             double needed = rate * rate / (2.0 * Math.Max(Math.Abs(error), 0.02)), available = authority / inertia;

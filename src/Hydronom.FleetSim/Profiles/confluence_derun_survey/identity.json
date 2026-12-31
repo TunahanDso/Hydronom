@@ -1,0 +1,11 @@
+{
+  "profileId": "confluence_derun_survey",
+  "vehicleId": "cf-derun",
+  "displayName": "DERUN Survey (experimental)",
+  "manufacturer": "YTU Stars of Hydro / Hydronom",
+  "model": "UUV Main",
+  "revision": "2026.1",
+  "platformKind": "UnderwaterVehicle",
+  "role": "main_uuv",
+  "description": "Simulation profile of P12: the Derun vehicle of Blue Horizon as a survey vehicle for river passages. No measurement of a real vehicle."
+}

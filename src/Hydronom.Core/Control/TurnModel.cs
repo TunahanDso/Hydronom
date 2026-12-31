@@ -18,6 +18,7 @@ namespace Hydronom.Core.Control
         /// limiter lets that change by 15 Nm/s: a quicker response makes a heavy vehicle on wheels swing.
         /// </summary>
         private const double InWaterRadS = 4.0, WithoutDragRadS = 2.0;
+        private const double FullMomentErrorRad = 0.11;
         private const double StepS = 0.05, HorizonS = 12.0;
 
         /// <summary>The turn is only predicted when all of it is known. A vehicle on wheels has other forces than drag.</summary>
@@ -29,7 +30,10 @@ namespace Hydronom.Core.Control
         /// </summary>
         public static double MomentNm(double headingErrorRad, double yawRateRadS, double inertiaKgM2, double authorityNm, double dragLinear = 0.0, double dragQuadratic = 0.0)
         {
-            double response = dragLinear > 0.0 ? InWaterRadS : WithoutDragRadS, wantedRate = 0.5 * response * headingErrorRad;
+            // A heavy hull with the same response would ask for all of its moment at two degrees of error, and swing between both ends of it while the drives follow.
+            // The full moment belongs to an error of about 6 degrees. A light boat has enough moment for the quicker response.
+            double response = dragLinear > 0.0 ? inertiaKgM2 > 0.0 ? Math.Min(InWaterRadS, Math.Sqrt(authorityNm / (FullMomentErrorRad * inertiaKgM2))) : InWaterRadS : WithoutDragRadS;
+            double wantedRate = 0.5 * response * headingErrorRad;
             return Math.Clamp(2.0 * response * inertiaKgM2 * (wantedRate - yawRateRadS) + (dragLinear + dragQuadratic * Math.Abs(wantedRate)) * wantedRate,
                 -authorityNm, authorityNm);
         }

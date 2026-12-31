@@ -1120,7 +1120,7 @@ partial class Program
         private bool TryHoldHeightWithoutMission(RuntimeTaskSnapshot ended, bool completed, out RuntimeTaskSnapshot standby)
         {
             standby = ended;
-            if (!_needsPoweredLift || AutonomyState is not { } state || state.Position.Z < MinAirborneHeightM) return false;
+            if (!_needsPoweredLift || AutonomyState is not { } state || state.Position.Z < MinAirborneHeightM || StandsOnItsGear) return false;
             double height = completed && _loopTask.Task?.Target is { } reached ? reached.Z : state.Position.Z;
             return _tasks.TryEnterStandby(ended.Revision, new Vec3(state.Position.X, state.Position.Y, height), out standby);
         }
@@ -1136,7 +1136,7 @@ partial class Program
         /// </summary>
         private bool TryHoldHeight(string reason, PerceptionEvidence evidence, long epoch, long nowTick, DateTime nowUtc)
         {
-            if (!_needsPoweredLift || AutonomyState is not { } state || state.Position.Z < MinAirborneHeightM ||
+            if (!_needsPoweredLift || AutonomyState is not { } state || state.Position.Z < MinAirborneHeightM || StandsOnItsGear ||
                 _activeVehicleContext.Profile is not { } profile || _runtimeTelemetryRuntime is not { } telemetry ||
                 !MissionObservabilityGate.Evaluate(MissionObservabilityRequirement.ForObjective(MissionObjectiveKind.DepthHold), profile,
                     telemetry.Pipeline.StateStore.Current, nowUtc).IsAuthorized)
@@ -1573,7 +1573,8 @@ partial class Program
             return waits && requirement.RequiredAxes.HasFlag(RequiredMotionAxes.HorizontalPosition) ? requirement with { RequiresStationKeeping = true } : requirement;
         }
 
-        private static bool AsksForHeight(TaskDefinition? task) => task is not null &&
+        private bool AsksForHeight(TaskDefinition? task) => task is not null &&
+            !(task.Spatial.HeightsAreGround && _activeVehicleContext.Profile?.Manifest.PlatformKind == Hydronom.Core.Vehicles.VehiclePlatformKind.GroundVehicle) &&
             (Math.Abs(task.Spatial.DesiredDepthM ?? 0.0) > 1e-3 || Math.Abs(task.Target?.Z ?? 0.0) > 1e-3 || task.Waypoints.Any(p => Math.Abs(p.Z) > 1e-3));
 
         public async ValueTask DisposeAsync()

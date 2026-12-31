@@ -1,0 +1,68 @@
+{
+  "lengthM": 4.2,
+  "widthM": 2.6,
+  "heightM": 0.7,
+  "collisionRadiusM": 2.3,
+  "mass": {
+    "massKg": 320.0,
+    "centerOfMassM": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.18
+    },
+    "inertiaKgM2": {
+      "x": 190.0,
+      "y": 480.0,
+      "z": 640.0
+    }
+  },
+  "buoyancy": {
+    "enabled": true,
+    "displacedVolumeM3": 0.32,
+    "centerOfBuoyancyM": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "fluidDensityKgM3": 1000.0,
+    "neutralBuoyancyErrorKg": 0.0,
+    "isApproximatelyNeutrallyBuoyant": false
+  },
+  "hydrodynamics": {
+    "enabled": true,
+    "linearDrag": {
+      "x": 22.0,
+      "y": 130.0,
+      "z": 260.0
+    },
+    "quadraticDrag": {
+      "x": 32.0,
+      "y": 320.0,
+      "z": 600.0
+    },
+    "angularLinearDrag": {
+      "x": 90.0,
+      "y": 160.0,
+      "z": 170.0
+    },
+    "angularQuadraticDrag": {
+      "x": 60.0,
+      "y": 100.0,
+      "z": 260.0
+    },
+    "addedMassSurgeKg": 25.0,
+    "addedMassSwayKg": 130.0,
+    "addedMassHeaveKg": 180.0
+  },
+  "tags": {
+    "coordinateConvention": "FLU",
+    "massSource": "DesignAssumption",
+    "dragSource": "DesignAssumption",
+    "waterplaneCoefficient": "0.30",
+    "deckLengthM": "2.6",
+    "deckWidthM": "2.4",
+    "deckHeightM": "0.55",
+    "chargerPowerW": "400",
+    "chargerEfficiency": "0.88"
+  }
+}

@@ -15,6 +15,7 @@ public sealed class ActuatorHealthEstimator
     public const double ChunkS = 0.5;
     /// <summary>Below this share a drive counts as reduced. Smaller losses are within what the drag of a profile leaves open.</summary>
     public const double ReducedShare = 0.8, StuckN = 4.0;
+    private const double MotionNoiseMps = 0.03, TurnNoiseRadS = 0.008;
     private const double SurgeNoiseN = 4, SwayNoiseN = 5, MomentNoiseNm = 0.5;
     private readonly PlanarHull _hull;
     private readonly LevelThruster[] _thrusters;
@@ -27,7 +28,8 @@ public sealed class ActuatorHealthEstimator
     private double _elapsed, _moment, _u0, _v0, _r0, _yaw0, _surgeDrag, _swayDrag, _turnDrag;
     private bool _begun, _speedKnown;
     private double _uLast, _vLast;
-    private readonly double _fastestMps2;
+    private readonly double _fastestMps2, _surgeNoise, _swayNoise, _momentNoise;
+    private readonly double[] _offLimit;
     private int _odd;
     private double _recentSurprise;
 
@@ -38,11 +40,23 @@ public sealed class ActuatorHealthEstimator
         (_hull, _thrusters, _n, _size) = (hull, [.. thrusters], thrusters.Count, 2 * thrusters.Count + 3);
         // No drive and no gust that the noise allows for speeds the hull up more than this. What jumps faster is not a speed but a sensor that came or went.
         _fastestMps2 = 3 * (_thrusters.Sum(t => Math.Max(t.MaxN, -t.MinN)) + 40) / Math.Max(0.1, hull.MassKg);
+        // The motion is measured to a few centimeters per second and half a degree per second. On a heavy hull that is more force and moment than on a light one.
+        double push = MotionNoiseMps * Math.Sqrt(2) / ChunkS * hull.MassKg, turn = TurnNoiseRadS * Math.Sqrt(2) / ChunkS * hull.InertiaKgM2;
+        (_surgeNoise, _swayNoise, _momentNoise) = (Math.Max(SurgeNoiseN, push), Math.Max(SwayNoiseN, push), Math.Max(MomentNoiseNm, turn));
+        _offLimit = [.. _thrusters.Select(t => Math.Max(StuckN, 0.1 * Math.Max(t.MaxN, -t.MinN)))];
         (_x, _p, _sum) = (new double[_size], new double[_size, _size], new double[_n]);
         (_failed, _reduced, _stuck, _agree) = (new bool[_n], new bool[_n], new bool[_n], new int[_n]);
         for (int j = 0; j < _n; j++) Restore(j);
         for (int i = 2 * _n; i < _size; i++) _p[i, i] = i == _size - 1 ? 0.05 : 25;
     }
+
+    /// <summary>
+    /// How much the current may become another one while the vehicle goes on, in m/s for the square root of a second. Zero at sea. In a river the water is fast in the
+    /// middle, slow behind an island and at the bank, and a hull that leaves the fast part is braked by nothing but the water: no drive is to blame for that.
+    /// </summary>
+    public double FlowChangeMps { get; init; }
+
+    private double FlowNoise(double speed, double linear, double quadratic) => Math.Pow((linear + 2 * quadratic * Math.Abs(speed)) * FlowChangeMps, 2);
 
     public long Chunks { get; private set; }
     /// <summary>How far the last measurement was from what the estimate expected, squared, for the turn. About 1 is usual.</summary>
@@ -105,11 +119,11 @@ public sealed class ActuatorHealthEstimator
         double surge = cos * ax + sin * ay + _surgeDrag / _elapsed, sway = -sin * ax + cos * ay + _swayDrag / _elapsed;
         for (int j = 0; j < _n; j++) _sum[j] /= _elapsed;
 
-        Predict(_elapsed);
+        Predict(_elapsed, Math.Max(FlowNoise(u, _hull.SurgeLinear, _hull.SurgeQuadratic), FlowNoise(v, _hull.SwayLinear, _hull.SwayQuadratic)));
         var h = new double[_size];
         for (int j = 0; j < _n; j++) (h[j], h[_n + j]) = _failed[j] ? (0, 0) : (_thrusters[j].ArmM * _sum[j], _thrusters[j].ArmM);
         h[_size - 1] = 1;
-        double surprise = Correct(h, turn, MomentNoiseNm * MomentNoiseNm, true);
+        double surprise = Correct(h, turn, _momentNoise * _momentNoise, true);
         _odd = surprise > 9 ? _odd + 1 : 0;
         LastSurprise = surprise;
         // A smaller loss never surprises much at once, but it goes on doing so.
@@ -120,16 +134,16 @@ public sealed class ActuatorHealthEstimator
             for (int j = 0; j < _n; j++)
                 if (!_failed[j]) { _p[j, j] += 0.15; _p[_n + j, _n + j] += 40; }
             (_odd, _recentSurprise) = (0, 0);
-            Correct(h, turn, MomentNoiseNm * MomentNoiseNm, false);
+            Correct(h, turn, _momentNoise * _momentNoise, false);
         }
         if (_speedKnown)
         {
             for (int j = 0; j < _n; j++) (h[j], h[_n + j]) = _failed[j] ? (0, 0) : (_thrusters[j].DirX * _sum[j], _thrusters[j].DirX);
             (h[2 * _n], h[2 * _n + 1], h[_size - 1]) = (cos, sin, 0);
-            Correct(h, surge, SurgeNoiseN * SurgeNoiseN, false);
+            Correct(h, surge, _surgeNoise * _surgeNoise, false);
             for (int j = 0; j < _n; j++) (h[j], h[_n + j]) = _failed[j] ? (0, 0) : (_thrusters[j].DirY * _sum[j], _thrusters[j].DirY);
             (h[2 * _n], h[2 * _n + 1]) = (-sin, cos);
-            Correct(h, sway, SwayNoiseN * SwayNoiseN, false);
+            Correct(h, sway, _swayNoise * _swayNoise, false);
         }
         Judge();
         Chunks++;
@@ -138,7 +152,7 @@ public sealed class ActuatorHealthEstimator
         Array.Clear(_sum);
     }
 
-    private void Predict(double dt)
+    private void Predict(double dt, double flow)
     {
         for (int j = 0; j < _n; j++)
         {
@@ -151,7 +165,7 @@ public sealed class ActuatorHealthEstimator
             for (int i = 0; i < _size; i++) { _p[_n + j, i] *= back; _p[i, _n + j] *= back; }
             _p[_n + j, _n + j] = Math.Min(100, _p[_n + j, _n + j] + 0.002 * dt);
         }
-        for (int i = 2 * _n; i < _size - 1; i++) _p[i, i] = Math.Min(50, _p[i, i] + 0.4 * dt);
+        for (int i = 2 * _n; i < _size - 1; i++) _p[i, i] = Math.Min(50 + 20 * flow, _p[i, i] + (0.4 + flow) * dt);
         _p[_size - 1, _size - 1] = Math.Min(0.05, _p[_size - 1, _size - 1] + 0.001 * dt);
     }
 
@@ -182,7 +196,7 @@ public sealed class ActuatorHealthEstimator
             if (_failed[j]) continue;
             double std = Math.Sqrt(_p[j, j]), offStd = Math.Sqrt(_p[_n + j, _n + j]);
             bool reduced = _reduced[j] ? !(_x[j] > 0.9 && std < 0.12) : _x[j] + 1.5 * std < 0.9 && _x[j] < ReducedShare;
-            bool stuck = Math.Abs(_x[_n + j]) > (_stuck[j] ? 0.5 : 1) * StuckN && (_stuck[j] || Math.Abs(_x[_n + j]) > 2.5 * offStd);
+            bool stuck = Math.Abs(_x[_n + j]) > (_stuck[j] ? 0.5 : 1) * _offLimit[j] && (_stuck[j] || Math.Abs(_x[_n + j]) > 2.5 * offStd);
             if (reduced == _reduced[j] && stuck == _stuck[j]) { _agree[j] = 0; continue; }
             if (++_agree[j] < 4) continue;
             (_reduced[j], _stuck[j], _agree[j]) = (reduced, stuck, 0);

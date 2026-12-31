@@ -1,0 +1,188 @@
+{
+  "enabled": true,
+  "sensors": [
+    {
+      "id": "vtol_imu",
+      "name": "VTOL High-Rate Redundant IMU",
+      "kind": "Imu",
+      "positionM": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      "rotationDeg": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      "fieldOfViewDeg": 0.0,
+      "rangeM": 0.0,
+      "updateRateHz": 200.0,
+      "isPrimary": true,
+      "isRequiredForAutonomy": true,
+      "isEnabled": true,
+      "sourceName": "vtol.imu",
+      "tags": {
+        "coordinateConvention": "FLU"
+      }
+    },
+    {
+      "id": "vtol_gps",
+      "name": "VTOL Dual-Band GNSS",
+      "kind": "Gps",
+      "positionM": {
+        "x": 0.12,
+        "y": 0.0,
+        "z": 0.14
+      },
+      "rotationDeg": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      "fieldOfViewDeg": 0.0,
+      "rangeM": 0.0,
+      "updateRateHz": 10.0,
+      "isPrimary": true,
+      "isRequiredForAutonomy": true,
+      "isEnabled": true,
+      "sourceName": "vtol.gnss",
+      "tags": {
+        "coordinateConvention": "FLU"
+      }
+    },
+    {
+      "id": "vtol_baro",
+      "name": "VTOL Static Pressure Altitude Sensor",
+      "kind": "PressureSensor",
+      "positionM": {
+        "x": 0.05,
+        "y": 0.0,
+        "z": 0.02
+      },
+      "rotationDeg": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      "fieldOfViewDeg": 0.0,
+      "rangeM": 1500.0,
+      "updateRateHz": 50.0,
+      "isPrimary": true,
+      "isRequiredForAutonomy": true,
+      "isEnabled": true,
+      "sourceName": "vtol.baro",
+      "tags": {
+        "coordinateConvention": "FLU",
+        "role": "altitude"
+      }
+    },
+    {
+      "id": "vtol_airspeed",
+      "name": "VTOL Differential Pitot Airspeed Sensor",
+      "kind": "PressureSensor",
+      "positionM": {
+        "x": 0.72,
+        "y": 0.0,
+        "z": 0.0
+      },
+      "rotationDeg": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      "fieldOfViewDeg": 0.0,
+      "rangeM": 60.0,
+      "updateRateHz": 50.0,
+      "isPrimary": true,
+      "isRequiredForAutonomy": true,
+      "isEnabled": true,
+      "sourceName": "vtol.airspeed",
+      "tags": {
+        "coordinateConvention": "FLU",
+        "role": "airspeed"
+      }
+    },
+    {
+      "id": "vtol_battery",
+      "name": "VTOL Flight Pack Battery Monitor",
+      "kind": "BatteryMonitor",
+      "positionM": {
+        "x": -0.05,
+        "y": 0.0,
+        "z": -0.06
+      },
+      "rotationDeg": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      "fieldOfViewDeg": 0.0,
+      "rangeM": 0.0,
+      "updateRateHz": 5.0,
+      "isPrimary": true,
+      "isRequiredForAutonomy": true,
+      "isEnabled": true,
+      "sourceName": "vtol.battery",
+      "tags": {
+        "coordinateConvention": "FLU"
+      }
+    },
+    {
+      "id": "uav_camera",
+      "name": "Survey Camera",
+      "kind": "Camera",
+      "positionM": {
+        "x": 0.3,
+        "y": 0,
+        "z": -0.1
+      },
+      "rotationDeg": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "fieldOfViewDeg": 70,
+      "rangeM": 120,
+      "updateRateHz": 5,
+      "isPrimary": true,
+      "isRequiredForAutonomy": false,
+      "isEnabled": true,
+      "sourceName": "uav.camera",
+      "tags": {
+        "mount": "nadir",
+        "basis": "blue-horizon scenario assumption"
+      }
+    },
+    {
+      "id": "uav_altimeter",
+      "name": "Radar Altimeter",
+      "kind": "Altimeter",
+      "positionM": {
+        "x": 0,
+        "y": 0,
+        "z": -0.1
+      },
+      "rotationDeg": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "fieldOfViewDeg": 0,
+      "rangeM": 120,
+      "updateRateHz": 10,
+      "isPrimary": true,
+      "isRequiredForAutonomy": false,
+      "isEnabled": true,
+      "sourceName": "uav.altimeter",
+      "tags": {
+        "basis": "blue-horizon scenario assumption"
+      }
+    }
+  ],
+  "tags": {
+    "sensorSet": "vtol_quadplane_nav",
+    "supportsAirspeedSensing": "true",
+    "supportsGpsNavigation": "true"
+  }
+}

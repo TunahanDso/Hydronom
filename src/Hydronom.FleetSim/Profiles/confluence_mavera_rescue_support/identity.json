@@ -1,0 +1,11 @@
+{
+  "profileId": "confluence_mavera_rescue_support",
+  "vehicleId": "cf-mavera",
+  "displayName": "MAVERA Rescue Support (experimental)",
+  "manufacturer": "Hydronom",
+  "model": "Mavera-USV",
+  "revision": "2026.1",
+  "platformKind": "SurfaceVessel",
+  "role": "surface_vessel",
+  "description": "Simulation profile of P12. It is NOT the Mavera boat: a catamaran of 4.2 m with a landing deck and a charger, because the 1.35 m hull of Mavera cannot carry a Demirağ. All numbers are design assumptions."
+}

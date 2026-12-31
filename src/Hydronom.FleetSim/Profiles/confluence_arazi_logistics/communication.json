@@ -1,0 +1,32 @@
+{
+  "schema": "hydronom.vehicle-communication.v1",
+  "vehicleId": "cf-arazi",
+  "links": [
+    {
+      "id": "ugv_wifi",
+      "kind": "WiFi",
+      "displayName": "UGV Mesh Wi-Fi",
+      "isPrimary": true,
+      "supportsVideo": true,
+      "supportsTelemetry": true,
+      "supportsCommand": true,
+      "maxPayloadBytes": 65535,
+      "expectedLatencyMs": 25
+    },
+    {
+      "id": "ugv_rf_backup",
+      "kind": "RfModem",
+      "displayName": "UGV 900MHz Telemetry Backup",
+      "isPrimary": false,
+      "supportsVideo": false,
+      "supportsTelemetry": true,
+      "supportsCommand": true,
+      "maxPayloadBytes": 240,
+      "expectedLatencyMs": 80
+    }
+  ],
+  "routing": {
+    "canRelayChildVehicle": false,
+    "childVehicleIds": []
+  }
+}

@@ -138,6 +138,15 @@ public sealed class RuntimeAutonomyHost : IAsyncDisposable
     /// <summary>False while nothing measures the place of the vehicle and its estimate only carries the last one on.</summary>
     public bool KnowsItsPlace => _engine.KnowsItsPlace;
     public Hydronom.Runtime.Sensors.Backends.Sim.SimSurroundings SimulatedSurroundings => _engine.SimulatedSurroundings;
+    /// <inheritdoc cref="Program.RuntimeHostEngine.SharedSurroundings"/>
+    public PlantSurroundings? SharedSurroundings { get => _engine.SharedSurroundings; set => _engine.SharedSurroundings = value; }
+    /// <inheritdoc cref="Program.RuntimeHostEngine.LastPlantStep"/>
+    public PlantStepReport? LastPlantStep => _engine.LastPlantStep;
+    internal bool StandsOnItsGear => _engine.StandsOnItsGear;
+    /// <summary>Height of the ground below a flying vehicle by its chart.</summary>
+    internal double GroundZ { set => _engine.GroundZ = value; }
+    internal Hydronom.Core.Modules.Control.HoverGoal? Hover { set => _engine.Hover = value; }
+    internal Vec3 DriftWorldMps => _engine.DriftWorldMps;
     public Vec3 ExternalForceWorldN { get => _engine.ExternalForceWorldN; set => _engine.ExternalForceWorldN = value; }
     /// <inheritdoc cref="Program.RuntimeHostEngine.SimulatedDrives"/>
     public Hydronom.Runtime.Actuators.SimulatedDrives SimulatedDrives => _engine.SimulatedDrives;
