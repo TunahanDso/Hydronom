@@ -75,6 +75,28 @@ public sealed class ReliefStationTests
         Assert.Equal((260, 104), (shown.Position.X, shown.Position.Y));
     }
 
+    /// <summary>A bank holds somebody whom the river carried. As long as they lie there nobody is told to look along the river, and a vehicle on wheels may help too.</summary>
+    [Fact]
+    public void Somebody_whom_the_bank_holds_is_no_longer_looked_for_along_the_river()
+    {
+        var r = new Radio(ReliefMode.Sharing, (_, _) => (0.8, 0));
+        r.Station.Take(new("ihbar-1", 200, 100, 30, "", 1, 1, Adrift: true), 1);
+        double Place(double t) => t < 100 ? 200 + 0.8 * t : t < 300 ? 280 : 280 + 0.8 * (t - 300);
+        int n = 0;
+        void Watch(double t) { if (t > 20 && t % 2 < 1) r.Say("ucak", new PersonReport($"g-{++n}", "ucak", "aerial-camera", t, Place(t), 100, 1, 1.5)); }
+        string? Way(double from, double to) => r.Calls.Where(c => c.T >= from && c.T < to && c.Call.CallId == "ulastir-ihbar-1").Select(c => c.Call.With?.GetValueOrDefault("way") ?? "none").LastOrDefault();
+        static double FirstX(string? way) => double.Parse((way ?? "0").Split(',', ';')[0], System.Globalization.CultureInfo.InvariantCulture);
+        r.Run(95, null, Watch);
+        Assert.StartsWith("2", Way(30, 95));
+        Assert.True(FirstX(Way(60, 95)) > 230, Way(60, 95)); // Also whoever brings the kits hears where the river has it by now.
+        r.Run(290, null, Watch);
+        Assert.Equal("none", Way(200, 290));
+        var c = r.Station.Candidates.Single(q => q.Id == "ihbar-1");
+        Assert.InRange(c.Position.X, 278, 282);
+        r.Run(420, null, Watch);
+        Assert.True(FirstX(Way(340, 420)) > 300, Way(340, 420));
+    }
+
     [Theory]
     [InlineData(ReliefMode.Support, true)]
     [InlineData(ReliefMode.Energy, true)]

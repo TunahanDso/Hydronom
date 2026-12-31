@@ -165,6 +165,16 @@ public sealed class PersonTracker
 
     private static double Distance(Person p, PersonReport r) { var (x, y) = p.At(r.AtS); return Math.Sqrt((x - r.X) * (x - r.X) + (y - r.Y) * (y - r.Y)); }
 
+    /// <summary>
+    /// The one near a place who was seen last. Somebody who lay at a bank and is carried on by the river leaves a well known track behind where nobody is any more.
+    /// </summary>
+    public Person? Latest(double x, double y, double radiusM, double now, double leastOdds, Func<Person, bool>? of = null)
+    {
+        var near = _people.Where(p => p.LogOdds >= leastOdds && of?.Invoke(p) != false && p.At(now) is var a && Math.Pow(a.X - x, 2) + Math.Pow(a.Y - y, 2) < radiusM * radiusM).ToArray();
+        double last = near.Select(p => p.AtS).DefaultIfEmpty().Max();
+        return near.Where(p => p.AtS > last - 4).OrderByDescending(p => p.LogOdds).ThenBy(p => p.Id, StringComparer.Ordinal).FirstOrDefault();
+    }
+
     /// <summary>The likeliest person near a place.</summary>
     public Person? Near(double x, double y, double radiusM, double now, double leastOdds = double.NegativeInfinity, Func<Person, bool>? of = null) =>
         _people.Where(p => p.LogOdds >= leastOdds && of?.Invoke(p) != false && p.At(now) is var a && Math.Pow(a.X - x, 2) + Math.Pow(a.Y - y, 2) < radiusM * radiusM).OrderByDescending(p => p.LogOdds).ThenBy(p => p.Id, StringComparer.Ordinal).FirstOrDefault();

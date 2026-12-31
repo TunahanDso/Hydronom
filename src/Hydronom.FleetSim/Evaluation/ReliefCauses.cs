@@ -145,7 +145,8 @@ public static class ReliefCauses
         if (bring.Length == 0) return (NotAssigned, "located, and no delivery was opened");
         bool begun = bring.SelectMany(c => c.Steps).Any(q => q.State is "Assigned" or "EnRoute" or "Assisting");
         var failed = bring.SelectMany(c => c.Steps).Where(q => q.State is "Failed" or "Cancelled" or "Reassigned" && q.By is not ("" or "GROUND") && q.Reason.Length > 0).ToArray();
-        string? refused = Mostly(bring);
+        // Of those who could really have come there. That a boat finds no way over land says nothing.
+        string? refused = Mostly(bring, world) ?? Mostly(bring);
         if (begun && failed.Length > 0 && failed[^1] is { } last && Plain(last.Reason).Contains("RECALL", StringComparison.Ordinal)) return (Late, $"{last.By} was on its way when the operation ended at {last.AtS:F0} s");
         if (nearestM <= HandOverM && begun) return (NotDelivered, $"a carrier was {nearestM:F1} m away; {Ends(bring)}");
         if (begun && failed.Length > 0 && Plain(failed[^1].Reason) is var why && why != "LEFT_FOR_OTHER" && (refused is null || Of(why) != Late))
@@ -157,7 +158,7 @@ public static class ReliefCauses
     private static string Ends(Case[] of) => string.Join(' ', of.SelectMany(c => c.Steps).Where(q => q.State is "Failed" or "Completed" or "Cancelled" && q.By is not ("" or "GROUND")).GroupBy(q => Plain(q.Reason)).Select(g => g.Count() == 1 ? g.Key : $"{g.Key}x{g.Count()}"));
 
     /// <summary>The reason that stands most often for a no, of vehicles that could do such work at all.</summary>
-    private static string? Mostly(Case[] of) => of.SelectMany(c => c.Steps).Where(s => s.State == "Evaluating" && s.By is not ("" or "GROUND") && s.Reason.Length > 0 && !s.Reason.StartsWith("CANNOT_", StringComparison.Ordinal) && s.Reason != "NOT_NEEDED")
+    private static string? Mostly(Case[] of, string? could = null) => of.SelectMany(c => c.Steps).Where(s => s.State == "Evaluating" && s.By is not ("" or "GROUND") && (could is null || could.Contains(s.By + ":", StringComparison.Ordinal)) && s.Reason.Length > 0 && !s.Reason.StartsWith("CANNOT_", StringComparison.Ordinal) && s.Reason != "NOT_NEEDED")
         .GroupBy(s => Plain(s.Reason)).OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault();
 
     /// <summary>

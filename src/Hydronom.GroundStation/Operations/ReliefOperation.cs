@@ -55,6 +55,9 @@ public sealed class ReliefOperation : IFleetOperation
         public double? NoSearcherSinceS;
         public int Refuted, Searches;
         public double ToldWay;
+        /// <summary>Where somebody who called from the water lies still, and since when they were seen there.</summary>
+        public double RestX, RestY, RestFromS = double.NaN;
+        public bool Aground;
         /// <summary>Tracks that were this one before the river carried it out of their reach.</summary>
         public readonly HashSet<string> Was = new(StringComparer.Ordinal);
         /// <summary>What a search found belongs to somebody else who called. This one is still to be looked for.</summary>
@@ -221,6 +224,7 @@ public sealed class ReliefOperation : IFleetOperation
         foreach (var c in _cases)
         {
             if (c.Call is not { Adrift: true } || c.Closed && c.Shown.Status != "Served") continue;
+            Ground(c);
             if (c.Located && SeenAgo(c) < 12) continue;
             Drift(c);
             // Seen once, but the river has carried it on since. Beyond this doubt somebody has to look for it again before a boat finds it.
@@ -284,6 +288,26 @@ public sealed class ReliefOperation : IFleetOperation
 
     private double SeenAgo(Casualty c) => c.PersonId is { } id && _people.People.FirstOrDefault(p => p.Id == _people.Resolve(id)) is { } p ? _now - p.AtS : double.PositiveInfinity;
 
+    /// <summary>
+    /// The river does not carry everybody on: a bank, a shoal or a wreck may hold them. Whoever was seen at the same place for a while, where the chart has a current, lies
+    /// aground. Then the way of the river says nothing about them, and somebody on wheels may reach them too. One look that shows them moving ends it.
+    /// </summary>
+    private void Ground(Casualty c)
+    {
+        if (c.PersonId is not { } id || !c.Located || _plan.Current is not { } river || _people.People.FirstOrDefault(p => p.Id == _people.Resolve(id)) is not { } p) { (c.Aground, c.RestFromS) = (false, double.NaN); return; }
+        if (_now - p.AtS > 3) return;
+        if (p.Moves || double.IsNaN(c.RestFromS) || Math.Pow(p.X - c.RestX, 2) + Math.Pow(p.Y - c.RestY, 2) > 25)
+        {
+            if (c.Aground) Tell("adrift", c.Shown.Id, "the river carries them on");
+            (c.RestX, c.RestY, c.RestFromS, c.Aground) = (p.X, p.Y, p.AtS, false);
+            return;
+        }
+        var (east, north) = river(p.X, p.Y);
+        if (c.Aground || p.AtS - c.RestFromS < 20 || Math.Sqrt(east * east + north * north) * (p.AtS - c.RestFromS) < 8) return;
+        c.Aground = true;
+        Tell("aground", c.Shown.Id, $"lies still at ({N(p.X)},{N(p.Y)}) for {N(p.AtS - c.RestFromS)} s");
+    }
+
     private void Mistaken(Casualty c, string of)
     {
         if (c.Closed) { c.PersonId = null; return; }
@@ -298,6 +322,8 @@ public sealed class ReliefOperation : IFleetOperation
     private void Drift(Casualty c)
     {
         if (_plan.Current is not { } river) return;
+        // Aground they stay, but the water may rise and take them along.
+        if (c.Aground) { c.StdM = Math.Min(150, c.StdM + 0.02); return; }
         var (east, north) = river(c.X, c.Y);
         double pace = Math.Sqrt(east * east + north * north);
         (c.X, c.Y, c.StdM) = (c.X + east, c.Y + north, Math.Min(150, c.StdM + 0.25 * pace));
@@ -307,7 +333,7 @@ public sealed class ReliefOperation : IFleetOperation
     /// <summary>The line on which the river carries it, from behind to ahead of where it should be when somebody gets there.</summary>
     private string? Stream(Casualty c)
     {
-        if (_plan.Current is not { } river || c.Call is not { Adrift: true }) return null;
+        if (_plan.Current is not { } river || c.Call is not { Adrift: true } || c.Aground) return null;
         const double lead = 100;
         List<Vec3> Follow(double way, int sign)
         {
@@ -357,15 +383,20 @@ public sealed class ReliefOperation : IFleetOperation
             var with = new Dictionary<string, string>();
             string known = string.Join(';', _cases.Where(q => q != c && q.PersonId is not null && Far(q, c.X, c.Y) < 4 * c.StdM + 80).Select(q => $"{N(q.X)},{N(q.Y)}"));
             if (known.Length > 0) with["known"] = known;
-            if (Stream(c) is { } stream) with["way"] = stream;
+            if (Stream(c) is { } line) with["way"] = line;
             return _desk.Open(_now, new(prefix + c.Shown.Id, 0, _me, kind, Math.Round(c.X, 1), Math.Round(c.Y, 1), 0, Math.Round(c.StdM, 1), Urgency(c), 0, _plan.MaxS - _plan.RecallBeforeEndS - 120) { With = with.Count > 0 ? with : null });
         }
         var search = _desk.Find("bul-" + c.Shown.Id);
         var deliver = _desk.Find("ulastir-" + c.Shown.Id);
+        // One new way for both of them. Whoever searched used to get it alone, and whoever brought the kits went on along the old one.
+        string? stream = c.Call is { Adrift: true } && !c.Aground && Every(ref c.ToldWay, 15) ? Stream(c) : null;
+        // Whoever is found is not to be looked for any more. Only the river may take somebody away again.
+        if (search is { IsOpen: true, IsHeld: false } && c is { Located: true, Call: not { Adrift: true } }) _desk.Cancel(_now, search, "FOUND");
         foreach (var s in (SupportCase?[])[search, deliver]) if (s is { IsOpen: true })
             {
                 var with = s.Call.With;
-                if (c.Call is { Adrift: true } && Every(ref c.ToldWay, 15) && Stream(c) is { } way) with = new(with ?? []) { ["way"] = way };
+                if (c.Aground && with?.ContainsKey("way") == true) with = with.Where(q => q.Key != "way").ToDictionary();
+                else if (stream is not null) with = new(with ?? []) { ["way"] = stream };
                 _desk.Refine(s, Math.Round(c.X, 1), Math.Round(c.Y, 1), 0, Math.Round(c.StdM, 1), Urgency(c), with);
             }
         if (deliver?.State == SupportState.Completed)

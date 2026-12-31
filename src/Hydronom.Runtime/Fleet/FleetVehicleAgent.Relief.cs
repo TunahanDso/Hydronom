@@ -714,14 +714,19 @@ public sealed partial class FleetVehicleAgent
         Start(c, a.UntilS);
     }
 
-    /// <summary>Somebody who waits so near to the present way that a kit for them costs the other one hardly any time.</summary>
+    /// <summary>Somebody who waits so near to the present way that it is better for both together to stop there first.</summary>
     private bool OnTheWay(SupportCall c)
     {
         if (c.Kind != "deliver" || c.StdM > 12 || _queued is not null || _work is not { Kind: "deliver", AtPlaceS: null, Call: not null } w) return false;
         var home = To(_config.Home.X, _config.Home.Y);
         Vec3? Near(Vec3 p, double within) => home.Nearest(p.X, p.Y, within) is { } q ? new Vec3(q.X, q.Y, 0) : null;
         if (Near(new(c.X, c.Y, 0), HandOverM) is not { } stop || Near(w.Target, Math.Max(HandOverM, 2 * w.TargetStdM)) is not { } goal) return false;
-        return SecondsTo(stop, _body.Position) is { } there && SecondsTo(goal, stop) is { } on && SecondsTo(goal, _body.Position) is { } straight && 1.15 * (there + on - straight) + 45 <= MostDetourS;
+        if (SecondsTo(stop, _body.Position) is not { } there || SecondsTo(goal, stop) is not { } on || SecondsTo(goal, _body.Position) is not { } straight) return false;
+        double later = 1.15 * (there + on - straight) + 45;
+        if (later <= MostDetourS) return true;
+        // Farther round: only when the present one still gets their kit in time, and when all of the waiting together, each by its urgency, becomes clearly less.
+        double saved = 1.15 * (straight + on - there) + 45;
+        return Now + 1.15 * (there + on) + 85 < w.Call!.DeadlineS && w.TargetStdM < 60 && later * w.Urgency < 0.6 * saved * c.Urgency;
     }
 
     private const double MostDetourS = 180, MostFinishS = 120;
@@ -976,7 +981,9 @@ public sealed partial class FleetVehicleAgent
         return p => !p.Supplied && !known.Any(k => p.At(Now) is var a && Math.Pow(a.X - k.X, 2) + Math.Pow(a.Y - k.Y, 2) < Math.Pow(8 + 2 * Math.Min(6, p.StdAt(Now)), 2));
     }
 
-    private PersonTracker.Person? Sought(Work w) => _persons.Near(w.Target.X, w.Target.Y, Math.Max(22, 2.5 * w.TargetStdM + 15), Now, 0.8, NotTaken(w.Call));
+    private PersonTracker.Person? Sought(Work w) => w.Call is { } c && WayOf(c).Length >= 2
+        ? _persons.Latest(w.Target.X, w.Target.Y, Math.Max(35, 2.5 * w.TargetStdM + 15), Now, 0.8, NotTaken(c))
+        : _persons.Near(w.Target.X, w.Target.Y, Math.Max(22, 2.5 * w.TargetStdM + 15), Now, 0.8, NotTaken(w.Call));
 
     /// <summary>
     /// Goes to where somebody is said to be, looks with its own camera, and hands a kit over only to somebody whom it saw itself. A call that is wrong ends with
@@ -1010,7 +1017,7 @@ public sealed partial class FleetVehicleAgent
             var aim = person is { } q && (seen || q.LogOdds >= PersonTracker.Likely) ? new Vec3(q.At(Now).X, q.At(Now).Y, 0) : w.Target with { Z = 0 };
             double std = person is not null && aim != w.Target ? Math.Max(1, person.StdAt(Now)) : w.TargetStdM;
             // Somebody who drifts is only there where somebody sees them now. The word of the station says along which line to look.
-            bool drifts = w.Call is { } said && WayOf(said).Length >= 2, sees = person is not null && Now - person.AtS < 15;
+            bool sees = person is not null && Now - person.AtS < 15, drifts = w.Call is { } said && WayOf(said).Length >= 2 || !Rolls && sees && person!.Moves && person.SpeedMps >= DriftMeeting.FastMps;
             if (drifts && state is "Approach" or "Handing" && !sees) { _orders.Clear(); passed.Clear(); Enter("Along", "LookForPerson"); }
             bool NoWay(Vec3 to)
             {
@@ -1139,7 +1146,8 @@ public sealed partial class FleetVehicleAgent
                     if (Flat(aim - p) > HandOverM + (Rolls ? 2 : 1) || Now - still > 40)
                     {
                         _orders.Clear();
-                        if (++tries > 4) return Fail("HAND_OVER_FAILED");
+                        // Beside somebody who drifts a try can be over in a moment. That is no reason to leave them to the river.
+                        if (++tries > (drifts ? 12 : 4)) return Fail("HAND_OVER_FAILED");
                         Enter("Approach", "Approach");
                     }
                     return false;

@@ -140,6 +140,33 @@ public sealed class GuardTests
         Assert.Contains(body.Legs, l => l.To.X < 100);
     }
 
+    /// <summary>
+    /// On its way to somebody 260 m ahead the vehicle hears of another one. Whoever is near is served first when all of the waiting together becomes less by it, also when that is
+    /// some minutes round. Once a vehicle passed 117 m beside somebody, answered that afterwards would be too late, and they got nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(190, 140, -165, 1, true)]
+    [InlineData(50, 100, -190, 1, false)]
+    [InlineData(190, 140, -165, 0.3, false)]
+    public void Of_two_who_wait_the_near_one_comes_first_when_both_together_wait_less(double far, double x, double y, double urgency, bool first)
+    {
+        var body = new Body { Position = new(100, -70, 2) };
+        var agent = Agent(body, "ground", 0.02, new(60, 0, 1.2));
+        long n = 0;
+        string[] Hear(object payload)
+        {
+            body.NowS = Math.Round(body.NowS + 0.05, 2);
+            agent.Update(new((long)Math.Round(body.NowS * 20), 0, 0, new(0, 0, 0), 0) { Inbox = [new("rf", FleetWire.Encode(FleetWire.Envelope("GROUND", "x", payload, Epoch, id: "s" + ++n)), false)], SensedAt = body.NowS });
+            return agent.Drain().Log;
+        }
+        Run(agent, body, 20, _ => (0, null));
+        Hear(new SupportAward(new("ulastir-uzak", 1, "GROUND", "deliver", 100, far, 0, 3, 1, 0, 5000), "x", body.NowS + 900));
+        Run(agent, body, 5, _ => (0, null));
+        Assert.True(body.HasLeg);
+        var log = Hear(new SupportAward(new("ulastir-yakin", 1, "GROUND", "deliver", x, y, 0, 3, urgency, 0, 5000), "x", body.NowS + 900));
+        Assert.Equal(first, log.Any(l => l.Contains("takes ulastir-yakin on the way to ulastir-uzak", StringComparison.Ordinal)));
+    }
+
     /// <summary>The station gives little time to begin. The work alone took as long as that, so no aircraft could ever say yes.</summary>
     [Fact]
     public void Aircraft_with_enough_energy_offers_to_pass_words_on()

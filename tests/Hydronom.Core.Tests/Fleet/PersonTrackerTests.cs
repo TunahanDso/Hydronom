@@ -5,6 +5,18 @@ namespace Hydronom.Core.Tests.Fleet;
 
 public sealed class PersonTrackerTests
 {
+    /// <summary>Forty looks at somebody who lay at the bank outweigh three at the same one on the river. Whoever wants to help has to follow the three.</summary>
+    [Fact]
+    public void Who_was_carried_on_is_followed_and_not_the_place_where_they_lay()
+    {
+        var t = new PersonTracker();
+        for (int i = 0; i < 40; i++) t.Add(new($"a{i}", "x", "surface-camera", i, 100, 100, 1, 1.2), "x");
+        for (int i = 0; i < 4; i++) t.Add(new($"b{i}", "x", "surface-camera", 60 + i, 112 + 0.6 * i, 100, 1, 1.2), "x");
+        Assert.InRange(t.Near(105, 100, 40, 64)!.At(64).X, 99, 101);
+        Assert.InRange(t.Latest(105, 100, 40, 64, 0.8)!.At(64).X, 111, 116);
+        Assert.Null(t.Latest(400, 100, 40, 64, 0.8));
+    }
+
     private static PersonReport Look(string id, double t, double x, double y, string by = "demirag", string sensor = "aerial-camera", double std = 1.5, double odds = 1.5) => new(id, by, sensor, t, x, y, std, odds);
 
     [Fact]
