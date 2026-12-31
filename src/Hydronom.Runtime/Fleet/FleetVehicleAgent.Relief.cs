@@ -1244,15 +1244,19 @@ public sealed partial class FleetVehicleAgent
 
     // ---- To look along the ways ----
 
-    private const double PatrolLaneM = 34, PatrolMps = 1.4, MostPatrolS = 700;
+    private const double PatrolLaneM = 34, PatrolMps = 1.4, MostPatrolS = 700, AshoreM = 34, RunUpM = 14, TurnToShoreS = 25;
     private bool Patrols => _ability.Capabilities.Contains("surface-verification") || _ability.Capabilities.Contains("ground-verification");
     private readonly Dictionary<string, PatrolCover> _covers = new(StringComparer.Ordinal);
 
     private PatrolCover CoverOf(SupportCall c)
     {
         double width = Math.Clamp(Number(c.With ?? [], "width", 4 * c.StdM), 40, 600), height = Math.Clamp(Number(c.With ?? [], "height", 4 * c.StdM), 40, 600);
-        return _covers.TryGetValue(c.CallId, out var known) && (known.Covers(c.X, c.Y, width, height) || known.Finished && known.Holds(c.X, c.Y, width, height)) ? known : _covers[c.CallId] = new(c.X, c.Y, width, height);
+        return _covers.TryGetValue(c.CallId, out var known) && (known.Covers(c.X, c.Y, width, height) || known.Holds(c.X, c.Y, width, height)) ? known : _covers[c.CallId] = new(c.X, c.Y, width, height);
     }
+
+    /// <summary>How many of the places of an area that fit were seen on patrol.</summary>
+    public (int Seen, int All) SeenOf(string call, Func<double, double, bool> of) =>
+        _covers.TryGetValue(call, out var c) && Enumerable.Range(0, c.Count).Where(i => c.Middle(i) is var m && of(m.X, m.Y)).ToArray() is var cells ? (cells.Count(c.Seen), cells.Length) : (0, 0);
 
     /// <summary>Where to begin, and which share of what is still open lies beside a way of this vehicle.</summary>
     private (Vec3? Near, double Share, int Open) Patrol(PatrolCover cover, Vec3 from)
@@ -1280,6 +1284,29 @@ public sealed partial class FleetVehicleAgent
     }
 
     /// <summary>
+    /// Places from which the vehicle can point its camera at what lies too far beside its ways to come into the picture in passing: it begins a little way off and goes
+    /// slowly up to the edge, so that the bow points at the place.
+    /// </summary>
+    private List<(int Cell, Vec3 Begin, Vec3 Stop)> Ashore(PatrolCover cover)
+    {
+        var looks = new List<(int, Vec3, Vec3)>();
+        for (int i = 0; i < cover.Count; i++)
+        {
+            if (cover.Seen(i)) continue;
+            var (x, y) = cover.Middle(i);
+            if (NearestStop(x, y, PatrolLaneM / 2) is not null || NearestStop(x, y, AshoreM) is not { } stop || !InSight(new(stop.X, stop.Y, 0), x, y)) continue;
+            double d = Math.Sqrt(Math.Pow(stop.X - x, 2) + Math.Pow(stop.Y - y, 2)), east = (stop.X - x) / d, north = (stop.Y - y) / d;
+            for (double back = RunUpM; back >= 8; back -= 3)
+            {
+                if (!Enumerable.Range(1, (int)(back / 2)).All(k => Ways().Free(stop.X + 2 * k * east, stop.Y + 2 * k * north))) continue;
+                looks.Add((i, new(stop.X + back * east, stop.Y + back * north, 0), new(stop.X, stop.Y, 0)));
+                break;
+            }
+        }
+        return looks;
+    }
+
+    /// <summary>
     /// A boat or a vehicle on wheels looks at an area from its own ways: always to the nearest place that nobody has seen yet. What lies behind a hill stays open and
     /// is said so, for whoever can look from above.
     /// </summary>
@@ -1293,6 +1320,9 @@ public sealed partial class FleetVehicleAgent
         // What may be somebody gets a second look from near by before the way goes on.
         var looked = new HashSet<string>(StringComparer.Ordinal);
         (string Id, double Since, Vec3 Stop, bool There)? closer = null;
+        List<(int Cell, Vec3 Begin, Vec3 Stop)>? ashore = null;
+        (int Cell, Vec3 Begin, Vec3 Stop, bool Faces)? look = null;
+        bool all = false;
         bool LooksCloser(Vec3 p)
         {
             if (closer is { } c1)
@@ -1318,6 +1348,14 @@ public sealed partial class FleetVehicleAgent
             if (!_body.KnowsPlace) return false;
             var p = _body.Position;
             if (LooksCloser(p)) return false;
+            if (look is { } l)
+            {
+                var going = cover.Seen(l.Cell) ? Going.NoWay : l.Faces ? Travel("LookAshore", l.Stop, 3, 0.7) : Travel("Patrol", l.Begin, 5, PatrolMps);
+                if (going == Going.There && !l.Faces) look = l with { Faces = true };
+                else if (going == Going.NoWay || going == Going.There && !double.IsNaN(still) && Now - still > 2.5) { ashore!.RemoveAll(a => a.Cell == l.Cell); (look, goal) = (null, -1); }
+                else if (going == Going.There && double.IsNaN(still)) still = Now;
+                if (look is not null) return false;
+            }
             if (goal >= 0 && !cover.Open(goal)) goal = -1;
             if (goal < 0)
             {
@@ -1334,7 +1372,12 @@ public sealed partial class FleetVehicleAgent
                     if (s < best) (best, goal, stop) = (s, i, new(q.X, q.Y, 0));
                 }
                 still = double.NaN;
-                if (goal < 0) return true;
+                ashore ??= Ashore(cover);
+                ashore.RemoveAll(a => cover.Seen(a.Cell));
+                foreach (var a in ashore)
+                    if (here.Seconds(a.Begin.X, a.Begin.Y) is { } s && s + TurnToShoreS < best) (best, look) = (s + TurnToShoreS, (a.Cell, a.Begin, a.Stop, false));
+                if (look is not null) return false;
+                if (goal < 0) return all = true;
             }
             bool softly = !Rolls && Flat(stop - p) < 9;
             var went = double.IsNaN(still) ? Travel(softly ? "PatrolSlow" : "Patrol", stop, 4, softly ? 0.7 : PatrolMps) : Going.There;
@@ -1349,10 +1392,11 @@ public sealed partial class FleetVehicleAgent
         _steps.Add(new("Patrol", () => { }, Tick, MostPatrolS + 200, false));
         _steps.Add(new("Judge", () =>
         {
-            cover.Finished = true;
+            // Only whoever has been everywhere has seen what it can. With the time over, the rest is there for the next time.
+            cover.Finished = all;
             var r = cover.Result();
             r["verdict"] = cover.Coverage >= 0.85 ? "swept" : "partly";
-            if (r["verdict"] == "swept") EndWork("Completed", "SWEPT", r); else EndWork("Failed", "SEEN_WHAT_IT_CAN", r);
+            if (r["verdict"] == "swept") EndWork("Completed", "SWEPT", r); else EndWork("Failed", all ? "SEEN_WHAT_IT_CAN" : "TIME_FOR_ONE_LOOK_OVER", r);
         }, () => true));
     }
 

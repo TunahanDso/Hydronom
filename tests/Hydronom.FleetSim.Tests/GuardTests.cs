@@ -22,7 +22,7 @@ public sealed class GuardTests
         public bool HasEstimate => true;
         public Vec3 Position { get; set; }
         public Vec3 Velocity => Vec3.Zero;
-        public double YawDeg => 0;
+        public double YawDeg { get; set; }
         public double PositionStdM => 0.4;
         public double? HeightOverGroundM => 15;
         public double RemainingWh { get; set; } = 250;
@@ -58,15 +58,15 @@ public sealed class GuardTests
 
     private static FleetVehicleAgent Agent(Body body, string domain, double perM, Vec3 home)
     {
-        bool air = domain == "air";
-        var ability = new FleetVehicleAbility("x", "X", "p", domain, [domain], air ? ["aerial-survey"] : ["cargo"], 1.2, domain == "surface_water" ? 0.45 : 0.3, 6, 1.5, 0, 4000, 0.22, air, air, ["rf"]);
+        bool air = domain == "air", boat = domain == "surface_water";
+        var ability = new FleetVehicleAbility("x", "X", "p", domain, [domain], air ? ["aerial-survey"] : boat ? ["cargo", "surface-verification"] : ["cargo"], 1.2, domain == "surface_water" ? 0.45 : 0.3, 6, 1.5, 0, 4000, 0.22, air, air, ["rf"]);
         return new(body, ability, new("x", "X", "", "p", "run", "s", 1, new(body.Position.X, body.Position.Y, body.Position.Z), 0, 266, 6, 0.5, 0.3, ["rf"], new(home.X, home.Y, home.Z), [], 200, "Shadow", "Fixed", "", 1, "GROUND")
         {
             Depths = Ramp(perM), Land = new(-200, -200, 4, 101, [.. Enumerable.Repeat(LandTravel.Meadow, 101 * 101)]), Settings = new() { ["Fleet:Relief"] = "Energy" }, Kits = 2, HomeChargerW = air ? 400 : 0
         });
     }
 
-    private static string[] Run(FleetVehicleAgent agent, Body body, double seconds, Func<double, (double RiseM, FleetReturnV1[]? Returns)> world, Action<double>? each = null)
+    private static string[] Run(FleetVehicleAgent agent, Body body, double seconds, Func<double, (double RiseM, FleetReturnV1[]? Returns)> world, Action<double>? each = null, string sensor = "sounder")
     {
         var said = new List<string>();
         double until = body.NowS + seconds, told = double.NegativeInfinity;
@@ -82,7 +82,7 @@ public sealed class GuardTests
                 told = body.NowS;
                 inbox = [new("rf", FleetWire.Encode(FleetWire.Envelope("GROUND", "BROADCAST", new BasinBulletin(body.NowS, rise, 0, 0, 0), Epoch, id: "g" + tick)), false)];
             }
-            agent.Update(new(tick, 0, 0, new(0, 0, 0), 0) { Inbox = inbox, Returns = returns, Swept = returns is null ? null : ["sounder"], SensedAt = body.NowS });
+            agent.Update(new(tick, 0, 0, new(0, 0, 0), 0) { Inbox = inbox, Returns = returns, Swept = returns is null ? null : [sensor], SensedAt = body.NowS });
             said.AddRange(agent.Drain().Log);
         }
         return [.. said];
@@ -165,6 +165,39 @@ public sealed class GuardTests
         Assert.True(body.HasLeg);
         var log = Hear(new SupportAward(new("ulastir-yakin", 1, "GROUND", "deliver", x, y, 0, 3, urgency, 0, 5000), "x", body.NowS + 900));
         Assert.Equal(first, log.Any(l => l.Contains("takes ulastir-yakin on the way to ulastir-uzak", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// People wait on the land, up to 28 m from where the boat can float. Its camera looks ahead, and beside its way they never come into the picture. So the
+    /// boat has to point its bow at the shore, and it says it has seen all it can only when it has been everywhere.
+    /// </summary>
+    [Fact]
+    public void A_boat_on_patrol_turns_its_bow_to_the_shore()
+    {
+        var body = new Body { Position = new(-60, -80, 0) };
+        var agent = Agent(body, "surface_water", 0.1, new(-60, -80, 0));
+        void Move(double _)
+        {
+            if (!body.HasLeg || body.Legs.Count == 0) return;
+            var (_, speed, to) = body.Legs[^1];
+            var left = new Vec3(to.X - body.Position.X, to.Y - body.Position.Y, 0);
+            if (left.Length < 1) { body.HasLeg = false; return; }
+            body.YawDeg = Math.Atan2(left.Y, left.X) * 180 / Math.PI;
+            body.Position += left * (Math.Min(left.Length, (speed ?? 1.4) * 0.05) / left.Length);
+        }
+        long n = 0;
+        Run(agent, body, 20, _ => (0, null));
+        body.NowS = Math.Round(body.NowS + 0.05, 2);
+        agent.Update(new((long)Math.Round(body.NowS * 20), 0, 0, new(0, 0, 0), 0)
+        {
+            Inbox = [new("rf", FleetWire.Encode(FleetWire.Envelope("GROUND", "x", new SupportAward(new("tara-kiyi", 1, "GROUND", "sweep", 0, 0, 0, 20, 0.25, 0, 5000) { With = new() { ["width"] = "50", ["height"] = "120" } }, "x", body.NowS + 900), Epoch, id: "s" + ++n)), false)],
+            SensedAt = body.NowS
+        });
+        var log = Run(agent, body, 720, _ => (0, []), Move, "surface-camera");
+        Assert.Contains(log, l => l.Contains("tara-kiyi ended", StringComparison.Ordinal));
+        Assert.Contains(body.Legs, l => l.Name.EndsWith("LookAshore", StringComparison.Ordinal));
+        var (seen, all) = agent.SeenOf("tara-kiyi", (x, _) => x < 15);
+        Assert.True(seen > 0.9 * all, $"{seen} of {all}: {string.Join('\n', log)}");
     }
 
     /// <summary>The station gives little time to begin. The work alone took as long as that, so no aircraft could ever say yes.</summary>
