@@ -627,11 +627,13 @@ public sealed partial class FleetVehicleAgent
             double width = c.With is { } a ? Number(a, "width", 4 * c.StdM) : 4 * c.StdM, height = c.With is { } b ? Number(b, "height", 4 * c.StdM) : 4 * c.StdM, swath = 2 * SurveyHeight() * Math.Tan(33 * Math.PI / 180) * 0.9;
             var rest = RestOf(c);
             arrives = Flat((rest is { } begun ? begun[0] : at) - from) / _ability.CruiseMps + (Up < 1.5 ? 45 : 10);
+            // It searches slower than it travels, a fifth of the time goes into the turns, and what may be somebody gets a second look.
+            double pace = 0.8 * Math.Min(0.85 * _ability.CruiseMps, 0.13 * swath), looks = c.Kind == "search" ? 40 : 20;
             work = c.Kind switch
             {
-                "sweep" or "search" when rest is { } r => r.Zip(r.Skip(1), (p, q) => Flat(q - p)).Sum() / (0.85 * _ability.CruiseMps) + 20,
-                "search" when WayOf(c) is { Length: >= 2 } line => 2 * line.Zip(line.Skip(1), (p, q) => Flat(q - p)).Sum() / (0.85 * _ability.CruiseMps) + 30,
-                "sweep" or "search" => Math.Max(1, Math.Ceiling((Math.Min(width, height) - swath * 0.3) / swath)) * (Math.Max(width, height) + swath) / (0.85 * _ability.CruiseMps) + 20,
+                "sweep" or "search" when rest is { } r => r.Zip(r.Skip(1), (p, q) => Flat(q - p)).Sum() / pace + looks,
+                "search" when WayOf(c) is { Length: >= 2 } line => 2 * line.Zip(line.Skip(1), (p, q) => Flat(q - p)).Sum() / pace + looks,
+                "sweep" or "search" => Math.Max(1, Math.Ceiling((Math.Min(width, height) - swath * 0.3) / swath)) * (Math.Max(width, height) + swath) / pace + looks,
                 "scout" => WayOf(c).Zip(WayOf(c).Skip(1), (p, q) => Flat(q - p)).Sum() / _ability.CruiseMps + 10,
                 "track" or "relay" => 240, _ => 60
             };
