@@ -33,6 +33,7 @@ public static class Experiments
         rows.AddRange(RotorThrust(ctx));
         rows.AddRange(FamilyCoverage(ctx));
         rows.AddRange(PlantExperiments.RunAll(ctx));
+        rows.AddRange(IndependentExperiments.RunAll(ctx));
         return rows;
     }
 
