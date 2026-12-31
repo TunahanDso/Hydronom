@@ -250,7 +250,7 @@ public sealed partial class FleetView
         foreach (var shot in job.Shots)
         {
             string folder = Path.GetFullPath(shot.Record ?? job.Record!);
-            if (_fleet!.Recording?.Folder is not { } open || !string.Equals(Path.GetFullPath(open), folder, StringComparison.OrdinalIgnoreCase)) await _fleet.OpenAsync(folder);
+            if (_fleet!.Recording?.Folder is not { } open || !string.Equals(Path.GetFullPath(open), folder, StringComparison.OrdinalIgnoreCase)) { await _fleet.OpenAsync(folder); await _fleet.Land; }
             if (_fleet.Recording is not { } record) throw new InvalidDataException($"{folder}: {_fleet.Message}");
             _fleet.Seek(shot.From);
             Arrange(shot, plan, job, shot.File is null ? shot.Speed : 1);

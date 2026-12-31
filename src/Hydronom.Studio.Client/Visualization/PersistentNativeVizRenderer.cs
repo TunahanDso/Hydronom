@@ -23,6 +23,9 @@ public interface INativeVizBackend
     int SetTrail(IntPtr ctx, double[] xyz, nuint count) => NotSupported;
     int SetTerrain(IntPtr ctx, SceneGround ground) => NotSupported;
     int SetPaths(IntPtr ctx, uint slot, byte[] json, nuint size) => NotSupported;
+    /// <summary>The whole land of a river basin. Empty arrays take it away again.</summary>
+    int SetLand(IntPtr ctx, byte[] land, byte[] works) => NotSupported;
+    int SetWeather(IntPtr ctx, byte[] json) => NotSupported;
     int Project(IntPtr ctx, double x, double y, double z, double[] pixel) => NotSupported;
     int Unproject(IntPtr ctx, double px, double py, double planeZ, double[] world) => NotSupported;
     int Ray(IntPtr ctx, double px, double py, double[] startAndDirection) => NotSupported;
@@ -80,6 +83,12 @@ public sealed class PInvokeNativeVizBackend : INativeVizBackend
     private static extern int viz_set_paths(IntPtr ctx, uint slot, byte[] json, nuint size);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int viz_set_land(IntPtr ctx, byte[] land, nuint landSize, byte[] works, nuint worksSize);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int viz_set_weather(IntPtr ctx, byte[] json, nuint size);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     private static extern int viz_project(IntPtr ctx, double x, double y, double z, [Out] double[] pixel);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
@@ -109,6 +118,8 @@ public sealed class PInvokeNativeVizBackend : INativeVizBackend
     public int SetTrail(IntPtr ctx, double[] xyz, nuint count) => viz_set_trail(ctx, xyz, count);
     public int SetTerrain(IntPtr ctx, SceneGround g) => viz_set_terrain(ctx, g.MinX, g.MinY, g.StepM, (uint)g.Columns, (uint)g.Rows, g.HeightsM);
     public int SetPaths(IntPtr ctx, uint slot, byte[] json, nuint size) => viz_set_paths(ctx, slot, json, size);
+    public int SetLand(IntPtr ctx, byte[] land, byte[] works) => viz_set_land(ctx, land, (nuint)land.Length, works, (nuint)works.Length);
+    public int SetWeather(IntPtr ctx, byte[] json) => viz_set_weather(ctx, json, (nuint)json.Length);
     public int Project(IntPtr ctx, double x, double y, double z, double[] pixel) => viz_project(ctx, x, y, z, pixel);
     public int Unproject(IntPtr ctx, double px, double py, double planeZ, double[] world) => viz_unproject(ctx, px, py, planeZ, world);
 
@@ -184,7 +195,9 @@ public sealed class PersistentNativeVizRenderer : IDisposable
     private SceneGround? _ground;
     private readonly byte[]?[] _paths = new byte[]?[PathSlots];
     private readonly bool[] _pathsPending = new bool[PathSlots];
-    private bool _modelsPending, _groundPending;
+    private bool _modelsPending, _groundPending, _landPending, _weatherPending;
+    private SceneLand? _land;
+    private byte[]? _weather;
     private double[] _trail = [];
     private int _trailCount;
     private bool _modelPending, _trailPending;
@@ -214,6 +227,19 @@ public sealed class PersistentNativeVizRenderer : IDisposable
         ArgumentNullException.ThrowIfNull(ground);
         if (ground.HeightsM.Length != ground.Columns * ground.Rows) throw new ArgumentException("The grid needs one height for each point.", nameof(ground));
         lock (_sync) if (!ReferenceEquals(ground, _ground)) (_ground, _groundPending) = (ground, true);
+    }
+
+    /// <summary>Land of a river basin with its bridges, roads and houses. It takes the place of the ground. Null takes it away.</summary>
+    public void SetLand(SceneLand? land)
+    {
+        lock (_sync) if (!ReferenceEquals(land, _land)) (_land, _landPending) = (land, true);
+    }
+
+    /// <summary>Rain, clouds, water level and flow over the land, as UTF-8 JSON.</summary>
+    public void SetWeather(byte[] utf8Json)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Json);
+        lock (_sync) if (!ReferenceEquals(utf8Json, _weather)) (_weather, _weatherPending) = (utf8Json, true);
     }
 
     /// <summary>Coloured paths as a UTF-8 JSON array. The same array again changes nothing.</summary>
@@ -282,6 +308,16 @@ public sealed class PersistentNativeVizRenderer : IDisposable
         {
             if (_backend.SetTerrain(_ctx, ground) is not (0 or INativeVizBackend.NotSupported) and var code) return code;
             _groundPending = false;
+        }
+        if (_landPending)
+        {
+            if (_backend.SetLand(_ctx, _land?.LandUtf8 ?? [], _land?.WorksUtf8 ?? []) is not (0 or INativeVizBackend.NotSupported) and var code) return code;
+            _landPending = false;
+        }
+        if (_weatherPending && _weather is { } weather)
+        {
+            if (_backend.SetWeather(_ctx, weather) is not (0 or INativeVizBackend.NotSupported) and var code) return code;
+            _weatherPending = false;
         }
         for (int slot = 0; slot < PathSlots; slot++)
         {
@@ -497,6 +533,7 @@ public sealed class PersistentNativeVizRenderer : IDisposable
         _trailPending = _trailCount > 0;
         _modelsPending = _models.Count > 0;
         _groundPending = _ground is not null;
+        (_landPending, _weatherPending) = (_land is not null, _weather is not null);
         for (int slot = 0; slot < PathSlots; slot++) _pathsPending[slot] = _paths[slot] is not null;
         _createCount++;
     }

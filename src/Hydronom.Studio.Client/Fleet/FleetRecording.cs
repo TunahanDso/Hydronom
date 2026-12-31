@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using Hydronom.Contracts;
@@ -26,14 +27,32 @@ public sealed class FleetRecording : IDisposable
     /// <summary>Frames in a simulated second, from the usual distance between two frames.</summary>
     public double RateHz => Count > 2 ? Math.Round(1 / Math.Max(1e-3, History.T[Count / 2] - History.T[Count / 2 - 1]), 1) : 0;
 
-    public static bool IsRecording(string folder) => File.Exists(Path.Combine(folder, "scene.json")) && File.Exists(Path.Combine(folder, "frames.jsonl"));
+    public static bool IsRecording(string folder) => File.Exists(Path.Combine(folder, "scene.json")) && FramesOf(folder) is not null;
+    /// <summary>The file with the frames, which a campaign packs. Null when there is none.</summary>
+    public static string? FramesOf(string folder) => new[] { "frames.jsonl", "frames.jsonl.gz" }.Select(f => Path.Combine(folder, f)).FirstOrDefault(File.Exists);
+
+    /// <summary>Frames are read at any place of the file. A packed one is unpacked into a file that goes when the record is closed.</summary>
+    private static FileStream OpenFrames(string file, CancellationToken stop)
+    {
+        if (!file.EndsWith(".gz", StringComparison.OrdinalIgnoreCase)) return new(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 20);
+        var plain = new FileStream(Path.Combine(Path.GetTempPath(), $"hydronom-frames-{Guid.NewGuid():N}.jsonl"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 20, FileOptions.DeleteOnClose);
+        try
+        {
+            using var packed = new GZipStream(File.OpenRead(file), CompressionMode.Decompress);
+            var buffer = new byte[1 << 20];
+            for (int n; (n = packed.Read(buffer)) > 0;) { stop.ThrowIfCancellationRequested(); plain.Write(buffer, 0, n); }
+            plain.Position = 0;
+            return plain;
+        }
+        catch { plain.Dispose(); throw; }
+    }
 
     /// <exception cref="InvalidDataException">The folder holds no complete record.</exception>
     public static FleetRecording Load(string folder, CancellationToken stop = default)
     {
         if (!IsRecording(folder)) throw new InvalidDataException($"No fleet record in {folder}");
         var scene = JsonSerializer.Deserialize<FleetSceneV1>(File.ReadAllBytes(Path.Combine(folder, "scene.json"))) ?? throw new InvalidDataException("scene.json is empty");
-        var file = new FileStream(Path.Combine(folder, "frames.jsonl"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 20);
+        var file = OpenFrames(FramesOf(folder)!, stop);
         try
         {
             var offsets = FindLines(file, stop);

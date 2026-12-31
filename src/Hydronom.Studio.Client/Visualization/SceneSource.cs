@@ -16,6 +16,11 @@ public sealed record SceneHandle(string Id, double X, double Y, double Z, string
 /// <summary>Heights of the ground on a regular grid, west to east and then south to north, in world ENU metres.</summary>
 public sealed record SceneGround(double MinX, double MinY, double StepM, int Columns, int Rows, float[] HeightsM);
 
+/// <summary>
+/// Land of a river basin as UTF-8 JSON: heights, cover and flow of the whole valley, and the bridges, roads and houses on it. The same object means the same land.
+/// </summary>
+public sealed record SceneLand(byte[] LandUtf8, byte[] WorksUtf8);
+
 /// <summary>Text at a point of the world. <paramref name="Color"/> is an sRGB hex code for its mark; the text keeps the ink colour.</summary>
 public sealed record SceneLabel(double X, double Y, double Z, string Text, string Color, bool Strong = false);
 
@@ -51,6 +56,10 @@ public interface ISceneSource
     /// <summary>Geometry of the vehicles of a scene with several of them. A new list means that it changed.</summary>
     IReadOnlyList<byte[]> VehicleModels => [];
     SceneGround? Ground => null;
+    /// <summary>With it the ground above is not drawn.</summary>
+    SceneLand? Land => null;
+    /// <summary>Rain, clouds and water level over the land, as UTF-8 JSON.</summary>
+    byte[]? Weather => null;
     /// <summary>Coloured paths by slot, as UTF-8 JSON. A new array means that the slot changed.</summary>
     IReadOnlyList<byte[]> Paths => [];
     IReadOnlyList<SceneLabel> Labels => [];

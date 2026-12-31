@@ -450,7 +450,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         try
         {
             Records = !Directory.Exists(_recordings) ? [] : [.. Directory.EnumerateDirectories(_recordings).Where(FleetRecording.IsRecording).OrderDescending(StringComparer.Ordinal).Take(200)
-                .Select(d => new FleetRecordRow(d, Path.GetFileName(d), $"{new FileInfo(Path.Combine(d, "frames.jsonl")).Length / 1048576.0:0} MB"))];
+                .Select(d => new FleetRecordRow(d, Path.GetFileName(d), $"{new FileInfo(FleetRecording.FramesOf(d)!).Length / 1048576.0:0} MB"))];
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log(LogLevel.Warning, e.Message); }
     }
@@ -610,6 +610,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
     {
         (Scene, History, _frame, _index, _head) = (scene, history, null, -1, 0);
         Builder = new FleetSceneBuilder(scene, ProfilesRoot) { NameOf = kind => _text.Find("fleet.object." + kind) ?? kind };
+        _ = LoadLandAsync(Builder);
         Cards = [.. scene.Vehicles.Select((v, i) => new FleetVehicleCard(v.Id, v.Name, FleetSceneBuilder.ColorOf(i),
             Builder.ProfileOf(i)?.Actuators.Select(a => a.Id).ToArray() ?? [], Builder.ProfileOf(i)?.Actuators.Select(a => a.MaxForwardThrustN).ToArray() ?? []))];
         RunText = RunLine(scene);
@@ -628,6 +629,18 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         Raise(nameof(Scene));
         Raise(nameof(Title));
         SceneChanged?.Invoke();
+    }
+
+    /// <summary>The picture begins with the grid of the record and gets the whole valley as soon as it is there.</summary>
+    public Task Land { get; private set; } = Task.CompletedTask;
+    private Task LoadLandAsync(FleetSceneBuilder builder)
+    {
+        return Land = _program is null || builder.Scene.Basin is null ? Task.CompletedTask : Load(_program);
+        async Task Load(string program)
+        {
+            try { builder.Land = await Task.Run(() => FleetLandStore.LoadAsync(program, builder.Scene, Path.Combine(OutputsFolder, "Cache"), CancellationToken.None)).ConfigureAwait(true); }
+            catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException or System.Text.Json.JsonException or System.ComponentModel.Win32Exception) { Log(LogLevel.Warning, e.Message); }
+        }
     }
 
     private string RunLine(FleetSceneV1 scene) => _text.Format("fleet.run", scene.RunId, scene.Seed, _text["fleet.twinMode." + scene.TwinMode], _text["fleet.learningMode." + scene.LearningMode], scene.Commit.Length > 8 ? scene.Commit[..8] : scene.Commit);

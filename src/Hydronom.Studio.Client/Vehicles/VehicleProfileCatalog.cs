@@ -131,6 +131,11 @@ public static class VehicleProfileCatalog
                 ["fovDeg"] = OptionalNumber(s.First, "fieldOfViewDeg"), ["rangeM"] = Math.Min(OptionalNumber(s.First, "rangeM"), maxSensorRangeM)
             }).ToArray())
         };
+        // What a rescue vehicle carries for others: a deck to land on, and places for relief kits.
+        var carries = physical["tags"] as JsonObject;
+        double Tag(string name) => double.TryParse(Optional(carries, name), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v) && double.IsFinite(v) ? v : 0;
+        if (Tag("deckLengthM") > 0 && Tag("deckWidthM") > 0) model["deck"] = new JsonObject { ["lengthM"] = Tag("deckLengthM"), ["widthM"] = Tag("deckWidthM"), ["heightM"] = Tag("deckHeightM") };
+        if (Tag("payloadKits") >= 1) model["kitPlaces"] = (int)Tag("payloadKits");
         if (package.Get(VehiclePackageDocument.VisualFile, "mesh") is JsonObject mesh)
             model["mesh"] = new JsonObject
             {

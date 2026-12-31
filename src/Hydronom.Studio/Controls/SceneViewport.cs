@@ -123,7 +123,7 @@ public sealed class SceneViewport : Control, IDisposable
         byte[]? model = ReferenceEquals(scene.VehicleModel, _model) ? null : _model = scene.VehicleModel;
         double[]? trail = frame.TrailVersion != _trailVersion || !ReferenceEquals(scene, _drawn) ? frame.Trail : null;
         (_trailVersion, _drawn) = (frame.TrailVersion, scene);
-        var overlay = new Overlay(scene.Handles, scene.Gizmo, scene.Marks, scene.Labels, scene.VehicleModels, scene.Ground, scene.Paths);
+        var overlay = new Overlay(scene.Handles, scene.Gizmo, scene.Marks, scene.Labels, scene.VehicleModels, scene.Ground, scene.Paths, scene.Land, scene.Weather);
         int target = (_front + 1) % _bitmaps.Length;
         _ = Task.Run(() => RenderInto(target, size, frame, view, model, trail, overlay));
         return true;
@@ -138,7 +138,7 @@ public sealed class SceneViewport : Control, IDisposable
     }
 
     private sealed record Overlay(IReadOnlyList<SceneHandle> Handles, SceneGizmo? Gizmo, IReadOnlyList<SceneMark> Marks, IReadOnlyList<SceneLabel> Labels,
-        IReadOnlyList<byte[]> Models, SceneGround? Ground, IReadOnlyList<byte[]> Paths);
+        IReadOnlyList<byte[]> Models, SceneGround? Ground, IReadOnlyList<byte[]> Paths, SceneLand? Land, byte[]? Weather);
 
     /// <summary>Overlay in fractions of the picture, projected with the camera of the same frame.</summary>
     private sealed record Placed((SceneHandle, Point)[] Handles, (int, Point[])[] Gizmo, (SceneMark, Point, Point)[] Marks, (SceneLabel, Point)[] Labels);
@@ -176,6 +176,8 @@ public sealed class SceneViewport : Control, IDisposable
             if (trail != null) _renderer.SetTrail(trail);
             if (overlay.Models.Count > 0) _renderer.SetVehicleModels(overlay.Models);
             if (overlay.Ground is { } ground) _renderer.SetGround(ground);
+            _renderer.SetLand(overlay.Land);
+            if (overlay.Weather is { } weather) _renderer.SetWeather(weather);
             for (int i = 0; i < overlay.Paths.Count; i++) _renderer.SetPaths(i, overlay.Paths[i]);
             _renderer.SetView(view);
             int bytes = size.Width * size.Height * 4;
