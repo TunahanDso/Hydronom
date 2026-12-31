@@ -431,9 +431,21 @@ public sealed partial class FleetVehicleAgent
         if (_relief is null || _under.Count == 0 || !_body.HasEstimate || Submerged) return false;
         foreach (var k in _under.Where(k => Now - k.Value.At > 1.5).Select(k => k.Key).ToArray()) _under.Remove(k);
         double least = _under.Count == 0 ? double.PositiveInfinity : _under.Values.Min(k => k.UnderM);
-        // Before a bank the water goes as fast as the boat comes nearer. What will be left when it has stopped counts; astern it takes 2.6 m from 1.5 m/s.
-        double stops = 0.7 + 0.9 * Flat(_body.Velocity), then = _under.Count == 0 ? double.PositiveInfinity : _under.Values.Min(k => k.UnderM + Math.Min(0, k.Mps + 0.1) * stops);
+        // Before a bank the water goes as fast as the boat comes nearer. What will be left when it has stopped counts; astern it takes 2.6 m from 1.5 m/s. Nothing brakes
+        // it sideways but the water itself, and that takes much longer. A current goes on carrying it until the drives push it away from there.
+        double heads = _body.YawDeg * Math.PI / 180, onward = _body.Velocity.X * Math.Cos(heads) + _body.Velocity.Y * Math.Sin(heads), aside = Math.Sqrt(Math.Max(0, Math.Pow(Flat(_body.Velocity), 2) - onward * onward));
+        double carried = Math.Abs(_body.DriftMps.Y * Math.Cos(heads) - _body.DriftMps.X * Math.Sin(heads));
+        double stops = 0.7 + 0.9 * Math.Abs(onward) + 3 * Math.Min(1, aside) + 4 * Math.Min(1, carried), then = _under.Count == 0 ? double.PositiveInfinity : _under.Values.Min(k => k.UnderM + Math.Min(0, k.Mps + 0.1) * stops);
         var p = _body.Position with { Z = 0 };
+        Func<double, double, double>? water = null;
+        if (least < 1.5 && _under.Count >= 4)
+        {
+            // Before a bank that lies at an angle the first to touch is a corner of the hull, and no sounder looks down there.
+            water = WaterAround(p);
+            double nearer = Math.Min(0, _under.Values.Min(k => k.Mps) + 0.1) * stops;
+            double corner = Hull.Min(h => water(p.X + h.Share * _ability.RadiusM * Math.Cos(heads + h.BearingDeg * Math.PI / 180), p.Y + h.Share * _ability.RadiusM * Math.Sin(heads + h.BearingDeg * Math.PI / 180)));
+            then = Math.Min(then, corner + nearer);
+        }
         Drift();
         GiveRoom();
         if (_pushesOff is { } off)
@@ -444,12 +456,14 @@ public sealed partial class FleetVehicleAgent
             Note($"has {(double.IsFinite(least) ? $"{least:F1} m of" : "enough")} water below the keel again");
             return false;
         }
-        if (least >= LeastWaterM && then >= 0.15) return false;
+        if (least >= LeastWaterM && then >= 0.25) return false;
         // Which way it gets deeper, by what each side measures; where they agree, the chart decides.
         double x = 0, y = 0;
         foreach (var (bearing, k) in _under) { double a = (_body.YawDeg + bearing) * Math.PI / 180, w = Math.Min(3, k.UnderM); (x, y) = (x + w * Math.Cos(a), y + w * Math.Sin(a)); }
         double length = Math.Sqrt(x * x + y * y), best = double.NegativeInfinity;
         var to = p;
+        bool? backwards = null;
+        water ??= WaterAround(p);
         foreach (double r in (double[])[8, 14, 20])
             for (int k = 0; k < 24; k++)
             {
@@ -457,7 +471,9 @@ public sealed partial class FleetVehicleAgent
                 var q = p + new Vec3(r * c, r * s, 0);
                 if (!Ways().Free(q.X, q.Y)) continue;
                 double value = (length < 0.1 ? 0 : 6 * (c * x + s * y) / length) + Math.Min(6, -ChartZ(q.X, q.Y)) - 0.25 * r;
-                if (value > best) (best, to) = (value, q);
+                // A turn sweeps bow and stern over ground that the boat only wanted to leave. What the hull has below it on the way counts more than where the way ends.
+                foreach (bool astern in (bool[])[false, true])
+                    if (value + 12 * WaterOnTheWay(p, q, astern, water) is var all && all > best) (best, to, backwards) = (all, q, astern);
             }
         if (double.IsNegativeInfinity(best)) to = p + (length < 0.1 ? new Vec3(-Math.Cos(_body.YawDeg * Math.PI / 180), -Math.Sin(_body.YawDeg * Math.PI / 180), 0) : new Vec3(x / length, y / length, 0)) * 8;
         var shallow = _under.MinBy(k => k.Value.UnderM);
@@ -471,9 +487,75 @@ public sealed partial class FleetVehicleAgent
         _pushesOff = (Now, to);
         _legSpeed = null;
         double turn = Math.Abs(Norm(Math.Atan2(to.Y - p.Y, to.X - p.X) * 180 / Math.PI - _body.YawDeg));
-        // A turn takes the hull farther toward the bank. Astern it stops at once.
-        if (turn > 80) _body.Back("FleetEvade", [to], Math.Min(1.2, _ability.CruiseMps)); else _body.Escape(to, _ability.CruiseMps);
+        // Without a place on the map: a turn takes the hull farther toward the bank, and astern it stops at once.
+        if (backwards ?? turn > 80) _body.Back("FleetEvade", [to], Math.Min(1.2, _ability.CruiseMps)); else _body.Escape(to, _ability.CruiseMps);
         return true;
+    }
+
+    /// <summary>
+    /// The water below a place close by: the chart, set right by what the echo sounders measure at bow, stern and sides just now. A few metres off, the correction stays
+    /// what it is there and does not grow on.
+    /// </summary>
+    private Func<double, double, double> WaterAround(Vec3 p)
+    {
+        double yaw = _body.YawDeg * Math.PI / 180, c = Math.Cos(yaw), s = Math.Sin(yaw), r = _ability.RadiusM, bias = 0, along = 0, across = 0;
+        double Chart(double x, double y) => -ChartZ(x, y) - _ability.HalfHeightM;
+        double? Off(double bearing)
+        {
+            if (!_under.TryGetValue(bearing, out var m)) return null;
+            double a = yaw + bearing * Math.PI / 180, d = Math.Abs(bearing) is 0 or 180 ? BowShare * r : SideShare * r;
+            return m.UnderM - Chart(p.X + d * Math.Cos(a), p.Y + d * Math.Sin(a));
+        }
+        var (bow, stern, left, right) = (Off(0), Off(180), Off(90), Off(-90));
+        double[] known = [.. ((double?[])[bow, stern, left, right]).OfType<double>()];
+        if (known.Length > 0) bias = known.Average();
+        if (bow is { } b1 && stern is { } b2) along = (b1 - b2) / (2 * BowShare * r);
+        if (left is { } l1 && right is { } l2) across = (l1 - l2) / (2 * SideShare * r);
+        return (x, y) =>
+        {
+            double u = (x - p.X) * c + (y - p.Y) * s, v = -(x - p.X) * s + (y - p.Y) * c;
+            return Chart(x, y) + bias + along * Math.Clamp(u, -4, 4) + across * Math.Clamp(v, -4, 4);
+        };
+    }
+
+    /// <summary>Bow and sides of a hull as shares of the circle around it. It is about one and a half times as long as wide.</summary>
+    private const double BowShare = 0.85, SideShare = 0.53;
+    private static readonly (double BearingDeg, double Share)[] Hull = [(0, BowShare), (180, BowShare), (90, SideShare), (-90, SideShare), (32, 1), (-32, 1), (148, 1), (-148, 1)];
+
+    /// <summary>
+    /// The water below the shallowest part of the hull in the next seconds, when it goes to a place ahead or astern from where it is now, with the way that it still has:
+    /// the least of it and the mean, so that of two ways that begin at the same shoal the one that leaves it sooner is better. More than a metre is enough. It turns at
+    /// some thirty degrees a second and pushes only as far as it points the right way.
+    /// </summary>
+    private double WaterOnTheWay(Vec3 p, Vec3 to, bool astern, Func<double, double, double> water)
+    {
+        const double dt = 0.5, turns = 28, gains = 0.4;
+        double yaw = _body.YawDeg, most = Math.Min(1.2, _ability.CruiseMps), r = _ability.RadiusM, least = 1, sum = 0;
+        int steps = 0;
+        Vec3 v = _body.Velocity with { Z = 0 }, drift = _body.DriftMps;
+        for (double t = 0; t < 9; t += dt)
+        {
+            double wanted = Math.Atan2(to.Y - p.Y, to.X - p.X) * 180 / Math.PI + (astern ? 180 : 0), off = Norm(wanted - yaw);
+            yaw += Math.Clamp(off, -turns * dt, turns * dt);
+            double a = yaw * Math.PI / 180, push = (astern ? -1 : 1) * most * Math.Max(0, Math.Cos(off * Math.PI / 180));
+            // Ahead and astern the drives change its way through the water. Sideways only the water does, little by little.
+            var through = v - drift;
+            double onward = through.X * Math.Cos(a) + through.Y * Math.Sin(a), aside = (-through.X * Math.Sin(a) + through.Y * Math.Cos(a)) * (1 - dt / 1.6);
+            onward += Math.Clamp(push - onward, -gains * dt, gains * dt);
+            v = drift + new Vec3(onward * Math.Cos(a) - aside * Math.Sin(a), onward * Math.Sin(a) + aside * Math.Cos(a), 0);
+            p += v * dt;
+            double now = double.PositiveInfinity;
+            foreach (var (bearing, share) in Hull)
+            {
+                double q = a + bearing * Math.PI / 180;
+                now = Math.Min(now, water(p.X + share * r * Math.Cos(q), p.Y + share * r * Math.Sin(q)));
+            }
+            least = Math.Min(least, now);
+            (sum, steps) = (sum + Math.Min(1, now), steps + 1);
+            if (Flat(to - p) < 2) break;
+        }
+        // Ground under the hull is worse than any detour.
+        return least + sum / steps - 5 * Math.Max(0, 0.3 - least);
     }
 
     public int PushesOff { get; private set; }

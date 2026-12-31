@@ -1,4 +1,5 @@
 using Hydronom.Contracts;
+using Hydronom.Core.Control.Degraded;
 using Hydronom.Core.Domain;
 using Hydronom.Core.Fleet;
 using Hydronom.Core.Fleet.Operation;
@@ -21,7 +22,8 @@ public sealed class GuardTests
         public DateTime NowUtc => Epoch.AddSeconds(NowS);
         public bool HasEstimate => true;
         public Vec3 Position { get; set; }
-        public Vec3 Velocity => Vec3.Zero;
+        public Vec3 Velocity { get; set; }
+        public Vec3 DriftMps { get; set; }
         public double YawDeg { get; set; }
         public double PositionStdM => 0.4;
         public double? HeightOverGroundM => 15;
@@ -56,10 +58,10 @@ public sealed class GuardTests
         return new(-200, -200, 4, n, [.. from j in Enumerable.Range(0, n) from i in Enumerable.Range(0, n) select (-200 + 4 * i) * perM]);
     }
 
-    private static FleetVehicleAgent Agent(Body body, string domain, double perM, Vec3 home)
+    private static FleetVehicleAgent Agent(Body body, string domain, double perM, Vec3 home, double radiusM = 1.2)
     {
         bool air = domain == "air", boat = domain == "surface_water";
-        var ability = new FleetVehicleAbility("x", "X", "p", domain, [domain], air ? ["aerial-survey"] : boat ? ["cargo", "surface-verification"] : ["cargo"], 1.2, domain == "surface_water" ? 0.45 : 0.3, 6, 1.5, 0, 4000, 0.22, air, air, ["rf"]);
+        var ability = new FleetVehicleAbility("x", "X", "p", domain, [domain], air ? ["aerial-survey"] : boat ? ["cargo", "surface-verification"] : ["cargo"], radiusM, domain == "surface_water" ? 0.45 : 0.3, 6, 1.5, 0, 4000, 0.22, air, air, ["rf"]);
         return new(body, ability, new("x", "X", "", "p", "run", "s", 1, new(body.Position.X, body.Position.Y, body.Position.Z), 0, 266, 6, 0.5, 0.3, ["rf"], new(home.X, home.Y, home.Z), [], 200, "Shadow", "Fixed", "", 1, "GROUND")
         {
             Depths = Ramp(perM), Land = new(-200, -200, 4, 101, [.. Enumerable.Repeat(LandTravel.Meadow, 101 * 101)]), Settings = new() { ["Fleet:Relief"] = "Energy" }, Kits = 2, HomeChargerW = air ? 400 : 0
@@ -222,6 +224,54 @@ public sealed class GuardTests
     }
 
     private static FleetReturnV1[] Depths(double bow, double stern) => [.. new[] { (0.0, bow), (90.0, 2.0), (180.0, stern), (-90.0, 2.0) }.Select(q => new FleetReturnV1("sounder", "bottom", q.Item2, q.Item1, -90, 0, 1, null))];
+
+    /// <summary>
+    /// The current sets the boat sideways on a steep bank while it lies almost along it. To leave straight away from the bank it would have to turn its bow into it: that is
+    /// how a boat touched the ground after it had seen the shoal. The hull here is that of a boat of 320 kg with its own drags, and it knows nothing of the guess of the vehicle.
+    /// </summary>
+    [Theory]
+    [InlineData(84, 0.4, 0.0)]
+    [InlineData(64, 0.4, 0.0)]
+    [InlineData(-96, 0.4, 0.0)]
+    [InlineData(84, 0.4, 0.3)]
+    [InlineData(64, 0.4, 0.3)]
+    [InlineData(-96, 0.4, 0.3)]
+    [InlineData(20, 0.4, 0.0)]
+    [InlineData(160, 0.4, 0.2)]
+    public void A_boat_that_is_set_on_a_bank_gets_away_without_touching_it(double yaw, double way, double current)
+    {
+        const double slope = 0.65, draft = 0.45;
+        var hull = new PlanarHull(320, 480, 22, 32, 130, 320, 150, 200);
+        var body = new Body { Position = new(-8, 0, 0), YawDeg = yaw, Velocity = new(way, 0, 0), DriftMps = new(current, 0, 0) };
+        var agent = Agent(body, "surface_water", slope, new(-60, 0, 0), 2.47);
+        var s = new PlanarState(-8, 0, yaw * Math.PI / 180, way, 0, 0);
+        double Under(double bearing, double off) => -slope * (s.X + off * Math.Cos(s.Yaw + bearing * Math.PI / 180)) - draft;
+        double least = 9, thrust = 0, moment = 0;
+        bool clear = false;
+        var log = Run(agent, body, 40, _ => (0, [.. new[] { (0.0, 2.1), (180.0, 2.1), (90.0, 1.3), (-90.0, 1.3) }.Select(q => new FleetReturnV1("sounder", "bottom", Math.Max(0.01, Under(q.Item1, q.Item2)), q.Item1, -90, 0, 1, null))]), _ =>
+        {
+            double push = 0, turn = 0;
+            if (body.Backs.Count + body.Escapes.Count > 0 && body.HasLeg)
+            {
+                bool astern = body.Backs.Count > 0;
+                var to = astern ? body.Backs[^1] : body.Escapes[^1];
+                double off = Math.IEEERemainder(Math.Atan2(to.Y - s.Y, to.X - s.X) + (astern ? Math.PI : 0) - s.Yaw, 2 * Math.PI);
+                push = Math.Max(0, Math.Cos(off)) * (astern ? -220 : 220);
+                turn = Math.Clamp(400 * off - 500 * s.Rate, -190, 190);
+                if (Math.Sqrt(Math.Pow(to.X - s.X, 2) + Math.Pow(to.Y - s.Y, 2)) < 3) body.HasLeg = false;
+            }
+            (thrust, moment) = (thrust + (push - thrust) * 0.15, moment + (turn - moment) * 0.15);
+            var through = hull.Step(s with { Vx = s.Vx - body.DriftMps.X }, thrust, 0, moment, new(0, 0), 0.05);
+            s = through with { X = through.X + 0.05 * body.DriftMps.X, Vx = through.Vx + body.DriftMps.X };
+            // The way it had comes from a drive that it lets go only when it has seen the shoal.
+            if (agent.PushesOff == 0) s = s with { Vx = way, Vy = 0, Rate = 0, Yaw = yaw * Math.PI / 180, Y = 0 };
+            (body.Position, body.Velocity, body.YawDeg) = (new(s.X, s.Y, 0), new(s.Vx, s.Vy, 0), s.Yaw * 180 / Math.PI);
+            foreach (var (b, off) in new[] { (0.0, 2.1), (180.0, 2.1), (32.0, 2.47), (-32.0, 2.47), (148.0, 2.47), (-148.0, 2.47) }) if (!clear) least = Math.Min(least, Under(b, off));
+            // Away from the bank the test ends: nobody here holds the boat against the current afterwards.
+            clear |= agent.PushesOff > 0 && Math.Min(Math.Min(Under(0, 2.1), Under(180, 2.1)), Math.Min(Under(90, 1.3), Under(-90, 1.3))) > 1.5;
+        });
+        Assert.True(clear && least > 0, $"least {least:F2} m, pushed off {agent.PushesOff} times, {body.Backs.Count} astern, {body.Escapes.Count} ahead: {string.Join('\n', log)}");
+    }
 
     [Fact]
     public void Hull_with_too_little_water_goes_to_the_deeper_side_and_keeps_going()
