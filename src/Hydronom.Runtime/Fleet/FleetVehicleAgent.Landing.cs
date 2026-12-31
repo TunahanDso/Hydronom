@@ -18,9 +18,13 @@ public sealed partial class FleetVehicleAgent
     /// <summary>Height of the last look before the ground. It also keeps the vehicle from falling through the whole way at once.</summary>
     private const double FlareHeightM = 1.2;
     private const int MaxGoArounds = 4;
+    /// <summary>So long it waits over the place for a good moment, and in so many seconds more it opens the gate up to nearly the limits of the last metres.</summary>
+    private const double GatePatienceS = 8, GateOpensS = 10, WideGate = 1.8;
+    /// <summary>Seconds from the gate until the gear carries the vehicle.</summary>
+    private const double FromGateToGroundS = 14;
 
     private int _goArounds;
-    private double _gateSince = -1;
+    private double _gateSince = -1, _overPlaceSince = -1;
     private bool _pausesDescent;
     private Vec3 _landAt;
     public int GoArounds { get; private set; }
@@ -41,7 +45,7 @@ public sealed partial class FleetVehicleAgent
 
     private void BeginApproach()
     {
-        (_legSpeed, _gateSince, _pausesDescent) = (null, -1, false);
+        (_legSpeed, _gateSince, _overPlaceSince, _pausesDescent) = (null, -1, -1, false);
         // From the ground it goes straight up first: moving sideways there would drag the gear.
         var p = _body.Position;
         _body.Descend("FleetLandApproach", Up < 1.5 ? new(p.X, p.Y, Floor + GateHeightM) : _landAt with { Z = Floor + GateHeightM });
@@ -70,8 +74,11 @@ public sealed partial class FleetVehicleAgent
             _pausesDescent = outside;
             _body.Descend("FleetLandApproach", _landAt with { Z = outside ? p.Z : Floor + GateHeightM });
         }
-        // With the reserve touched it takes a wider gate rather than wait for a better moment.
-        double ease = _body.RemainingWh < ReserveWh ? 1.8 : 1;
+        // In a gust, or with a position that wanders, the good moment may never come, and every minute over the place takes energy that is meant for the reserve. So the
+        // gate opens with the time, and at once when the way down is all that the battery still has above the reserve.
+        if (Math.Abs(Up - GateHeightM) > 0.8) _overPlaceSince = -1; else if (_overPlaceSince < 0) _overPlaceSince = Now;
+        double waited = _overPlaceSince < 0 ? 0 : Now - _overPlaceSince, down = FromGateToGroundS * Math.Max(Energy.MeasuredMovingW, NominalPowerW()) / 3600;
+        double ease = _body.RemainingWh - down < ReserveWh ? WideGate : 1 + (WideGate - 1) * Math.Clamp((waited - GatePatienceS) / GateOpensS, 0, 1);
         if (!_body.KnowsPlace || Math.Abs(Up - GateHeightM) > 0.8 || off > GateOffM * ease || speed > GateSpeedMps * ease) { _gateSince = -1; return false; }
         if (_gateSince < 0) _gateSince = Now;
         return Now - _gateSince >= GateHoldS;
