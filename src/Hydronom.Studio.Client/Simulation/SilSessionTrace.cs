@@ -4,8 +4,8 @@ using Hydronom.Contracts;
 namespace Hydronom.Studio.Client.Simulation;
 
 /// <summary>
-/// Reads the records that <c>--sil-session</c> writes. The trace has no true roll and pitch, no single actuator outputs, no twin
-/// state and no active waypoint. Those stay absent here and are named in <see cref="SilDetailV1.Unreported"/>.
+/// Reads the records that <c>--sil-session</c> writes. A record of an older Runtime has no <c>detail</c>. True roll and pitch, single actuator
+/// outputs, the twin state and the active waypoint are then absent and named in <see cref="SilDetailV1.Unreported"/>.
 /// </summary>
 public sealed class SilSessionTrace(SilMissionV2 mission)
 {
@@ -50,7 +50,10 @@ public sealed class SilSessionTrace(SilMissionV2 mission)
         _propulsion += Number(r, "propulsionEnergyStepWh") ?? 0;
         _servo += Number(r, "servoEnergyStepWh") ?? 0;
         _avionics += Number(r, "avionicsEnergyStepWh") ?? 0;
-        var detail = new SilDetailV1(new(Need("velX"), Need("velY"), Need("velZ")), null,
+        var integrated = Integrated(r);
+        var detail = r.TryGetProperty("detail", out var full) && full.ValueKind == JsonValueKind.Object
+            ? full.Deserialize<SilDetailV1>()! with { Integrated = integrated }
+            : new SilDetailV1(new(Need("velX"), Need("velY"), Need("velZ")), null,
             new(Need("achievedFx"), Need("achievedFy"), Need("achievedFz")), new(Need("achievedTx"), Need("achievedTy"), Need("achievedTz")),
             estimate, new SilTaskProgressV1("—", "—", -1, mission.Legs.Length, null, false), [], null,
             Text(r, "consumedIntentKind") ?? "—", Text(r, "consumedIntentReason") ?? "—", null, null,
@@ -58,15 +61,17 @@ public sealed class SilSessionTrace(SilMissionV2 mission)
         {
             Unreported = Unreported,
             Requested = new(Number(r, "desiredFx"), Number(r, "desiredFy"), Number(r, "desiredFz"), null, null, Number(r, "desiredTz")),
-            Integrated = new(Whole(r, "runtimePid"), Whole(r, "hydRustPid"), Whole(r, "hydRustCommandCount"), Whole(r, "csharpAllocatorCallCount"),
+            Integrated = integrated
+        };
+        return new(1, profile, vehicle, r.GetProperty("tick").GetInt64() + 1, seconds, new(Need("posX"), Need("posY"), Need("posZ")),
+            Number(r, "rollDeg") ?? 0, Number(r, "pitchDeg") ?? 0, Need("yawDeg"), Text(r, "controlMode") ?? "—", detail);
+    }
+
+    private static SilIntegratedV1 Integrated(JsonElement r) => new(Whole(r, "runtimePid"), Whole(r, "hydRustPid"), Whole(r, "hydRustCommandCount"), Whole(r, "csharpAllocatorCallCount"),
                 Whole(r, "physicalOutputCount"), Whole(r, "decisionTruthReadCount"), (int?)Whole(r, "outputDomainCode"), (int?)Whole(r, "hydRustChannelCount"),
                 Flag(r, "hydRustFaultLatched"), Flag(r, "hydRustNeutralized"), Whole(r, "hydRustStepNs"), Text(r, "hydRustReason"),
                 Text(r, "activeTwinModelHash"), Text(r, "activeTwinModelVersion"), Text(r, "activeTwinModelArm"), Flag(r, "silProposalEvaluated"),
-                Text(r, "silProposalCandidateId"), Flag(r, "silProposalChanged"), Text(r, "silProposalReason"))
-        };
-        return new(1, profile, vehicle, r.GetProperty("tick").GetInt64() + 1, seconds, new(Need("posX"), Need("posY"), Need("posZ")), 0, 0, Need("yawDeg"),
-            Text(r, "controlMode") ?? "—", detail);
-    }
+                Text(r, "silProposalCandidateId"), Flag(r, "silProposalChanged"), Text(r, "silProposalReason"));
 
     private static SessionTerminal Summary(JsonElement r) => new(r.GetProperty("terminalStatus").GetString()!, Flag(r, "missionCompleted"),
         (int?)Whole(r, "waypointsCompleted"), (int?)Whole(r, "waypointsTotal"), Number(r, "missionDurationSec"), Number(r, "energyConsumedWh"),

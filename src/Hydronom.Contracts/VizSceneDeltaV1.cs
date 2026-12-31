@@ -93,6 +93,9 @@ public sealed record VizOverlayV1
     public double? RudderDeg { get; init; }
 }
 
+/// <summary>One regular wave. The phase belongs to the world origin at time zero.</summary>
+public sealed record VizWaveV1(double AmplitudeM, double WavelengthM, double DirectionRad, double PhaseRad);
+
 /// <summary>
 /// Shared versioned C# ↔ Rust visualization scene delta contract (HYD-F09-01 / HYD-Z01).
 /// Strictly visual-only: never carries physical command authority or physics feedback.
@@ -128,6 +131,17 @@ public sealed record VizSceneDeltaV1
     public IReadOnlyList<VizObstacleNodeV1>? Obstacles { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public VizOverlayV1? Overlay { get; init; }
+    /// <summary>Vehicle that cameras follow. Without it that is the first one.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FocusVehicleId { get; init; }
+    /// <summary>Reported quantities of each vehicle by its id. Vehicles without an entry have none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, VizOverlayV1>? VehicleOverlays { get; init; }
+    /// <summary>Components of the simulated sea at <see cref="SimTimeSeconds"/>. Without them the surface shows <see cref="VisualWaveAmplitudeM"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<VizWaveV1>? Waves { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? WaterVisibilityM { get; init; }
 
     public bool IsValid()
     {

@@ -1,0 +1,5 @@
+**/bin/
+**/obj/
+results/**/raw/
+*.jsonl
+*.log

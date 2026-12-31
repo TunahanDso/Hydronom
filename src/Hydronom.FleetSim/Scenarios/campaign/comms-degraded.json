@@ -1,0 +1,57 @@
+[
+ {
+  "Id": "x-rf-noise",
+  "Kind": "RfOutage",
+  "Trigger": "time",
+  "DelayS": 60,
+  "DurationS": 3400,
+  "Target": null,
+  "A": 0.35,
+  "B": 0,
+  "C": 0
+ },
+ {
+  "Id": "x-ac-noise",
+  "Kind": "AcousticNoise",
+  "Trigger": "time",
+  "DelayS": 60,
+  "DurationS": 3400,
+  "Target": null,
+  "A": 0.4,
+  "B": 0,
+  "C": 0
+ },
+ {
+  "Id": "x-rf-out-1",
+  "Kind": "RfOutage",
+  "Trigger": "task-completed:verify",
+  "DelayS": 30,
+  "DurationS": 75,
+  "Target": null,
+  "A": 1,
+  "B": 0,
+  "C": 0
+ },
+ {
+  "Id": "x-ac-out-1",
+  "Kind": "AcousticNoise",
+  "Trigger": "task-active:inspect",
+  "DelayS": 90,
+  "DurationS": 140,
+  "Target": null,
+  "A": 1,
+  "B": 0,
+  "C": 0
+ },
+ {
+  "Id": "x-rf-out-mavera",
+  "Kind": "RfOutage",
+  "Trigger": "progress:0.6",
+  "DelayS": 20,
+  "DurationS": 90,
+  "Target": "bh-mavera",
+  "A": 1,
+  "B": 0,
+  "C": 0
+ }
+]

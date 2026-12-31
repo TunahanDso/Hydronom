@@ -79,6 +79,9 @@ public sealed class RuntimeTelemetryPipeline : IAsyncDisposable
 
     public ITimeSource TimeSource => _timeSource;
 
+    /// <summary>Samples of the last tick, as the fusion host received them. For display only.</summary>
+    public IReadOnlyList<Hydronom.Core.Sensors.Common.Models.SensorSample> LastSamples { get; private set; } = [];
+
     public async ValueTask StartAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -125,6 +128,7 @@ public sealed class RuntimeTelemetryPipeline : IAsyncDisposable
         }
 
         var samples = await _sensorRuntime.ReadBatchAsync(cancellationToken).ConfigureAwait(false);
+        LastSamples = samples;
         var sensorHealth = _sensorRuntime.GetHealth();
         var sensorCapabilities = _capabilityProjector.Project(_sensorRuntime, _timeSource.UtcNow);
 

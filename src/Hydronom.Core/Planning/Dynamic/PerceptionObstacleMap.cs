@@ -87,7 +87,8 @@ public sealed record ResolvedObstacleHazard(
     ObstacleObservationSource Source,
     DynamicObstacleLifecycleState LifecycleState,
     DateTime? ObservedUtc,
-    DateTime? ExpiresUtc);
+    DateTime? ExpiresUtc,
+    Vec3 VelocityWorldMps = default);
 
 /// <summary>
 /// Separates static charted world obstacles from perception-fed dynamic obstacles with explicit
@@ -256,7 +257,8 @@ public sealed class PerceptionObstacleMap
                     Source: rec.Entry.ObservationSource,
                     LifecycleState: state,
                     ObservedUtc: rec.Entry.ObservedUtc,
-                    ExpiresUtc: rec.Entry.ExpiresUtc));
+                    ExpiresUtc: rec.Entry.ExpiresUtc,
+                    VelocityWorldMps: rec.Entry.VelocityWorldMps));
             }
         }
 

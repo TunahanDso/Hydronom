@@ -4,7 +4,7 @@
   "enabled": true,
   "platformKind": "Underwater",
   "controlFrame": {
-    "bodyFrame": "body_x_forward_y_right_z_up",
+    "bodyFrame": "body_x_forward_y_left_z_up",
     "worldFrame": "enu_z_up",
     "commandsInBodyFrame": true
   },

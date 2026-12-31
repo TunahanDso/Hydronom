@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using Hydronom.Contracts;
 using Hydronom.Studio.Client.Experiments;
+using Hydronom.Studio.Client.Fleet;
 using Hydronom.Studio.Client.Localization;
 using Hydronom.Studio.Client.Projects;
 using Hydronom.Studio.Client.Simulation;
@@ -12,7 +13,7 @@ using Hydronom.Studio.Client.Visualization;
 
 namespace Hydronom.Studio.Client.ViewModels;
 
-public enum StudioDocument { Start, Simulation, Twin, Vehicle, Commissioning, Operations, Experiments }
+public enum StudioDocument { Start, Simulation, Twin, Vehicle, Commissioning, Operations, Experiments, Fleet }
 
 /// <summary>
 /// Application state shared by all Studio views. Public members are used from one thread; simulation callbacks
@@ -46,6 +47,9 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
     private int _loggedWaypoint;
     private IReadOnlyList<TelemetryChartModel> _charts = TelemetryChartModel.For(null);
 
+    /// <summary>The joint operation of several vehicles, which has its own processes and records.</summary>
+    public FleetViewModel Fleet { get; }
+
     public StudioAppViewModel(StudioPaths paths, string runtimeDll, Action<Action> post, Func<SilMissionV2, ISimulationSession>? openSession = null,
         string? profilesRoot = null)
     {
@@ -58,6 +62,7 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
         Engineering = new EngineeringInspectorViewModel(this);
         Designer = CreateDesigner();
         Video = new VideoExportViewModel(this, post, AppContext.BaseDirectory);
+        Fleet = new FleetViewModel(Text, Path.Combine(paths.Documents, "Operations", "Records"), post, FleetSimLink.Locate(AppContext.BaseDirectory), LogText);
         _sessions = new(openSession is null
             ? (request, folder) => request.Mode == Simulation.SimulationMode.StandaloneSil ? new SilRouteSession(runtimeDll, request.Mission)
                 : new IntegratedSilSession(runtimeDll, HydRustHost ?? throw new FileNotFoundException(Text["log.hostMissing"]), request.Mission, request.VehicleId!, folder!, request.MaxSimulatedSeconds)
@@ -255,7 +260,8 @@ public sealed partial class StudioAppViewModel : ObservableObject, ISceneSource,
     public ObservableCollection<RecordingRow> Recordings { get; } = [];
     public RecordingRow? SelectedRecording { get => _selectedRecording; set { if (Set(ref _selectedRecording, value)) RefreshCommands(); } }
     public ObservableCollection<LogEntry> Console { get; } = [];
-    public string LastLog => Console.Count > 0 ? Console[^1].Text : "";
+    /// <summary>The first line of the newest entry. The status bar has one line; the console shows the rest.</summary>
+    public string LastLog => Console.Count > 0 ? Console[^1].Text.Split('\n', 2)[0].TrimEnd() : "";
     public bool LastLogIsError => Console.Count > 0 && Console[^1].IsError;
 
     // ---- Project operations ----------------------------------------------------------------------------------

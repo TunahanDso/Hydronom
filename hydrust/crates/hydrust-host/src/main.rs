@@ -66,8 +66,9 @@ fn parse_thrusters(spec_str: &str) -> Result<Vec<ThrusterSpec>, String> {
     let mut out = Vec::new();
     for entry in spec_str.split(';').filter(|s| !s.trim().is_empty()) {
         let parts: Vec<&str> = entry.split(',').collect();
-        if parts.len() != 9 {
-            return Err(format!("thruster entry must have 9 comma-separated fields, got {}", parts.len()));
+        // The optional tenth field is the reaction torque in Nm/N. Callers that do not model it send nine.
+        if parts.len() != 9 && parts.len() != 10 {
+            return Err(format!("thruster entry must have 9 or 10 comma-separated fields, got {}", parts.len()));
         }
         let p = |idx: usize| -> Result<f64, String> {
             parts[idx].trim().parse::<f64>().map_err(|e| format!("bad float field {}: {}", idx, e))
@@ -84,6 +85,7 @@ fn parse_thrusters(spec_str: &str) -> Result<Vec<ThrusterSpec>, String> {
             max_reverse_n: p(7)?,
             supports_reverse: rev,
             healthy: true,
+            reaction_torque_nm_per_n: if parts.len() == 10 { p(9)? } else { 0.0 },
         });
     }
     if out.is_empty() || out.len() > MAX_ACTUATOR_CHANNELS {
@@ -104,6 +106,7 @@ fn parse_args() -> Result<HostConfig, String> {
             max_reverse_n: 0.0,
             supports_reverse: false,
             healthy: true,
+            reaction_torque_nm_per_n: 0.0,
         },
         ThrusterSpec {
             position_m: [-0.5, -0.35, 0.0],
@@ -112,6 +115,7 @@ fn parse_args() -> Result<HostConfig, String> {
             max_reverse_n: 0.0,
             supports_reverse: false,
             healthy: true,
+            reaction_torque_nm_per_n: 0.0,
         },
     ];
     let mut local_virtual_arm = false;
@@ -195,7 +199,7 @@ fn main() -> ExitCode {
         }
     };
 
-    let allocator = match ConstrainedAllocator::new(&cfg.thrusters) {
+    let mut allocator = match ConstrainedAllocator::new(&cfg.thrusters) {
         Ok(a) => a,
         Err(e) => {
             eprintln!("[hydrust-host] allocator init error: {:?}", e);
@@ -345,6 +349,7 @@ fn main() -> ExitCode {
                                             ack[12] = rep.saturated_channels_mask;
                                             ack[13] = rep.reverse_clamped_channels_mask;
                                             ack[14] = rep.unreachable_axes_mask;
+                                            ack[15] = allocator.healthy_channels_mask();
                                             for k in 0..6 {
                                                 let off = 16 + k * 8;
                                                 ack[off..off + 8].copy_from_slice(&applied_wrench[k].to_le_bytes());
@@ -384,6 +389,19 @@ fn main() -> ExitCode {
                             tx_seq = tx_seq.wrapping_add(1);
                             if let Err(e) = write_hr2(&mut out_lock, Hr2Kind::MotionTargetAck, tx_seq, &ack) {
                                 io_err = Some(e);
+                            }
+                        }
+                        Hr2Kind::ActuatorHealth => {
+                            // Feedback of the virtual drives. The next acknowledgement carries the mask in use, so no reply is needed.
+                            // A report that does not fit the bound channels is dropped: the sender sees the old mask and fails closed.
+                            // Bytes after the mask, one for each channel, give the share of its thrust that is left in 255ths. Older senders leave them out.
+                            let count = allocator.thruster_count();
+                            let shares = payload.len() == 2 + count;
+                            if bound_session.is_some() && (payload.len() == 2 || shares) && payload[0] == ch_count {
+                                for i in 0..count {
+                                    allocator.set_thruster_health(i, payload[1] & (1 << i) != 0);
+                                    allocator.set_thruster_share(i, if shares { payload[2 + i] as f64 / 255.0 } else { 1.0 });
+                                }
                             }
                         }
                         _ => {}

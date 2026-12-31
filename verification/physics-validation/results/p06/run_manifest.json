@@ -1,0 +1,18 @@
+{
+  "commitUnderTest": "ba5f3f65a4e2b669a4fbbd0239f3ca01e28236b0",
+  "testedSourceCommit": "ba5f3f65a4e2b669a4fbbd0239f3ca01e28236b0",
+  "labHeadCommit": "6e3b8efc47963fc4c2b8b06fa82b1f1529866084",
+  "productionBaseCommit": "44c663533402305c7f611c56434aad2d34491bf5",
+  "productionSourcesIdenticalToBase": false,
+  "tree": "external-tree:neptune-p06",
+  "seed": 20261230,
+  "seedUsage": "Seed drives randomized frame round-trip and quaternion samples. Other experiments are deterministic given the seed.",
+  "experimentCount": 57,
+  "pass": 43,
+  "fail": 11,
+  "absent": 3,
+  "selfCheckPass": 12,
+  "selfCheckFail": 0,
+  "plantPass": 43,
+  "plantFail": 14
+}

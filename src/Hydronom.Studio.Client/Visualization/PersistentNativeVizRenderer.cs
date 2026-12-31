@@ -21,6 +21,8 @@ public interface INativeVizBackend
     int SetView(IntPtr ctx, in VizNativeView view) => NotSupported;
     int SetVehicleModel(IntPtr ctx, byte[] json, nuint size) => NotSupported;
     int SetTrail(IntPtr ctx, double[] xyz, nuint count) => NotSupported;
+    int SetTerrain(IntPtr ctx, SceneGround ground) => NotSupported;
+    int SetPaths(IntPtr ctx, uint slot, byte[] json, nuint size) => NotSupported;
     int Project(IntPtr ctx, double x, double y, double z, double[] pixel) => NotSupported;
     int Unproject(IntPtr ctx, double px, double py, double planeZ, double[] world) => NotSupported;
     int Ray(IntPtr ctx, double px, double py, double[] startAndDirection) => NotSupported;
@@ -72,6 +74,12 @@ public sealed class PInvokeNativeVizBackend : INativeVizBackend
     private static extern int viz_set_trail(IntPtr ctx, double[] xyz, nuint count);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int viz_set_terrain(IntPtr ctx, double minX, double minY, double stepM, uint columns, uint rows, float[] heights);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int viz_set_paths(IntPtr ctx, uint slot, byte[] json, nuint size);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     private static extern int viz_project(IntPtr ctx, double x, double y, double z, [Out] double[] pixel);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
@@ -99,6 +107,8 @@ public sealed class PInvokeNativeVizBackend : INativeVizBackend
     public int SetView(IntPtr ctx, in VizNativeView view) => viz_set_view(ctx, in view);
     public int SetVehicleModel(IntPtr ctx, byte[] json, nuint size) => viz_set_vehicle_model(ctx, json, size);
     public int SetTrail(IntPtr ctx, double[] xyz, nuint count) => viz_set_trail(ctx, xyz, count);
+    public int SetTerrain(IntPtr ctx, SceneGround g) => viz_set_terrain(ctx, g.MinX, g.MinY, g.StepM, (uint)g.Columns, (uint)g.Rows, g.HeightsM);
+    public int SetPaths(IntPtr ctx, uint slot, byte[] json, nuint size) => viz_set_paths(ctx, slot, json, size);
     public int Project(IntPtr ctx, double x, double y, double z, double[] pixel) => viz_project(ctx, x, y, z, pixel);
     public int Unproject(IntPtr ctx, double px, double py, double planeZ, double[] world) => viz_unproject(ctx, px, py, planeZ, world);
 
@@ -170,6 +180,11 @@ public sealed class PersistentNativeVizRenderer : IDisposable
 
     private VizNativeView? _view;
     private byte[]? _modelJson;
+    private IReadOnlyList<byte[]> _models = [];
+    private SceneGround? _ground;
+    private readonly byte[]?[] _paths = new byte[]?[PathSlots];
+    private readonly bool[] _pathsPending = new bool[PathSlots];
+    private bool _modelsPending, _groundPending;
     private double[] _trail = [];
     private int _trailCount;
     private bool _modelPending, _trailPending;
@@ -182,6 +197,30 @@ public sealed class PersistentNativeVizRenderer : IDisposable
     {
         ArgumentNullException.ThrowIfNull(utf8Json);
         lock (_sync) { _modelJson = utf8Json; _modelPending = true; }
+    }
+
+    /// <summary>Lists of paths that a scene can replace separately.</summary>
+    public const int PathSlots = 4;
+
+    /// <summary>Geometry of further vehicles, each with its own profile id. Kept across native context resets.</summary>
+    public void SetVehicleModels(IReadOnlyList<byte[]> utf8Json)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Json);
+        lock (_sync) if (!ReferenceEquals(utf8Json, _models)) (_models, _modelsPending) = (utf8Json, true);
+    }
+
+    public void SetGround(SceneGround ground)
+    {
+        ArgumentNullException.ThrowIfNull(ground);
+        if (ground.HeightsM.Length != ground.Columns * ground.Rows) throw new ArgumentException("The grid needs one height for each point.", nameof(ground));
+        lock (_sync) if (!ReferenceEquals(ground, _ground)) (_ground, _groundPending) = (ground, true);
+    }
+
+    /// <summary>Coloured paths as a UTF-8 JSON array. The same array again changes nothing.</summary>
+    public void SetPaths(int slot, byte[] utf8Json)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Json);
+        lock (_sync) if (!ReferenceEquals(utf8Json, _paths[slot])) (_paths[slot], _pathsPending[slot]) = (utf8Json, true);
     }
 
     /// <summary>Recorded path as consecutive x,y,z values. The array must not be modified afterwards.</summary>
@@ -232,6 +271,23 @@ public sealed class PersistentNativeVizRenderer : IDisposable
             int code = _backend.SetVehicleModel(_ctx, model, (nuint)model.Length);
             if (code is not (0 or INativeVizBackend.NotSupported)) return code;
             _modelPending = false;
+        }
+        if (_modelsPending)
+        {
+            foreach (byte[] more in _models)
+                if (_backend.SetVehicleModel(_ctx, more, (nuint)more.Length) is not (0 or INativeVizBackend.NotSupported) and var code) return code;
+            _modelsPending = false;
+        }
+        if (_groundPending && _ground is { } ground)
+        {
+            if (_backend.SetTerrain(_ctx, ground) is not (0 or INativeVizBackend.NotSupported) and var code) return code;
+            _groundPending = false;
+        }
+        for (int slot = 0; slot < PathSlots; slot++)
+        {
+            if (!_pathsPending[slot] || _paths[slot] is not { } paths) continue;
+            if (_backend.SetPaths(_ctx, (uint)slot, paths, (nuint)paths.Length) is not (0 or INativeVizBackend.NotSupported) and var code) return code;
+            _pathsPending[slot] = false;
         }
         if (_trailPending)
         {
@@ -439,6 +495,9 @@ public sealed class PersistentNativeVizRenderer : IDisposable
         _ctx = created;
         _modelPending = _modelJson is not null;
         _trailPending = _trailCount > 0;
+        _modelsPending = _models.Count > 0;
+        _groundPending = _ground is not null;
+        for (int slot = 0; slot < PathSlots; slot++) _pathsPending[slot] = _paths[slot] is not null;
         _createCount++;
     }
 

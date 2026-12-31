@@ -23,8 +23,26 @@ namespace Hydronom.Simulation.Dynamics;
 /// Note: Added-mass inertial & Kirchhoff/Fossen Coriolis/Munk effects are handled natively
 /// by <see cref="Integration.RigidBody6DofIntegrator"/> via <see cref="RigidBody6DofParameters.AddedMassBodyKg"/>.
 /// </summary>
+public sealed record MarineDynamicsBreakdown(
+    Wrench6Dof TotalWrench,
+    Vec3 GravityForceWorldN,
+    Vec3 BuoyancyForceWorldN,
+    Vec3 HydrostaticRestoringTorqueBodyNm,
+    Vec3 HydrodynamicDragForceWorldN,
+    Vec3 HydrodynamicDragTorqueBodyNm,
+    Vec3 WindageForceWorldN,
+    Vec3 WindageTorqueBodyNm,
+    double SubmersionFraction,
+    double DepthBelowSurfaceM,
+    double HydrostaticPressureKPa,
+    double EffectiveDisplacedVolumeM3,
+    double DragPowerLossW,
+    Vec3 WaveInertialForceWorldN = default);
+
 public sealed class MarineHydrodynamicsModel : IDynamicsModel
 {
+    public const double StandardAtmosphericPressureKPa = 101.325;
+
     private readonly VehicleBuoyancyProfile _buoyancy;
     private readonly VehicleHydrodynamicProfile _hydrodynamics;
     private readonly OceanEnvironmentField _environment;
@@ -33,6 +51,9 @@ public sealed class MarineHydrodynamicsModel : IDynamicsModel
     private readonly bool _useEnvironmentDensity;
     private readonly double _windageDragAreaM2;
     private readonly double _windCenterOfEffortOffsetZM;
+    private readonly double _hullCompressibilityPerPa;
+    private readonly bool _includeWaveInertialForce;
+    private readonly double _waveAddedMassInertiaCoeff;
 
     public MarineHydrodynamicsModel(
         VehicleBuoyancyProfile buoyancy,
@@ -42,7 +63,10 @@ public sealed class MarineHydrodynamicsModel : IDynamicsModel
         bool includeGravity = true,
         bool useEnvironmentDensity = false,
         double windageDragAreaM2 = 0.0,
-        double windCenterOfEffortOffsetZM = 0.0)
+        double windCenterOfEffortOffsetZM = 0.0,
+        double hullCompressibilityPerPa = 0.0,
+        bool includeWaveInertialForce = false,
+        double waveAddedMassInertiaCoeff = 0.5)
     {
         ArgumentNullException.ThrowIfNull(buoyancy);
         ArgumentNullException.ThrowIfNull(hydrodynamics);
@@ -56,6 +80,11 @@ public sealed class MarineHydrodynamicsModel : IDynamicsModel
         if (!double.IsFinite(windCenterOfEffortOffsetZM))
             throw new ArgumentOutOfRangeException(nameof(windCenterOfEffortOffsetZM), windCenterOfEffortOffsetZM, "Wind center of effort Z offset must be finite [m].");
 
+        if (!double.IsFinite(hullCompressibilityPerPa) || hullCompressibilityPerPa < 0.0)
+            throw new ArgumentOutOfRangeException(nameof(hullCompressibilityPerPa), hullCompressibilityPerPa, "Hull compressibility must be finite and non-negative [1/Pa].");
+        if (!double.IsFinite(waveAddedMassInertiaCoeff) || waveAddedMassInertiaCoeff < 0.0)
+            throw new ArgumentOutOfRangeException(nameof(waveAddedMassInertiaCoeff), waveAddedMassInertiaCoeff, "Wave added-mass inertia coefficient must be finite and non-negative.");
+
         _buoyancy = buoyancy.Sanitized();
         _hydrodynamics = hydrodynamics.Sanitized();
         _environment = environment ?? OceanEnvironmentField.CalmSeawater;
@@ -64,6 +93,9 @@ public sealed class MarineHydrodynamicsModel : IDynamicsModel
         _useEnvironmentDensity = useEnvironmentDensity;
         _windageDragAreaM2 = windageDragAreaM2;
         _windCenterOfEffortOffsetZM = windCenterOfEffortOffsetZM;
+        _hullCompressibilityPerPa = hullCompressibilityPerPa;
+        _includeWaveInertialForce = includeWaveInertialForce;
+        _waveAddedMassInertiaCoeff = waveAddedMassInertiaCoeff;
     }
 
     public static MarineHydrodynamicsModel FromDigitalTwin(
@@ -93,42 +125,63 @@ public sealed class MarineHydrodynamicsModel : IDynamicsModel
     public string Name => "MarineHydrodynamics";
     public OceanEnvironmentField Environment => _environment;
 
-    public Wrench6Dof ComputeWrench(in DynamicsEvaluationContext context)
+    public Wrench6Dof ComputeWrench(in DynamicsEvaluationContext context) =>
+        ComputeWrenchDetailed(in context).TotalWrench;
+
+    public MarineDynamicsBreakdown ComputeWrenchDetailed(in DynamicsEvaluationContext context)
     {
         var state = context.State;
         var parameters = context.Parameters;
         double g = _environment.GravityMps2;
 
-        var totalForceWorld = Vec3.Zero;
-        var totalTorqueBody = Vec3.Zero;
+        var gravityWorld = Vec3.Zero;
+        var buoyancyWorld = Vec3.Zero;
+        var restoringTorqueBody = Vec3.Zero;
+        var dragForceWorld = Vec3.Zero;
+        var dragTorqueBody = Vec3.Zero;
+        var windageForceWorld = Vec3.Zero;
+        var windageTorqueBody = Vec3.Zero;
 
+        double surfaceZ = _environment.GetSurfaceElevationZ(state.PositionWorldM.X, state.PositionWorldM.Y, context.SimulationTimeSec);
+        double depthBelowSurfaceM = Math.Max(0.0, surfaceZ - state.PositionWorldM.Z);
         double submersion = _environment.GetSubmersionFraction(
             state.PositionWorldM,
             _hullHeightM,
             context.SimulationTimeSec);
 
+        double rho = _useEnvironmentDensity
+            ? _environment.FluidDensityKgM3
+            : (_buoyancy.FluidDensityKgM3 > 0.0 ? _buoyancy.FluidDensityKgM3 : _environment.FluidDensityKgM3);
+
+        double gaugePressurePa = rho * g * depthBelowSurfaceM;
+        double hydrostaticPressureKPa = StandardAtmosphericPressureKPa + gaugePressurePa * 1e-3;
+        double effectiveVolumeM3 = _buoyancy.DisplacedVolumeM3;
+
         // 1. Gravity in world -Z
         if (_includeGravity)
         {
-            totalForceWorld += new Vec3(0.0, 0.0, -parameters.MassKg * g);
+            gravityWorld = new Vec3(0.0, 0.0, -parameters.MassKg * g);
         }
 
-        // 2. Archimedes buoyancy & CoB-CoM hydrostatic restoring torque
+        // 2. Archimedes buoyancy (with optional hydrostatic hull compressibility at depth) & CoB-CoM restoring torque
         if (_buoyancy.Enabled && submersion > 0.0 && _buoyancy.DisplacedVolumeM3 > 0.0)
         {
-            double rho = _useEnvironmentDensity
-                ? _environment.FluidDensityKgM3
-                : (_buoyancy.FluidDensityKgM3 > 0.0 ? _buoyancy.FluidDensityKgM3 : _environment.FluidDensityKgM3);
+            if (_hullCompressibilityPerPa > 0.0 && gaugePressurePa > 0.0)
+            {
+                double compressionScale = Math.Clamp(1.0 - _hullCompressibilityPerPa * gaugePressurePa, 0.5, 1.0);
+                effectiveVolumeM3 = _buoyancy.DisplacedVolumeM3 * compressionScale;
+            }
 
-            double buoyancyForceN = rho * _buoyancy.DisplacedVolumeM3 * submersion * g;
-            var buoyancyWorld = new Vec3(0.0, 0.0, buoyancyForceN);
-            totalForceWorld += buoyancyWorld;
+            double buoyancyForceN = rho * effectiveVolumeM3 * submersion * g;
+            buoyancyWorld = new Vec3(0.0, 0.0, buoyancyForceN);
 
             // Hydrostatic restoring moment about CoM in body frame: τ = (r_CoB - r_CoM) × (Rᵀ · F_buoy)
             var leverArmBody = _buoyancy.CenterOfBuoyancyM - parameters.CenterOfMassBodyM;
             var buoyancyBody = state.Orientation.WorldToBody(buoyancyWorld);
-            totalTorqueBody += Vec3.Cross(leverArmBody, buoyancyBody);
+            restoringTorqueBody = Vec3.Cross(leverArmBody, buoyancyBody);
         }
+
+        double dragPowerLossW = 0.0;
 
         // 3. Hydrodynamic linear + quadratic drag relative to 3D water current + wave orbital velocity
         if (_hydrodynamics.Enabled && submersion > 0.0)
@@ -142,15 +195,27 @@ public sealed class MarineHydrodynamicsModel : IDynamicsModel
                 -submersion * (_hydrodynamics.LinearDrag.Y * vRelBody.Y + _hydrodynamics.QuadraticDrag.Y * Math.Abs(vRelBody.Y) * vRelBody.Y),
                 -submersion * (_hydrodynamics.LinearDrag.Z * vRelBody.Z + _hydrodynamics.QuadraticDrag.Z * Math.Abs(vRelBody.Z) * vRelBody.Z));
 
-            totalForceWorld += state.Orientation.BodyToWorld(dragForceBody);
+            dragForceWorld = state.Orientation.BodyToWorld(dragForceBody);
 
             var wb = state.AngularVelocityBodyRadPerSec;
-            var dragTorqueBody = new Vec3(
+            dragTorqueBody = new Vec3(
                 -submersion * (_hydrodynamics.AngularLinearDrag.X * wb.X + _hydrodynamics.AngularQuadraticDrag.X * Math.Abs(wb.X) * wb.X),
                 -submersion * (_hydrodynamics.AngularLinearDrag.Y * wb.Y + _hydrodynamics.AngularQuadraticDrag.Y * Math.Abs(wb.Y) * wb.Y),
                 -submersion * (_hydrodynamics.AngularLinearDrag.Z * wb.Z + _hydrodynamics.AngularQuadraticDrag.Z * Math.Abs(wb.Z) * wb.Z));
 
-            totalTorqueBody += dragTorqueBody;
+            dragPowerLossW += Math.Max(0.0, -Vec3.Dot(dragForceBody, vRelBody) - Vec3.Dot(dragTorqueBody, wb));
+        }
+
+        // 3b. Froude-Krylov / Morison wave inertial force: F_FK = rho * (1 + C_a) * V_sub * (du_w / dt)
+        var waveInertialForceWorld = Vec3.Zero;
+        if (_includeWaveInertialForce && submersion > 0.0 && effectiveVolumeM3 > 0.0)
+        {
+            var fluidAccelWorld = _environment.GetWaterAccelerationWorldMps2(state.PositionWorldM, context.SimulationTimeSec);
+            if (fluidAccelWorld.Length > 0.0)
+            {
+                double inertialMassKg = rho * (1.0 + _waveAddedMassInertiaCoeff) * effectiveVolumeM3 * submersion;
+                waveInertialForceWorld = fluidAccelWorld * inertialMassKg;
+            }
         }
 
         // 4. Aerodynamic surface wind disturbance on exposed hull freeboard
@@ -163,18 +228,34 @@ public sealed class MarineHydrodynamicsModel : IDynamicsModel
             if (relWindSpeed > 1e-9)
             {
                 double qDyn = 0.5 * _environment.AirDensityKgM3 * _windageDragAreaM2 * exposedFraction * relWindSpeed;
-                var windForceWorld = relWindWorld * qDyn;
-                totalForceWorld += windForceWorld;
+                windageForceWorld = relWindWorld * qDyn;
 
                 if (Math.Abs(_windCenterOfEffortOffsetZM) > 1e-9)
                 {
                     var windArmBody = new Vec3(0.0, 0.0, _windCenterOfEffortOffsetZM) - parameters.CenterOfMassBodyM;
-                    var windForceBody = state.Orientation.WorldToBody(windForceWorld);
-                    totalTorqueBody += Vec3.Cross(windArmBody, windForceBody);
+                    var windForceBody = state.Orientation.WorldToBody(windageForceWorld);
+                    windageTorqueBody = Vec3.Cross(windArmBody, windForceBody);
                 }
             }
         }
 
-        return new Wrench6Dof(totalForceWorld, totalTorqueBody);
+        var totalForceWorld = gravityWorld + buoyancyWorld + dragForceWorld + waveInertialForceWorld + windageForceWorld;
+        var totalTorqueBody = restoringTorqueBody + dragTorqueBody + windageTorqueBody;
+
+        return new MarineDynamicsBreakdown(
+            TotalWrench: new Wrench6Dof(totalForceWorld, totalTorqueBody),
+            GravityForceWorldN: gravityWorld,
+            BuoyancyForceWorldN: buoyancyWorld,
+            HydrostaticRestoringTorqueBodyNm: restoringTorqueBody,
+            HydrodynamicDragForceWorldN: dragForceWorld,
+            HydrodynamicDragTorqueBodyNm: dragTorqueBody,
+            WindageForceWorldN: windageForceWorld,
+            WindageTorqueBodyNm: windageTorqueBody,
+            SubmersionFraction: submersion,
+            DepthBelowSurfaceM: depthBelowSurfaceM,
+            HydrostaticPressureKPa: hydrostaticPressureKPa,
+            EffectiveDisplacedVolumeM3: effectiveVolumeM3,
+            DragPowerLossW: dragPowerLossW,
+            WaveInertialForceWorldN: waveInertialForceWorld);
     }
 }

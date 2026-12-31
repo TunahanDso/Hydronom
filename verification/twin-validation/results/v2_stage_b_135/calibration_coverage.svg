@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="420" viewBox="0 0 720 420">
+<rect width="100%" height="100%" fill="#0f1720"/>
+<text x="360" y="28" text-anchor="middle" fill="#e8eef5" font-size="16" font-family="sans-serif">v2_stage_b_135 90% interval coverage (evaluation split)</text>
+<line x1="70" y1="50" x2="70" y2="360" stroke="#8aa0b5"/>
+<line x1="70" y1="360" x2="690" y2="360" stroke="#8aa0b5"/>
+<line x1="70" y1="81.0" x2="690" y2="81.0" stroke="#f0c14a" stroke-dasharray="6 4"/>
+<text x="70.0" y="378" text-anchor="middle" fill="#c5d4e0" font-size="11" font-family="sans-serif">0.5</text>
+<circle cx="70.0" cy="80.7" r="4.5" fill="#5ec8c0"/>
+<text x="70.0" y="70.7" text-anchor="middle" fill="#d7efec" font-size="10" font-family="sans-serif">0.90</text>
+<text x="173.3" y="378" text-anchor="middle" fill="#c5d4e0" font-size="11" font-family="sans-serif">1</text>
+<circle cx="173.3" cy="80.8" r="4.5" fill="#5ec8c0"/>
+<text x="173.3" y="70.8" text-anchor="middle" fill="#d7efec" font-size="10" font-family="sans-serif">0.90</text>
+<text x="276.7" y="378" text-anchor="middle" fill="#c5d4e0" font-size="11" font-family="sans-serif">2</text>
+<circle cx="276.7" cy="81.3" r="4.5" fill="#5ec8c0"/>
+<text x="276.7" y="71.3" text-anchor="middle" fill="#d7efec" font-size="10" font-family="sans-serif">0.90</text>
+<text x="380.0" y="378" text-anchor="middle" fill="#c5d4e0" font-size="11" font-family="sans-serif">4</text>
+<circle cx="380.0" cy="80.6" r="4.5" fill="#5ec8c0"/>
+<text x="380.0" y="70.6" text-anchor="middle" fill="#d7efec" font-size="10" font-family="sans-serif">0.90</text>
+<text x="483.3" y="378" text-anchor="middle" fill="#c5d4e0" font-size="11" font-family="sans-serif">8</text>
+<circle cx="483.3" cy="76.2" r="4.5" fill="#5ec8c0"/>
+<text x="483.3" y="66.2" text-anchor="middle" fill="#d7efec" font-size="10" font-family="sans-serif">0.92</text>
+<text x="586.7" y="378" text-anchor="middle" fill="#c5d4e0" font-size="11" font-family="sans-serif">15</text>
+<circle cx="586.7" cy="81.8" r="4.5" fill="#5ec8c0"/>
+<text x="586.7" y="71.8" text-anchor="middle" fill="#d7efec" font-size="10" font-family="sans-serif">0.90</text>
+<text x="690.0" y="378" text-anchor="middle" fill="#c5d4e0" font-size="11" font-family="sans-serif">30</text>
+<circle cx="690.0" cy="76.7" r="4.5" fill="#5ec8c0"/>
+<text x="690.0" y="66.7" text-anchor="middle" fill="#d7efec" font-size="10" font-family="sans-serif">0.91</text>
+<polyline fill="none" stroke="#5ec8c0" stroke-width="2" points="70.0,80.7 173.3,80.8 276.7,81.3 380.0,80.6 483.3,76.2 586.7,81.8 690.0,76.7"/>
+</svg>

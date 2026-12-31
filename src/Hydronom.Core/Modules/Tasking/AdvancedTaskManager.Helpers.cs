@@ -34,6 +34,7 @@ namespace Hydronom.Core.Modules
             _lastProgressTicks = null;
             _waypointStartDistance = null;
             _obstacleSinceTicks = null;
+            _previousPosition = null;
 
             _completedWaypointCount = 0;
 
@@ -51,6 +52,10 @@ namespace Hydronom.Core.Modules
             _lastProgressDist = null;
             _lastProgressTicks = null;
             _waypointStartDistance = null;
+            _previousPosition = null;
+            // The route to the last point says nothing about the next one.
+            _plannedWayM = null;
+            _plannedRouteRevision = -1;
         }
 
         private double EstimateCurrentDistance(VehicleState? state)
@@ -64,7 +69,7 @@ namespace Hydronom.Core.Modules
             if (!IsValidRouteIndex(_currentIndex))
                 return 0.0;
 
-            return Distance3D(state.Value.Position, _routePoints[_currentIndex]);
+            return CurrentTask is { } task ? CheckArrival(task, _currentIndex, state.Value).ErrorM : 0.0;
         }
 
         private double EstimateFinalDistance(VehicleState? state)
@@ -75,7 +80,7 @@ namespace Hydronom.Core.Modules
             if (!HasRunnableRoute())
                 return 0.0;
 
-            return Distance3D(state.Value.Position, _routePoints[^1]);
+            return CurrentTask is { } task ? CheckArrival(task, _routePoints.Count - 1, state.Value).ErrorM : 0.0;
         }
 
         private bool HasRunnableRoute()
@@ -96,49 +101,24 @@ namespace Hydronom.Core.Modules
             return Math.Clamp(index, 0, _routePoints.Count - 1);
         }
 
-        private double ComputeEffectiveArrivalThreshold(double speedMps)
+        /// <summary>Tolerance of the task. A task that keeps the default uses Task:ArriveThresholdM. Nothing widens it.</summary>
+        private double ArrivalToleranceM(TaskDefinition? task)
         {
-            /*
-             * Bu eşik yalnızca görev completion zarfıdır.
-             * Controller hedefi, trajectory lookahead veya planner davranışı üretmez.
-             *
-             * Hız arttıkça kabul yarıçapı bir miktar genişler.
-             * Böylece hızlı geçişlerde waypoint etrafında gereksiz osilasyon azalır.
-             */
-            double speed = SafeNonNegative(speedMps, 0.0);
-            double threshold = _arriveThresholdM + speed * _dynamicAcceptanceTauSeconds;
-
-            return Math.Clamp(
-                threshold,
-                _arriveThresholdM,
-                _maxArrivalThresholdM);
+            double tolerance = task?.Normalize().Completion.AcceptanceRadiusM ?? _arriveThresholdM;
+            return tolerance == TaskCompletionCriteria.Default.AcceptanceRadiusM ? _arriveThresholdM : tolerance;
         }
 
-        private double ComputeTaskArrivalThreshold(TaskDefinition? task, double speedMps)
+        private ArrivalKind ResolveArrivalKind(TaskDefinition task, int index)
         {
-            double dynamicThreshold = ComputeEffectiveArrivalThreshold(speedMps);
-
-            if (task is null)
-                return dynamicThreshold;
-
-            var normalized = task.Normalize();
-
-            double taskThreshold = normalized.Completion.AcceptanceRadiusM;
-            if (!double.IsFinite(taskThreshold) || taskThreshold <= 0.0)
-                taskThreshold = _arriveThresholdM;
-
-            // Speed-inflated fly-by acceptance radius applies only to intermediate multi-waypoint legs,
-            // never to single-point or final waypoints (including vertical Takeoff / Land / Depth legs).
-            bool isFinalPoint = _routePoints.Count <= 1 || _currentIndex == _routePoints.Count - 1;
-            double baseThreshold = isFinalPoint ? _arriveThresholdM : dynamicThreshold;
-
-            double upper = Math.Max(_maxArrivalThresholdM, taskThreshold);
-
-            return Math.Clamp(
-                Math.Max(baseThreshold, taskThreshold),
-                _arriveThresholdM,
-                upper);
+            bool isLast = index == _routePoints.Count - 1;
+            if (GetRequiredWaypointWaitSeconds(task, isLast) > 0.0 || (isLast && ShouldHoldIndefinitelyOnFinal(task)))
+                return ArrivalKind.HoldPosition;
+            return !isLast || task.Loop || task.Completion.PassThroughFinalPoint ? ArrivalKind.FlyThrough : ArrivalKind.Arrive;
         }
+
+        private ArrivalCheck CheckArrival(TaskDefinition task, int index, VehicleState state) =>
+            ArrivalRule.Evaluate(task, ResolveArrivalKind(task, index), _routePoints[index], state,
+                index == _currentIndex ? _previousPosition : null, ArrivalToleranceM(task), _arrivalVehicle);
 
         private static double ComputeSpeedMps(VehicleState? state)
         {
@@ -274,33 +254,6 @@ namespace Hydronom.Core.Modules
             return normalized.CanGenerateSubtasks;
         }
 
-        private static double Distance3D(Vec3 a, Vec3 b)
-        {
-            double dx = Safe(a.X - b.X);
-            double dy = Safe(a.Y - b.Y);
-            double dz = Safe(a.Z - b.Z);
-
-            double distSquared = dx * dx + dy * dy + dz * dz;
-            if (!double.IsFinite(distSquared) || distSquared <= 0.0)
-                return 0.0;
-
-            double dist = Math.Sqrt(distSquared);
-            return double.IsFinite(dist) ? dist : 0.0;
-        }
-
-        private static double Distance2D(Vec3 a, Vec3 b)
-        {
-            double dx = Safe(a.X - b.X);
-            double dy = Safe(a.Y - b.Y);
-
-            double distSquared = dx * dx + dy * dy;
-            if (!double.IsFinite(distSquared) || distSquared <= 0.0)
-                return 0.0;
-
-            double dist = Math.Sqrt(distSquared);
-            return double.IsFinite(dist) ? dist : 0.0;
-        }
-
         private static Vec3 SanitizeVec(Vec3 v)
         {
             return new Vec3(
@@ -330,10 +283,7 @@ namespace Hydronom.Core.Modules
                 : task.Name.Trim();
         }
 
-        private static long NowTicks()
-        {
-            return Stopwatch.GetTimestamp();
-        }
+        private long NowTicks() => _clockTicks();
 
         private static double ElapsedSeconds(long startTicks, long nowTicks)
         {

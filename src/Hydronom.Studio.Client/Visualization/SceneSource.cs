@@ -13,6 +13,12 @@ public sealed record StudioSceneFrame(byte[] SceneUtf8, double DisplaySeconds, l
 /// <summary>A point that the operator can see, pick and, when <paramref name="CanMove"/> is set, drag over its horizontal plane.</summary>
 public sealed record SceneHandle(string Id, double X, double Y, double Z, string Label, bool Selected, bool CanMove);
 
+/// <summary>Heights of the ground on a regular grid, west to east and then south to north, in world ENU metres.</summary>
+public sealed record SceneGround(double MinX, double MinY, double StepM, int Columns, int Rows, float[] HeightsM);
+
+/// <summary>Text at a point of the world. <paramref name="Color"/> is an sRGB hex code for its mark; the text keeps the ink colour.</summary>
+public sealed record SceneLabel(double X, double Y, double Z, string Text, string Color, bool Strong = false);
+
 /// <summary>What a measuring click hits.</summary>
 public enum MeasureTarget { None, VehicleSurface, Ground }
 
@@ -41,6 +47,13 @@ public interface ISceneSource
     /// <param name="amount">Metres or degrees since the axis was grabbed.</param>
     /// <param name="done">False while the operator still drags. Nothing is stored until then.</param>
     void DragGizmo(int axis, double amount, bool done) { }
+
+    /// <summary>Geometry of the vehicles of a scene with several of them. A new list means that it changed.</summary>
+    IReadOnlyList<byte[]> VehicleModels => [];
+    SceneGround? Ground => null;
+    /// <summary>Coloured paths by slot, as UTF-8 JSON. A new array means that the slot changed.</summary>
+    IReadOnlyList<byte[]> Paths => [];
+    IReadOnlyList<SceneLabel> Labels => [];
 
     IReadOnlyList<SceneMark> Marks => [];
     MeasureTarget Measuring => MeasureTarget.None;

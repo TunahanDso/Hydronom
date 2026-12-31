@@ -49,6 +49,12 @@ public sealed class SimGpsSensorOptions
 
     public int? RandomSeed { get; set; }
 
+    /// <summary>Greatest depth of the antenna with a fix. Null for a vehicle that never dives. Radio does not pass through sea water.</summary>
+    public double? MaxAntennaDepthMeters { get; set; }
+
+    /// <summary>Signal conditions of the shared world. Null without one.</summary>
+    public SimSurroundings? Surroundings { get; set; }
+
     public static SimGpsSensorOptions Default()
     {
         return new SimGpsSensorOptions();
@@ -87,7 +93,9 @@ public sealed class SimGpsSensorOptions
             SimVyMetersPerSec = SimVyMetersPerSec,
             SimHdop = SimHdop,
             PositionNoiseMeters = PositionNoiseMeters,
-            RandomSeed = RandomSeed
+            RandomSeed = RandomSeed,
+            MaxAntennaDepthMeters = MaxAntennaDepthMeters,
+            Surroundings = Surroundings
         };
     }
 }

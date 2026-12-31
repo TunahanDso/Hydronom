@@ -4,6 +4,9 @@ using Hydronom.Core.World;
 
 partial class Program
 {
+    /// <summary>Assumed friction of a rubber landing gear on a dry deck.</summary>
+    private const double GearFriction = 0.6;
+
     /// <summary>
     /// Runtime iÃ§ simÃ¼lasyon iÃ§in aracÄ±n bulunduÄŸu ortamÄ± Ã§Ã¶zer.
     ///
@@ -55,8 +58,12 @@ partial class Program
             if (position.Z < environment.SurfaceZ)
             {
                 position = new Vec3(position.X, position.Y, environment.SurfaceZ);
-                velocity = new Vec3(velocity.X, velocity.Y, Math.Max(0.0, velocity.Z));
-                changed = true;
+                // The impulse that stops the fall is also what presses the gear on the ground, so Coulomb friction takes at most GearFriction times as much sideways.
+                double sideways = Math.Sqrt(velocity.X * velocity.X + velocity.Y * velocity.Y), taken = GearFriction * Math.Max(0.0, -velocity.Z);
+                double keeps = sideways > taken ? 1.0 - taken / sideways : 0.0;
+                velocity = new Vec3(velocity.X * keeps, velocity.Y * keeps, Math.Max(0.0, velocity.Z));
+                // Standing on its gear it neither turns nor tips by itself.
+                return state with { Position = position, LinearVelocity = velocity, AngularVelocity = velocity.Z > 0.0 ? state.AngularVelocity : Vec3.Zero };
             }
         }
         else if (environment.IsWater || environment.Medium == EnvironmentMedium.Air)

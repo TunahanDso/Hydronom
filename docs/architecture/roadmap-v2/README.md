@@ -1,5 +1,7 @@
 > **[V2.2 · 192 görev · 461 bağımlılık](AUTONOMOUS_COMMISSIONING.md)** · 168 temel kart + 20 yazılım ve 4 dış kabul kartı. [Birleşik görev grafiği](HYDRONOM_TASKS_V2.json). Yeni paralel başlangıç **HYD-AC-01**. Aşağıdaki V2.1 sayıları, sıra ve sürüm kararları tarihsel kapsamı gösterir. Yeni paket planlandı.
 
+> **[Cooperative Autonomy](COOPERATIVE_AUTONOMY.md)** · Operation Blue Horizon paketlerinin mevcut kartlarla ilişkisi ve açık kabul koşulları. Kart sayısı ve durumu değişmedi.
+
 # Hydronom • Ekosistem ana planı V2.1
 
 28 Aralık 2026 · 168 görev, 384 doğrudan bağımlılık, 21 bölüm. 60 eski F kimliği ve 100 V2.0 ek kart korunmuştur; 8 HYD-ADT kartı eklenmiştir.

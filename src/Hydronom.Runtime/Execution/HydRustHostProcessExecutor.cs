@@ -1,5 +1,6 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -53,12 +54,13 @@ public sealed class HydRustHostProcessExecutor : IDisposable
     private readonly HydroLinkBoundedStreamFramerV2 _framer = new();
     private readonly List<HydroLinkDecodedFrameV2> _rxFrames = new();
     private readonly byte[] _txBuf = new byte[HydroLinkHandshakeV2.MaxFrameBytes];
-    private readonly byte[] _rxChunk = new byte[512];
+    private readonly BlockingCollection<byte[]> _received = new();
     private readonly StringBuilder _stderrLog;
     private readonly object _stderrLock;
     private readonly int _readTimeoutMs;
 
     private uint _txSeq;
+    private byte? _healthyMask;
     private ulong _sessionId;
     private ulong _sessionEpoch;
     private bool _faultLatched;
@@ -82,6 +84,29 @@ public sealed class HydRustHostProcessExecutor : IDisposable
         _stderrLog = stderrLog;
         _stderrLock = stderrLock;
         _readTimeoutMs = readTimeoutMs;
+        // The pipes of a child process have no asynchronous reads: ReadAsync would wait for a free thread of the pool, and a busy
+        // pool would look like a dead host. A thread of its own keeps the timeout a statement about the host.
+        new Thread(ReadHost) { IsBackground = true, Name = "hydrust-host-reader" }.Start();
+    }
+
+    private void ReadHost()
+    {
+        var chunk = new byte[512];
+        try
+        {
+            int read;
+            while ((read = _stdout.Read(chunk, 0, chunk.Length)) > 0)
+                _received.Add(chunk.AsSpan(0, read).ToArray());
+        }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
+        {
+            // The host is gone or this side closed the pipe. The next command fails closed.
+        }
+        finally
+        {
+            try { _received.CompleteAdding(); }
+            catch (ObjectDisposedException) { }
+        }
     }
 
     /// <summary>
@@ -104,9 +129,13 @@ public sealed class HydRustHostProcessExecutor : IDisposable
 
     /// <summary>
     /// Resolves the virtual actuator channel list to bind into <c>hydrust-host</c> for any vehicle family.
-    /// For motor-propelled vehicles (USV, UUV, UGV, VTOL) uses active thrusters; for thrusterless
-    /// wind-propelled sailboats (Yelkin), binds their explicit 0.0 N control-surface channels so
-    /// HydRust enforces session/veto/guard invariants while guaranteeing strictly 0.0 N motor thrust.
+    /// Enforces strict fail-closed actuator profile integrity (P07-09):
+    /// - Motorized actuators (Thruster, Propeller, Wheel, IndustrialMotor, LinearActuator, Pump, RoboticJoint)
+    ///   MUST declare finite geometry and positive MaxForwardThrustN (and positive MaxReverseThrustN when CanReverse=true).
+    ///   Missing or zero thrust capacities NEVER fall back to silent 0.0 N channels.
+    /// - Explicit 0.0 N virtual control-surface channels are permitted ONLY for thrusterless wind/control-surface
+    ///   profiles (e.g., Yelkin sailboat) whose enabled actuators are exclusively non-propulsive control surfaces
+    ///   (Rudder, Servo, Steering, Valve).
     /// </summary>
     public static IReadOnlyList<DigitalTwinThrusterSpec> ResolveHostChannels(
         VehicleProfile profile,
@@ -115,31 +144,127 @@ public sealed class HydRustHostProcessExecutor : IDisposable
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(twin);
 
-        if (twin.LogicalThrusters.Count > 0)
-            return twin.LogicalThrusters;
-
-        if (profile.Actuation.Enabled && profile.Actuation.Thrusters.Count > 0)
+        if (!profile.Actuation.Enabled)
         {
-            var surfaceChannels = profile.Actuation.Thrusters
-                .Where(t => t.IsEnabled)
-                .Take(8)
-                .Select(t => new DigitalTwinThrusterSpec(
-                    LogicalId: t.Id.Trim(),
-                    Name: t.Name.Trim(),
-                    PositionM: t.PositionM,
-                    Direction: t.Direction,
-                    MaxForwardThrustN: 0.0,
-                    MaxReverseThrustN: 0.0,
-                    CanReverse: false))
-                .ToArray();
-
-            if (surfaceChannels.Length > 0)
-                return surfaceChannels;
+            throw new InvalidOperationException(
+                $"ACTUATION_DISABLED: Profile '{profile.ProfileId}' has actuation disabled and cannot bind channels for hydrust-host.");
         }
 
-        throw new InvalidOperationException(
-            $"Profile '{profile.ProfileId}' defines zero enabled thrusters or control-surface channels for hydrust-host.");
+        var enabledActuators = profile.Actuation.Thrusters
+            .Where(t => t is not null && t.IsEnabled)
+            .ToArray();
+
+        if (enabledActuators.Length == 0)
+        {
+            throw new InvalidOperationException(
+                $"ACTUATOR_PROFILE_INTEGRITY_ERROR: Profile '{profile.ProfileId}' defines zero enabled actuators for hydrust-host.");
+        }
+
+        var integrityErrors = new List<string>();
+        bool anyMotorized = false;
+
+        foreach (var act in enabledActuators)
+        {
+            string actId = string.IsNullOrWhiteSpace(act.Id) ? "<unnamed>" : act.Id.Trim();
+            if (string.IsNullOrWhiteSpace(act.Id))
+                integrityErrors.Add("Actuator missing required field 'Id'.");
+
+            if (!double.IsFinite(act.PositionM.X) || !double.IsFinite(act.PositionM.Y) || !double.IsFinite(act.PositionM.Z))
+                integrityErrors.Add($"Thrusters[{actId}].PositionM must be finite.");
+
+            double dirMag = Math.Sqrt(
+                act.Direction.X * act.Direction.X +
+                act.Direction.Y * act.Direction.Y +
+                act.Direction.Z * act.Direction.Z);
+            if (!double.IsFinite(dirMag) || dirMag <= 1e-6)
+                integrityErrors.Add($"Thrusters[{actId}].Direction must be finite and non-zero.");
+
+            if (IsNonPropulsiveControlSurfaceKind(act.Kind))
+            {
+                if (!double.IsFinite(act.MaxForwardThrustN) || act.MaxForwardThrustN < 0.0)
+                    integrityErrors.Add($"Thrusters[{actId}].MaxForwardThrustN must be finite and >= 0 for control surface '{act.Kind}'.");
+                if (!double.IsFinite(act.MaxReverseThrustN) || act.MaxReverseThrustN < 0.0)
+                    integrityErrors.Add($"Thrusters[{actId}].MaxReverseThrustN must be finite and >= 0 for control surface '{act.Kind}'.");
+                continue;
+            }
+
+            anyMotorized = true;
+            if (!double.IsFinite(act.MaxForwardThrustN) || act.MaxForwardThrustN <= 0.0)
+                integrityErrors.Add($"Thrusters[{actId}].MaxForwardThrustN is missing or non-positive ({act.MaxForwardThrustN} N) for motorized actuator kind '{act.Kind}'.");
+
+            if (!double.IsFinite(act.MaxReverseThrustN) || act.MaxReverseThrustN < 0.0)
+                integrityErrors.Add($"Thrusters[{actId}].MaxReverseThrustN must be finite and >= 0 (got {act.MaxReverseThrustN} N).");
+            else if (act.CanReverse && act.MaxReverseThrustN <= 0.0)
+                integrityErrors.Add($"Thrusters[{actId}].MaxReverseThrustN must be > 0 N when CanReverse=true.");
+        }
+
+        if (integrityErrors.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"ACTUATOR_PROFILE_INTEGRITY_ERROR: Profile '{profile.ProfileId}' failed actuator capacity validation for hydrust-host: {string.Join(" ; ", integrityErrors)}");
+        }
+
+        if (anyMotorized)
+        {
+            if (twin.LogicalThrusters.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    $"ACTUATOR_PROFILE_INTEGRITY_ERROR: Motorized profile '{profile.ProfileId}' projected zero LogicalThrusters in VehicleDigitalTwinView; silent 0.0 N fallback is forbidden.");
+            }
+
+            if (twin.LogicalThrusters.Count > 8)
+            {
+                throw new InvalidOperationException(
+                    $"ACTUATOR_PROFILE_INTEGRITY_ERROR: Profile '{profile.ProfileId}' defines {twin.LogicalThrusters.Count} motorized thrusters, exceeding hydrust-host wire channel capacity (8).");
+            }
+
+            foreach (var lt in twin.LogicalThrusters)
+            {
+                if (!double.IsFinite(lt.MaxForwardThrustN) || lt.MaxForwardThrustN <= 0.0)
+                {
+                    throw new InvalidOperationException(
+                        $"ACTUATOR_PROFILE_INTEGRITY_ERROR: DigitalTwin logical thruster '{lt.LogicalId}' in profile '{profile.ProfileId}' has non-positive MaxForwardThrustN ({lt.MaxForwardThrustN} N).");
+                }
+                if (!double.IsFinite(lt.MaxReverseThrustN) || lt.MaxReverseThrustN < 0.0 || (lt.CanReverse && lt.MaxReverseThrustN <= 0.0))
+                {
+                    throw new InvalidOperationException(
+                        $"ACTUATOR_PROFILE_INTEGRITY_ERROR: DigitalTwin logical thruster '{lt.LogicalId}' in profile '{profile.ProfileId}' has invalid MaxReverseThrustN ({lt.MaxReverseThrustN} N, CanReverse={lt.CanReverse}).");
+                }
+            }
+
+            return twin.LogicalThrusters;
+        }
+
+        // Non-motorized control-surface-only profile (e.g., Yelkin thrusterless sailboat)
+        if (!profile.Actuation.HasSailAuthority && !profile.Actuation.HasRudderAuthority)
+        {
+            throw new InvalidOperationException(
+                $"ACTUATOR_PROFILE_INTEGRITY_ERROR: Profile '{profile.ProfileId}' has no motorized thrusters and declares neither sail nor rudder control-surface authority.");
+        }
+
+        if (enabledActuators.Length > 8)
+        {
+            throw new InvalidOperationException(
+                $"ACTUATOR_PROFILE_INTEGRITY_ERROR: Control-surface profile '{profile.ProfileId}' defines {enabledActuators.Length} enabled channels, exceeding hydrust-host limit (8).");
+        }
+
+        return enabledActuators
+            .Select(t => new DigitalTwinThrusterSpec(
+                LogicalId: t.Id.Trim(),
+                Name: t.Name.Trim(),
+                PositionM: t.PositionM,
+                Direction: t.Direction,
+                MaxForwardThrustN: 0.0,
+                MaxReverseThrustN: 0.0,
+                CanReverse: false))
+            .ToArray();
     }
+
+    private static bool IsNonPropulsiveControlSurfaceKind(Hydronom.Core.Vehicles.Actuation.VehicleActuatorKind kind) =>
+        kind is Hydronom.Core.Vehicles.Actuation.VehicleActuatorKind.Rudder
+            or Hydronom.Core.Vehicles.Actuation.VehicleActuatorKind.Servo
+            or Hydronom.Core.Vehicles.Actuation.VehicleActuatorKind.Steering
+            or Hydronom.Core.Vehicles.Actuation.VehicleActuatorKind.Valve;
 
     public static HydRustHostProcessExecutor Start(
         string hostExecutablePath,
@@ -165,7 +290,9 @@ public sealed class HydRustHostProcessExecutor : IDisposable
                 "{0:R},{1:R},{2:R},{3:R},{4:R},{5:R},{6:R},{7:R},{8}",
                 t.PositionM.X, t.PositionM.Y, t.PositionM.Z,
                 t.Direction.X, t.Direction.Y, t.Direction.Z,
-                t.MaxForwardThrustN, t.MaxReverseThrustN, t.CanReverse ? "1" : "0")));
+                t.MaxForwardThrustN, t.MaxReverseThrustN, t.CanReverse ? "1" : "0") +
+            // Optional field, so that a vehicle without reaction torque starts older hosts as before.
+            (t.ReactionTorquePerNewtonM == 0.0 ? "" : "," + t.ReactionTorquePerNewtonM.ToString("R", CultureInfo.InvariantCulture))));
 
         var psi = new ProcessStartInfo
         {
@@ -354,6 +481,13 @@ public sealed class HydRustHostProcessExecutor : IDisposable
         byte revMask = p[13];
         byte unreachMask = p[14];
 
+        // A host that goes on using a channel reported as failed would show thrust that the vehicle does not have.
+        if (_healthyMask is { } expected && !neutralized && p[15] != expected)
+        {
+            LatchFault("HYDRUST_HOST_IGNORES_ACTUATOR_HEALTH");
+            return FailClosedResult(_lastFaultReason);
+        }
+
         double fx = BinaryPrimitives.ReadDoubleLittleEndian(p.Slice(16, 8));
         double fy = BinaryPrimitives.ReadDoubleLittleEndian(p.Slice(24, 8));
         double fz = BinaryPrimitives.ReadDoubleLittleEndian(p.Slice(32, 8));
@@ -384,6 +518,36 @@ public sealed class HydRustHostProcessExecutor : IDisposable
             StepElapsedNanoseconds: elapsedNs,
             DiagnosticReason: neutralized ? "RUST_HOST_NEUTRALIZED" : "RUST_HOST_APPLIED",
             HostExitCode: null);
+    }
+
+    /// <summary>
+    /// Passes the feedback of the virtual drives to the host, which owns the allocation. Called when a channel fails or works again.
+    /// The host answers with the mask it uses in the next acknowledgement.
+    /// </summary>
+    public void ReportActuatorHealth(IReadOnlyList<bool> healthy, IReadOnlyList<double>? shares = null)
+    {
+        ArgumentNullException.ThrowIfNull(healthy);
+        if (healthy.Count is 0 or > 8)
+            throw new ArgumentOutOfRangeException(nameof(healthy), "Channel count must be 1..8.");
+        if (_faultLatched || _process.HasExited)
+            return; // The next motion target fails closed.
+        if (shares is not null && (shares.Count != healthy.Count || shares.Any(s => !(s is >= 0 and <= 1))))
+            throw new ArgumentOutOfRangeException(nameof(shares), "One share of 0..1 for each channel.");
+        byte mask = 0;
+        for (int i = 0; i < healthy.Count; i++)
+            if (healthy[i]) mask |= (byte)(1 << i);
+        try
+        {
+            _txSeq++;
+            int length = HydroLinkHandshakeV2.EncodeFrame(HydroLinkV2Kind.ActuatorHealth, _txSeq, [(byte)healthy.Count, mask, .. (shares ?? []).Select(s => (byte)Math.Round(s * 255))], _txBuf);
+            _stdin.Write(_txBuf, 0, length);
+            _stdin.Flush();
+            _healthyMask = mask;
+        }
+        catch (IOException)
+        {
+            LatchFault("HYDRUST_HOST_WRITE_FAILED");
+        }
     }
 
     /// <summary>
@@ -448,19 +612,16 @@ public sealed class HydRustHostProcessExecutor : IDisposable
                     return null;
                 }
 
-                var readTask = _stdout.ReadAsync(_rxChunk, 0, _rxChunk.Length);
-                if (!readTask.Wait(remainingMs))
+                if (!_received.TryTake(out var chunk, remainingMs))
                 {
+                    if (_received.IsCompleted)
+                        return null; // End of the stream.
                     LatchFault("HYDRUST_HOST_READ_TIMEOUT");
                     ForceKillForFaultTest();
                     return null;
                 }
 
-                int read = readTask.GetAwaiter().GetResult();
-                if (read <= 0)
-                    return null;
-
-                _framer.Feed(_rxChunk.AsSpan(0, read), _rxFrames);
+                _framer.Feed(chunk, _rxFrames);
             }
         }
         catch
@@ -506,6 +667,7 @@ public sealed class HydRustHostProcessExecutor : IDisposable
         {
             // Ignore teardown errors
         }
+        try { _received.Dispose(); } catch { /* ignore */ }
         _process.Dispose();
     }
 }

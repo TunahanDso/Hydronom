@@ -1,0 +1,28 @@
+﻿sensor_type_id,display_name,domain,contract_defined,simulation_supported,driver_implemented,replay_verified,virtual_transport_verified,physical_bench_verified,field_verified,ownership_layer,protocols
+ahrs,Attitude & Heading Reference System (AHRS),Navigation,True,True,True,True,True,False,False,Hydronom.Core,WitMotion-WT901;BNO085-RVC
+altimeter,Barometric / Range Altimeter,Navigation,True,True,True,False,True,False,False,Hydronom.Core + Hydronom.Simulation,BMP280-I2C;TFmini-S
+barometer,Barometric Pressure Sensor,Navigation,True,False,True,False,True,False,False,Hydronom.Core (HAL) + HydRust,BMP280-I2C
+gnss,GNSS Receiver,Navigation,True,True,True,True,True,False,False,Hydronom.Core + Hydronom.Runtime,NMEA-0183;UBX
+imu,Inertial Measurement Unit (IMU),Navigation,True,True,True,True,True,False,False,Hydronom.Core + HydRust,WitMotion-WT901;BNO085-RVC
+magnetometer,3-Axis Magnetometer,Navigation,True,True,True,True,True,False,False,Hydronom.Core + HydRust,WitMotion-WT901
+rtk_gnss,RTK GNSS Receiver,Navigation,True,True,True,True,True,False,False,Hydronom.Core + Hydronom.Runtime,UBX;NMEA-0183
+wheel_encoder,Wheel Quadrature Encoder,Navigation,True,True,False,False,False,False,False,HydRust Embedded + Hydronom.Simulation,Quadrature-GPIO;CAN-Odometry
+camera,Monocular Camera,EnvironmentalPerception,True,False,False,False,False,False,False,External Perception / Studio,USB-UVC;CSI;RTSP
+lidar,2D / 1D LiDAR,EnvironmentalPerception,True,True,True,True,True,False,False,Hydronom.Core + Hydronom.Runtime,TFmini-S;TCP-External;RPLIDAR-Evaluated
+radar,Marine / mmWave Radar,EnvironmentalPerception,True,False,False,False,False,False,False,Hydronom.Core (Contract),Ethernet-NMEA;CAN-Radar
+sonar,Underwater Sonar / Echosounder,EnvironmentalPerception,True,True,False,False,False,False,False,Hydronom.Simulation + Hydronom.Core,NMEA-DBT;Ping1D-Evaluated
+stereo_camera,Stereo Depth Camera,EnvironmentalPerception,True,False,False,False,False,False,False,External Perception,USB3-Depth;Ethernet-Depth
+ultrasonic,Ultrasonic Rangefinder,EnvironmentalPerception,True,False,False,False,False,False,False,HydRust Embedded,UART-Distance;PWM-Echo
+current_meter,Water Current Velocity Sensor,MarineAndUnderwater,True,True,False,False,False,False,False,Hydronom.Simulation,ADCP-Planned
+depth_sensor,Subsea Depth Sensor,MarineAndUnderwater,True,True,True,False,True,False,False,Hydronom.Core + Hydronom.Runtime,MS5837-I2C
+dvl,Doppler Velocity Log (DVL),MarineAndUnderwater,True,True,False,False,False,False,False,Hydronom.Runtime (Sim),DVL-Serial-Planned
+pressure_sensor,Hydrostatic Pressure Sensor,MarineAndUnderwater,True,True,True,False,True,False,False,Hydronom.Core (HAL) + HydRust,MS5837-I2C
+water_ingress,Hull Water Ingress / Leak Sensor,MarineAndUnderwater,True,False,False,False,False,False,False,HydRust Embedded,GPIO-Digital-Interrupt
+water_temperature,Water Temperature Sensor,MarineAndUnderwater,True,False,True,False,True,False,False,Hydronom.Core (HAL) + HydRust,MS5837-I2C
+bms,Battery Management System (BMS),PowerAndSystemHealth,True,True,False,False,False,False,False,Hydronom.Simulation + HydRust,SMBus;CAN-BMS;UART-BMS
+current_sensor,Shunt Current Monitor,PowerAndSystemHealth,True,True,True,False,True,False,False,Hydronom.Core (HAL) + HydRust,INA226-I2C
+esc_telemetry,ESC Telemetry Channel,PowerAndSystemHealth,True,True,False,False,False,False,False,HydRust Embedded + Runtime,HydroLink-HR2-Virtual;KISS-UART;CAN-ESC
+motor_rpm,Motor / Thruster RPM Sensor,PowerAndSystemHealth,True,True,False,False,False,False,False,HydRust Embedded + Runtime,HydroLink-HR2-Virtual;DShot-Telemetry-Planned
+power_sensor,Electrical Power Monitor,PowerAndSystemHealth,True,True,True,False,True,False,False,Hydronom.Core (HAL) + HydRust,INA226-I2C
+temperature_sensor,System / Board Temperature Sensor,PowerAndSystemHealth,True,False,True,True,True,False,False,Hydronom.Core,WitMotion-WT901;BMP280-I2C;MS5837-I2C;TFmini-S
+voltage_sensor,Bus Voltage Monitor,PowerAndSystemHealth,True,True,True,False,True,False,False,Hydronom.Core (HAL) + HydRust,INA226-I2C

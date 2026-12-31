@@ -1,6 +1,6 @@
 # Proposal: report the sensor measurements of a SIL tick
 
-Status: proposed by the Studio side. The Runtime change below is **not** applied on this branch. It was built and run in a separate worktree only.
+Status: applied in Package 04. See `docs/autonomy/RUNTIME_TELEMETRY.md`. The text below is the original proposal.
 
 ## Problem
 

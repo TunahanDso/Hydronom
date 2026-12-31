@@ -80,7 +80,11 @@ public sealed record TickTraceRecord(
     ulong HydRustStepNs = 0UL,
     string? SilProposalExplanation = null,
     string? ObservabilityFailureReason = null,
-    DateTime? WallClockUtc = null);
+    DateTime? WallClockUtc = null,
+    bool? EstimateAvailable = null,
+    string? EstimateStatus = null,
+    int? EstimateAcceptedUpdateCount = null,
+    bool EstFieldsExplicitJsonNull = false);
 
 public sealed record HealthHistoryPoint(
     long Tick,
@@ -166,6 +170,10 @@ public sealed record RunExecutionRecord
 
     public required MissionOutcomeKind MissionOutcome { get; init; }
     public required string RawTerminalStatus { get; init; }
+    public string? TerminalReason { get; init; }
+    public int? EstimateAvailableTicks { get; init; }
+    public int? EstimateUnavailableTicks { get; init; }
+    public int? ZeroWrenchFailClosedTicks { get; init; }
     public bool MissionCompleted { get; init; }
     public int WaypointsCompleted { get; init; }
     public int WaypointsTotal { get; init; }
@@ -285,9 +293,14 @@ public sealed record EvidenceManifestV1
     public required string SummaryReason { get; init; }
     public bool RecoveryEvidenceObserved { get; init; }
     public string RecoveryEvidenceDetail { get; init; } = string.Empty;
+    public bool SafeHandlingEvidenceObserved { get; init; }
+    public string SafeHandlingEvidenceDetail { get; init; } = string.Empty;
     public CoverageEvidenceState InjectionEvidenceState { get; init; } = CoverageEvidenceState.NOT_VERIFIED;
+    public CoverageEvidenceState DetectionEvidenceState { get; init; } = CoverageEvidenceState.NOT_VERIFIED;
     public CoverageEvidenceState ResponseEvidenceState { get; init; } = CoverageEvidenceState.NOT_VERIFIED;
+    public CoverageEvidenceState SafeHandlingEvidenceState { get; init; } = CoverageEvidenceState.NOT_VERIFIED;
     public CoverageEvidenceState RecoveryEvidenceState { get; init; } = CoverageEvidenceState.NOT_VERIFIED;
+    public CoverageEvidenceState MissionCompletionEvidenceState { get; init; } = CoverageEvidenceState.NOT_VERIFIED;
     public ProfileConfigurationMode ProfileConfigMode { get; init; } = ProfileConfigurationMode.OriginalProfile;
     public bool ProfileModifiedFromOriginal { get; init; }
     public IReadOnlyList<string> AddedAuxiliarySensors { get; init; } = Array.Empty<string>();
@@ -346,7 +359,10 @@ public sealed record CampaignRunSummaryEntry(
     string RunId = "",
     DateTime? TimestampUtc = null,
     CoverageEvidenceState InjectionEvidence = CoverageEvidenceState.NOT_VERIFIED,
+    CoverageEvidenceState DetectionEvidence = CoverageEvidenceState.NOT_VERIFIED,
     CoverageEvidenceState ResponseEvidence = CoverageEvidenceState.NOT_VERIFIED,
+    CoverageEvidenceState SafeHandlingEvidence = CoverageEvidenceState.NOT_VERIFIED,
     CoverageEvidenceState RecoveryEvidence = CoverageEvidenceState.NOT_VERIFIED,
+    CoverageEvidenceState MissionCompletionEvidence = CoverageEvidenceState.NOT_VERIFIED,
     string RuntimeAssemblySha256 = "",
     string HydRustBinarySha256 = "");

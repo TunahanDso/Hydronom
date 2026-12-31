@@ -125,6 +125,10 @@ public sealed class ProcessEndToEndTests
             };
             rtPsi.ArgumentList.Add("Hydronom.Runtime.dll");
             rtPsi.Environment["HYDRONOM_STOP_ON_STDIN_EOF"] = "1";
+            string commandKey = CommandServerAuthenticatedEnvelope.CreateEphemeralTestKey();
+            rtPsi.Environment[CommandServerOptions.DefaultHmacKeyEnvVar] = commandKey;
+            byte[] commandKeyBytes = CommandServerAuthenticatedEnvelope.ResolveKeyBytes(commandKey);
+            const string vehicleId = "hydronom-surface-mk1";
 
             runtimeProc = Process.Start(rtPsi)!;
             runtimeProc.OutputDataReceived += (_, e) => { if (e.Data is not null) lock (rtOut) rtOut.AppendLine(e.Data); };
@@ -226,8 +230,10 @@ public sealed class ProcessEndToEndTests
                 string? hello = await reader.ReadLineAsync();
                 Assert.NotNull(hello);
 
-                await writer.WriteLineAsync("{\"type\":\"Arm\"}");
-                await writer.WriteLineAsync("{\"type\":\"GoToPoint\",\"target\":{\"x\":3.0,\"y\":0.0,\"z\":0.0}}");
+                await writer.WriteLineAsync(CommandServerAuthenticatedEnvelope.SignJson("{\"type\":\"Arm\"}", vehicleId, commandKeyBytes));
+                _ = await reader.ReadLineAsync();
+                await writer.WriteLineAsync(CommandServerAuthenticatedEnvelope.SignJson("{\"type\":\"GoToPoint\",\"target\":{\"x\":3.0,\"y\":0.0,\"z\":0.0}}", vehicleId, commandKeyBytes));
+                _ = await reader.ReadLineAsync();
 
                 // 4. Observe forward position progression & arrival through Gateway /api/snapshot
                 double maxObservedX = double.MinValue;
@@ -258,8 +264,10 @@ public sealed class ProcessEndToEndTests
                 Assert.True(arrived, $"Vehicle did not advance sufficiently toward (3,0,0) via Gateway telemetry; maxObservedX={maxObservedX:F2}");
 
                 // 5. Send STOP + Disarm
-                await writer.WriteLineAsync("{\"type\":\"Stop\"}");
-                await writer.WriteLineAsync("{\"type\":\"Disarm\"}");
+                await writer.WriteLineAsync(CommandServerAuthenticatedEnvelope.SignJson("{\"type\":\"Stop\"}", vehicleId, commandKeyBytes));
+                _ = await reader.ReadLineAsync();
+                await writer.WriteLineAsync(CommandServerAuthenticatedEnvelope.SignJson("{\"type\":\"Disarm\"}", vehicleId, commandKeyBytes));
+                _ = await reader.ReadLineAsync();
                 await Task.Delay(150);
             }
 
@@ -369,9 +377,67 @@ public sealed class ProcessEndToEndTests
             throw new InvalidOperationException("The first waypoint was not reached.");
         }
         var distances = await Task.WhenAll(LastDistanceToFirstPoint(null), LastDistanceToFirstPoint(0.3), LastDistanceToFirstPoint(2.5));
-        Assert.InRange(distances[0], 0.5, 1.2);
-        Assert.InRange(distances[1], 0.6, distances[0]);
-        Assert.InRange(distances[2], 2.3, 2.5);
+        // One rule (docs/autonomy/ARRIVAL_RULE.md): the point is passed at the given tolerance, 0.75 m when the mission states none.
+        // The last distance before that is outside by at most the way of one decision period.
+        double[] tolerances = [0.75, 0.3, 2.5];
+        for (int i = 0; i < tolerances.Length; i++) Assert.InRange(distances[i], tolerances[i], tolerances[i] + 0.2);
+    }
+
+    /// <summary>
+    /// Negative test for the early completion of the VTOL. It used to report the end of a climb at 4 to 6 m/s while it flew through the target.
+    /// A vertical leg ends only at a speed that keeps the vehicle there. Then it stays there, and no change of leg takes its lift away.
+    /// </summary>
+    [Theory]
+    [InlineData("hydronom_vtol_demirag_2026", new[] { 5.0 })]
+    [InlineData("hydronom_vtol_demirag_2026", new[] { 5.0, 2.0 })]
+    [InlineData("hydronom_vtol_demirag_2026", new[] { 2.0, 5.0 })]
+    [InlineData("hydronom_uav_quad_ref", new[] { 5.0, 2.0 })] // Refused until package 04 because the profile has no yaw moment.
+    public async Task VerticalLegs_EndAtRestAndTheVehicleStaysThere(string profile, double[] heights)
+    {
+        var runtime = Path.Combine(FindRepoRoot(), "src", "Hydronom.Runtime", "bin", "Release", "net8.0", "Hydronom.Runtime.dll");
+        await using var session = new Hydronom.Studio.Client.SilRouteSession(runtime, new SilMissionV2(2, profile, 30, 0, 10,
+            [.. heights.Select(z => new SilLegV2(SilLegKindV2.Vertical, 0, 0, z))]));
+        using var deadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(60));
+        const double tolerance = 0.75, speedLimit = 0.5, estimateNoise = 0.2;
+        int leg = 0, stepsAfterEnd = 0;
+        bool airborne = false;
+        while (stepsAfterEnd < 100)
+        {
+            var step = (await session.StepAsync(deadline.Token))!;
+            var detail = step.Detail!;
+            Assert.True(step.Seconds < 30, $"leg {leg} was not reached");
+            airborne |= step.Position.Z > 0.25;
+            if (airborne) Assert.True(detail.Allocation?.Achieved.Fz > 0, $"no lift at {step.Seconds:F2} s, height {step.Position.Z:F2} m");
+            int now = detail.Task.Completed ? heights.Length : detail.Task.WaypointIndex;
+            if (now > leg)
+            {
+                Assert.InRange(step.Position.Z, heights[leg] - tolerance - 0.1, heights[leg] + tolerance + 0.1);
+                Assert.InRange(Math.Abs(detail.VelocityWorldMps.Z), 0, speedLimit + estimateNoise);
+                leg = now;
+            }
+            if (!detail.Task.Completed) continue;
+            stepsAfterEnd++;
+            Assert.InRange(step.Position.Z, heights[^1] - tolerance - 0.1, heights[^1] + tolerance + 0.1);
+        }
+    }
+
+    /// <summary>
+    /// The sailboat mission of Studio in both wind directions. Until package 04 the yaw rate reached the sail physics in deg/s instead of rad/s
+    /// and no path but the session runner had a sail plan, so the vehicle missed the first point and stopped in the no-go zone.
+    /// </summary>
+    [Theory]
+    [InlineData(5.0)]
+    [InlineData(-5.0)]
+    public async Task Sailboat_CompletesTheStudioRoute_DownwindAndUpwind(double windNorthMps)
+    {
+        var runtime = Path.Combine(FindRepoRoot(), "src", "Hydronom.Runtime", "bin", "Release", "net8.0", "Hydronom.Runtime.dll");
+        SilLegV2[] legs = [new(SilLegKindV2.Waypoint, 10, 0, 0), new(SilLegKindV2.Waypoint, 16, 6, 0), new(SilLegKindV2.Waypoint, 8, 12, 0)];
+        await using var session = new Hydronom.Studio.Client.SilRouteSession(runtime,
+            new SilMissionV2(2, "hydronom_sailboat_yelkin_2026", 40, 0, 0, legs, new SilEnvironmentV1(0, 0, windNorthMps)));
+        using var deadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(90));
+        SilObservationV1 last = (await session.StepAsync(deadline.Token))!;
+        while (!last.Detail!.Task.Completed && last.Seconds < 120) last = (await session.StepAsync(deadline.Token))!;
+        Assert.True(last.Detail.Task.Completed, $"wind {windNorthMps}: waypoint {last.Detail.Task.WaypointIndex} at {last.Seconds:F0} s");
     }
 
     /// <summary>Every sample project that ships with Studio is completed by the real Runtime inside its own limits.</summary>

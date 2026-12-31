@@ -72,6 +72,11 @@ public sealed record ScenarioMissionTarget
     public bool HoldOnArrive { get; init; }
 
     /// <summary>
+    /// Plandaki bir sonraki hedef. Son hedefte null.
+    /// </summary>
+    public Vec3? NextTarget { get; init; }
+
+    /// <summary>
     /// Ek metadata.
     /// </summary>
     public IReadOnlyDictionary<string, string> Tags { get; init; }

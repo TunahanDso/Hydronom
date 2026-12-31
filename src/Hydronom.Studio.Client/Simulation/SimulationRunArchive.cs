@@ -48,6 +48,14 @@ public static class SimulationRunArchive
         File.WriteAllText(Path.Combine(folder, ManifestName), JsonSerializer.Serialize(manifest, Options));
     }
 
+    /// <summary>Windows refuses to rename a folder while a virus scanner or an indexer has one of its new files open. They let go after a moment.</summary>
+    internal static void MoveFolder(string from, string to)
+    {
+        for (var waited = System.Diagnostics.Stopwatch.StartNew(); ; Thread.Sleep(25))
+            try { Directory.Move(from, to); return; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && waited.ElapsedMilliseconds < 3000 && Directory.Exists(from) && !Directory.Exists(to)) { }
+    }
+
     internal static string HashOf(string file)
     {
         using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
@@ -165,7 +173,7 @@ public static class SimulationRunArchive
                 if (run.Session is { } s) run.Session = s with { State = SessionState.Disconnected, TerminalReason = "STUDIO_ENDED_UNEXPECTEDLY", SimulatedSeconds = run.EndSeconds };
                 Trim(file, run.Count + (run.Terminal is null ? 0 : 1));
                 WriteManifest(run, folder, m.Data, HashOf(file));
-                Directory.Move(folder, target);
+                MoveFolder(folder, target);
                 recovered.Add(target);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidDataException) { }
@@ -232,7 +240,7 @@ public sealed class RunRecorder
             return null;
         }
         SimulationRunArchive.WriteManifest(run, Folder, _data, SimulationRunArchive.HashOf(Path.Combine(Folder, _data)));
-        Directory.Move(Folder, _target);
+        SimulationRunArchive.MoveFolder(Folder, _target);
         return _target;
     }
 }

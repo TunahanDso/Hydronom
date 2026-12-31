@@ -234,6 +234,21 @@ public sealed class StudioApplicationTests : IDisposable
         Assert.Equal(outcome == SimulationOutcome.MissionCompleted, controller.Run.Summarize().CompletedAtSeconds != null);
     }
 
+    /// <summary>A virus scanner opens new files for a moment, and Windows then refuses to rename their folder. That must not cost the recording.</summary>
+    [Fact]
+    public async Task Archive_WaitsForAFileThatIsOpenElsewhere()
+    {
+        var run = new SimulationRun(Route, 0.78, DateTimeOffset.UtcNow);
+        for (int i = 1; i <= 5; i++) run.Append(Observation(Route, i));
+        var recorder = RunRecorder.Begin(run, _home);
+        for (int i = 0; i < run.Count; i++) recorder.Append(run[i]);
+        var scanner = new FileStream(Path.Combine(recorder.Folder, SimulationRunArchive.ObservationsName), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        var saving = Task.Run(() => recorder.Complete(run));
+        await Task.Delay(300);
+        scanner.Dispose();
+        Assert.Equal(5, SimulationRunArchive.Load((await saving)!).Count);
+    }
+
     // ---- Application -------------------------------------------------------------------------------------------
     private StudioAppViewModel CreateApp(int completeAt)
     {
@@ -243,6 +258,9 @@ public sealed class StudioApplicationTests : IDisposable
         return new StudioAppViewModel(new StudioPaths(_home, Path.Combine(_home, "p.json")), runtime, action => { lock (_home) action(); },
             route => new ScriptedSession(route, completeAt), Profiles);
     }
+
+    /// <summary>A click runs on the UI thread, so nothing that a session posts can come in between. Here the lock stands for that thread.</summary>
+    private void OnUi(Action click) { lock (_home) click(); }
 
     [Fact]
     public async Task App_RunsTheSample_RecordsIt_AndReplaysTheSameSamples()
@@ -254,7 +272,7 @@ public sealed class StudioApplicationTests : IDisposable
         Assert.Equal("hydronom_usv_mavera_2026", app.SelectedVehicle!.ProfileId);
         Assert.Null(app.NextFrame()!.Sample); // A design preview is never presented as an observation.
         app.Speed = SimulationController.MaximumSpeed;
-        app.StartCommand.Execute();
+        OnUi(() => app.StartCommand.Execute());
         await Until(() => app.Recordings.Count == 1);
         Assert.Equal(SimulationOutcome.MissionCompleted, app.Run!.Outcome);
         Assert.True(app.HasResult);
@@ -282,7 +300,7 @@ public sealed class StudioApplicationTests : IDisposable
         Assert.Equal((4, 40d), (app.Waypoints.Count, app.GeofenceRadiusM));
         app.RedoCommand.Execute();
         Assert.Equal(5, app.Waypoints.Count);
-        app.StepCommand.Execute();
+        OnUi(() => app.StepCommand.Execute());
         await Until(() => app.SimulationState == SimulationState.Paused);
         app.AddWaypoint(new(1, 1));
         app.GeofenceRadiusM = 10;
@@ -297,7 +315,7 @@ public sealed class StudioApplicationTests : IDisposable
         await using var app = CreateApp(completeAt: 5);
         app.OpenSample();
         app.GeofenceRadiusM = 5;
-        app.StartCommand.Execute();
+        OnUi(() => app.StartCommand.Execute());
         Assert.False(app.IsSimulationActive);
         Assert.True(app.LastLogIsError);
         Assert.Equal(Localizer.Instance["problem.waypointOutside"], app.LastLog);
@@ -313,7 +331,7 @@ public sealed class StudioApplicationTests : IDisposable
         Assert.Null(app.HydRustHost);
         Assert.True(app.HasMissionProblem);
         Assert.Equal(Localizer.Instance["log.hostMissing"], app.MissionProblem);
-        app.StartCommand.Execute();
+        OnUi(() => app.StartCommand.Execute());
         Assert.False(app.IsSimulationActive);
         Assert.Equal(Localizer.Instance["log.hostMissing"], app.LastLog);
 

@@ -60,6 +60,10 @@ namespace Hydronom.Core.Vehicles.Sensors
                 VehicleSensorKind.ImagingSonar,
                 VehicleSensorKind.Dvl);
 
+        /// <summary>Bottom-track velocity. With a heading it carries a known position on where no GNSS works.</summary>
+        public bool HasDvl =>
+            HasAny(VehicleSensorKind.Dvl);
+
         public bool HasLeakSensor =>
             HasAny(VehicleSensorKind.LeakSensor);
 

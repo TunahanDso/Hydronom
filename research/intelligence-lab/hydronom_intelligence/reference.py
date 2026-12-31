@@ -36,4 +36,4 @@ def reference(seed=0,case='base',noise=0.,n=401,dt=.05,split='train'):
     identity = f'{case}-{seed}-{noise}-{split}'
     return dict(provenance='SYNTHETIC',units='SI',frame='body',dt=dt,split=split,
                 family='synthetic',vehicle_id='reference',profile_digest=hashlib.sha256(b'synthetic-plant-v1').hexdigest(),
-                run_id=identity,mission_id=identity,scenario_id=identity,samples=samples)
+                seed=seed,run_id=identity,mission_id=identity,scenario_id=identity,samples=samples)

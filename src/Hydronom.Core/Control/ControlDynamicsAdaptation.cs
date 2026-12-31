@@ -24,6 +24,25 @@ public sealed record ControlDynamicsAdaptation(
     double HoverGravityTrimN = 0.0,
     double MaxPositiveHeaveN = 0.0)
 {
+    /// <summary>Forward drag in the air, N per m/s. Without reverse thrust it is all that slows a flying vehicle. 0 = unknown.</summary>
+    public double AirSurgeDragNPerMps { get; init; }
+    /// <summary>Forward speed that the safety limits of a flying vehicle allow. 0 = use the general ceiling of the controller.</summary>
+    public double CruiseCeilingMps { get; init; }
+    /// <summary>Forward force that the control may ask for, when the host allows more than the general bound. 0 = general bound.</summary>
+    public double SurgeForceLimitN { get; init; }
+    /// <summary>Mass that the vehicle must brake, from its profile in every twin mode. 0 = unknown.</summary>
+    public double SurgeMassKg { get; init; }
+    /// <summary>Drag of the profile, N per m/s and N per (m/s)². It is all that slows a vehicle without reverse thrust. 0 = unknown.</summary>
+    public double SurgeDragLinear { get; init; }
+    public double SurgeDragQuadratic { get; init; }
+    /// <summary>Yaw inertia that the vehicle must stop, from its profile in every twin mode. 0 = unknown.</summary>
+    public double YawInertiaKgM2 { get; init; }
+    /// <summary>Drag of a turn in the water, Nm per rad/s and Nm per (rad/s)², from the profile in every twin mode. 0 = unknown.</summary>
+    public double YawDragLinear { get; init; }
+    public double YawDragQuadratic { get; init; }
+    /// <summary>Yaw inertia of a flying vehicle: the air hardly damps its turn. 0 = unknown.</summary>
+    public double AirYawInertiaKgM2 { get; init; }
+
     public static ControlDynamicsAdaptation Disabled { get; } = new(
         Enabled: false,
         MassKg: 1.0,
@@ -49,7 +68,17 @@ public sealed record ControlDynamicsAdaptation(
             return Disabled with
             {
                 HoverGravityTrimN = NonNeg(HoverGravityTrimN),
-                MaxPositiveHeaveN = NonNeg(MaxPositiveHeaveN)
+                MaxPositiveHeaveN = NonNeg(MaxPositiveHeaveN),
+                AirSurgeDragNPerMps = NonNeg(AirSurgeDragNPerMps),
+                CruiseCeilingMps = NonNeg(CruiseCeilingMps),
+                SurgeForceLimitN = NonNeg(SurgeForceLimitN),
+                AirYawInertiaKgM2 = NonNeg(AirYawInertiaKgM2),
+                SurgeMassKg = NonNeg(SurgeMassKg),
+                SurgeDragLinear = NonNeg(SurgeDragLinear),
+                SurgeDragQuadratic = NonNeg(SurgeDragQuadratic),
+                YawInertiaKgM2 = NonNeg(YawInertiaKgM2),
+                YawDragLinear = NonNeg(YawDragLinear),
+                YawDragQuadratic = NonNeg(YawDragQuadratic)
             };
 
         return new ControlDynamicsAdaptation(
@@ -66,7 +95,18 @@ public sealed record ControlDynamicsAdaptation(
             AngularQuadraticDragZ: NonNeg(AngularQuadraticDragZ),
             RudderYawEffectivenessScale: Math.Clamp(Pos(RudderYawEffectivenessScale, 1.0), 0.25, 3.0),
             HoverGravityTrimN: NonNeg(HoverGravityTrimN),
-            MaxPositiveHeaveN: NonNeg(MaxPositiveHeaveN));
+            MaxPositiveHeaveN: NonNeg(MaxPositiveHeaveN))
+        {
+            AirSurgeDragNPerMps = NonNeg(AirSurgeDragNPerMps),
+            CruiseCeilingMps = NonNeg(CruiseCeilingMps), SurgeForceLimitN = NonNeg(SurgeForceLimitN),
+            AirYawInertiaKgM2 = NonNeg(AirYawInertiaKgM2),
+            SurgeMassKg = NonNeg(SurgeMassKg),
+            SurgeDragLinear = NonNeg(SurgeDragLinear),
+            SurgeDragQuadratic = NonNeg(SurgeDragQuadratic),
+            YawInertiaKgM2 = NonNeg(YawInertiaKgM2),
+            YawDragLinear = NonNeg(YawDragLinear),
+            YawDragQuadratic = NonNeg(YawDragQuadratic)
+        };
     }
 
     public double MassRatio =>

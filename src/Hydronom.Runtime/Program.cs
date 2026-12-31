@@ -15,6 +15,7 @@ using Hydronom.Runtime.Telemetry;
 using Hydronom.AI.Orchestration;
 using Hydronom.Core.Control;
 using Hydronom.Core.Domain;
+using Hydronom.Core.Planning.Planners;
 using Hydronom.Core.Interfaces;
 using Hydronom.Core.Modules;
 using Hydronom.Core.State;
@@ -60,7 +61,6 @@ partial class Program
         private readonly IRuntimeTelemetryPublisher? _telemetryPublisherOverride;
         private Hydronom.Runtime.Execution.HydRustHostProcessExecutor? _externalHydRustExecutor;
         private Hydronom.Runtime.Execution.HydRustHostProcessExecutor? _ownedHydRustExecutor;
-        private VehicleState? _lastDecisionState;
         private readonly long _deterministicBaseTick = Stopwatch.Frequency;
 
         private bool _initialized;
@@ -120,12 +120,18 @@ partial class Program
         private RuntimePerceptionSnapshot _latestPerception = RuntimePerceptionSnapshot.Unavailable("NO_PERCEPTION");
         private PerceptionEvidence? _autoIntentEvidence;
         private RuntimePlanningSnapshot? _autoIntentPlan;
+        private (long TaskRevision, DateTime SinceUtc)? _routeBlocked;
         private PerceptionEvidence? _automaticEvidence;
         private DecisionStepTarget? _automaticStepTarget;
         private long _autoStepSequence;
         private long _planSequence;
 
         private RuntimeTaskSnapshot _loopTask = null!;
+        private long _chainTaskRevision = -1, _chainWorldRevision = -1;
+        private bool _externalPoseApplied, _needsPoweredLift, _autoIntentIsHover;
+        private (double HeightM, DateTime SinceUtc)? _hover;
+        private PlatformCapabilityReport? _platformCapability;
+        private const double MinAirborneHeightM = 0.25;
         private RuntimeWorldSnapshot _loopWorld = null!;
         private VehicleState _state = VehicleState.Zero;
 
@@ -186,14 +192,25 @@ partial class Program
         public RuntimeAutonomyStepResult? LastStepResult => _lastStepResult;
         public long CSharpAllocatorCallCount => _actuationGate?.CSharpAllocatorCallCount ?? 0;
         public long ExternalHydRustCommandCount => _actuationGate?.ExternalHydRustCommandCount ?? 0;
+        public long ExternalHydRustFailedCount => _actuationGate?.ExternalHydRustFailedCount ?? 0;
         public long PhysicalOutputCount => _actuationGate?.PhysicalOutputCount ?? 0;
         public Hydronom.Runtime.Execution.HydRustHostExecutionResult? LastExternalHydRustResult => _actuationGate?.LastExternalHydRustResult;
         public int? ExternalHydRustHostPid => _externalHydRustExecutor?.HostProcessId;
+        /// <summary>Upper limit of the speed from a forecast above the single vehicle. Null for none.</summary>
+        public double? AdvisedSpeedLimitMps { get; set; }
         public LiveDigitalTwinRuntime DigitalTwinRuntime => _digitalTwinRuntime;
         public LiveDigitalTwinSession? DigitalTwinSession => _digitalTwinSession;
         public TwinSnapshotV1? LastTwinSnapshot => _lastTwinSnapshot;
 
         private DateTime NowUtc() => _timeSource.UtcNow;
+
+        /// <summary>
+        /// State that tasks, planning, perception, geometry and scenario objectives may use. In EstimatedOnly it is the accepted estimate or nothing,
+        /// never the simulation truth. The truth stays with the physics step and the referee.
+        /// </summary>
+        private VehicleState? AutonomyState => _dualStateSources.Policy == DecisionStateSourcePolicy.EstimatedOnly
+            ? _dualStateSources.CurrentEstimate?.EstimatedState
+            : _state;
 
         private long NowMonotonicTicks()
         {
@@ -239,9 +256,20 @@ partial class Program
             _analysisImpl = CreateAnalysisModule(_config);
             _analysis = _analysisImpl;
             _decision = CreateDecisionModule(_config);
-            _controlModule = new PlatformControlModule();
-            _tasks = new RuntimeTaskAuthority(CreateTaskManager(_config));
-            _planningHost = new RuntimePlanningHost(_config, _tasks, _runtimeWorldModel);
+            _controlModule = new PlatformControlModule { CompensatesDrift = ReadBool(_config, "Control:CompensateDrift", false) };
+            _tasks = new RuntimeTaskAuthority(CreateTaskManager(_config, NowMonotonicTicks));
+            if (_activeVehicleContext.Profile is { } arrivalProfile)
+            {
+                var arrivalCapability = _platformCapability = PlatformCapabilityEvaluator.EvaluateStatic(arrivalProfile);
+                _needsPoweredLift = arrivalCapability.AerialLift.ProfileSupported && ReadBool(_config, "Simulation:EnableAerialFlightPhysics", true);
+                _tasks.SetArrivalVehicle(new ArrivalVehicle(
+                    CanStop: !arrivalCapability.WindPropulsion.ProfileSupported || arrivalProfile.Actuation.HasAnyActiveThruster,
+                    ControlsVertical: arrivalCapability.ControlledVerticalMotion.ProfileSupported));
+            }
+            _planningHost = new RuntimePlanningHost(_config, _tasks, _runtimeWorldModel, hullRadiusM: _activeVehicleContext.Profile?.Physical.CollisionRadiusM)
+            {
+                TurnsByPushing = () => _controlCapability.SurgeNPerYawNm > 0.0 ? BuildTurnModel() : null
+            };
             _planningCache = new RuntimePlanningCache();
             _feedback = CreateFeedbackRecorder(_config);
             var motors = CreateMotorController(_config);
@@ -300,7 +328,8 @@ partial class Program
                         _runtimeWorldModel,
                         _activeVehicleContext,
                         _timeSource,
-                        _telemetryPublisherOverride);
+                        _telemetryPublisherOverride,
+                        _surroundings);
                     _lifetime.RegisterCleanup("runtime telemetry", _runtimeTelemetryRuntime.DisposeAsync);
                 }
             }
@@ -328,7 +357,8 @@ partial class Program
                         _runtimeWorldModel,
                         _activeVehicleContext,
                         _timeSource,
-                        _telemetryPublisherOverride);
+                        _telemetryPublisherOverride,
+                        _surroundings);
                     _lifetime.RegisterCleanup("runtime telemetry", _runtimeTelemetryRuntime.DisposeAsync);
                 }
                 else
@@ -367,10 +397,21 @@ partial class Program
             await _runtimeScenarioController.AutoStartFromConfigAsync(_state, ct);
 
             _cognition = CreateRuntimeCognition(_config, _lifetime, _controlState.Current.VehicleId);
-            _geometryAuthority = CreateScenarioGeometryAuthority(_config, _runtimeWorldModel);
+            _geometryAuthority = CreateScenarioGeometryAuthority(_config, _runtimeWorldModel, _activeVehicleContext.Profile?.Physical.CollisionRadiusM);
 
             _loopWorld = _runtimeWorldModel.Capture();
             _loopTask = _tasks.Snapshot();
+
+            var cmdServerOpts = new CommandServerOptions
+            {
+                RequireAuthenticatedCommands = ReadBool(_config, "Control:CommandServer:RequireAuthentication", true),
+                AllowUnsafeLegacyDevProtocol = ReadBool(_config, "Control:CommandServer:AllowUnsafeLegacyDevProtocol", false),
+                ExpectedVehicleId = _controlState.Current.VehicleId,
+                SharedHmacKeyEnvironmentVariable = _config["Control:CommandServer:HmacKeyEnvVar"] ?? CommandServerOptions.DefaultHmacKeyEnvVar,
+                CommandLeaseSeconds = Math.Max(1, ReadInt(_config, "Control:CommandServer:CommandLeaseSeconds", 15)),
+                SessionIdleTimeoutMs = Math.Max(1000, ReadInt(_config, "Control:CommandServer:SessionIdleTimeoutMs", 60_000)),
+                MaxConcurrentClients = Math.Max(1, ReadInt(_config, "Control:CommandServer:MaxConcurrentClients", 16))
+            };
 
             _cmdSrv = new CommandServer(
                 _cmdHost,
@@ -378,10 +419,46 @@ partial class Program
                 _tasks,
                 tuner,
                 ai: aiGateway,
-                scenarioController: _runtimeScenarioController);
+                scenarioController: _runtimeScenarioController,
+                options: cmdServerOpts);
 
             if (_startNetworkServers)
                 _lifetime.StartCritical("command server", _cmdSrv.StartAsync);
+
+            // P07-01: Optional signed Gateway <-> Runtime command bridge server bound to live Runtime authority
+            if (_startNetworkServers && ReadBool(_config, "Control:SignedBridge:Enabled", false))
+            {
+                string bridgeHost = _config["Control:SignedBridge:Host"]?.Trim() ?? "127.0.0.1";
+                int bridgePort = ReadInt(_config, "Control:SignedBridge:Port", 5061);
+                string bridgeSession = _config["Control:SignedBridge:SessionId"]?.Trim() ?? "gw-rt-session-v1";
+                string bridgeKeyEnv = _config["Control:SignedBridge:HmacKeyEnvVar"]?.Trim() ?? "HYDRONOM_COMMAND_BRIDGE_HMAC_KEY";
+                string? bridgeKeyRaw = Environment.GetEnvironmentVariable(bridgeKeyEnv);
+                if (string.IsNullOrWhiteSpace(bridgeKeyRaw) || bridgeKeyRaw.Trim().Length < 16)
+                {
+                    throw new InvalidOperationException(
+                        $"SIGNED_BRIDGE_HMAC_KEY_MISSING: Control:SignedBridge:Enabled=true requires a >=16-byte key in '{bridgeKeyEnv}'.");
+                }
+                var dispatcher = new Hydronom.Runtime.Networking.RuntimeSignedCommandDispatcher(
+                    _controlState.Current.VehicleId,
+                    _cmdSrv,
+                    _tasks,
+                    _runtimeScenarioController);
+                var bridgeIp = bridgeHost.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+                    ? System.Net.IPAddress.Loopback
+                    : System.Net.IPAddress.Parse(bridgeHost);
+                var signedBridge = new Hydronom.Runtime.Networking.SignedCommandBridgeServer(
+                    bridgeIp,
+                    bridgePort,
+                    bridgeSession,
+                    System.Text.Encoding.UTF8.GetBytes(bridgeKeyRaw.Trim()),
+                    dispatcher.Dispatch,
+                    onLeaseRevoked: reason => Console.WriteLine($"[CMD-BRIDGE] Lease revoked: {reason}"),
+                    expectedVehicleId: _controlState.Current.VehicleId,
+                    runtimeId: _config["Runtime:TelemetrySummary:RuntimeId"]?.Trim() ?? "hydronom_runtime");
+                signedBridge.Start();
+                _lifetime.RegisterCleanup("signed command bridge", signedBridge.DisposeAsync);
+                Console.WriteLine($"[CMD-BRIDGE] SignedCommandBridgeServer listening on {bridgeIp}:{signedBridge.BoundPort} (vehicle={_controlState.Current.VehicleId}).");
+            }
 
             _invertRudder = ReadBool(_config, "Control:InvertRudder", false);
             _heartbeatTimeoutMs = ReadInt(_config, "Control:HeartbeatTimeoutMs", 1500);
@@ -487,6 +564,13 @@ partial class Program
                 var initialState = _activeVehicleContext.IsUnderwater
                     ? _state with { Position = new Vec3(_state.Position.X, _state.Position.Y, -1.0) }
                     : _state;
+                // A scenario may put the vehicle somewhere else, for example a submerged one at the surface.
+                if (ReadBool(_config, "Simulation:Start:Enabled", false))
+                    initialState = _state with
+                    {
+                        Position = new Vec3(ReadDouble(_config, "Simulation:Start:X", 0), ReadDouble(_config, "Simulation:Start:Y", 0), ReadDouble(_config, "Simulation:Start:Z", 0)),
+                        Orientation = new Orientation(0, 0, ReadDouble(_config, "Simulation:Start:YawDeg", 0))
+                    };
                 _controlState.CommitSynthetic(initialState, NowUtc());
                 _state = _controlState.Current.State;
             }
@@ -507,25 +591,7 @@ partial class Program
                     ReadSchedulerHz(_config, "Runtime:Scheduler:AnalysisHz", 10.0),
                     deadlineRatio: 0.80,
                     maxCatchUpTicks: 0.0),
-                _ =>
-                {
-                    _analysisCache.Invalidate();
-                    var nowUtc = NowUtc();
-                    var nowTick = NowMonotonicTicks();
-                    if (_latestPerception.Frame is not { } frame || _latestPerception.Evidence is not { } evidence ||
-                        !evidence.IsFresh(nowUtc, nowTick))
-                        return RuntimeModuleTickResult.Warn(_latestPerception.Reason);
-
-                    var scheduledInsights = _analysis.Analyze(frame);
-                    var scheduledReport = _analysisImpl.LastReport;
-                    var advice = _analysisImpl.LastOperationalContext.Advice;
-                    if (!PerceptionValidation.ValidAnalysis(scheduledInsights, scheduledReport, advice) ||
-                        !evidence.IsFresh(NowUtc(), NowMonotonicTicks()))
-                        return RuntimeModuleTickResult.Fail("INVALID_OR_EXPIRED_ANALYSIS");
-
-                    _analysisCache.Update(scheduledInsights, scheduledReport, advice, evidence);
-                    return RuntimeModuleTickResult.Ok("ANALYSIS_UPDATED", producedOutput: true);
-                });
+                _ => RunAnalysisStep());
 
             _runtimeScheduler.RegisterSync(
                 RuntimeModuleKind.TrajectoryGenerator,
@@ -534,39 +600,7 @@ partial class Program
                     ReadSchedulerHz(_config, "Runtime:Scheduler:PlanningHz", 10.0),
                     deadlineRatio: 0.80,
                     maxCatchUpTicks: 0.0),
-                _ =>
-                {
-                    try
-                    {
-                        if (_latestPerception.Evidence is not { } input ||
-                            !input.IsFresh(NowUtc(), NowMonotonicTicks()))
-                        {
-                            _planningCache.SetError("PLANNING_INPUT_UNAVAILABLE");
-                            return RuntimeModuleTickResult.Warn("PLANNING_INPUT_UNAVAILABLE");
-                        }
-
-                        var snapshot = _planningHost.Tick(_state, input.StateSampleUtc,
-                            _loopTask.HasActiveTask ? _loopTask.Task : null, _loopWorld) with
-                        {
-                            TaskRevision = _loopTask.Revision,
-                            Evidence = new RuntimePlanEvidence(input.StateRevision, input.StateSource,
-                                input.StateSampleUtc, input.CapturedTick)
-                        };
-
-                        _planningCache.Update(snapshot);
-                        Interlocked.Increment(ref _planSequence);
-
-                        if (!snapshot.HasPlan)
-                            return RuntimeModuleTickResult.Warn(snapshot.Summary);
-
-                        return RuntimeModuleTickResult.Ok(snapshot.Summary, producedOutput: true);
-                    }
-                    catch (Exception ex)
-                    {
-                        _planningCache.SetError(ex.Message);
-                        return RuntimeModuleTickResult.Fail($"PLANNING_ERROR:{ex.Message}");
-                    }
-                });
+                _ => RunPlanningStep());
 
             _runtimeScheduler.RegisterSync(
                 RuntimeModuleKind.Decision,
@@ -581,9 +615,12 @@ partial class Program
                     _autoIntentTick = 0;
                     _autoIntentEvidence = null;
                     _autoIntentPlan = null;
+                    _autoIntentIsHover = false;
                     var authority = _cmdSrv.GetControlAuthority();
                     var nowTick = NowMonotonicTicks();
                     var nowUtc = NowUtc();
+                    // Without an estimate the stop and manual intents name no place. Neither of them steers to a target.
+                    var here = AutonomyState ?? VehicleState.Zero;
 
                     if (authority.EmergencyStop)
                     {
@@ -591,10 +628,10 @@ partial class Program
                         _intentCache.Update(
                             new ControlIntent(
                                 Kind: ControlIntentKind.EmergencyStop,
-                                TargetPosition: _state.Position,
-                                TargetHeadingDeg: _state.Orientation.YawDeg,
+                                TargetPosition: here.Position,
+                                TargetHeadingDeg: here.Orientation.YawDeg,
                                 DesiredForwardSpeedMps: 0.0,
-                                DesiredDepthMeters: _state.Position.Z,
+                                DesiredDepthMeters: here.Position.Z,
                                 DesiredAltitudeMeters: 0.0,
                                 HoldHeading: true,
                                 HoldDepth: true,
@@ -619,10 +656,10 @@ partial class Program
                         _intentCache.Update(
                             new ControlIntent(
                                 Kind: ControlIntentKind.Manual,
-                                TargetPosition: _state.Position,
-                                TargetHeadingDeg: _state.Orientation.YawDeg,
+                                TargetPosition: here.Position,
+                                TargetHeadingDeg: here.Orientation.YawDeg,
                                 DesiredForwardSpeedMps: 0.0,
-                                DesiredDepthMeters: _state.Position.Z,
+                                DesiredDepthMeters: here.Position.Z,
                                 DesiredAltitudeMeters: 0.0,
                                 HoldHeading: true,
                                 HoldDepth: true,
@@ -650,6 +687,7 @@ partial class Program
                         var report = AdvancedDecisionReport.Empty with { Reason = "ANALYSIS_UNAVAILABLE" };
                         _intentCache.Update(ControlIntent.Idle, report, nowUtc);
                         _lastDecisionReport = report;
+                        if (AutonomyState is null) _lastControlMode = "ESTIMATE_UNAVAILABLE";
                         return RuntimeModuleTickResult.Warn("ANALYSIS_UNAVAILABLE");
                     }
 
@@ -658,13 +696,29 @@ partial class Program
                         _latestPerception.Evidence is not { } currentEvidence)
                         return RuntimeModuleTickResult.Warn("TASK_EVIDENCE_UNAVAILABLE");
 
+                    // Nobody arrives anywhere while nothing measures the place.
+                    var placed = KnowsItsPlace ? AutonomyState : null;
+                    _tasks.SetKnownPosition(placed?.Position);
+                    int completedBefore = _tasks.LastReport.CompletedTaskCount;
                     var (updated, taskSnapshot) = _runtimeScenarioController.WithAuthority(() =>
                     {
                         if (_runtimeWorldModel.Capture().Revision != _loopWorld.Revision)
                             return (false, _tasks.Snapshot());
-                        var ok = _tasks.TryUpdate(taskEvidence.TaskRevision, insights, _state, out var snapshot);
+                        var ok = _tasks.TryUpdate(taskEvidence.TaskRevision, insights,
+                            _loopTask.Task is { } running && ArrivalRule.IsVerticalOnly(running) ? AutonomyState : placed, out var snapshot);
                         return (ok, snapshot);
                     });
+                    if (updated && !taskSnapshot.HasActiveTask &&
+                        TryHoldHeightWithoutMission(taskSnapshot, _tasks.LastReport.CompletedTaskCount > completedBefore, out var standby))
+                        taskSnapshot = standby;
+                    if (updated && taskSnapshot.HasActiveTask && taskSnapshot.Revision != _loopTask.Revision &&
+                        taskEvidence.TaskRevision == _loopTask.Revision && RebindChainToTask(taskSnapshot))
+                    {
+                        analysisSnapshot = _analysisCache.Snapshot();
+                        insights = analysisSnapshot.Insights;
+                        taskEvidence = analysisSnapshot.Evidence!.Value;
+                        currentEvidence = _latestPerception.Evidence!.Value;
+                    }
                     if (!updated || !taskSnapshot.HasActiveTask || taskSnapshot.Revision != taskEvidence.TaskRevision ||
                         taskSnapshot.Revision != _loopTask.Revision || taskEvidence.WorldRevision != _loopWorld.Revision)
                     {
@@ -682,7 +736,7 @@ partial class Program
                         {
                             var objectiveKind = ResolveObjectiveKind(taskSnapshot.Task);
                             var obsDecision = MissionObservabilityGate.Evaluate(
-                                MissionObservabilityRequirement.ForObjective(objectiveKind),
+                                RequirementFor(taskSnapshot.Task, objectiveKind),
                                 activeProfile,
                                 _runtimeTelemetryRuntime.Pipeline.StateStore.Current,
                                 nowUtc);
@@ -690,6 +744,8 @@ partial class Program
 
                             if (_enforceMissionObservability && !obsDecision.IsAuthorized)
                             {
+                                if (TryHoldHeight(obsDecision.Summary, taskEvidence, authority.Epoch, nowTick, nowUtc))
+                                    return RuntimeModuleTickResult.Warn(_lastDecisionReport.Reason);
                                 _lastDecisionReport = AdvancedDecisionReport.Empty with { Reason = obsDecision.Summary };
                                 _intentCache.Update(ControlIntent.Idle, _lastDecisionReport, nowUtc);
                                 _lastControlMode = "OBSERVABILITY_BLOCKED";
@@ -701,13 +757,15 @@ partial class Program
                         var planningSnapshot = _planningCache.SnapshotFor(currentEvidence, nowUtc, nowTick);
                         if (!planningSnapshot.HasPlan || !planningSnapshot.IsValid)
                         {
+                            if (TryHoldHeight("PLAN_EVIDENCE_UNAVAILABLE", taskEvidence, authority.Epoch, nowTick, nowUtc))
+                                return RuntimeModuleTickResult.Warn(_lastDecisionReport.Reason);
                             _lastDecisionReport = AdvancedDecisionReport.Empty with { Reason = "PLAN_EVIDENCE_UNAVAILABLE" };
                             _intentCache.Update(ControlIntent.Idle, _lastDecisionReport, nowUtc);
                             return RuntimeModuleTickResult.Warn("PLAN_EVIDENCE_UNAVAILABLE");
                         }
 
                         var geometrySnapshot = UpdateScenarioGeometrySnapshot(_geometryAuthority, planningSnapshot,
-                            _loopTask, _loopWorld, _state, _loopState.TickIndex);
+                            _loopTask, _loopWorld, AutonomyState ?? here, _loopState.TickIndex, nowUtc);
 
                         var planningRiskScore = ComputePlanningRiskScore(planningSnapshot);
                         var finalRiskScore = ComputeWorldAwareRiskScore(planningSnapshot, geometrySnapshot);
@@ -715,25 +773,41 @@ partial class Program
                         var softBlocked = IsWorldAwareSoftBlocked(planningSnapshot, geometrySnapshot, finalRiskScore);
                         var geometryHardBlocked = geometrySnapshot.CollisionCandidate || geometrySnapshot.HardBlocked;
 
+                        // A route that keeps clear of every obstacle needs no advice against them: distance, turns and the stop rule limit the speed.
+                        // Only an obstacle that the world does not hold may slow or overrule it.
+                        bool unmappedObstacle = insights.HasObstacleAhead && HasUnmappedObstacle(_latestPerception.Frame, _loopWorld.ActiveObjects);
+                        bool routeKeepsClear = !unmappedObstacle && planningSnapshot.GlobalPath.Route is { Found: true };
                         var worldAwareAdvice = BuildWorldAwareDecisionAdvice(
-                            analysisSnapshot.Advice,
+                            routeKeepsClear ? DecisionAdviceProfile.Neutral : analysisSnapshot.Advice,
                             planningSnapshot,
                             geometrySnapshot);
                         advancedDecision.UpdateAdvice(worldAwareAdvice);
 
-                        if (ShouldBindPlanLookAheadToDecision(
+                        string? routeBlocked = planningSnapshot.GlobalPath.Route is { Found: false } missing ? ObstacleAwareGlobalPlanner.Reason(missing) : null;
+                        var approach = taskForDecision is null ? ArrivalProfileKind.PrecisionStop
+                            : ArrivalRule.ProfileAt(taskForDecision, taskSnapshot.WaypointIndex, AutonomyState ?? here);
+                        string? stuck = routeBlocked ?? (_noTurningRoom ? "NO_TURNING_ROOM" : null);
+                        if (stuck is null || _routeBlocked?.TaskRevision != taskSnapshot.Revision)
+                            _routeBlocked = stuck is null ? null : (taskSnapshot.Revision, nowUtc);
+                        if (_routeBlocked is { } blocked && !taskSnapshot.Task!.IsExternallyCompleted &&
+                            (nowUtc - blocked.SinceUtc).TotalSeconds > (taskSnapshot.Task.Timing.MaxObstacleHoldSeconds ??
+                                ReadDouble(_config, "Planning:UnreachableAfterSeconds", 10.0)) &&
+                            _tasks.TryAbort(taskSnapshot.Revision, $"TARGET_UNREACHABLE:{stuck}", AutonomyState))
+                        {
+                            _routeBlocked = null;
+                            _lastDecisionReport = AdvancedDecisionReport.Empty with { Reason = $"TARGET_UNREACHABLE:{stuck}" };
+                            _intentCache.Update(ControlIntent.Idle, _lastDecisionReport, nowUtc);
+                            return RuntimeModuleTickResult.Warn(_lastDecisionReport.Reason);
+                        }
+
+                        // A depth task goes straight to its depth. A point half way down would only slow the descent.
+                        if (routeBlocked is null && taskForDecision is not null && !ArrivalRule.IsVerticalOnly(taskForDecision) && ShouldBindPlanLookAheadToDecision(
                                 taskForDecision, planningSnapshot, geometrySnapshot, finalRiskScore, hardBlocked, softBlocked))
                         {
                             var lookAhead = planningSnapshot.Trajectory.LookAheadPoint!;
-                            taskForDecision = new TaskDefinition(taskForDecision!.Name, lookAhead.Position)
-                            {
-                                HoldOnArrive = false,
-                                WaitSecondsPerPoint = taskForDecision.WaitSecondsPerPoint,
-                                Loop = taskForDecision.Loop,
-                                CompletionAuthority = taskForDecision.CompletionAuthority,
-                                ExternalOwnerId = taskForDecision.ExternalOwnerId,
-                                ExternalObjectiveId = taskForDecision.ExternalObjectiveId
-                            };
+                            // Only the point changes. The task keeps its kind, tolerance and limits.
+                            if (taskForDecision!.Target is not { } end || lookAhead.Position != end) approach = ArrivalProfileKind.FlyThrough;
+                            taskForDecision = taskForDecision with { Target = lookAhead.Position, HoldOnArrive = false };
                         }
 
                         if (!_dualStateSources.TryReadForDecision(
@@ -744,55 +818,43 @@ partial class Program
                                 out var stateProvenance))
                         {
                             _lastDecisionStateProvenance = stateProvenance;
-                        _lastDecisionState = decisionState;
                             _lastDecisionReport = AdvancedDecisionReport.Empty with { Reason = stateProvenance.ReasonCode };
                             _intentCache.Update(ControlIntent.Idle, _lastDecisionReport, nowUtc);
                             _lastControlMode = "ESTIMATE_UNAVAILABLE";
                             return RuntimeModuleTickResult.Warn(stateProvenance.ReasonCode);
                         }
                         _lastDecisionStateProvenance = stateProvenance;
-                        _lastDecisionState = decisionState;
 
-                        var intent = advancedDecision.DecideIntent(insights, taskForDecision, decisionState, _currentDtSeconds);
+                        var decisionInsights = unmappedObstacle ? insights : insights with { HasObstacleAhead = false };
+                        var intent = advancedDecision.DecideIntent(decisionInsights, taskForDecision, decisionState, _currentDtSeconds, approach);
 
-                        var proactiveBypass = !geometrySnapshot.CollisionCandidate && _loopWorld.ActiveObjects.Count > 0
-                            ? TryComputeObstacleBypassWaypoint(
-                                decisionState.Position,
-                                taskForDecision?.Target,
-                                _loopWorld.ActiveObjects,
-                                Math.Max(0.45, _activeVehicleContext.Profile?.Physical.CollisionRadiusM ?? 0.55))
-                            : null;
-
-                        if (geometrySnapshot.CollisionCandidate)
+                        if (EscapeFromMovingObstacle(decisionState, geometrySnapshot, nowUtc) is { } away)
+                            intent = away;
+                        else if (geometrySnapshot.CollisionCandidate)
                         {
                             intent = BuildGeometryEscapeIntent(
-                                _state, geometrySnapshot, finalRiskScore, planningRiskScore, planningSnapshot,
+                                decisionState, geometrySnapshot, finalRiskScore, planningRiskScore, planningSnapshot,
                                 _controlModule.CapabilityProfile);
                         }
-                        else if (proactiveBypass is { } detour)
+                        else if (routeBlocked is not null)
                         {
-                            // Proactive collision-free lateral bypass whenever a blocking world obstacle lies directly
-                            // across the vehicle->goal corridor (prevents last-second hard-block reverse oscillation).
-                            double detourHeading = Math.Atan2(
-                                detour.Y - decisionState.Position.Y,
-                                detour.X - decisionState.Position.X) * (180.0 / Math.PI);
                             intent = new ControlIntent(
-                                Kind: ControlIntentKind.AvoidObstacle,
-                                TargetPosition: detour,
-                                TargetHeadingDeg: detourHeading,
-                                DesiredForwardSpeedMps: 0.65,
-                                DesiredDepthMeters: detour.Z,
+                                Kind: ControlIntentKind.HoldPosition,
+                                TargetPosition: planningSnapshot.Trajectory.LookAheadPoint?.Position ?? decisionState.Position,
+                                TargetHeadingDeg: decisionState.Orientation.YawDeg,
+                                DesiredForwardSpeedMps: 0.0,
+                                DesiredDepthMeters: decisionState.Position.Z,
                                 DesiredAltitudeMeters: 0.0,
-                                HoldHeading: false,
+                                HoldHeading: true,
                                 HoldDepth: true,
-                                AllowReverse: false,
-                                RiskLevel: Math.Clamp(Math.Max(finalRiskScore, 0.55), 0.55, 0.85),
-                                Reason: $"PLAN_OBSTACLE_BYPASS_DETOUR planRisk={planningRiskScore:F2} finalRisk={finalRiskScore:F2}");
+                                AllowReverse: true,
+                                RiskLevel: 0.5,
+                                Reason: $"PLAN_{routeBlocked}");
                         }
                         else if (geometryHardBlocked)
                         {
                             intent = BuildGeometryEscapeIntent(
-                                _state, geometrySnapshot, finalRiskScore, planningRiskScore, planningSnapshot,
+                                decisionState, geometrySnapshot, finalRiskScore, planningRiskScore, planningSnapshot,
                                 _controlModule.CapabilityProfile);
                         }
                         else if (hardBlocked)
@@ -810,7 +872,8 @@ partial class Program
                                 RiskLevel: 1.0,
                                 Reason: $"PLAN_HARD_COLLISION_GUARD planRisk={planningRiskScore:F2} finalRisk={finalRiskScore:F2}");
                         }
-                        else if (ShouldBindPlanReferenceToIntent(
+                        // A hold keeps its place and its heading. The heading of the way to a point under the hull makes it turn for ever.
+                        else if (!unmappedObstacle && intent.Kind != ControlIntentKind.HoldPosition && ShouldBindPlanReferenceToIntent(
                                      taskForDecision, planningSnapshot, geometrySnapshot, finalRiskScore, hardBlocked, softBlocked))
                         {
                             var reference = planningSnapshot.Trajectory.ToControlReference(intent.TargetPosition);
@@ -833,8 +896,21 @@ partial class Program
                             };
                         }
 
+                        intent = ApplySailGuidance(intent, decisionState, nowUtc);
+                        if (taskSnapshot.Task is { } route)
+                            intent = intent with { DistanceToStopM = ArrivalRule.DistanceToStopM(route, taskSnapshot.WaypointIndex, decisionState.Position) };
+                        if (taskSnapshot.Task?.Spatial.MinSpeedMps is { } needed && intent.Kind == ControlIntentKind.Navigate && intent.DesiredForwardSpeedMps < needed
+                            && !hardBlocked && !geometryHardBlocked && routeBlocked is null)
+                            intent = intent with { DesiredForwardSpeedMps = needed };
+                        // The task may ask for less speed than the vehicle has, for example so that a camera covers the ground.
+                        if (taskSnapshot.Task?.Spatial.MaxSpeedMps is { } allowed && intent.DesiredForwardSpeedMps > allowed)
+                            intent = intent with { DesiredForwardSpeedMps = allowed };
+                        if (AdvisedSpeedLimitMps is { } advised && intent.DesiredForwardSpeedMps > advised)
+                            intent = intent with { DesiredForwardSpeedMps = advised };
+                        intent = KeepClearOfObstacles(intent, decisionState, routeKeepsClear, nowUtc);
+
                         if (!hardBlocked && !geometryHardBlocked && taskForDecision != null)
-                            intent = EvaluateSilReserve(intent, decisionState, stateProvenance);
+                            intent = AdviseFromTwin(intent, decisionState, stateProvenance);
                         var report = advancedDecision.LastDecisionReport;
                         if (!PerceptionValidation.ValidIntent(intent) ||
                             !analysisSnapshot.CanSupport(_latestPerception, NowUtc(), NowMonotonicTicks()) ||
@@ -850,6 +926,7 @@ partial class Program
                         _autoIntentTick = nowTick;
                         _autoIntentEvidence = analysisSnapshot.Evidence;
                         _autoIntentPlan = planningSnapshot;
+                        _hover = null;
                         _lastControlMode = "AUTO";
                         _lastDecisionReport = report;
 
@@ -888,7 +965,7 @@ partial class Program
                     if (!taskSnapshot.HasActiveTask || !intentSnapshot.HasValue || !PerceptionValidation.ValidIntent(intentSnapshot.Intent) ||
                         _autoIntentEvidence is not { } evidence || evidence.TaskRevision != taskSnapshot.Revision || _latestPerception.Evidence is not { } latest ||
                         !evidence.CanSupport(latest, nowUtc, nowTick) ||
-                        _autoIntentPlan is not { } plan || !plan.CanSupport(latest, nowUtc, nowTick) ||
+                        !(_autoIntentIsHover || _autoIntentPlan is { } plan && plan.CanSupport(latest, nowUtc, nowTick)) ||
                         _autoIntentEpoch != authority.Epoch ||
                         !SimulationActuationGate.Fresh(_autoIntentTick, nowTick, SimulationActuationGate.MaxControlAgeMs) ||
                         !double.IsFinite(context.DtSeconds) || context.DtSeconds <= 0 || context.DtSeconds > 0.25)
@@ -896,12 +973,14 @@ partial class Program
 
                     _controlModule.SetCapabilityProfile(_controlCapability);
                     _controlModule.SetDynamicsModel(BuildControlDynamicsAdaptation());
-                    var controlStateInput = _dualStateSources.Policy == DecisionStateSourcePolicy.EstimatedOnly &&
-                        _lastDecisionState is { } estimatedForControl
-                        ? estimatedForControl
-                        : _state;
+                    if (AutonomyState is not { } controlStateInput)
+                        return RuntimeModuleTickResult.Warn("ESTIMATED_STATE_UNAVAILABLE");
+                    _controlModule.SeesGroundSpeed = _runtimeTelemetryRuntime?.Pipeline.StateStore.Current.TemporalEvidence is not
+                        { HorizontalVelocity.Mode: Hydronom.Core.Fusion.Models.FusionComponentMode.Unavailable };
                     var controlOutput = _controlModule.Update(intentSnapshot.Intent, controlStateInput, context.DtSeconds);
                     LastConsumedIntent = intentSnapshot.Intent;
+                    if (DriveDegraded(intentSnapshot.Intent, controlStateInput, nowUtc, context.DtSeconds) is { } degraded)
+                        controlOutput = new(degraded, "DEGRADED_STEERING", "DRIVES_CANNOT_STEER");
                     _automaticCandidate = new AutomaticControlCandidate(
                         controlOutput.Command, authority.Epoch, _autoIntentTick, nowTick, evidence.TaskRevision, evidence.WorldRevision);
                     _automaticEvidence = evidence;
@@ -953,6 +1032,140 @@ partial class Program
                 });
         }
 
+        private RuntimeModuleTickResult RunAnalysisStep()
+        {
+            _analysisCache.Invalidate();
+            var nowUtc = NowUtc();
+            var nowTick = NowMonotonicTicks();
+            if (_latestPerception.Frame is not { } frame || _latestPerception.Evidence is not { } evidence ||
+                !evidence.IsFresh(nowUtc, nowTick))
+                return RuntimeModuleTickResult.Warn(_latestPerception.Reason);
+
+            var scheduledInsights = _analysis.Analyze(frame);
+            var scheduledReport = _analysisImpl.LastReport;
+            var advice = _analysisImpl.LastOperationalContext.Advice;
+            if (!PerceptionValidation.ValidAnalysis(scheduledInsights, scheduledReport, advice) ||
+                !evidence.IsFresh(NowUtc(), NowMonotonicTicks()))
+                return RuntimeModuleTickResult.Fail("INVALID_OR_EXPIRED_ANALYSIS");
+
+            _analysisCache.Update(scheduledInsights, scheduledReport, advice, evidence);
+            return RuntimeModuleTickResult.Ok("ANALYSIS_UPDATED", producedOutput: true);
+        }
+
+        private RuntimeModuleTickResult RunPlanningStep()
+        {
+            try
+            {
+                if (_latestPerception.Evidence is not { } input ||
+                    !input.IsFresh(NowUtc(), NowMonotonicTicks()))
+                {
+                    _planningCache.SetError("PLANNING_INPUT_UNAVAILABLE", NowUtc());
+                    return RuntimeModuleTickResult.Warn("PLANNING_INPUT_UNAVAILABLE");
+                }
+
+                if (AutonomyState is not { } planningState)
+                {
+                    _planningCache.SetError("ESTIMATED_STATE_UNAVAILABLE", NowUtc());
+                    return RuntimeModuleTickResult.Warn("ESTIMATED_STATE_UNAVAILABLE");
+                }
+
+                var snapshot = _planningHost.Tick(planningState, input.StateSampleUtc,
+                    _loopTask.HasActiveTask ? _loopTask.Task : null, _loopWorld) with
+                {
+                    TaskRevision = _loopTask.Revision,
+                    Evidence = new RuntimePlanEvidence(input.StateRevision, input.StateSource,
+                        input.StateSampleUtc, input.CapturedTick)
+                };
+
+                _planningCache.Update(snapshot);
+                var route = snapshot.GlobalPath.Route;
+                _tasks.SetPlannedWay(snapshot.TaskRevision ?? -1, route?.Status == RouteStatus.Around ? snapshot.GlobalPath.LengthM : null, route?.Revision ?? -1);
+                Interlocked.Increment(ref _planSequence);
+
+                if (!snapshot.HasPlan)
+                    return RuntimeModuleTickResult.Warn(snapshot.Summary);
+
+                return RuntimeModuleTickResult.Ok(snapshot.Summary, producedOutput: true);
+            }
+            catch (Exception ex)
+            {
+                _planningCache.SetError(ex.Message, NowUtc());
+                return RuntimeModuleTickResult.Fail($"PLANNING_ERROR:{ex.Message}");
+            }
+        }
+
+        private RuntimePerceptionSnapshot ObserveForAutonomy(bool externalApplied) => BuildRuntimeFrameAt(
+            _frameSource, _controlState.Current, AutonomyState, _loopTask, _loopWorld,
+            _runtime.DevMode, _runtime.LogVerbose, externalApplied,
+            NowUtc(), NowMonotonicTicks());
+
+        /// <summary>
+        /// The decision step itself moved the mission on (next waypoint, next task, standby). Analysis and plan of the old target are void,
+        /// so they are made again for the new one in the same step. Otherwise the vehicle would get no thrust until the next planning period.
+        /// </summary>
+        private bool RebindChainToTask(RuntimeTaskSnapshot task)
+        {
+            _loopTask = task;
+            _latestPerception = ObserveForAutonomy(_externalPoseApplied);
+            if (_latestPerception.Evidence is null) return false;
+            RunAnalysisStep();
+            RunPlanningStep();
+            return _analysisCache.Snapshot().CanSupport(_latestPerception, NowUtc(), NowMonotonicTicks());
+        }
+
+        /// <summary>
+        /// A vehicle that only its rotors keep in the air must not lose its command because a mission ended or was cleared.
+        /// It then holds its height until the operator gives a new task or disarms. Vehicles that float or stand need no such task.
+        /// </summary>
+        private bool TryHoldHeightWithoutMission(RuntimeTaskSnapshot ended, bool completed, out RuntimeTaskSnapshot standby)
+        {
+            standby = ended;
+            if (!_needsPoweredLift || AutonomyState is not { } state || state.Position.Z < MinAirborneHeightM) return false;
+            double height = completed && _loopTask.Task?.Target is { } reached ? reached.Z : state.Position.Z;
+            return _tasks.TryEnterStandby(ended.Revision, new Vec3(state.Position.X, state.Position.Y, height), out standby);
+        }
+
+        /// <summary>False while the estimate only carries the last known place on. Height and attitude may still be measured then.</summary>
+        internal bool KnowsItsPlace => _runtimeTelemetryRuntime is null ||
+            _runtimeTelemetryRuntime.Pipeline.StateStore.Current.TemporalEvidence is not { HorizontalPosition.Mode: Hydronom.Core.Fusion.Models.FusionComponentMode.Unavailable };
+
+        /// <summary>
+        /// A vehicle that only its rotors hold must not lose its thrust because the mission lost its position or its plan: it would fall. As long as its own
+        /// sensors give height and attitude it stays level at its height, without going anywhere. If that lasts too long it comes down slowly.
+        /// Vehicles that float or stand get no thrust, as before.
+        /// </summary>
+        private bool TryHoldHeight(string reason, PerceptionEvidence evidence, long epoch, long nowTick, DateTime nowUtc)
+        {
+            if (!_needsPoweredLift || AutonomyState is not { } state || state.Position.Z < MinAirborneHeightM ||
+                _activeVehicleContext.Profile is not { } profile || _runtimeTelemetryRuntime is not { } telemetry ||
+                !MissionObservabilityGate.Evaluate(MissionObservabilityRequirement.ForObjective(MissionObjectiveKind.DepthHold), profile,
+                    telemetry.Pipeline.StateStore.Current, nowUtc).IsAuthorized)
+            {
+                _hover = null;
+                return false;
+            }
+            var (height, since) = _hover ??= (state.Position.Z, nowUtc);
+            double late = (nowUtc - since).TotalSeconds - ReadDouble(_config, "Safety:HoverWithoutPositionSeconds", 120.0);
+            if (late > 0) height = Math.Max(0.0, height - late * ReadDouble(_config, "Safety:BlindDescentMps", 0.5));
+            var report = AdvancedDecisionReport.Empty with { Reason = $"HOLD_HEIGHT:{reason}" };
+            _intentCache.Update(new ControlIntent(
+                Kind: ControlIntentKind.HoldPosition,
+                TargetPosition: new Vec3(state.Position.X, state.Position.Y, height),
+                TargetHeadingDeg: state.Orientation.YawDeg,
+                DesiredForwardSpeedMps: 0.0,
+                DesiredDepthMeters: height,
+                DesiredAltitudeMeters: 0.0,
+                HoldHeading: true,
+                HoldDepth: true,
+                AllowReverse: false,
+                RiskLevel: 1.0,
+                Reason: report.Reason), report, nowUtc);
+            (_autoIntentEpoch, _autoIntentTick, _autoIntentEvidence, _autoIntentIsHover) = (epoch, nowTick, evidence, true);
+            _lastControlMode = "AUTO";
+            _lastDecisionReport = report;
+            return true;
+        }
+
         private SimulationActuationResult ApplyControlGate(bool due, double dt, Action<SimulationActuationResult>? consume = null)
         {
             var result = _cmdSrv.WithControlAuthority(authority =>
@@ -992,7 +1205,7 @@ partial class Program
                 bool autoUsable = chainValid && hasTask && _autoIntentTick > 0 && _latestPerception.Evidence is { } latest &&
                     latest.TaskRevision == taskRevision && latest.WorldRevision == worldRevision &&
                     _automaticCandidate is { } output && output.IntentTick == _autoIntentTick &&
-                    _autoIntentPlan is { } plan && plan.CanSupport(latest, nowUtc, nowTick) &&
+                    (_autoIntentIsHover || _autoIntentPlan is { } plan && plan.CanSupport(latest, nowUtc, nowTick)) &&
                     _automaticEvidence is { } outputEvidence && outputEvidence.CanSupport(latest, nowUtc, nowTick) &&
                     _analysisCache.Snapshot().CanSupport(_latestPerception, nowUtc, nowTick);
 
@@ -1043,6 +1256,7 @@ partial class Program
                 _loopState.NextLoopTicks = loopStartTicks + _loopState.PeriodTicks;
 
             LastSilProposal = null;
+            SilProposalSkipped = "NO_DECISION_IN_THIS_TICK";
             LastConsumedIntent = null;
             if (_loopState.TickIndex == 0 || !_timeSource.IsRealWallClock)
             {
@@ -1073,10 +1287,12 @@ partial class Program
             }
 
             (_loopTask, _loopWorld) = _runtimeScenarioController.WithAuthority(() => (_tasks.Snapshot(), _runtimeWorldModel.Capture()));
-            _latestPerception = BuildRuntimeFrameAt(
-                _frameSource, _controlState.Current, _loopTask, _loopWorld,
-                _runtime.DevMode, _runtime.LogVerbose, externalApplied,
-                NowUtc(), NowMonotonicTicks());
+            _externalPoseApplied = externalApplied;
+            _latestPerception = ObserveForAutonomy(externalApplied);
+
+            // A new task or a changed world voids the old plan. Make the new one now instead of at the next planning period.
+            if (_loopTask.Revision != _chainTaskRevision || _loopWorld.Revision != _chainWorldRevision)
+                _runtimeScheduler.RequestImmediate(RuntimeModuleKind.Analysis, RuntimeModuleKind.TrajectoryGenerator, RuntimeModuleKind.Decision);
 
             if (_latestPerception.Evidence is null)
             {
@@ -1090,6 +1306,7 @@ partial class Program
             }
 
             await _runtimeScheduler.TickDueAsync(NowMonotonicTicks(), ct, nowUtcOverride: NowUtc());
+            (_chainTaskRevision, _chainWorldRevision) = (_loopTask.Revision, _loopWorld.Revision);
             ApplyControlGate(false, _actualLoopDt);
 
             var nowUtc = NowUtc();
@@ -1103,10 +1320,10 @@ partial class Program
             var decisionReport = intentSnapshotForDiagnostics.HasValue
                 ? intentSnapshotForDiagnostics.DecisionReport
                 : _lastDecisionReport;
-            var planningTelemetry = RuntimePlanningTelemetrySnapshot.FromPlanningSnapshot(_planningCache.Snapshot());
+            var planningTelemetry = RuntimePlanningTelemetrySnapshot.FromPlanningSnapshot(_planningCache.Snapshot(NowUtc()));
 
             LogTaskChangeIfNeeded(_tasks, ref _loopState);
-            var targetTelemetry = BuildTargetTelemetrySnapshot(_tasks, _state);
+            var targetTelemetry = BuildTargetTelemetrySnapshot(_tasks, AutonomyState);
 
             var diagnostics = new RuntimeDiagnosticsSnapshot(
                 ControlMode: _lastControlMode,
@@ -1131,16 +1348,24 @@ partial class Program
             bool isAerialMedium = simMedium == Hydronom.Core.Simulation.Environment.SimMediumKind.Air;
             ApplyControlGate(false, _actualLoopDt, gated =>
             {
-                var force = gated.WrenchState.LinearForce;
-                var torque = gated.WrenchState.AngularTorque;
-                var physics = ApplySailEnvironment(gated, ref force, ref torque);
-                ApplyEnvironmentalDisturbance(ref force);
+                var preState = _state;
+                var (rawActuatorForceBody, rawActuatorTorqueBody) = ThroughSimulatedDrives(gated, _currentDtSeconds);
+                var force = rawActuatorForceBody;
+                var torque = rawActuatorTorqueBody;
+                var physics = ApplySailEnvironment(gated, ref force, ref torque, out var sailEval);
+                ApplyEnvironmentalDisturbance(ref force, out var envDisturbance);
+                torque += HydrostaticRightingBodyNm();
                 var candidate = IntegrateSyntheticStateIfNeeded(
                     _state, force, torque,
                     _currentDtSeconds, physics, _world, _runtime, externalApplied,
-                    ref _loopState, out syntheticIntegrated, isPlanarSurfaceOrGround, isAerialMedium);
+                    ref _loopState, out syntheticIntegrated, out var marineDiag, isPlanarSurfaceOrGround, isAerialMedium);
                 if (syntheticIntegrated)
+                {
+                    RecordLastPhysicsStepDiagnostics(
+                        preState, rawActuatorForceBody, rawActuatorTorqueBody,
+                        sailEval, envDisturbance, marineDiag, isPlanarSurfaceOrGround, isAerialMedium);
                     _controlState.CommitSynthetic(candidate, NowUtc());
+                }
             });
 
             var committed = _controlState.Current;
@@ -1149,9 +1374,12 @@ partial class Program
 
             _runtimeScenarioController.WithAuthority(() =>
             {
-                var guard = UpdateScenarioGeometrySnapshot(_geometryAuthority, RuntimePlanningSnapshot.Empty,
-                    _tasks.Snapshot(), _runtimeWorldModel.Capture(), _state, _loopState.TickIndex);
-                TickScenarioRuntimeWithGeometryGuard(_runtimeScenarioController, _state, _loopState.TickIndex, guard);
+                if (AutonomyState is { } scenarioState)
+                {
+                    var guard = UpdateScenarioGeometrySnapshot(_geometryAuthority, RuntimePlanningSnapshot.Empty,
+                        _tasks.Snapshot(), _runtimeWorldModel.Capture(), scenarioState, _loopState.TickIndex, NowUtc());
+                    TickScenarioRuntimeWithGeometryGuard(_runtimeScenarioController, scenarioState, _loopState.TickIndex, guard);
+                }
                 if (syntheticIntegrated && _cognition is not null)
                     _cognition.TryOffer(committed, _activeVehicleContext.HasProfile ? _activeVehicleContext.ProfileId : null,
                         _tasks.Revision, _runtimeWorldModel.Capture().Revision, NowUtc());
@@ -1190,6 +1418,7 @@ partial class Program
                     postTickPipeline.StateStore.Current);
             }
 
+            UpdateDriveHealth(_currentDtSeconds);
             EmitVerboseModuleReports(_runtime, _state, diagnostics);
 
             if (analysisUsable && _latestPerception.Frame is { } frameToUse)
@@ -1222,20 +1451,16 @@ partial class Program
             _loopState.NextLoopTicks += _loopState.PeriodTicks;
 
             // HYD-ADT-01: Feed Live Digital Twin strictly post-decision in isolated bounded mode (zero classic loop impact).
-            if (_digitalTwinSession is { Mode: not TwinModeV1.Disabled } twinSession)
+            // It learns from the estimate only. Without an accepted one it gets nothing: the simulated truth would make it better than it can be on a vehicle.
+            if (_digitalTwinSession is { Mode: not TwinModeV1.Disabled } twinSession &&
+                _runtimeTelemetryRuntime?.Pipeline is { StateStore.AcceptedUpdateCount: > 0 } p)
             {
                 try
                 {
-                    Vec3 estPos = _state.Position;
-                    Vec3 estVel = _state.LinearVelocity;
-                    Orientation estOri = _state.Orientation;
-                    if (_runtimeTelemetryRuntime?.Pipeline is { StateStore.AcceptedUpdateCount: > 0 } p)
-                    {
-                        var op = p.StateStore.Current;
-                        estPos = new Vec3(op.Pose.X, op.Pose.Y, op.Pose.Z);
-                        estVel = new Vec3(op.Twist.Vx, op.Twist.Vy, op.Twist.Vz);
-                        estOri = new Orientation(op.Attitude.RollDeg, op.Attitude.PitchDeg, op.Attitude.YawDeg);
-                    }
+                    var op = p.StateStore.Current;
+                    var estPos = new Vec3(op.Pose.X, op.Pose.Y, op.Pose.Z);
+                    var estVel = new Vec3(op.Twist.Vx, op.Twist.Vy, op.Twist.Vz);
+                    var estOri = new Orientation(op.Attitude.RollDeg, op.Attitude.PitchDeg, op.Attitude.YawDeg);
 
                     var sourceDomain = twinSession.Mode == TwinModeV1.ReplayReadOnly
                         ? DataSourceDomainV1.Replay
@@ -1332,18 +1557,29 @@ partial class Program
             }
         }
 
-        private static MissionObjectiveKind ResolveObjectiveKind(TaskDefinition? task)
+        /// <summary>
+        /// What the task needs, from its kind and from what the vehicle controls. A waypoint of a vehicle that controls its height is a point in space.
+        /// A task that asks another vehicle for a height stays a task in space too, so the gate refuses it instead of ignoring the height.
+        /// </summary>
+        private MissionObjectiveKind ResolveObjectiveKind(TaskDefinition? task) => task?.Kind switch
         {
-            var name = task?.Name ?? string.Empty;
-            if (name.Contains("depth", StringComparison.OrdinalIgnoreCase))
-                return MissionObjectiveKind.DepthHold;
-            if (name.Contains("heading", StringComparison.OrdinalIgnoreCase))
-                return MissionObjectiveKind.HeadingHold;
-            if (name.Contains("3d", StringComparison.OrdinalIgnoreCase) ||
-                (task?.Spatial?.DesiredDepthM is { } desiredDepth && Math.Abs(desiredDepth) > 1e-3))
-                return MissionObjectiveKind.ThreeDimensionalWaypoint;
-            return MissionObjectiveKind.GlobalWaypoint;
+            TaskKind.DiveToDepth or TaskKind.MaintainDepth or TaskKind.Surface => MissionObjectiveKind.DepthHold,
+            TaskKind.HoldHeading => MissionObjectiveKind.HeadingHold,
+            _ when _platformCapability?.ControlledVerticalMotion.ProfileSupported == true || AsksForHeight(task) => MissionObjectiveKind.ThreeDimensionalWaypoint,
+            TaskKind.HoldStation => MissionObjectiveKind.HoldStation,
+            _ => MissionObjectiveKind.GlobalWaypoint
+        };
+
+        /// <summary>A task that waits at a point in the plane or in space needs a vehicle that can stay there. A pure sailing boat cannot.</summary>
+        private static MissionObservabilityRequirement RequirementFor(TaskDefinition? task, MissionObjectiveKind objective)
+        {
+            var requirement = MissionObservabilityRequirement.ForObjective(objective);
+            bool waits = task is not null && (task.Kind == TaskKind.HoldStation || task.WaitSecondsPerPoint > 0.0 || task.Completion.RequiredHoldSeconds > 0.0);
+            return waits && requirement.RequiredAxes.HasFlag(RequiredMotionAxes.HorizontalPosition) ? requirement with { RequiresStationKeeping = true } : requirement;
         }
+
+        private static bool AsksForHeight(TaskDefinition? task) => task is not null &&
+            (Math.Abs(task.Spatial.DesiredDepthM ?? 0.0) > 1e-3 || Math.Abs(task.Target?.Z ?? 0.0) > 1e-3 || task.Waypoints.Any(p => Math.Abs(p.Z) > 1e-3));
 
         public async ValueTask DisposeAsync()
         {
@@ -1377,7 +1613,6 @@ partial class Program
 
         return planningSnapshot.HasPlan &&
                planningSnapshot.IsValid &&
-               planningSnapshot.AgeMs <= 500.0 &&
                planningSnapshot.Trajectory.LookAheadPoint is not null;
     }
 
@@ -1394,31 +1629,8 @@ partial class Program
 
         return planningSnapshot.HasPlan &&
                planningSnapshot.IsValid &&
-               planningSnapshot.AgeMs <= 500.0 &&
                planningSnapshot.Trajectory.LookAheadPoint is not null;
     }
 
-    private static bool IsExternalReachWaypointTask(TaskDefinition? task)
-    {
-        if (task is null || !task.IsExternallyCompleted)
-            return false;
 
-        if (!string.IsNullOrWhiteSpace(task.ExternalObjectiveId) &&
-            task.ExternalObjectiveId.Contains("reach_wp", StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        return !string.IsNullOrWhiteSpace(task.Name) &&
-               task.Name.Contains("reach_wp", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool IsLocalDetourLookAhead(RuntimePlanningSnapshot planningSnapshot)
-    {
-        var id = planningSnapshot.Trajectory.LookAheadPoint?.Id;
-        if (string.IsNullOrWhiteSpace(id))
-            return false;
-
-        return id.Contains("local-detour", StringComparison.OrdinalIgnoreCase) ||
-               id.Contains("detour", StringComparison.OrdinalIgnoreCase) ||
-               id.Contains("avoid", StringComparison.OrdinalIgnoreCase);
-    }
 }

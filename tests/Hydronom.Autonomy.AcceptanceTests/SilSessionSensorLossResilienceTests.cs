@@ -69,7 +69,8 @@ public sealed class SilSessionSensorLossResilienceTests
         string adtMode = "PredictiveAdvisory",
         double targetX = 8.0,
         double targetY = 0.0,
-        double targetZ = 0.0)
+        double targetZ = 0.0,
+        double observedAgeBiasMs = 0.0)
     {
         string repoRoot = FindRepoRoot();
         string hydRustExe = HydRustHostBinaryResolver.ResolveOrBuild(repoRoot);
@@ -115,7 +116,8 @@ public sealed class SilSessionSensorLossResilienceTests
                 Mode = adtMode,
                 SilEnergyWh = 120.0,
                 MinReserveEnergyWh = 10.0,
-                RolloutDeadlineMs = 200
+                RolloutDeadlineMs = 200,
+                ObservedAgeBiasMs = observedAgeBiasMs.ToString(CultureInfo.InvariantCulture)
             },
             ["SilSession"] = new
             {
@@ -407,6 +409,44 @@ public sealed class SilSessionSensorLossResilienceTests
         Assert.Null(parsedLoss.EstRollDeg);
         Assert.Null(parsedLoss.EstPitchDeg);
         Assert.Null(parsedLoss.EstYawDeg);
+    }
+
+    /// <summary>
+    /// GAP-05: a session record used to say <c>silProposalReason=NONE</c> for every fallback. It must name the reason, the age of the observation,
+    /// the limit, the measurement and the estimate revision, so that a delayed observation can be told from any other cause.
+    /// </summary>
+    [Theory]
+    [InlineData(0.0, "REFERENCE_FEASIBLE")]
+    [InlineData(800.0, "STALE_OBSERVATION")]
+    public async Task Gap05_SessionTelemetry_NamesReasonAgeAndMeasurementOfEveryDecision(double delayMs, string expectedCode)
+    {
+        var run = await RunSilSessionWithSensorFlagsAsync("hydronom_usv_mavera_2026", "hydronom-usv-mavera-01", true, true, false, false,
+            seed: 11, maxSimSeconds: 4, observedAgeBiasMs: delayMs);
+        Assert.Equal(0, run.ExitCode);
+        var decided = run.TickRecords.Where(r => r.GetProperty("silProposalEvaluated").GetBoolean()).ToArray();
+        Assert.True(decided.Length > 10, $"only {decided.Length} decisions");
+        foreach (var record in decided)
+        {
+            var proposal = record.GetProperty("silProposal");
+            Assert.Equal(expectedCode, proposal.GetProperty("Code").GetString());
+            Assert.Equal(expectedCode, record.GetProperty("silProposalCode").GetString());
+            Assert.NotEmpty(record.GetProperty("silProposalExplanation").GetString()!);
+            Assert.True(record.GetProperty("silProposalUsedReferenceFallback").GetBoolean());
+            double age = proposal.GetProperty("ObservationAgeMs").GetDouble(), limit = proposal.GetProperty("ObservationAgeLimitMs").GetDouble();
+            Assert.Equal(delayMs > 0, age > limit);
+            Assert.Equal(delayMs > 0, proposal.TryGetProperty("InjectedDelayMs", out var injected) && injected.GetDouble() == delayMs);
+            Assert.True(proposal.GetProperty("EstimateRevision").GetInt64() > 0);
+            Assert.Equal(["track", "hold"], proposal.GetProperty("Considered").EnumerateArray().Select(c => c.GetProperty("Id").GetString()));
+
+            var chain = record.GetProperty("decisionChain");
+            Assert.Equal("ACCEPTED_ESTIMATE", chain.GetProperty("StateReason").GetString());
+            Assert.True(chain.GetProperty("TaskRevision").GetInt64() > 0);
+            var position = chain.GetProperty("Observations").EnumerateArray().Single(o => o.GetProperty("Part").GetString() == "HorizontalPosition");
+            Assert.Equal("Gps", position.GetProperty("Kind").GetString());
+            Assert.NotEmpty(position.GetProperty("SensorId").GetString()!);
+            Assert.InRange(record.GetProperty("simTimeSec").GetDouble() - position.GetProperty("Seconds").GetDouble() - position.GetProperty("AgeMs").GetDouble() / 1000, -0.051, 0.051);
+        }
+        Assert.All(run.TickRecords.Except(decided), r => Assert.NotEmpty(r.GetProperty("silProposalSkipped").GetString()!));
     }
 
     private sealed record NullableEstimateTraceDto(

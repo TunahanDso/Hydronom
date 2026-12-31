@@ -1,0 +1,11 @@
+{
+  "profileId": "blue_horizon_demirag_vtol",
+  "vehicleId": "bh-demirag",
+  "displayName": "Demirağ",
+  "manufacturer": "Hydronom",
+  "model": "Demirag-QuadPlane-2026",
+  "revision": "2026.1",
+  "platformKind": "AerialVehicle",
+  "role": "vtol_observation_uav",
+  "description": "4+1 quad-plane VTOL unmanned aerial vehicle profile with lift rotors, fixed-wing aerodynamic lift/drag envelope, and forward cruise pusher."
+}

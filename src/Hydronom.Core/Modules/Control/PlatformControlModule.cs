@@ -19,6 +19,8 @@ namespace Hydronom.Core.Modules.Control
     public sealed partial class PlatformControlModule : IControlModule
     {
         private const double MaxFxN = 24.0;
+        // A host that knows its vehicle may allow more forward force than the general bound. Gains stay as they are.
+        private double MaxForwardFxN => Math.Max(MaxFxN, DynamicsModel.SurgeForceLimitN);
         private const double MaxFyN = 12.0;
         private const double MaxFzN = 35.0;
 
@@ -63,6 +65,9 @@ namespace Hydronom.Core.Modules.Control
         /// Active model-based dynamics adaptation (nominal or learned from Active Digital Twin).
         /// Disabled by default so Disabled/Shadow modes remain bit-for-bit identical to baseline.
         /// </summary>
+        /// <summary>False for a forecast, which runs the controller many times and reads only its command.</summary>
+        public bool Explains { get; init; } = true;
+
         public ControlDynamicsAdaptation DynamicsModel { get; private set; } =
             ControlDynamicsAdaptation.Disabled;
 
@@ -88,6 +93,9 @@ namespace Hydronom.Core.Modules.Control
             dt = SanitizeDt(dt);
 
             var capability = CapabilityProfile.Sanitized();
+            ObserveDrift(state, dt);
+            // Pressed below the ground is the order to touch down. A way that only runs at the height of the ground is none, and keeps its thrust ahead.
+            _touchesDown = InAir && intent.HoldDepth && intent.DesiredDepthMeters < -0.05;
 
             if (intent.Kind is ControlIntentKind.Idle or ControlIntentKind.EmergencyStop or ControlIntentKind.Manual)
                 _depthIntegralN = 0.0;
@@ -153,7 +161,7 @@ namespace Hydronom.Core.Modules.Control
                     : Math.Min(400.0, DynamicsModel.HoverGravityTrimN + MaxFzN + MaxDepthIntegralN))
                 : MaxFzN;
             return new DecisionCommand(
-                fx: Math.Clamp(Safe(command.Fx), -MaxFxN, MaxFxN),
+                fx: Math.Clamp(Safe(command.Fx), -MaxFxN, MaxForwardFxN),
                 fy: Math.Clamp(Safe(command.Fy), -MaxFyN, MaxFyN),
                 fz: Math.Clamp(Safe(command.Fz), -MaxFzN, maxPosFz),
                 tx: Math.Clamp(Safe(command.Tx), -MaxTxNm, MaxTxNm),
@@ -207,8 +215,9 @@ namespace Hydronom.Core.Modules.Control
             }
             else
             {
-                var yawScale = Math.Clamp(capability.YawConfidence, 0.05, 1.0);
-                tz *= yawScale;
+                // A known moment and inertia already limit the turn.
+                if (DynamicsModel.YawInertiaKgM2 <= 0.0 || Math.Min(capability.PositiveYawAuthority, capability.NegativeYawAuthority) <= 0.0)
+                    tz *= Math.Clamp(capability.YawConfidence, 0.05, 1.0);
             }
 
             if (capability.IsUnderactuatedSurfaceVehicle)
@@ -225,7 +234,7 @@ namespace Hydronom.Core.Modules.Control
 
                 var maxFx = avoidanceMode
                     ? MaxFxN * 0.45
-                    : MaxFxN;
+                    : MaxForwardFxN;
 
                 fx = Math.Clamp(fx, minFx, maxFx);
             }

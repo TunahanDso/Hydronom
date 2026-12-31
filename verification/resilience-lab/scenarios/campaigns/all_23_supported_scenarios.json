@@ -1,0 +1,31 @@
+{
+  "campaignId": "all_23_supported_scenarios",
+  "schemaVersion": "1.0.0",
+  "description": "Full 23-scenario supported coverage campaign across all 5 vehicle families (Mavera, Derun, ARAZI, Demirag, Yelkin), sensor config integrity matrix, actuator/link/multi-faults, and BUG-01/GAP-05 probes.",
+  "seeds": [1337],
+  "scenarioFiles": [
+    "../mavera/mavera_pilot_01_normal.json",
+    "../mavera/mavera_pilot_02_gps_loss.json",
+    "../mavera/mavera_pilot_03_delayed_sensor.json",
+    "../mavera/mavera_pilot_03_sil_session_inconclusive_gap05.json",
+    "../mavera/mavera_pilot_04_low_energy.json",
+    "../mavera/mavera_pilot_05_link_interruption.json",
+    "../mavera/mavera_pilot_06_cross_current.json",
+    "../mavera/mavera_pilot_07_shutdown_restart.json",
+    "../mavera/mavera_sensor_cfg_01_original_gps_active.json",
+    "../mavera/mavera_sensor_cfg_02_original_gps_disabled.json",
+    "../mavera/mavera_sensor_cfg_03_gps_disabled_aux_depth_enabled.json",
+    "../mavera/mavera_sensor_cfg_04_gps_and_depth_disabled.json",
+    "../mavera/mavera_sensor_cfg_05_all_measurements_unavailable.json",
+    "../mavera/mavera_actuator_asymmetric_degradation.json",
+    "../mavera/mavera_link_latency_timeout.json",
+    "../mavera/mavera_link_packet_corruption.json",
+    "../mavera/mavera_multi_current_and_low_energy.json",
+    "../mavera/mavera_multi_current_and_asymmetric_actuator.json",
+    "../mavera/mavera_bug01_gps_only_loss_nan_crash.json",
+    "../derun/derun_underwater_current.json",
+    "../arazi/arazi_ground_slip.json",
+    "../demirag/demirag_crosswind_and_payload.json",
+    "../yelkin/yelkin_reduced_and_oscillating_wind.json"
+  ]
+}

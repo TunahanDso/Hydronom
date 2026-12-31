@@ -341,6 +341,41 @@ public sealed class ReleaseR7AndAdt08ClosedLoopTests
         Assert.True(first >= low.FirstChange, $"First effect {first}, proposal {low.FirstChange}");
     }
 
+    /// <summary>The twin only advises. A fault in its forecast used to fail the whole decision, so the vehicle got no intent at all.</summary>
+    [Theory]
+    [InlineData("hydronom_usv_mavera_2026")]
+    [InlineData("hydronom_uuv_main_2026")]
+    public async Task TwinFault_LeavesTheDecisionAlone(string profileId)
+    {
+        string root = Path.Combine(FindRepoRoot(), "src", "Hydronom.Runtime");
+        async Task<(object[] Outputs, string? Skipped, bool Decided)> Run(string mode, bool fault)
+        {
+            var config = BuildRuntimeConfig(root, profileId, mode);
+            config["ActiveDigitalTwin:SilEnergyWh"] = "200";
+            config["ActiveDigitalTwin:SimulateFault"] = fault ? "true" : "false";
+            await using var host = new RuntimeAutonomyHost(config, new DeterministicSimulationClock(BaseUtc, TimeSpan.FromMilliseconds(50)), root, startNetworkServers: false);
+            await host.InitializeAsync();
+            host.CommandServer.TryArmDirect();
+            host.Tasks.SetTask(new TaskDefinition("HeadingHold", new Vec3(0, 30, 0)));
+            string? skipped = null;
+            bool decided = false;
+            var outputs = new object[30];
+            for (int i = 0; i < outputs.Length; i++)
+            {
+                var s = await host.StepOnceAsync();
+                outputs[i] = (s.ControlMode, s.ForceBody, s.TorqueBody, s.State.Position, s.State.Orientation);
+                if (host.SilProposalSkipped?.StartsWith("TWIN_FAULT", StringComparison.Ordinal) == true) skipped = host.SilProposalSkipped;
+                decided |= host.LastConsumedIntent?.Kind == Hydronom.Core.Control.ControlIntentKind.Navigate;
+            }
+            return (outputs, skipped, decided);
+        }
+        var off = await Run("Disabled", false);
+        var broken = await Run("PredictiveAdvisory", true);
+        Assert.True(off.Decided && broken.Decided);
+        Assert.Contains("Simulated twin fault", broken.Skipped);
+        Assert.Equal(off.Outputs, broken.Outputs);
+    }
+
     [PacedFact]
     public async Task RuntimeShadow_PacedMeasurement()
     {

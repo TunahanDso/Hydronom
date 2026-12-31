@@ -100,6 +100,9 @@ public sealed class SensorRuntimeBuilder
         if (options.EnableDepth)
             keys.Add("sim_depth");
 
+        if (options.EnableDvl)
+            keys.Add("sim_dvl");
+
         if (options.EnableLidar)
             keys.Add("sim_lidar");
 

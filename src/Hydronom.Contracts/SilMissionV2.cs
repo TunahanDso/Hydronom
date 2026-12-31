@@ -16,7 +16,7 @@ public enum SilLegKindV2
     Land = 3
 }
 
-/// <param name="ToleranceM">Distance at which the leg counts as reached. Null leaves it to the Runtime. The Runtime never goes below its own arrival threshold.</param>
+/// <param name="ToleranceM">Distance at which the leg counts as reached. Null means 0.75 m. The Runtime uses the value exactly (docs/autonomy/ARRIVAL_RULE.md).</param>
 public sealed record SilLegV2(SilLegKindV2 Kind, double X, double Y, double Z, double HoldSeconds = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? ToleranceM = null)
 {

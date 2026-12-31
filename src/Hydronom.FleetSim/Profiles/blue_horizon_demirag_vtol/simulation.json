@@ -1,0 +1,12 @@
+{
+  "medium": "Air",
+  "physicsModel": "aerial_vtol_6dof_v1",
+  "defaultTimeStepSeconds": 0.01,
+  "maxSimulationSpeedMps": 32.0,
+  "maxSimulationAngularSpeedDegps": 180.0,
+  "enableGravity": true,
+  "enableBuoyancy": false,
+  "enableHydrodynamicDrag": false,
+  "enableCollision": true,
+  "enableTetherSimulation": false
+}

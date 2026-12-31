@@ -8,6 +8,12 @@
         <TextBlock Text="{c:Tr start.heading}" FontSize="26" FontWeight="SemiBold"/>
         <TextBlock Classes="muted" Text="{c:Tr start.subheading}"/>
       </StackPanel>
+      <Border Classes="card" Padding="16,12" IsVisible="{Binding Fleet.IsAvailable}">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+          <StackPanel Spacing="3"><TextBlock Text="{c:Tr start.fleet}" FontSize="15" FontWeight="SemiBold"/><TextBlock Classes="muted" Text="{c:Tr start.fleetDetail}" TextWrapping="Wrap"/></StackPanel>
+          <Button Grid.Column="1" Classes="primary" Padding="16,8" Click="OpenFleet" Content="{c:Tr start.openFleet}"/>
+        </Grid>
+      </Border>
       <StackPanel Spacing="8">
         <StackPanel Orientation="Horizontal" Spacing="10">
           <Button Classes="primary" Padding="16,8" Click="OpenSample" Content="{c:Tr start.sample}"/>

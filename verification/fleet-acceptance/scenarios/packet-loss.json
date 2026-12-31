@@ -1,0 +1,13 @@
+[
+  {
+    "Id": "orion-rf-loss",
+    "Kind": "RfOutage",
+    "Trigger": "time",
+    "DelayS": 8,
+    "DurationS": 20,
+    "Target": null,
+    "A": 0.45,
+    "B": 0,
+    "C": 0
+  }
+]

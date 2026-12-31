@@ -18,6 +18,7 @@ public sealed class RuntimeWorldModel
     private readonly PerceptionObstacleMap _dynamicObstacleMap = new();
     private Dictionary<string, HydronomWorldObject> _objects = new(StringComparer.OrdinalIgnoreCase);
     private RuntimeWorldSnapshot _current;
+    private DateTime? _nextExpiryUtc;
 
     public RuntimeWorldModel(ITimeSource? timeSource = null)
     {
@@ -34,13 +35,23 @@ public sealed class RuntimeWorldModel
     public void UpsertDynamicSensorObstacle(DynamicObstacleEntry obstacle)
     {
         _dynamicObstacleMap.UpsertDynamicObstacle(obstacle);
-        lock (_gate)
-        {
-            _current = new RuntimeWorldSnapshot(
-                checked(_current.Revision + 1),
-                new DateTimeOffset(_timeSource.UtcNow, TimeSpan.Zero),
-                _objects.Values);
-        }
+        lock (_gate) Publish();
+    }
+
+    // Perceived obstacles belong to the same world as charted ones. Planner, guard and analysis read only the published snapshot.
+    private void Publish()
+    {
+        var now = _timeSource.UtcNow;
+        var hazards = _dynamicObstacleMap.GetBlockingHazards(now).Where(h => !_objects.ContainsKey(h.ObstacleId)).ToArray();
+        _nextExpiryUtc = hazards.Where(h => h.ExpiresUtc > now).Min(h => h.ExpiresUtc);
+        _current = new RuntimeWorldSnapshot(checked(_current.Revision + 1), new DateTimeOffset(now, TimeSpan.Zero),
+            _objects.Values.Concat(hazards.Select(h => new HydronomWorldObject
+            {
+                Id = h.ObstacleId, Kind = "obstacle", Name = h.ObstacleId, Layer = h.IsStatic ? "chart" : "perception",
+                X = h.PositionWorldM.X, Y = h.PositionWorldM.Y, Z = h.PositionWorldM.Z, Radius = h.EffectiveRadiusM,
+                VelocityX = h.VelocityWorldMps.X, VelocityY = h.VelocityWorldMps.Y, ObservedUtc = h.ObservedUtc, IsBlocking = true,
+                Tags = new(StringComparer.OrdinalIgnoreCase) { ["observationSource"] = h.Source.ToString(), ["lifecycle"] = h.LifecycleState.ToString() }
+            })));
     }
 
     /// <summary>
@@ -55,13 +66,7 @@ public sealed class RuntimeWorldModel
         int cleared = _dynamicObstacleMap.RecordClearingObservation(regionCenterWorldM, clearRadiusM, source, observationUtc);
         if (cleared > 0)
         {
-            lock (_gate)
-            {
-                _current = new RuntimeWorldSnapshot(
-                    checked(_current.Revision + 1),
-                    new DateTimeOffset(_timeSource.UtcNow, TimeSpan.Zero),
-                    _objects.Values);
-            }
+            lock (_gate) Publish();
         }
         return cleared;
     }
@@ -71,7 +76,12 @@ public sealed class RuntimeWorldModel
 
     public RuntimeWorldSnapshot Capture()
     {
-        lock (_gate) return _current;
+        lock (_gate)
+        {
+            // An expired observation stays an obstacle, but a larger one.
+            if (_nextExpiryUtc is { } expiry && _timeSource.UtcNow > expiry) Publish();
+            return _current;
+        }
     }
 
     // Final synchronous host-model commit only; caller holds command, scenario and task authority first.
@@ -113,10 +123,8 @@ public sealed class RuntimeWorldModel
                 _objects.TryGetValue(entry.Key, out var old) && Equivalent(old, entry.Value)))
             return;
 
-        var snapshot = new RuntimeWorldSnapshot(checked(_current.Revision + 1),
-            new DateTimeOffset(_timeSource.UtcNow, TimeSpan.Zero), next.Values);
         _objects = next;
-        _current = snapshot;
+        Publish();
     }
 
     private static Dictionary<string, HydronomWorldObject> Prepare(IEnumerable<HydronomWorldObject> objects)

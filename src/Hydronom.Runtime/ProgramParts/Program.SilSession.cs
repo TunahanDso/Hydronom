@@ -3,6 +3,9 @@ using System.Globalization;
 using System.Text.Json;
 using Hydronom.Core.Control;
 using Hydronom.Core.Domain;
+using Hydronom.Core.Interfaces;
+using Hydronom.Core.Modules;
+using Hydronom.Core.Planning.Dynamic;
 using Hydronom.Core.Time;
 using Hydronom.Core.World.Models;
 using Hydronom.Runtime.Hosting;
@@ -11,7 +14,21 @@ using Microsoft.Extensions.Configuration;
 partial class Program
 {
     private sealed record SilWaypointSpec(double X, double Y, double Z);
-    private sealed record SilObstacleSpec(string Id, double X, double Y, double Z, double RadiusM);
+    /// <param name="Seen">True for an obstacle that no chart holds: a perception track reports it from <paramref name="AppearsAtSec"/> on.</param>
+    private sealed record SilObstacleSpec(string Id, double X, double Y, double Z, double RadiusM, double VelocityX, double VelocityY, double AppearsAtSec)
+    {
+        public bool Seen => VelocityX != 0.0 || VelocityY != 0.0 || AppearsAtSec > 0.0;
+        public Vec3 At(double seconds) => new(X + VelocityX * seconds, Y + VelocityY * seconds, Z);
+    }
+
+    // A track of a moving obstacle arrives five times per second and counts for one second.
+    private static void ReportSeenObstacles(RuntimeAutonomyHost host, List<SilObstacleSpec> obstacles, double seconds, DateTime nowUtc)
+    {
+        foreach (var obs in obstacles)
+            if (obs.Seen && seconds >= obs.AppearsAtSec)
+                host.WorldModel.UpsertDynamicSensorObstacle(new DynamicObstacleEntry(obs.Id, obs.At(seconds), obs.RadiusM, 0.0,
+                    ObstacleObservationSource.ExternalTrack, nowUtc, nowUtc.AddSeconds(1), 1.0, new Vec3(obs.VelocityX, obs.VelocityY, 0.0)));
+    }
 
     /// <summary>
     /// Deterministic, tick-exact production multi-process SIL session runner (<c>--sil-session &lt;config.json&gt;</c>).
@@ -24,7 +41,7 @@ partial class Program
     ///    runs deterministically at accelerated simulation speed (no wall-clock sleep) until a real terminal state
     ///    (<c>MissionCompleted</c>, <c>MissionFailed</c>, <c>MissionAborted</c>, <c>MissionTimeout</c>, or
     ///    <c>EnergyReserveReached</c>), tracking multi-waypoint progress, real obstacle collisions &amp; replanning,
-    ///    cumulative battery consumption, cross-track error, control variability, and optional windward tacking.
+    ///    cumulative battery consumption, cross-track error, control variability, and the sail plan of the Runtime (<c>SilSession:EnableSailTacking</c> has no effect any more).
     /// </summary>
     private static async Task<int> RunSilSessionAsync(string configJsonPath)
     {
@@ -64,9 +81,6 @@ partial class Program
             double arrivalRadiusM = Math.Clamp(ReadDoubleOrDefault(config, "SilSession:ArrivalRadiusM", 1.5), 0.25, 10.0);
             double verticalArrivalRadiusM = Math.Clamp(ReadDoubleOrDefault(config, "SilSession:VerticalArrivalRadiusM", 0.75), 0.15, 5.0);
             double stationHoldSeconds = Math.Clamp(ReadDoubleOrDefault(config, "SilSession:StationHoldSeconds", 0.0), 0.0, 120.0);
-            bool enableSailTacking = ReadBool(config, "SilSession:EnableSailTacking", false);
-            double sailNoGoHalfAngleDeg = Math.Clamp(ReadDoubleOrDefault(config, "SilSession:SailNoGoHalfAngleDeg", 40.0), 20.0, 65.0);
-            double tackLegDurationSec = Math.Clamp(ReadDoubleOrDefault(config, "SilSession:TackLegDurationSec", 10.0), 3.0, 60.0);
 
             double? initialBatteryWh = ReadOptionalPositiveDouble(config, "SilSession:InitialBatteryWh");
             double minReserveBatteryWh = Math.Max(0.0, ReadDoubleOrDefault(config, "SilSession:MinReserveBatteryWh", 10.0));
@@ -95,8 +109,9 @@ partial class Program
                 baseDirectory: root,
                 startNetworkServers: false);
             await host.InitializeAsync();
+            var energyMeter = new SilEnergyMeter(host.ActiveVehicleContext.Profile ?? throw new InvalidOperationException("A SIL session needs a vehicle profile."));
 
-            foreach (var obs in obstacles)
+            foreach (var obs in obstacles.Where(o => !o.Seen))
             {
                 host.WorldModel.Upsert(new HydronomWorldObject
                 {
@@ -119,17 +134,33 @@ partial class Program
                 throw new InvalidOperationException("SIL session arming rejected.");
 
             int wpIdx = 0;
+            int completedTasksBefore = 0;
+            // The task authority of the Runtime decides on arrival (ArrivalRule). This runner only hands over targets and tolerances.
             void AssignTaskForCurrentWaypoint(Vec3 targetPos, string activeTaskName)
             {
-                if (!string.IsNullOrWhiteSpace(activeTaskName))
+                if (string.IsNullOrWhiteSpace(activeTaskName)) return;
+                var task = new TaskDefinition(activeTaskName, targetPos)
                 {
-                    // In LongMission mode, keep HoldOnArrive=true so 3D vehicles (VTOL/UUV) maintain
-                    // active hover/depth control at target.Z if XY reaches stop radius before Z converges!
-                    host.Tasks.SetTask(new TaskDefinition(activeTaskName, targetPos)
+                    Kind = activeTaskName.Contains("heading", StringComparison.OrdinalIgnoreCase) ? TaskKind.HoldHeading
+                        : activeTaskName.Contains("depth", StringComparison.OrdinalIgnoreCase) ? TaskKind.DiveToDepth
+                        : TaskKind.GoToWaypoint
+                };
+                if (longMission && wpIdx + 1 < waypoints.Count)
+                    task.NextTarget = new Vec3(waypoints[wpIdx + 1].X, waypoints[wpIdx + 1].Y, waypoints[wpIdx + 1].Z);
+                if (longMission)
+                {
+                    bool vertical = task.Kind != TaskKind.GoToWaypoint, last = wpIdx == waypoints.Count - 1;
+                    task.Spatial = task.Spatial with { DepthToleranceM = verticalArrivalRadiusM };
+                    task.Completion = TaskCompletionCriteria.ForKind(task.Kind) with
                     {
-                        HoldOnArrive = longMission
-                    });
+                        AcceptanceRadiusM = vertical ? verticalArrivalRadiusM : arrivalRadiusM,
+                        PassThroughFinalPoint = !vertical && !last
+                    };
+                    if (last && stationHoldSeconds > 0.0)
+                        task.Completion = task.Completion with { Mode = TaskCompletionMode.HoldDurationSatisfied, RequiredHoldSeconds = stationHoldSeconds };
                 }
+                host.Tasks.SetTask(task);
+                completedTasksBefore = host.Tasks.LastReport.CompletedTaskCount;
             }
 
             var firstWp = waypoints[0];
@@ -155,7 +186,7 @@ partial class Program
             string terminalStatus = longMission ? "MissionTimeout" : "FixedTicksComplete";
             string terminalReason = longMission ? "MISSION_TIMEOUT" : "FIXED_TICKS_COMPLETE";
             int waypointsCompleted = 0;
-            double dwellElapsedSec = 0.0;
+            double? refereeArrivalErrorM = null;
             double totalPathLengthM = 0.0;
             double prevPosX = 0.0, prevPosY = 0.0, prevPosZ = 0.0;
             bool hasPrevPos = false;
@@ -174,9 +205,8 @@ partial class Program
             int decisionChangeTicks = 0;
             int ecoCruiseTicks = 0;
             int replanCount = 0;
-            bool wasReplanning = false;
-            int tackSide = 1;
-            double lastTackSwitchSec = 0.0;
+            int sailSide = 0;
+            int lastRouteRevision = 0;
             int executedTicks = 0;
             int consecutiveObsBlockedTicks = 0;
             int estimateAvailableTicks = 0;
@@ -223,48 +253,18 @@ partial class Program
                 if (initialBatteryWh.HasValue)
                     host.CurrentBatteryWhOverride = remainingBatteryWh;
 
-                // Windward sailboat tacking guidance: when direct bearing to waypoint enters the physical no-go zone
-                // relative to true wind, steer a real physical close-hauled tack leg (+/- (noGo + 15 deg)) and tack!
-                if (longMission && enableSailTacking && wpIdx < waypoints.Count)
-                {
-                    var curWp = waypoints[wpIdx];
-                    var lastState = host.LastStepResult?.State;
-                    if (lastState is { } stNow)
-                    {
-                        double dxWp = curWp.X - stNow.Position.X;
-                        double dyWp = curWp.Y - stNow.Position.Y;
-                        double distWp = Math.Sqrt(dxWp * dxWp + dyWp * dyWp);
-                        double windN = host.DynamicWindNorthOverride ?? baseWindNorth;
-                        if (distWp > arrivalRadiusM && Math.Abs(windN) > 0.5)
-                        {
-                            // Wind blows toward (0, windN), so wind comes FROM (0, -windN)
-                            double windFromAngleDeg = Math.Atan2(-windN, 0.0) * (180.0 / Math.PI);
-                            double bearingDeg = Math.Atan2(dyWp, dxWp) * (180.0 / Math.PI);
-                            double angleToWindDeg = Math.Abs(Math.IEEERemainder(bearingDeg - windFromAngleDeg, 360.0));
-                            if (angleToWindDeg < sailNoGoHalfAngleDeg + 5.0)
-                            {
-                                if (simTimeBefore - lastTackSwitchSec >= tackLegDurationSec)
-                                {
-                                    tackSide = -tackSide;
-                                    lastTackSwitchSec = simTimeBefore;
-                                    replanCount++;
-                                }
-                                double tackHeadingRad = (windFromAngleDeg + tackSide * (sailNoGoHalfAngleDeg + 18.0)) * (Math.PI / 180.0);
-                                var tackTarget = new Vec3(
-                                    stNow.Position.X + Math.Cos(tackHeadingRad) * 25.0,
-                                    stNow.Position.Y + Math.Sin(tackHeadingRad) * 25.0,
-                                    curWp.Z);
-                                AssignTaskForCurrentWaypoint(tackTarget, taskName);
-                            }
-                            else
-                            {
-                                AssignTaskForCurrentWaypoint(new Vec3(curWp.X, curWp.Y, curWp.Z), taskName);
-                            }
-                        }
-                    }
-                }
+                if (executedTicks % Math.Max(1, 200 / Math.Max(1, (int)tickMs)) == 0) ReportSeenObstacles(host, obstacles, simTimeBefore, clock.UtcNow);
 
+                long stepStarted = System.Diagnostics.Stopwatch.GetTimestamp();
                 var step = await host.StepOnceAsync();
+                double computeMs = System.Diagnostics.Stopwatch.GetElapsedTime(stepStarted).TotalMilliseconds;
+                energyMeter.Add(step, host.LastSailRudderDeflectionDeg);
+                if (host.LastSailGuidance is { } sail)
+                {
+                    // A change of tack is a new plan of the production sail guidance.
+                    if (sailSide != 0 && sail.Side != sailSide) replanCount++;
+                    sailSide = sail.Side;
+                }
                 executedTicks++;
                 var hr = step.ExternalHydRustResult;
                 if (host.ExternalHydRustHostPid is { } hrPidVal) lastHydRustPid = hrPidVal;
@@ -334,7 +334,7 @@ partial class Program
                 double servoPowerW = hasSailOrRudder
                     ? 3.0 + 0.35 * Math.Abs(rudderDegNow) + 0.25 * rudderRateDegPerSec
                     : 0.0;
-                double avionicsPowerW = 8.0 + 1.5 * activeSensorCount;
+                double avionicsPowerW = AvionicsPowerW(activeSensorCount);
                 double propulsionEnergyStepWh = propulsionPowerW * step.DtSeconds / 3600.0;
                 double servoEnergyStepWh = servoPowerW * step.DtSeconds / 3600.0;
                 double avionicsEnergyStepWh = avionicsPowerW * step.DtSeconds / 3600.0;
@@ -389,24 +389,24 @@ partial class Program
                 if (intent?.Kind == ControlIntentKind.HoldPosition)
                 {
                     holdPositionTicks++;
-                    if (remainingBatteryWh > minReserveBatteryWh + 1.0 && dwellElapsedSec <= 0.0)
+                    if (remainingBatteryWh > minReserveBatteryWh + 1.0 && host.Tasks.Phase != TaskPhase.Arrived)
                         unnecessaryHoldTicks++;
                 }
 
-                bool isReplanningNow = intent is not null &&
-                    (intent.Kind == ControlIntentKind.AvoidObstacle ||
-                     (intent.Reason?.Contains("detour", StringComparison.OrdinalIgnoreCase) ?? false) ||
-                     (intent.Reason?.Contains("bypass", StringComparison.OrdinalIgnoreCase) ?? false) ||
-                     (intent.Reason?.Contains("ESCAPE", StringComparison.OrdinalIgnoreCase) ?? false));
-                if (isReplanningNow && !wasReplanning)
-                    replanCount++;
-                wasReplanning = isReplanningNow;
+                // The planner itself says when it chose another way.
+                if (host.PlannedRoute is { } planned)
+                {
+                    replanCount += Math.Max(0, planned.Revision - lastRouteRevision);
+                    lastRouteRevision = planned.Revision;
+                }
 
                 // Real geometric collision detection against injected world obstacles
                 bool inCollisionNow = false;
                 foreach (var obs in obstacles)
                 {
-                    double dObs = Math.Sqrt(Math.Pow(px - obs.X, 2) + Math.Pow(py - obs.Y, 2));
+                    if (clock.Elapsed.TotalSeconds < obs.AppearsAtSec) continue;
+                    var there = obs.At(clock.Elapsed.TotalSeconds);
+                    double dObs = Math.Sqrt(Math.Pow(px - there.X, 2) + Math.Pow(py - there.Y, 2));
                     if (dObs < hullRadiusM + obs.RadiusM)
                     {
                         inCollisionNow = true;
@@ -435,6 +435,9 @@ partial class Program
 
                 if (emitPerTick)
                 {
+                    var report = host.Tasks.LastReport;
+                    var progress = new Hydronom.Contracts.SilTaskProgressV1(report.Phase.ToString(), report.Reason, wpIdx, waypoints.Count,
+                        double.IsFinite(report.DistanceToWaypointM) ? report.DistanceToWaypointM : null, wpIdx == waypoints.Count - 1 && report.CompletedTaskCount > completedTasksBefore);
                     var record = new
                     {
                         tick = step.TickIndex,
@@ -473,6 +476,18 @@ partial class Program
                         silProposalCanEmitLive = proposal?.CanEmitLiveCommand ?? false,
                         silProposalCandidateId = proposal?.SelectedCandidateId ?? "NONE",
                         silProposalReason = proposal?.FirstDivergentPredictionReason ?? "NONE",
+                        silProposalCode = proposal?.ReasonCode,
+                        silProposalExplanation = proposal?.DecisionExplanation,
+                        silProposalUsedReferenceFallback = proposal?.UsedClassicReferenceFallback,
+                        silProposalSkipped = host.SilProposalSkipped,
+                        silProposalObservationAgeMs = proposal?.ObservationAgeSeconds * 1000,
+                        silProposalObservationAgeLimitMs = proposal?.MaxObservationAgeSeconds * 1000,
+                        silProposal = DescribeProposal(proposal),
+                        rollDeg = FiniteOrNull(step.State.Orientation.RollDeg),
+                        pitchDeg = FiniteOrNull(step.State.Orientation.PitchDeg),
+                        // The same description of a tick as on the SIL route (SilDetailV1).
+                        detail = DescribeStep(host, step, computeMs, progress, energyMeter),
+                        decisionChain = DescribeChain(step),
                         consumedIntentKind = intent?.Kind.ToString() ?? "None",
                         consumedIntentReason = intent?.Reason ?? "NONE",
                         desiredFx = FiniteOrNull(step.LimitReport.Output.Fx),
@@ -551,48 +566,29 @@ partial class Program
                         break;
                     }
 
-                    // Waypoint arrival check (for GPS-less UUVs doing depth/heading missions, evaluate depth + commanded heading
-                    // relative to origin (0,0) matching AdvancedDecision's GPS-less estimated pose, never leaking unobservable truth XY drift!)
-                    bool wpReached;
-                    if (!hasHorizontalGps && taskName.Equals("HeadingHold", StringComparison.OrdinalIgnoreCase))
+                    var taskReport = host.Tasks.LastReport;
+                    if (taskReport.Phase == TaskPhase.Aborted)
                     {
-                        double targetHead = Math.Atan2(activeWp.Y, activeWp.X) * (180.0 / Math.PI);
-                        double headErr = Math.Abs(Math.IEEERemainder(step.State.Orientation.YawDeg - targetHead, 360.0));
-                        wpReached = distZ <= verticalArrivalRadiusM && headErr <= 10.0;
+                        terminalStatus = "MissionAborted";
+                        terminalReason = "TASK_ABORTED:" + taskReport.Reason;
+                        break;
                     }
-                    else
+                    if (taskReport.CompletedTaskCount > completedTasksBefore)
                     {
-                        wpReached = distXY <= arrivalRadiusM && (!hasVerticalAuthority || distZ <= verticalArrivalRadiusM);
-                    }
-
-                    if (wpReached)
-                    {
-                        bool isFinalWp = wpIdx == waypoints.Count - 1;
-                        if (isFinalWp && stationHoldSeconds > 0.0)
+                        // The truth is only the referee here: it reports how far the vehicle really was, and decides nothing.
+                        refereeArrivalErrorM = hasHorizontalGps && !ArrivesByHeightOnly(taskName)
+                            ? Math.Sqrt(distXY * distXY + (hasVerticalAuthority ? distZ * distZ : 0.0)) : distZ;
+                        waypointsCompleted++;
+                        wpIdx++;
+                        if (wpIdx >= waypoints.Count)
                         {
-                            dwellElapsedSec += step.DtSeconds;
-                            if (dwellElapsedSec >= stationHoldSeconds)
-                            {
-                                waypointsCompleted = waypoints.Count;
-                                terminalStatus = collisionCount > 0 ? "MissionFailed" : "MissionCompleted";
-                                terminalReason = collisionCount > 0 ? "COLLISION_DETECTED" : "MISSION_COMPLETED";
-                                break;
-                            }
+                            terminalStatus = collisionCount > 0 ? "MissionFailed" : "MissionCompleted";
+                            terminalReason = collisionCount > 0 ? "COLLISION_DETECTED" : "MISSION_COMPLETED";
+                            break;
                         }
-                        else
-                        {
-                            waypointsCompleted++;
-                            wpIdx++;
-                            if (wpIdx >= waypoints.Count)
-                            {
-                                terminalStatus = collisionCount > 0 ? "MissionFailed" : "MissionCompleted";
-                                terminalReason = collisionCount > 0 ? "COLLISION_DETECTED" : "MISSION_COMPLETED";
-                                break;
-                            }
-                            segStartX = px; segStartY = py; segStartZ = pz;
-                            var nextWp = waypoints[wpIdx];
-                            AssignTaskForCurrentWaypoint(new Vec3(nextWp.X, nextWp.Y, nextWp.Z), taskName);
-                        }
+                        segStartX = px; segStartY = py; segStartZ = pz;
+                        var nextWp = waypoints[wpIdx];
+                        AssignTaskForCurrentWaypoint(new Vec3(nextWp.X, nextWp.Y, nextWp.Z), taskName);
                     }
                 }
             }
@@ -611,6 +607,8 @@ partial class Program
                     totalTicks = executedTicks,
                     totalPathLengthM = FiniteOrNull(totalPathLengthM),
                     finalDistanceToTargetM = FiniteOrNull(lastFinalDistM),
+                    completionAuthority = "RuntimeTaskAuthority",
+                    refereeArrivalErrorM,
                     energyConsumedWh = FiniteOrNull(totalEnergyWh),
                     propulsionEnergyWh = FiniteOrNull(totalPropWh),
                     servoEnergyWh = FiniteOrNull(totalServoWh),
@@ -682,11 +680,14 @@ partial class Program
             double y = ReadDoubleOrZero(child, "Y");
             double z = ReadDoubleOrZero(child, "Z");
             double r = Math.Max(0.25, ReadDoubleOrDefault(child, "RadiusM", 1.0));
-            list.Add(new SilObstacleSpec(id, x, y, z, r));
+            list.Add(new SilObstacleSpec(id, x, y, z, r, ReadDoubleOrZero(child, "VelocityXMps"), ReadDoubleOrZero(child, "VelocityYMps"), ReadDoubleOrZero(child, "AppearsAtSec")));
             idx++;
         }
         return list;
     }
+
+    private static bool ArrivesByHeightOnly(string taskName) =>
+        taskName.Contains("depth", StringComparison.OrdinalIgnoreCase) || taskName.Contains("heading", StringComparison.OrdinalIgnoreCase);
 
     private static double? FiniteOrNull(double value) =>
         double.IsFinite(value) ? value : null;

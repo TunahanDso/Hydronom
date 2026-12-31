@@ -31,6 +31,8 @@ pub mod layer {
     pub const MEASUREMENTS: u32 = 1 << 19;
     pub const FORECAST: u32 = 1 << 20;
     pub const WORLD_AXES: u32 = 1 << 21;
+    /// Clears the water surface so that the seabed and divers show from above.
+    pub const CLEAR_SEA: u32 = 1 << 22;
     pub const DEFAULT: u32 = ROUTE | TRAIL | OBSTACLES | WAKE;
 }
 
@@ -132,7 +134,7 @@ fn local(world: &SceneWorld, p: [f64; 3]) -> V3 {
 
 pub fn resolve_camera(world: &SceneWorld) -> Option<ResolvedCamera> {
     let v = &world.view;
-    let focus = world.vehicles.values().next();
+    let focus = world.focus();
     let (vehicle, heading) = focus
         .map(|n| {
             let p = n.position_world_m;
@@ -241,7 +243,7 @@ pub fn ray(world: &SceneWorld, px: f64, py: f64) -> Option<([f64; 3], [f64; 3])>
 /// Nearest point of the drawn vehicle body under a pixel, in the world.
 pub fn pick_vehicle(world: &SceneWorld, px: f64, py: f64) -> Option<[f64; 3]> {
     let (from, dir) = ray(world, px, py)?;
-    let node = world.vehicles.values().next()?;
+    let node = world.focus()?;
     let p = node.position_world_m;
     let m = pose([0.; 3], node.roll_deg, node.pitch_deg, node.yaw_deg);
     // The rotation is orthonormal, so its transpose brings the ray into the body frame.

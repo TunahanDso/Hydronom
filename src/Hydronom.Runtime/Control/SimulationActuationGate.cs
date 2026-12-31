@@ -38,8 +38,11 @@ public sealed class SimulationActuationGate
     private DecisionCommand _lastDesired = DecisionCommand.Zero;
     private long _csharpAllocatorCallCount;
     private long _externalHydRustCommandCount;
+    private long _externalHydRustFailedCount;
     private long _physicalOutputCount;
     private ulong _nextExternalCommandId;
+    private bool[]? _reportedHealth;
+    private double[]? _reportedShares;
     private HydRustHostExecutionResult? _lastExternalResult;
     private VehicleState _lastExternalWrenchState = VehicleState.Zero;
     private ActuatorAllocationReport _lastExternalAllocationReport = ActuatorAllocationReport.Empty;
@@ -58,8 +61,28 @@ public sealed class SimulationActuationGate
         _lastLimit = SafetyLimitReport.Empty;
     }
 
+    /// <summary>The host allocates, so it must know which virtual drives do not work. It starts with all of them working.</summary>
+    private void ReportHealthChange(HydRustHostProcessExecutor host)
+    {
+        var thrusters = _manager.Thrusters;
+        if (thrusters.Count is 0 or > 8)
+            return;
+        bool changed = false;
+        for (int i = 0; i < thrusters.Count && !changed; i++)
+            changed = thrusters[i].IsHealthy != (_reportedHealth is not { } old || i >= old.Length || old[i]);
+        double[]? shares = _manager.ThrusterShares;
+        if (!changed && (shares is null || (_reportedShares is not null && shares.AsSpan().SequenceEqual(_reportedShares))))
+            return;
+        _reportedHealth = [.. thrusters.Select(t => t.IsHealthy)];
+        _reportedShares = shares;
+        host.ReportActuatorHealth(_reportedHealth, shares);
+    }
+
     public long CSharpAllocatorCallCount => Interlocked.Read(ref _csharpAllocatorCallCount);
+    /// <summary>Commands that were handed to hydrust-host, whatever became of them.</summary>
     public long ExternalHydRustCommandCount => Interlocked.Read(ref _externalHydRustCommandCount);
+    /// <summary>The part of them that the host did not carry out, or answered with a latched fault. The output was neutral then.</summary>
+    public long ExternalHydRustFailedCount => Interlocked.Read(ref _externalHydRustFailedCount);
     public long PhysicalOutputCount => Interlocked.Read(ref _physicalOutputCount);
     public HydRustHostExecutionResult? LastExternalHydRustResult => _lastExternalResult;
     public bool UsesExternalHydRustHost => _externalHydRustExecutor is not null;
@@ -119,7 +142,9 @@ public sealed class SimulationActuationGate
 
         if (applyDue)
         {
-            if (transitioned)
+            // Only a change of authority starts from zero. A new waypoint or a changed world gets its own authorized command,
+            // and the limiter leads over from the last one: dropping the thrust in between would let a flying vehicle fall.
+            if (_appliedEpoch != authority.Epoch)
             {
                 _limiter.Reset();
                 _limiter.LimitAdvanced(DecisionCommand.Zero, dt);
@@ -136,6 +161,7 @@ public sealed class SimulationActuationGate
             {
                 // HYD-H08 / HYD-S03: External HydRust Host owns allocation exclusively.
                 // C# ActuatorManager.Apply is NEVER called, and failure/crash NEVER falls back to C#.
+                ReportHealthChange(_externalHydRustExecutor);
                 ulong cmdId = ++_nextExternalCommandId;
                 var rustRes = _externalHydRustExecutor.ExecuteBodyWrenchOrFailClosed(
                     commandId: cmdId,
@@ -148,7 +174,10 @@ public sealed class SimulationActuationGate
                 _lastExternalResult = rustRes;
 
                 if (!rustRes.Succeeded || rustRes.FaultLatched)
+                {
+                    Interlocked.Increment(ref _externalHydRustFailedCount);
                     return Neutral(mode, rustRes.DiagnosticReason);
+                }
 
                 _lastLimit = limited;
                 _lastDesired = desired;
@@ -217,7 +246,7 @@ public sealed class SimulationActuationGate
         _lastExternalAllocationReport = ActuatorAllocationReport.Empty with { Reason = reason };
     }
 
-    private static ActuatorAllocationReport BuildExternalAllocationReport(
+    private ActuatorAllocationReport BuildExternalAllocationReport(
         DecisionCommand requested,
         HydRustHostExecutionResult rustRes)
     {
@@ -238,6 +267,7 @@ public sealed class SimulationActuationGate
         var forceErr = new Vec3(reqF.X - gotF.X, reqF.Y - gotF.Y, reqF.Z - gotF.Z);
         var torqueErr = new Vec3(reqT.X - gotT.X, reqT.Y - gotT.Y, reqT.Z - gotT.Z);
         bool hadSat = rustRes.SaturatedMask != 0;
+        int healthy = Math.Min(rustRes.ChannelCount, _manager.Thrusters.Count(t => t.IsHealthy));
         bool limited = hadSat || rustRes.ReverseClampedMask != 0 || rustRes.Neutralized;
 
         return new ActuatorAllocationReport(
@@ -252,9 +282,9 @@ public sealed class SimulationActuationGate
             NormalizedError: relErr,
             SaturationRatio: satRatio,
             ActiveThrusterCount: rustRes.ChannelCount,
-            HealthyThrusterCount: rustRes.ChannelCount,
+            HealthyThrusterCount: healthy,
             HadSaturation: hadSat,
-            HadUnhealthyThruster: false,
+            HadUnhealthyThruster: healthy < rustRes.ChannelCount,
             AuthorityLimited: limited,
             ReverseClampCount: revClamps);
     }

@@ -2,6 +2,7 @@ using Hydronom.Core.Fusion.Models;
 using Hydronom.Core.Fusion.Quality;
 using Hydronom.Core.Sensors.Common.Models;
 using Hydronom.Core.Sensors.Depth.Models;
+using Hydronom.Core.Sensors.Dvl.Models;
 using Hydronom.Core.Sensors.Gps.Models;
 using Hydronom.Core.Sensors.Imu.Models;
 using Hydronom.Core.State.Models;
@@ -12,7 +13,7 @@ namespace Hydronom.Core.Fusion.Estimation;
 internal static class FusionEstimateBuilder
 {
     public static FusedState Build(SensorSample[] used, FusionContext context, FusedState? previous,
-        double confidence, int rejectedCount, string summary)
+        double confidence, int rejectedCount, string summary, HorizontalDeadReckoning? reckoning = null)
     {
         var gpsSample = used.FirstOrDefault(x => x.DataKind == SensorDataKind.Gps);
         var imuSample = used.FirstOrDefault(x => x.DataKind == SensorDataKind.Imu);
@@ -35,8 +36,20 @@ internal static class FusionEstimateBuilder
 
         var xy = hasGps ? FusionComponentEvidence.Measured(gpsSample) :
             prior?.HorizontalPosition.Hold(context, end) ?? default;
+        // A value whose evidence is Unavailable is no value. The zero only fills the field; the state authority keeps the last known one instead.
         var x = hasGps ? gps.X!.Value : xy.Mode == FusionComponentMode.Held ? previous!.Value.Pose.X : 0;
         var y = hasGps ? gps.Y!.Value : xy.Mode == FusionComponentMode.Held ? previous!.Value.Pose.Y : 0;
+
+        // Bottom track carries the last known position on. It stays a derived value: only GNSS or a fix from outside measures the position itself.
+        var dvlSample = used.FirstOrDefault(s => s.DataKind == SensorDataKind.Dvl);
+        bool reckoned = false;
+        if (reckoning is not null && hasImu && imu.YawDeg is { } heading)
+        {
+            reckoned = reckoning.Advance(end, heading, imu.RollDeg ?? 0, imu.PitchDeg ?? 0);
+            if (hasGps) reckoning.CorrectWithGnss(end, x, y, gps.Hdop);
+            else if (reckoned) xy = FusionComponentEvidence.Derived(dvlSample.Data is DvlSampleData ? dvlSample : imuSample);
+            if (hasGps || reckoned) (x, y) = (reckoning.X, reckoning.Y);
+        }
 
         var zEvidence = hasDepth ? FusionComponentEvidence.Measured(depthSample) :
             gps.Z.HasValue || gps.AltitudeMeters.HasValue ? FusionComponentEvidence.Measured(gpsSample) :
@@ -63,6 +76,12 @@ internal static class FusionEstimateBuilder
         var courseRad = ((gps.CourseDeg ?? 0) % 360) * Math.PI / 180;
         var vx = horizontalVelocity.Mode == FusionComponentMode.Derived ? gps.SpeedMps!.Value * Math.Cos(courseRad) : 0;
         var vy = horizontalVelocity.Mode == FusionComponentMode.Derived ? gps.SpeedMps!.Value * Math.Sin(courseRad) : 0;
+
+        if (reckoned && !hasGps)
+        {
+            horizontalVelocity = xy;
+            (vx, vy) = (reckoning!.WorldVx, reckoning.WorldVy);
+        }
 
         var verticalVelocity = default(FusionComponentEvidence);
         double vz = 0;

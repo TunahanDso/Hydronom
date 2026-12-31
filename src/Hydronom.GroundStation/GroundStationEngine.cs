@@ -203,12 +203,12 @@ public sealed class GroundStationEngine
     /// Yer istasyonu tarafÄ±ndan Ã¼retilecek/gÃ¶nderilecek bir komutu safety/security kontrolÃ¼nden geÃ§irir,
     /// kayÄ±t altÄ±na alÄ±r ve aynÄ± komutu HydronomEnvelope iÃ§ine sararak dÃ¶ndÃ¼rÃ¼r.
     /// </summary>
-    public HydronomEnvelope? CreateTrackedCommandEnvelope(FleetCommand command)
+    public HydronomEnvelope? CreateTrackedCommandEnvelope(FleetCommand command, DateTimeOffset? nowUtc = null)
     {
         if (command is null || !command.IsValid)
             return null;
 
-        var safetyResult = EvaluateCommandSafety(command);
+        var safetyResult = EvaluateCommandSafety(command, nowUtc);
 
         if (!safetyResult.IsAllowed)
             return null;
@@ -241,20 +241,24 @@ public sealed class GroundStationEngine
     /// <summary>
     /// Verilen gÃ¶rev isteÄŸini filo koordinasyon sonucuna Ã§evirir.
     /// </summary>
-    public FleetCoordinationResult CoordinateMission(MissionRequest request)
+    public FleetCoordinationResult CoordinateMission(MissionRequest request) => CoordinateMission(request, null);
+
+    /// <param name="onlyNodeId">Restricts the choice to the vehicle that holds the lease of the task. Its capabilities are still checked.</param>
+    public FleetCoordinationResult CoordinateMission(MissionRequest request, DateTimeOffset? nowUtc, string? onlyNodeId = null, string? commandId = null, TimeSpan? timeToLive = null, bool isOperatorIssued = true)
     {
         var coordination = FleetCoordinator.CoordinateMission(
             request,
-            FleetRegistry.GetSnapshot(),
+            onlyNodeId is null ? FleetRegistry.GetSnapshot() : FleetRegistry.GetSnapshot().Where(x => x.Identity.NodeId == onlyNodeId).ToArray(),
             Identity.NodeId,
-            isOperatorIssued: true);
+            isOperatorIssued,
+            nowUtc, commandId, timeToLive);
 
         LastMissionAllocationResult = coordination.Allocation;
 
         if (!coordination.Success || coordination.Command is null)
             return coordination;
 
-        var trackedEnvelope = CreateTrackedCommandEnvelope(coordination.Command);
+        var trackedEnvelope = CreateTrackedCommandEnvelope(coordination.Command, nowUtc);
 
         if (trackedEnvelope is null)
         {

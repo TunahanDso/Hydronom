@@ -22,6 +22,7 @@ public sealed partial class RuntimeScenarioController
     private readonly IConfiguration _config;
     private readonly ITaskManager _taskManager;
     private readonly RuntimeWorldModel? _runtimeWorld;
+    private bool _ownsWorld;
     private readonly ActiveVehicleContext? _activeVehicleContext;
     private readonly object _gate = new();
     private readonly IScenarioLoader _loader;

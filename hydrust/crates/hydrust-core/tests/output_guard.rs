@@ -50,8 +50,8 @@ fn armed_veto() -> SessionVetoMachine {
 #[test]
 fn hyd_h07_single_writer_zero_reemission_on_stale_cancel_shutdown_restart_and_honest_domain() {
     let specs = [
-        ThrusterSpec { position_m: [-0.5, 0.35, 0.0], direction: [1.0, 0.0, 0.0], max_forward_n: 22.0, max_reverse_n: 0.0, supports_reverse: false, healthy: true },
-        ThrusterSpec { position_m: [-0.5, -0.35, 0.0], direction: [1.0, 0.0, 0.0], max_forward_n: 22.0, max_reverse_n: 0.0, supports_reverse: false, healthy: true },
+        ThrusterSpec { position_m: [-0.5, 0.35, 0.0], direction: [1.0, 0.0, 0.0], max_forward_n: 22.0, max_reverse_n: 0.0, supports_reverse: false, healthy: true, reaction_torque_nm_per_n: 0.0 },
+        ThrusterSpec { position_m: [-0.5, -0.35, 0.0], direction: [1.0, 0.0, 0.0], max_forward_n: 22.0, max_reverse_n: 0.0, supports_reverse: false, healthy: true, reaction_torque_nm_per_n: 0.0 },
     ];
     let alloc = ConstrainedAllocator::new(&specs).unwrap();
     let rep = alloc.allocate([16.0, 0.0, 0.0, 0.0, 0.0, 0.0]).unwrap();

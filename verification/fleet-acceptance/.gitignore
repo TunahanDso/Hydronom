@@ -1,0 +1,7 @@
+**/bin/
+**/obj/
+artifacts/
+results/**/raw/
+results/**/runs/
+*.jsonl
+failure.txt

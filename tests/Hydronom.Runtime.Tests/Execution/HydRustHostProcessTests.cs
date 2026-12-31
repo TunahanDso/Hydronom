@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using Hydronom.Core.Domain;
 using Hydronom.Core.Time;
+using Hydronom.Core.Vehicles;
 using Hydronom.Core.Vehicles.Views;
 using Hydronom.Runtime.Execution;
 using Hydronom.Simulation.Core;
@@ -23,6 +25,28 @@ namespace Hydronom.Runtime.Tests.Execution;
 /// </summary>
 public sealed class HydRustHostProcessTests
 {
+    [Fact]
+    public void Failed_channel_gives_no_thrust_and_works_again_after_the_report()
+    {
+        byte[] digest = [.. Enumerable.Range(0, 32).Select(i => (byte)i)];
+        DigitalTwinThrusterSpec Drive(string id, double y) => new(id, id, new Vec3(-0.5, y, 0), new Vec3(1, 0, 0), 20, 10, true);
+        using var host = HydRustHostProcessExecutor.Start(EnsureHydRustHostBinary(), "health-test", digest, [Drive("port", 0.3), Drive("starboard", -0.3)], localVirtualArm: true);
+        Assert.True(host.PerformHandshake("health-test", "hydrust-health", digest, 9, 1).Accepted);
+        ulong id = 0;
+        double[] Push() { var r = host.ExecuteBodyWrenchOrFailClosed(++id, new Vec3(12, 0, 0), Vec3.Zero); Assert.True(r.Succeeded, r.DiagnosticReason); return r.ThrustsNewtons; }
+
+        Assert.All(Push(), t => Assert.Equal(6, t, 1));
+        host.ReportActuatorHealth([false, true]);
+        var lame = Push();
+        Assert.Equal(0, lame[0]);
+        Assert.True(lame[1] > 0);
+        host.ReportActuatorHealth([true, true]);
+        Assert.All(Push(), t => Assert.Equal(6, t, 1));
+        // A report for another number of channels is not taken over, and the next command fails closed instead of going on with a wrong picture.
+        host.ReportActuatorHealth([false]);
+        Assert.True(host.ExecuteBodyWrenchOrFailClosed(++id, new Vec3(12, 0, 0), Vec3.Zero).FaultLatched);
+    }
+
     private static readonly object HydRustBuildSync = new();
 
     private static string EnsureHydRustHostBinary()
@@ -90,6 +114,25 @@ public sealed class HydRustHostProcessTests
         new DigitalTwinThrusterSpec("left", "Left Prop", new Vec3(-0.5, 0.35, 0.0), new Vec3(1, 0, 0), 22.0, 0.0, false),
         new DigitalTwinThrusterSpec("right", "Right Prop", new Vec3(-0.5, -0.35, 0.0), new Vec3(1, 0, 0), 22.0, 0.0, false)
     };
+
+    /// <summary>The host used to get position and direction of a rotor but not its reaction torque, so the VTOL could not turn in the real chain.</summary>
+    [Fact]
+    public void HydRustHost_TurnsAHoveringVehicleByReactionTorque()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "Hydronom.sln"))) root = root.Parent;
+        var profile = new VehicleProfileJsonLoader()
+            .LoadProfilesFromRoot(Path.Combine(root!.FullName, "src", "Hydronom.Runtime", "Vehicles", "Profiles"), failOnInvalid: true)
+            .Single(p => p.Identity.ProfileId == "hydronom_vtol_demirag_2026");
+        var channels = HydRustHostProcessExecutor.ResolveHostChannels(profile, VehicleProfileViewProjector.ProjectDigitalTwinView(profile));
+        var digest = new byte[32];
+        using var host = HydRustHostProcessExecutor.Start(EnsureHydRustHostBinary(), "vtol", digest, channels, localVirtualArm: true);
+        Assert.True(host.PerformHandshake("vtol", "hydrust-host-01", digest, sessionId: 7002, sessionEpoch: 1).Accepted, host.StderrLog);
+        var result = host.ExecuteBodyWrenchOrFailClosed(1, new Vec3(0, 0, 83), new Vec3(0, 0, 0.4), leaseMs: 500);
+        Assert.True(result.Succeeded, result.DiagnosticReason);
+        Assert.InRange(result.AchievedTorqueBody.Z, 0.38, 0.42);
+        Assert.InRange(result.AchievedForceBody.Z, 82.9, 83.1);
+    }
 
     [Fact]
     public void HydRustHost_DrivesVirtualPhysicsExclusively_AndFailsClosedWithoutCSharpFallbackOnCrash()

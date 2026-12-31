@@ -20,11 +20,15 @@ public sealed class HydronomCommunicationPipeline
     public HydronomCommunicationPipeline(HydronomCommunicationPipelineOptions options)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _options.Validate();
 
         _deltaBuilder = new CompactTelemetryDeltaBuilder(_options.DeltaOptions);
         _telemetryAdapter = new CompactTelemetryEnvelopeAdapter();
         _binaryCodec = new BinaryHydronomCodec();
-        _securityProvider = new HmacHydronomSecurityProvider(_options.HmacSecretKey);
+        string effectiveKey = _options.EnableSecurity
+            ? _options.ResolveEffectiveHmacSecretKey()
+            : $"unsigned-dev-ephemeral-{Guid.NewGuid():N}";
+        _securityProvider = new HmacHydronomSecurityProvider(effectiveKey);
     }
 
     public HydronomOutgoingPacket BuildOutgoingTelemetryPacket(

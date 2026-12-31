@@ -10,7 +10,7 @@
       "kind": "Propeller",
       "positionM": {
         "x": -0.45,
-        "y": -0.18,
+        "y": 0.18,
         "z": -0.05
       },
       "direction": {
@@ -35,7 +35,7 @@
       "kind": "Propeller",
       "positionM": {
         "x": -0.45,
-        "y": 0.18,
+        "y": -0.18,
         "z": -0.05
       },
       "direction": {

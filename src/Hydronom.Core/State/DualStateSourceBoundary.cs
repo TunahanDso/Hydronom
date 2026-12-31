@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using Hydronom.Core.Domain;
+using Hydronom.Core.Fusion.Models;
 using Hydronom.Core.State.Authority;
 using Hydronom.Core.State.Models;
 
@@ -23,7 +24,11 @@ public sealed record AcceptedEstimateRecord(
     DateTime TimestampUtc,
     VehicleState EstimatedState,
     double Confidence,
-    string EstimatorId);
+    string EstimatorId)
+{
+    /// <summary>Which measurement each part of the estimate comes from, and when it was taken. Null when the estimator does not say.</summary>
+    public FusionTemporalEvidence? Evidence { get; init; }
+}
 
 public sealed record DecisionStateProvenanceRecord(
     long StepIndex,
@@ -33,7 +38,18 @@ public sealed record DecisionStateProvenanceRecord(
     string? EstimatorId,
     string SourceKind,
     string ReasonCode,
-    long DecisionTruthReadCount);
+    long DecisionTruthReadCount)
+{
+    /// <summary>Time of the state that was read or refused. Null when there was none.</summary>
+    public DateTime? StateTimestampUtc { get; init; }
+    /// <summary>Largest age that the reader allowed. Null when it set none.</summary>
+    public double? MaxStateAgeMs { get; init; }
+    /// <summary>Why an existing estimate was refused: STALE, FROM_THE_FUTURE or NOT_FINITE. <see cref="ReasonCode"/> joins the three.</summary>
+    public string? Rejection { get; init; }
+    public FusionTemporalEvidence? Evidence { get; init; }
+
+    public double? StateAgeMs => StateTimestampUtc is { } at ? (EvaluatedUtc - at).TotalMilliseconds : null;
+}
 
 /// <summary>
 /// Exception thrown immediately if an autonomy decision path attempts to read simulation truth
@@ -132,6 +148,9 @@ public sealed class DualStateSourceRegistry : ISimulationTruthReferee, IEstimate
 
     public SimulationTruthRecord? CurrentTruth => ReadTruthSnapshot();
 
+    /// <summary>Last accepted estimate, whatever its age. Null before the first one.</summary>
+    public AcceptedEstimateRecord? CurrentEstimate { get { lock (_gate) return _estimate; } }
+
     public SimulationTruthRecord PublishTruth(VehicleState truthState, DateTime timestampUtc, string profileDigest)
     {
         if (!truthState.IsFinite)
@@ -152,7 +171,8 @@ public sealed class DualStateSourceRegistry : ISimulationTruthReferee, IEstimate
         VehicleState estimatedState,
         DateTime timestampUtc,
         double confidence,
-        string estimatorId)
+        string estimatorId,
+        FusionTemporalEvidence? evidence = null)
     {
         if (estimationRevision <= 0)
             throw new ArgumentOutOfRangeException(nameof(estimationRevision), "Estimation revision must be strictly positive.");
@@ -170,7 +190,7 @@ public sealed class DualStateSourceRegistry : ISimulationTruthReferee, IEstimate
                 timestampUtc,
                 estimatedState,
                 confidence,
-                string.IsNullOrWhiteSpace(estimatorId) ? "state-authority" : estimatorId.Trim());
+                string.IsNullOrWhiteSpace(estimatorId) ? "state-authority" : estimatorId.Trim()) { Evidence = evidence };
             return _estimate;
         }
     }
@@ -182,6 +202,7 @@ public sealed class DualStateSourceRegistry : ISimulationTruthReferee, IEstimate
     {
         if (estimationRevision <= 0 ||
             !operationalState.IsFinite ||
+            operationalState.TimestampUtc == default || // Without its time the age is unknown. Never put the present time in its place.
             operationalState.SourceKind == VehicleStateSourceKind.Unknown)
         {
             return null;
@@ -195,23 +216,20 @@ public sealed class DualStateSourceRegistry : ISimulationTruthReferee, IEstimate
             Position: new Vec3(pose.X, pose.Y, pose.Z),
             Orientation: new Orientation(att.RollDeg, att.PitchDeg, pose.YawDeg),
             LinearVelocity: new Vec3(twist.Vx, twist.Vy, twist.Vz),
-            AngularVelocity: new Vec3(0.0, 0.0, twist.YawRateDegSec),
+            AngularVelocity: new Vec3(att.RollRateDegSec, att.PitchRateDegSec, twist.YawRateDegSec),
             LinearForce: Vec3.Zero,
             AngularTorque: Vec3.Zero);
 
         if (!estimated.IsFinite)
             return null;
 
-        var ts = operationalState.TimestampUtc == default
-            ? DateTime.UtcNow
-            : DateTime.SpecifyKind(operationalState.TimestampUtc, DateTimeKind.Utc);
-
         return PublishAcceptedEstimate(
             estimationRevision: estimationRevision,
             estimatedState: estimated,
-            timestampUtc: ts,
+            timestampUtc: DateTime.SpecifyKind(operationalState.TimestampUtc, DateTimeKind.Utc),
             confidence: Math.Clamp(operationalState.Confidence, 0.0, 1.0),
-            estimatorId: estimatorId);
+            estimatorId: estimatorId,
+            evidence: operationalState.TemporalEvidence);
     }
 
     public void ClearAcceptedEstimate()
@@ -260,11 +278,13 @@ public sealed class DualStateSourceRegistry : ISimulationTruthReferee, IEstimate
                     EstimatorId: null,
                     SourceKind: "EstimatedOnly",
                     ReasonCode: "ESTIMATED_STATE_UNAVAILABLE",
-                    DecisionTruthReadCount: DecisionTruthReadCount);
+                    DecisionTruthReadCount: DecisionTruthReadCount) { MaxStateAgeMs = maxEstimateAge.TotalMilliseconds };
                 return false;
             }
 
-            if (nowUtc < est.TimestampUtc || (nowUtc - est.TimestampUtc) > maxEstimateAge || !est.EstimatedState.IsFinite)
+            string? rejection = nowUtc < est.TimestampUtc ? "FROM_THE_FUTURE" : nowUtc - est.TimestampUtc > maxEstimateAge ? "STALE"
+                : !est.EstimatedState.IsFinite ? "NOT_FINITE" : null;
+            if (rejection is not null)
             {
                 state = VehicleState.Zero;
                 provenance = new DecisionStateProvenanceRecord(
@@ -275,7 +295,8 @@ public sealed class DualStateSourceRegistry : ISimulationTruthReferee, IEstimate
                     EstimatorId: est.EstimatorId,
                     SourceKind: "EstimatedOnly",
                     ReasonCode: "ESTIMATED_STATE_STALE_OR_INVALID",
-                    DecisionTruthReadCount: DecisionTruthReadCount);
+                    DecisionTruthReadCount: DecisionTruthReadCount)
+                { StateTimestampUtc = est.TimestampUtc, MaxStateAgeMs = maxEstimateAge.TotalMilliseconds, Rejection = rejection, Evidence = est.Evidence };
                 return false;
             }
 
@@ -289,7 +310,8 @@ public sealed class DualStateSourceRegistry : ISimulationTruthReferee, IEstimate
                 EstimatorId: est.EstimatorId,
                 SourceKind: "EstimatedOnly",
                 ReasonCode: "ACCEPTED_ESTIMATE",
-                DecisionTruthReadCount: DecisionTruthReadCount);
+                DecisionTruthReadCount: DecisionTruthReadCount)
+            { StateTimestampUtc = est.TimestampUtc, MaxStateAgeMs = maxEstimateAge.TotalMilliseconds, Evidence = est.Evidence };
             return true;
         }
 
@@ -331,7 +353,7 @@ public sealed class DualStateSourceRegistry : ISimulationTruthReferee, IEstimate
             EstimatorId: "SimulationControlState",
             SourceKind: "ReferenceSilTruth",
             ReasonCode: "REFERENCE_SIL_TRUTH",
-            DecisionTruthReadCount: reads);
+            DecisionTruthReadCount: reads) { StateTimestampUtc = truth.TimestampUtc };
         return true;
     }
 }

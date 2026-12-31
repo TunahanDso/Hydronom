@@ -24,3 +24,10 @@ See docs/learning/BENCHMARK.md. Stage B summary verified against pinned Git blob
 Raw SIL comparison blocked by missing verified body-rate series and train/test lineage.
 Partial: formal identifiability proofs, 3D validation, calibrated coverage, cross-platform
 transfer and real-data detector calibration. No model activation or hardware interaction.
+
+## Package 05
+Validated 135 stage B summaries against the session ledger, 45 complete triples.
+Campaign payback INCONCLUSIVE. No training from SIL summaries. Integrated regression,
+held-out stress tests and standalone bilingual report implemented. Archive file transfer
+unavailable during authoring. Full-checkout audit paths require local archives.
+Next collect body-frame estimates, actual split lineage and independent repeated missions.

@@ -279,6 +279,10 @@ public sealed class LiveProcessResilienceRunner
             };
             psi.ArgumentList.Add("Hydronom.Runtime.dll");
             psi.Environment["HYDRONOM_STOP_ON_STDIN_EOF"] = "1";
+            string commandKey = CommandServerAuthenticatedEnvelope.CreateEphemeralTestKey();
+            psi.Environment[CommandServerOptions.DefaultHmacKeyEnvVar] = commandKey;
+            byte[] commandKeyBytes = CommandServerAuthenticatedEnvelope.ResolveKeyBytes(commandKey);
+            string vehicleId = profile.Identity.VehicleId;
 
             using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start live Hydronom.Runtime.dll.");
             supervisor.TrackProcess(proc);
@@ -308,11 +312,11 @@ public sealed class LiveProcessResilienceRunner
                 throw new InvalidOperationException("Live Runtime CommandServer failed to bind.");
             }
 
-            await SendTcpCommandAsync(cmdPort, "{\"type\":\"Arm\"}", ct);
+            await SendTcpCommandAsync(cmdPort, "{\"type\":\"Arm\"}", vehicleId, commandKeyBytes, ct);
             var wp = scenario.Mission.Waypoints[0];
             await SendTcpCommandAsync(cmdPort,
                 $"{{\"type\":\"GoToPoint\",\"target\":{{\"x\":{wp.X.ToString(System.Globalization.CultureInfo.InvariantCulture)},\"y\":{wp.Y.ToString(System.Globalization.CultureInfo.InvariantCulture)},\"z\":{wp.Z.ToString(System.Globalization.CultureInfo.InvariantCulture)}}}}}",
-                ct);
+                vehicleId, commandKeyBytes, ct);
 
             var trace = new List<TickTraceRecord>();
             var faultEvents = new List<RecoveryEventRecord>();
@@ -414,8 +418,8 @@ public sealed class LiveProcessResilienceRunner
                 catch (OperationCanceledException) { }
             }
 
-            await SendTcpCommandAsync(cmdPort, "{\"type\":\"Stop\"}", ct);
-            await SendTcpCommandAsync(cmdPort, "{\"type\":\"Disarm\"}", ct);
+            await SendTcpCommandAsync(cmdPort, "{\"type\":\"Stop\"}", vehicleId, commandKeyBytes, ct);
+            await SendTcpCommandAsync(cmdPort, "{\"type\":\"Disarm\"}", vehicleId, commandKeyBytes, ct);
 
             var shutdownSw = Stopwatch.StartNew();
             try { proc.StandardInput.Close(); } catch { }
@@ -490,7 +494,7 @@ public sealed class LiveProcessResilienceRunner
         }
     }
 
-    private static async Task<string> SendTcpCommandAsync(int port, string jsonLine, CancellationToken ct)
+    private static async Task<string> SendTcpCommandAsync(int port, string jsonLine, string vehicleId, byte[] commandKeyBytes, CancellationToken ct)
     {
         using var client = new TcpClient();
         await client.ConnectAsync("127.0.0.1", port, ct);
@@ -500,7 +504,8 @@ public sealed class LiveProcessResilienceRunner
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromSeconds(5));
         _ = await reader.ReadLineAsync(cts.Token);
-        await writer.WriteLineAsync(jsonLine);
+        string signed = CommandServerAuthenticatedEnvelope.SignJson(jsonLine, vehicleId, commandKeyBytes);
+        await writer.WriteLineAsync(signed);
         return await reader.ReadLineAsync(cts.Token) ?? string.Empty;
     }
 

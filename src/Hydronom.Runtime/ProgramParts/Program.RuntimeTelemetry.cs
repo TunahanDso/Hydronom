@@ -9,6 +9,7 @@ using Hydronom.Runtime.FusionRuntime;
 using Hydronom.Runtime.Operations.Snapshots;
 using Hydronom.Runtime.Sensors.Backends.Common;
 using Hydronom.Runtime.Sensors.Backends.Sim;
+using Hydronom.Runtime.Sensors.Faults;
 using Hydronom.Runtime.Sensors.Runtime;
 using Hydronom.Runtime.Simulation.Physics;
 using Hydronom.Runtime.StateRuntime;
@@ -34,7 +35,8 @@ partial class Program
             PhysicsTruthProvider truthProvider,
             string vehicleId,
             int everyTicks,
-            int logEveryTicks)
+            int logEveryTicks,
+            SensorFaultAuditRecorder? faultAudit = null)
         {
             Pipeline = pipeline ?? throw new ArgumentNullException(nameof(pipeline));
             _truthProvider = truthProvider ?? throw new ArgumentNullException(nameof(truthProvider));
@@ -45,15 +47,20 @@ partial class Program
 
             EveryTicks = everyTicks <= 0 ? 1 : everyTicks;
             LogEveryTicks = logEveryTicks <= 0 ? 50 : logEveryTicks;
+            FaultAudit = faultAudit;
         }
 
         public RuntimeTelemetryPipeline Pipeline { get; }
+
+        public CapabilityDrivenStateEstimator? Estimator { get; init; }
 
         public string VehicleId { get; }
 
         public int EveryTicks { get; }
 
         public int LogEveryTicks { get; }
+
+        public SensorFaultAuditRecorder? FaultAudit { get; }
 
         public bool TryPublishSimulationTruth(SimulationControlSnapshot committed)
         {
@@ -67,7 +74,14 @@ partial class Program
 
         public async ValueTask DisposeAsync()
         {
-            await Pipeline.DisposeAsync().ConfigureAwait(false);
+            try
+            {
+                FaultAudit?.TryWriteAuditFileIfConfigured();
+            }
+            finally
+            {
+                await Pipeline.DisposeAsync().ConfigureAwait(false);
+            }
         }
     }
 
@@ -95,7 +109,8 @@ partial class Program
         RuntimeWorldModel? runtimeWorldModel = null,
         ActiveVehicleContext? activeVehicleContext = null,
         ITimeSource? timeSource = null,
-        IRuntimeTelemetryPublisher? publisherOverride = null)
+        IRuntimeTelemetryPublisher? publisherOverride = null,
+        Hydronom.Runtime.Sensors.Backends.Sim.SimSurroundings? surroundings = null)
     {
         ArgumentNullException.ThrowIfNull(config);
 
@@ -128,10 +143,15 @@ partial class Program
 
         SensorRuntimeOptions sensorOptions;
         ISensorRuntime sensorRuntime;
+        var faultSchedule = ParseAndValidateSimSensorFaultSchedule(config);
         var sensorSourceMode = config["VehicleProfile:SensorSource"];
         var useProfileSensors =
             activeVehicleContext?.Profile is not null &&
             !string.Equals(sensorSourceMode, "Config", StringComparison.OrdinalIgnoreCase);
+
+        SensorFaultAuditRecorder? faultAudit = faultSchedule.HasRules
+            ? new SensorFaultAuditRecorder(faultSchedule, useProfileSensors ? "vehicle-profile" : "config")
+            : null;
 
         if (useProfileSensors)
         {
@@ -147,7 +167,10 @@ partial class Program
                 binding: sensorBinding,
                 truthProvider: truthProvider,
                 worldModel: runtimeWorldModel,
-                timeSource: resolvedTimeSource);
+                timeSource: resolvedTimeSource,
+                faultSchedule: faultSchedule,
+                faultAudit: faultAudit,
+                surroundings: surroundings);
         }
         else
         {
@@ -191,32 +214,48 @@ partial class Program
             var registry = new SensorBackendRegistry()
                 .Register(
                     key: "sim_imu",
-                    factory: _ => new Hydronom.Runtime.Sensors.Backends.Sim.SimImuSensor(
-                        options: imuOptions,
-                        clock: new Hydronom.Runtime.Sensors.Sim.SimSensorClock(resolvedTimeSource),
-                        truthProvider: truthProvider)
+                    factory: _ => FaultInjectingSensorBackend.WrapIfTargeted(
+                        new Hydronom.Runtime.Sensors.Backends.Sim.SimImuSensor(
+                            options: imuOptions,
+                            clock: new Hydronom.Runtime.Sensors.Sim.SimSensorClock(resolvedTimeSource),
+                            truthProvider: truthProvider),
+                        resolvedTimeSource,
+                        faultSchedule,
+                        faultAudit)
                 )
                 .Register(
                     key: "sim_gps",
-                    factory: _ => new Hydronom.Runtime.Sensors.Backends.Sim.SimGpsSensor(
-                        options: gpsOptions,
-                        clock: new Hydronom.Runtime.Sensors.Sim.SimSensorClock(resolvedTimeSource),
-                        truthProvider: truthProvider)
+                    factory: _ => FaultInjectingSensorBackend.WrapIfTargeted(
+                        new Hydronom.Runtime.Sensors.Backends.Sim.SimGpsSensor(
+                            options: gpsOptions,
+                            clock: new Hydronom.Runtime.Sensors.Sim.SimSensorClock(resolvedTimeSource),
+                            truthProvider: truthProvider),
+                        resolvedTimeSource,
+                        faultSchedule,
+                        faultAudit)
                 )
                 .Register(
                     key: "sim_depth",
-                    factory: _ => new Hydronom.Runtime.Sensors.Backends.Sim.SimDepthSensor(
-                        options: depthOptions,
-                        clock: new Hydronom.Runtime.Sensors.Sim.SimSensorClock(resolvedTimeSource),
-                        truthProvider: truthProvider)
+                    factory: _ => FaultInjectingSensorBackend.WrapIfTargeted(
+                        new Hydronom.Runtime.Sensors.Backends.Sim.SimDepthSensor(
+                            options: depthOptions,
+                            clock: new Hydronom.Runtime.Sensors.Sim.SimSensorClock(resolvedTimeSource),
+                            truthProvider: truthProvider),
+                        resolvedTimeSource,
+                        faultSchedule,
+                        faultAudit)
                 )
                 .Register(
                     key: "sim_lidar",
-                    factory: _ => new SimLidarBackend(
-                        options: lidarOptions,
-                        clock: new Hydronom.Runtime.Sensors.Sim.SimSensorClock(resolvedTimeSource),
-                        truthProvider: truthProvider,
-                        worldModel: runtimeWorldModel)
+                    factory: _ => FaultInjectingSensorBackend.WrapIfTargeted(
+                        new SimLidarBackend(
+                            options: lidarOptions,
+                            clock: new Hydronom.Runtime.Sensors.Sim.SimSensorClock(resolvedTimeSource),
+                            truthProvider: truthProvider,
+                            worldModel: runtimeWorldModel),
+                        resolvedTimeSource,
+                        faultSchedule,
+                        faultAudit)
                 );
 
             sensorRuntime = new SensorRuntimeBuilder(registry).Build(sensorOptions, resolvedTimeSource);
@@ -307,8 +346,17 @@ partial class Program
             truthProvider: truthProvider,
             vehicleId: vehicleId,
             everyTicks: everyTicks,
-            logEveryTicks: logEveryTicks
-        );
+            logEveryTicks: logEveryTicks,
+            faultAudit: faultAudit
+        ) { Estimator = estimator };
+
+        if (faultSchedule.HasRules)
+        {
+            Console.WriteLine(
+                $"[SENSOR-FAULT] Armed rules={faultSchedule.Rules.Count} seed={faultSchedule.BaseSeed} " +
+                $"sensorSource={(useProfileSensors ? "vehicle-profile" : "config")} " +
+                $"ids={string.Join(",", faultSchedule.Rules.Select(r => $"{r.FaultId}:{r.FaultType}@{r.TargetSensor}[{r.StartSimTimeSec:F2}..{r.EndSimTimeSec:F2}s]"))}");
+        }
 
         Console.WriteLine(
             "[RT-TEL] Enabled -> " +

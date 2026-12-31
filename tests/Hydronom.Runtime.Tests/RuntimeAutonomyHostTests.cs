@@ -110,7 +110,8 @@ public sealed class RuntimeAutonomyHostTests
 
         Assert.NotNull(blockedStep);
         Assert.NotNull(host.LastObservabilityDecision);
-        Assert.Equal(MissionObjectiveKind.GlobalWaypoint, host.LastObservabilityDecision!.ObjectiveKind);
+        // The UUV controls its depth, so its waypoint is a point in space.
+        Assert.Equal(MissionObjectiveKind.ThreeDimensionalWaypoint, host.LastObservabilityDecision!.ObjectiveKind);
         Assert.True(host.LastObservabilityDecision.AggregateConfidenceMet);
         Assert.False(host.LastObservabilityDecision.IsAuthorized);
         Assert.Contains(host.LastObservabilityDecision.FailureReasons, r => r.Contains("HorizontalPosition", StringComparison.Ordinal));

@@ -33,14 +33,15 @@ public sealed class RuntimeScenarioGeometryAuthority
 
     public RuntimeScenarioGeometryAuthority(
         IConfiguration config,
-        RuntimeWorldModel worldModel)
+        RuntimeWorldModel worldModel,
+        double? hullRadiusM = null)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _worldModel = worldModel ?? throw new ArgumentNullException(nameof(worldModel));
 
         _enabled = ReadBool("Runtime:GeometryAuthority:Enabled", true);
 
-        _vehicleHullRadiusM = ReadDouble("Runtime:GeometryAuthority:VehicleHullRadiusM", 0.55);
+        _vehicleHullRadiusM = hullRadiusM is > 0 ? hullRadiusM.Value : ReadDouble("Runtime:GeometryAuthority:VehicleHullRadiusM", 0.55);
         _objectSafetyMarginM = ReadDouble("Runtime:GeometryAuthority:ObjectSafetyMarginM", 0.30);
         _maxConsiderDistanceM = ReadDouble("Runtime:GeometryAuthority:MaxConsiderDistanceM", 60.0);
 
@@ -76,7 +77,7 @@ public sealed class RuntimeScenarioGeometryAuthority
         DateTime timestampUtc) => Update(state, referenceTarget, tickIndex, timestampUtc, _worldModel.Capture());
 
     public RuntimeScenarioGeometrySnapshot Update(VehicleState state, Vec3 referenceTarget, long tickIndex,
-        DateTime timestampUtc, RuntimeWorldSnapshot world)
+        DateTime timestampUtc, RuntimeWorldSnapshot world, DateTime? positionsAtUtc = null)
     {
         ArgumentNullException.ThrowIfNull(world);
         if (!_enabled)
@@ -117,7 +118,7 @@ public sealed class RuntimeScenarioGeometryAuthority
             if (!ShouldUseAsGeometryObstacle(obj.Id, obj.Name, obj.Kind, obj.Layer, obj.IsActive, obj.IsBlocking, obj.IsObstacleLike, obj.Tags))
                 continue;
 
-            var obstacle = BuildObstacle(obj, state);
+            var obstacle = BuildObstacle(obj, state, positionsAtUtc);
 
             if (obstacle.DistanceToVehicleMeters > _maxConsiderDistanceM)
                 continue;
@@ -236,11 +237,13 @@ public sealed class RuntimeScenarioGeometryAuthority
 
     private RuntimeScenarioGeometryObstacle BuildObstacle(
         HydronomWorldObject obj,
-        VehicleState state)
+        VehicleState state,
+        DateTime? positionsAtUtc)
     {
+        var (x, y) = positionsAtUtc is { } at ? obj.PositionAt(at) : (obj.X, obj.Y);
         var position = new Vec3(
-            SanitizeFinite(obj.X),
-            SanitizeFinite(obj.Y),
+            SanitizeFinite(x),
+            SanitizeFinite(y),
             SanitizeFinite(obj.Z));
 
         var dx = position.X - state.Position.X;

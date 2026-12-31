@@ -28,12 +28,49 @@ public sealed partial class MainWindow : Window
         DataContext = studio;
         InitializeComponent();
         ApplyLayout();
+        Fleet.AvailabilityChanged += (available, detail) => studio.Log(available ? LogLevel.Info : LogLevel.Error, available ? "log.gpu" : "log.renderFailed", detail);
         Simulation.Scene.AvailabilityChanged += (available, detail) =>
             studio.Log(available ? LogLevel.Info : LogLevel.Error, available ? "log.gpu" : "log.renderFailed", detail);
         studio.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(StudioAppViewModel.Document)) { RememberSizes(); ApplyLayout(); } };
         _timer.Tick += (_, _) => { studio.Tick(); UpdateStatus(); };
         _timer.Start();
         AddHandler(KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
+    }
+
+    /// <summary>Does what the command line asks for. Returns the exit code when Studio is to close afterwards.</summary>
+    internal async Task<int?> BeginAsync(Hydronom.Studio.Client.Fleet.StudioStart start)
+    {
+        if (start.Language is { } language) Localizer.Instance.Use(language);
+        if (!start.BlueHorizon) return null;
+        _studio.Document = StudioDocument.Fleet;
+        ApplyLayout();
+        if (start.Capture is { } plan)
+        {
+            string report = Path.ChangeExtension(Path.GetFullPath(plan), ".log");
+            void Say(string line) => File.AppendAllText(report, $"{DateTime.Now:HH:mm:ss} {line}\n");
+            try
+            {
+                await Fleet.CaptureAsync(Hydronom.Studio.Client.Fleet.CapturePlan.Load(plan), Say);
+                Say("done");
+                await CloseStudioAsync();
+                return 0;
+            }
+            catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or ArgumentException or UnauthorizedAccessException)
+            {
+                Say("failed: " + e);
+                await CloseStudioAsync();
+                return 1;
+            }
+        }
+        if (start.Replay is { } folder) await _studio.Fleet.OpenAsync(Path.GetFullPath(folder));
+        else await _studio.Fleet.PrepareAsync(startAtOnce: false);
+        if (start.Replay is not null && Environment.GetEnvironmentVariable("HYDRONOM_P11_REPLAY_CHECK") == "1")
+        {
+            bool ok = await Fleet.ValidateReplayAsync(_studio.Fleet);
+            await CloseStudioAsync();
+            return ok ? 0 : 1;
+        }
+        return null;
     }
 
     private static StudioAppViewModel CreateStudio() =>
@@ -44,7 +81,7 @@ public sealed partial class MainWindow : Window
     {
         SceneViewport?[] scenes = [_studio.Document switch { StudioDocument.Simulation => Simulation.Scene, StudioDocument.Twin => TwinWorkspace.Scene, StudioDocument.Vehicle => Vehicle.Scene, _ => null },
             _studio.Document == StudioDocument.Simulation ? Simulation.SecondScene : null];
-        return scenes.OfType<SceneViewport>().Where(s => s.RenderSize.Width > 0);
+        return scenes.OfType<SceneViewport>().Concat(_studio.InFleet ? Fleet.Scenes : []).Where(s => s.RenderSize.Width > 0);
     }
 
     private void LogFrameTimes(object? sender, RoutedEventArgs e)
@@ -76,7 +113,7 @@ public sealed partial class MainWindow : Window
     private void ApplyLayout()
     {
         var p = _studio.Preferences;
-        bool left = p.ShowLeft && !_fullScreen, right = p.ShowRight && !_fullScreen && !_studio.HidesInspector, bottom = p.ShowBottom && !_fullScreen && !_studio.HidesRunData;
+        bool left = p.ShowLeft && !_fullScreen && !_studio.InFleet, right = p.ShowRight && !_fullScreen && !_studio.HidesInspector, bottom = p.ShowBottom && !_fullScreen && !_studio.HidesRunData;
         LeftPanel.IsVisible = LeftSplitter.IsVisible = left;
         RightPanel.IsVisible = RightSplitter.IsVisible = right;
         BottomPanel.IsVisible = BottomSplitter.IsVisible = bottom;
@@ -88,7 +125,8 @@ public sealed partial class MainWindow : Window
         Centre.RowDefinitions[2].Height = new GridLength(bottom ? p.BottomHeight : 0);
         foreach (var tab in Documents.Items.OfType<TabItem>()) tab.IsVisible = !_fullScreen;
         Simulation.FillWithPicture(_fullScreen);
-        MainMenu.IsVisible = ToolBar.IsVisible = StatusBar.IsVisible = !_fullScreen;
+        MainMenu.IsVisible = StatusBar.IsVisible = !_fullScreen;
+        ToolBar.IsVisible = !_fullScreen && !_studio.InFleet;
         LeftItem.IsChecked = p.ShowLeft;
         RightItem.IsChecked = p.ShowRight;
         BottomItem.IsChecked = p.ShowBottom;
@@ -123,7 +161,7 @@ public sealed partial class MainWindow : Window
     {
         RememberSizes();
         _fullScreen = !_fullScreen;
-        if (_fullScreen) { _stateBefore = WindowState; _studio.Document = StudioDocument.Simulation; WindowState = WindowState.FullScreen; }
+        if (_fullScreen) { _stateBefore = WindowState; if (!_studio.InFleet) _studio.Document = StudioDocument.Simulation; WindowState = WindowState.FullScreen; }
         else WindowState = _stateBefore;
         ApplyLayout();
     }
@@ -219,6 +257,11 @@ public sealed partial class MainWindow : Window
         bool typing = FocusManager?.GetFocusedElement() is TextBox;
         Action? action = (e.KeyModifiers, e.Key) switch
         {
+            (KeyModifiers.None, Key.F5) when _studio.InFleet => () => _studio.Fleet.StartCommand.Execute(),
+            (KeyModifiers.Shift, Key.F5) when _studio.InFleet => () => _studio.Fleet.StopCommand.Execute(),
+            (KeyModifiers.None, Key.F6) when _studio.InFleet => () => _studio.Fleet.PauseCommand.Execute(),
+            (KeyModifiers.None, Key.F10) when _studio.InFleet => () => _studio.Fleet.StepCommand.Execute(),
+            (KeyModifiers.Control, Key.M) when _studio.InFleet => () => _studio.Fleet.Conversation = !_studio.Fleet.Conversation,
             (KeyModifiers.None, Key.F5) => () => _studio.StartCommand.Execute(),
             (KeyModifiers.Shift, Key.F5) => () => _studio.StopCommand.Execute(),
             (KeyModifiers.None, Key.F6) => () => _studio.PauseCommand.Execute(),
@@ -253,18 +296,25 @@ public sealed partial class MainWindow : Window
         if (_readyToClose || e.Cancel) return;
         e.Cancel = true;
         if (_closing) return;
+        await CloseStudioAsync();
+        Close();
+    }
+
+    private async Task CloseStudioAsync()
+    {
         _closing = true;
         RememberSizes();
         await _studio.StopSimulationAsync().ConfigureAwait(true);
         _studio.Guard(() => _studio.Preferences.Save(_studio.Paths.PreferencesFile));
         _timer.Stop();
         Operations.Dispose();
+        Fleet.Dispose();
+        await _studio.Fleet.DisposeAsync();
         Simulation.Scene.Dispose();
         Simulation.CloseSecondView();
         TwinWorkspace.Scene.Dispose();
         Vehicle.Scene.Dispose();
         await _studio.DisposeAsync();
         _readyToClose = true;
-        Close();
     }
 }

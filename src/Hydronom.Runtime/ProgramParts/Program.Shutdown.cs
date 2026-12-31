@@ -6,7 +6,9 @@ partial class Program
     static async Task<int> Main(string[] args)
     {
         if (args is ["--sil-route"]) return await RunSilRouteAsync();
+        if (args is ["--fleet-node", var nodeConfig]) return await RunFleetNodeAsync(nodeConfig);
         if (args is ["--sil-session", var sessionCfgPath]) return await RunSilSessionAsync(sessionCfgPath);
+        if (args is ["--hardware-pipeline", var hwConfigPath]) return await RunHardwarePipelineModeAsync(hwConfigPath);
         await using var lifetime = new RuntimeLifetime();
         ConsoleCancelEventHandler cancel = (_, e) =>
         {

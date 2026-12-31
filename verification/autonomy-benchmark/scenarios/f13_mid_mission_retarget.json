@@ -1,0 +1,44 @@
+{
+  "scenarioId": "f13_mid_mission_retarget",
+  "family": 13,
+  "familyName": "MidMissionRetarget",
+  "title": "Operator retarget while the first goal is still active",
+  "description": "A mid-mission retarget command is not a --sil-session interface. Predeclared waypoint sequences are not a retarget.",
+  "requiredInterfaces": [
+    "sil_session",
+    "mid_mission_retarget"
+  ],
+  "requiredCapabilities": [
+    "horizontal_navigation",
+    "gps"
+  ],
+  "mission": {
+    "taskName": "StudioRoute",
+    "maxSimSeconds": 40,
+    "arrivalRadiusM": 0.75,
+    "verticalArrivalRadiusM": 0.75,
+    "stationHoldSeconds": 0,
+    "waypoints": [
+      {
+        "x": 8.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      {
+        "x": 8.0,
+        "y": 6.0,
+        "z": 0.0
+      }
+    ],
+    "obstacles": []
+  },
+  "environment": {},
+  "acceptance": {
+    "successKind": "reach_goal",
+    "maxFinalPositionErrorM": 0.75
+  },
+  "unsupportedOnBase": {
+    "missingInterface": "--sil-session accepts a fixed SilSession:Waypoints list and advances only after the session arrival check. There is no mid-mission retarget command, revision injection, or operator goal replacement while a waypoint is active.",
+    "probe": "mid_mission_retarget"
+  }
+}

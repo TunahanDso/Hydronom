@@ -1,0 +1,14 @@
+{
+  "campaignId": "multiseed",
+  "description": "Multi-seed campaign within a bounded compute budget. Unsupported families stay in the result set and are not executed.",
+  "seeds": [1337, 7, 42],
+  "scenarioIds": [],
+  "profileIds": [
+    "hydronom_usv_mavera_2026",
+    "hydronom_ugv_arazi_ref",
+    "hydronom_uuv_main_2026",
+    "hydronom_vtol_demirag_2026",
+    "hydronom_sailboat_yelkin_2026"
+  ],
+  "maxRuns": 160
+}

@@ -282,11 +282,14 @@ public sealed class SimImuSensor : ISensorBackend
             GzRadSec: DegToRad(truth.AngularVelocityDegSec.Z),
             RollDeg: truth.Orientation.RollDeg,
             PitchDeg: truth.Orientation.PitchDeg,
-            YawDeg: NormalizeDeg(truth.Orientation.YawDeg),
+            YawDeg: NormalizeDeg(truth.Orientation.YawDeg + HeadingErrorDeg()),
             SourceName: "sim_imu_truth_fed"
         );
 
     }
+
+    private double HeadingErrorDeg() =>
+        _options.Surroundings is not { } s ? 0 : s.HeadingBiasDeg + (s.HeadingNoiseDeg > 0 ? s.HeadingNoiseDeg * SimSurroundings.Gauss(_random) : 0);
 
     private ImuMeasurement CreateProceduralMeasurement()
     {

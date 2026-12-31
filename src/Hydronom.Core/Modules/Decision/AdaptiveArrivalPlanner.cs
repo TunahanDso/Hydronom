@@ -172,9 +172,11 @@ namespace Hydronom.Core.Modules
             bool cannotStopComfortably =
                 distanceM <= stoppingDistance + Math.Max(0.35, tuning.CaptureRadiusM * 0.35);
 
+            // Backing up to a point only makes sense where the vehicle has to stop. On the way it turns to a point that lies behind it.
             bool overshootLikely =
-                targetLikelyBehind ||
-                (cannotStopComfortably && planarSpeedMps > tuning.MaxCaptureSpeedMps);
+                profileKind == ArrivalProfileKind.PrecisionStop &&
+                (targetLikelyBehind ||
+                (cannotStopComfortably && planarSpeedMps > tuning.MaxCaptureSpeedMps));
 
             if (overshootLikely && distanceM <= Math.Max(tuning.SlowRadiusM, stoppingDistance + tuning.CaptureRadiusM))
             {

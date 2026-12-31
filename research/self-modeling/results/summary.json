@@ -1,0 +1,187 @@
+{
+  "package": "PROMETHEUS",
+  "git_commit": "0b3b54df6b0857aef130a33af3e791bd321115dd",
+  "generated_utc": "2026-12-29T23:14:52.491032+00:00",
+  "synthetic_summary": {
+    "bls": {
+      "n": 72,
+      "failed": 0,
+      "median_heldout_surge_rmse": 0.2674814517198124,
+      "mass_published": 38,
+      "median_mass_rel_error": 0.004490449055484518
+    },
+    "rls": {
+      "n": 30,
+      "failed": 0,
+      "median_heldout_surge_rmse": 0.26529208769953067,
+      "mass_published": 19,
+      "median_mass_rel_error": 7.510827254930985e-05
+    },
+    "huber": {
+      "n": 72,
+      "failed": 0,
+      "median_heldout_surge_rmse": 0.26757532772690507,
+      "mass_published": 38,
+      "median_mass_rel_error": 0.0016298432749001553
+    },
+    "iv": {
+      "n": 30,
+      "failed": 0,
+      "median_heldout_surge_rmse": 0.26523482579180435,
+      "mass_published": 19,
+      "median_mass_rel_error": 2.4965015040219738e-15
+    }
+  },
+  "synthetic_n_trials": 204,
+  "sil_available": true,
+  "sil_n_runs": 27,
+  "sil_n_ticks": 22908,
+  "sil_published": [
+    {
+      "method": "bls",
+      "available": true,
+      "published": {
+        "effective_mass_kg": null,
+        "linear_drag_ns_m": null,
+        "quadratic_drag": null,
+        "yaw_inertia_kgm2": null,
+        "yaw_damping_nms_rad": null,
+        "actuator_lag_s": null,
+        "energy_consumption_coefficient": 3.710954203849745,
+        "hotel_power_w": 14.101412814585993,
+        "energy_torque_coeff_w_per_nm": 7.682678698254645,
+        "inverse_mass": 0.17403483436430947,
+        "drag_over_mass_linear": 1.1154163635352576,
+        "drag_over_mass_quadratic": 3.7126949210257885,
+        "inverse_yaw_inertia": 1.3102547290922373
+      },
+      "identifiability": {
+        "linear_drag_ns_m": "RESIDUAL_NOT_EXPLAINED",
+        "quadratic_drag": "RESIDUAL_NOT_EXPLAINED",
+        "effective_mass_kg": "RESIDUAL_NOT_EXPLAINED",
+        "yaw_inertia_kgm2": "RESIDUAL_NOT_EXPLAINED",
+        "yaw_damping_nms_rad": "RESIDUAL_NOT_EXPLAINED",
+        "actuator_lag_s": "GRID_BOUNDARY",
+        "energy_consumption_coefficient": "IDENTIFIABLE"
+      },
+      "holdout": {
+        "heldout_surge_accel_rmse": 1.3072704926017116,
+        "heldout_yaw_accel_rmse": 0.060907402112133455,
+        "heldout_energy_rmse_wh": 0.00011533321728921715,
+        "n_surge": 846,
+        "n_yaw": 846,
+        "n_energy": 847
+      }
+    },
+    {
+      "method": "rls",
+      "available": true,
+      "published": {
+        "effective_mass_kg": null,
+        "linear_drag_ns_m": null,
+        "quadratic_drag": null,
+        "yaw_inertia_kgm2": null,
+        "yaw_damping_nms_rad": null,
+        "actuator_lag_s": null,
+        "energy_consumption_coefficient": 3.710954203849745,
+        "hotel_power_w": 14.101412814585993,
+        "energy_torque_coeff_w_per_nm": 7.682678698254645,
+        "inverse_mass": 0.17403053464086607,
+        "drag_over_mass_linear": 1.1156996723961798,
+        "drag_over_mass_quadratic": 3.712122270589722,
+        "inverse_yaw_inertia": 1.0784246381040894
+      },
+      "identifiability": {
+        "linear_drag_ns_m": "RESIDUAL_NOT_EXPLAINED",
+        "quadratic_drag": "RESIDUAL_NOT_EXPLAINED",
+        "effective_mass_kg": "RESIDUAL_NOT_EXPLAINED",
+        "yaw_inertia_kgm2": "RESIDUAL_NOT_EXPLAINED",
+        "yaw_damping_nms_rad": "RESIDUAL_NOT_EXPLAINED",
+        "actuator_lag_s": "GRID_BOUNDARY",
+        "energy_consumption_coefficient": "IDENTIFIABLE"
+      },
+      "holdout": {
+        "heldout_surge_accel_rmse": 1.3072708639009596,
+        "heldout_yaw_accel_rmse": 0.061157899315586496,
+        "heldout_energy_rmse_wh": 0.00011533321728921715,
+        "n_surge": 846,
+        "n_yaw": 846,
+        "n_energy": 847
+      }
+    },
+    {
+      "method": "huber",
+      "available": true,
+      "published": {
+        "effective_mass_kg": null,
+        "linear_drag_ns_m": null,
+        "quadratic_drag": null,
+        "yaw_inertia_kgm2": null,
+        "yaw_damping_nms_rad": null,
+        "actuator_lag_s": null,
+        "energy_consumption_coefficient": 3.710954203849745,
+        "hotel_power_w": 14.101412814585993,
+        "energy_torque_coeff_w_per_nm": 7.682678698254645,
+        "inverse_mass": 0.17086566208543744,
+        "drag_over_mass_linear": 1.1458235726493946,
+        "drag_over_mass_quadratic": 3.5709058361019235,
+        "inverse_yaw_inertia": 1.4277467799728143
+      },
+      "identifiability": {
+        "linear_drag_ns_m": "RESIDUAL_NOT_EXPLAINED",
+        "quadratic_drag": "RESIDUAL_NOT_EXPLAINED",
+        "effective_mass_kg": "RESIDUAL_NOT_EXPLAINED",
+        "yaw_inertia_kgm2": "RESIDUAL_NOT_EXPLAINED",
+        "yaw_damping_nms_rad": "RESIDUAL_NOT_EXPLAINED",
+        "actuator_lag_s": "GRID_BOUNDARY",
+        "energy_consumption_coefficient": "IDENTIFIABLE"
+      },
+      "holdout": {
+        "heldout_surge_accel_rmse": 1.307468541831827,
+        "heldout_yaw_accel_rmse": 0.06101573508811796,
+        "heldout_energy_rmse_wh": 0.00011533321728921715,
+        "n_surge": 846,
+        "n_yaw": 846,
+        "n_energy": 847
+      }
+    },
+    {
+      "method": "iv",
+      "available": true,
+      "published": {
+        "effective_mass_kg": null,
+        "linear_drag_ns_m": null,
+        "quadratic_drag": null,
+        "yaw_inertia_kgm2": null,
+        "yaw_damping_nms_rad": null,
+        "actuator_lag_s": null,
+        "energy_consumption_coefficient": 3.710954203849745,
+        "hotel_power_w": 14.101412814585993,
+        "energy_torque_coeff_w_per_nm": 7.682678698254645,
+        "inverse_mass": 0.15363082896212205,
+        "drag_over_mass_linear": 0.7332896921376388,
+        "drag_over_mass_quadratic": 3.6919004464805694,
+        "inverse_yaw_inertia": 3.3032978920727123
+      },
+      "identifiability": {
+        "linear_drag_ns_m": "RESIDUAL_NOT_EXPLAINED",
+        "quadratic_drag": "RESIDUAL_NOT_EXPLAINED",
+        "effective_mass_kg": "RESIDUAL_NOT_EXPLAINED",
+        "yaw_inertia_kgm2": "RESIDUAL_NOT_EXPLAINED",
+        "yaw_damping_nms_rad": "RESIDUAL_NOT_EXPLAINED",
+        "actuator_lag_s": "GRID_BOUNDARY",
+        "energy_consumption_coefficient": "IDENTIFIABLE"
+      },
+      "holdout": {
+        "heldout_surge_accel_rmse": 1.3086508222687774,
+        "heldout_yaw_accel_rmse": 0.0772806056187128,
+        "heldout_energy_rmse_wh": 0.00011533321728921715,
+        "n_surge": 846,
+        "n_yaw": 846,
+        "n_energy": 847
+      }
+    }
+  ],
+  "failures": [],
+  "separation": "Synthetic trials and SIL results are stored in different objects."
+}

@@ -1,0 +1,7 @@
+{
+  "Id": "BH-03",
+  "Status": "Failed",
+  "When": "first live campaign before the closing-frame clock fix",
+  "Evidence": "frames=91 lastT=90 sim=90; the last two frames shared T=90 because FleetSim writes a closing frame",
+  "Kept": true
+}

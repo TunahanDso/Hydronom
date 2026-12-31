@@ -1,0 +1,22 @@
+Name,Unit,Value,Status,Reason,Commit,Seed,Duration
+ActiveMissionTime,s,184,measured,,76eb5d692d5d794e3d92e7c14729b7087f151bf8,1,pilot
+IdleTime,s,8,measured,,76eb5d692d5d794e3d92e7c14729b7087f151bf8,1,pilot
+PostMissionIdleTime,s,0,measured,,76eb5d692d5d794e3d92e7c14729b7087f151bf8,1,pilot
+TaskCompletionCount,count,0,measured,,76eb5d692d5d794e3d92e7c14729b7087f151bf8,1,pilot
+SimulationTime,s,200,measured,,76eb5d692d5d794e3d92e7c14729b7087f151bf8,1,pilot
+WallTime,s,47.8464302,measured,,76eb5d692d5d794e3d92e7c14729b7087f151bf8,1,pilot
+CPU,%,63.060677691839977,measured,,76eb5d692d5d794e3d92e7c14729b7087f151bf8,1,pilot
+RAM,MiB,824.47265625,measured,,76eb5d692d5d794e3d92e7c14729b7087f151bf8,1,pilot
+HeapWorkingSet,MiB,77.400000000000006,measured,,76eb5d692d5d794e3d92e7c14729b7087f151bf8,1,pilot
+GC,collections,24,measured,,76eb5d692d5d794e3d92e7c14729b7087f151bf8,1,pilot
+CumulativeAllocatedBytes,bytes,not_measured,not_measured,cumulative allocation is not memory; not used as a RAM metric,76eb5d692d5d794e3d92e7c14729b7087f151bf8,1,pilot
+IpcLatency,ms,1093.75,measured,,76eb5d692d5d794e3d92e7c14729b7087f151bf8,1,pilot
+QueueDepth,frames,not_measured,not_measured,"FleetSim records QueueDrops, not instantaneous queue depth",76eb5d692d5d794e3d92e7c14729b7087f151bf8,1,pilot
+QueueDrops,count,0,measured,,76eb5d692d5d794e3d92e7c14729b7087f151bf8,1,pilot
+TelemetryLoss,count,5,measured,,76eb5d692d5d794e3d92e7c14729b7087f151bf8,1,pilot
+TelemetryDelivered,count,233,measured,,76eb5d692d5d794e3d92e7c14729b7087f151bf8,1,pilot
+RenderPerformance,ms,not_measured,not_measured,FleetSim run mode has no renderer; Studio was not started,76eb5d692d5d794e3d92e7c14729b7087f151bf8,1,pilot
+ProcessCount,count,7,measured,,76eb5d692d5d794e3d92e7c14729b7087f151bf8,1,pilot
+WorkerFaults,count,0,measured,,76eb5d692d5d794e3d92e7c14729b7087f151bf8,1,pilot
+RssSlope,MiB/h,not_measured,not_measured,need a continuous window of at least 180 s; short looping pilots restart the fleet,76eb5d692d5d794e3d92e7c14729b7087f151bf8,1,pilot
+FrameInterval,ms,970,measured,,76eb5d692d5d794e3d92e7c14729b7087f151bf8,1,pilot

@@ -9,8 +9,10 @@ public sealed partial class StudioAppViewModel
 {
     public VehicleDesignerViewModel Designer { get; }
     /// <summary>The document has its own property panel and shows no run data.</summary>
-    public bool HidesInspector => InDesigner || _document == StudioDocument.Twin;
-    public bool HidesRunData => InDesigner;
+    public bool HidesInspector => InDesigner || _document is StudioDocument.Twin or StudioDocument.Fleet;
+    public bool HidesRunData => InDesigner || InFleet;
+    /// <summary>The operation has its own panels and commands.</summary>
+    public bool InFleet => _document == StudioDocument.Fleet;
     private string? _designerFollowed;
     private bool InDesigner => _document == StudioDocument.Vehicle;
 
@@ -46,6 +48,7 @@ public sealed partial class StudioAppViewModel
     private void OnDocumentChanged()
     {
         if (_document == StudioDocument.Twin) Twin.Refresh();
+        if (InFleet && Fleet.Scene is null) _ = Fleet.PreviewAsync(); // The map is there before anything runs.
         // The designer follows the project's vehicle, but it keeps a package that the operator edits or chose there.
         if (InDesigner && Designer.Package is not { IsReadOnly: false } && (_vehicle ?? Vehicles.FirstOrDefault()) is { } v && (Designer.Package is null || v.ProfileId != _designerFollowed))
         {

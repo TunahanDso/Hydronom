@@ -1,0 +1,4 @@
+results/**/requests.jsonl
+results/**/predictions.jsonl
+results/**/scores.jsonl
+

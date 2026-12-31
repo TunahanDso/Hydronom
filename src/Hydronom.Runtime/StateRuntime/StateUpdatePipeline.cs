@@ -1,3 +1,4 @@
+using Hydronom.Core.Fusion.Models;
 using Hydronom.Core.State.Authority;
 
 namespace Hydronom.Runtime.StateRuntime;
@@ -23,6 +24,14 @@ public sealed class StateUpdatePipeline
         StateUpdateCandidate candidate,
         DateTime? utcNow = null)
     {
-        return _store.EvaluateAndApply(_authorityManager, candidate, utcNow);
+        var result = _store.EvaluateAndApply(_authorityManager, candidate, utcNow);
+        // A place that cannot be true must not take the height and the attitude with it. Without them an aircraft shuts its drives off and falls.
+        if (result.Decision is StateUpdateDecision.RejectedTeleportDetected or StateUpdateDecision.RejectedPhysicallyImpossible
+            && candidate.TemporalEvidence is { } e && e.HorizontalPosition.Mode != FusionComponentMode.Unavailable)
+        {
+            var rest = _store.EvaluateAndApply(_authorityManager, candidate with { HorizontalRefused = true, TemporalEvidence = e with { HorizontalPosition = default } }, utcNow);
+            if (rest.Accepted) return rest;
+        }
+        return result;
     }
 }

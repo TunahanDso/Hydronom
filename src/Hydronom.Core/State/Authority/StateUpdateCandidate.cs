@@ -28,6 +28,9 @@ namespace Hydronom.Core.State.Authority
     {
         public FusionTemporalEvidence? TemporalEvidence { get; init; }
 
+        /// <summary>The horizontal position was measured but refused as a jump. The candidate carries only the rest.</summary>
+        public bool HorizontalRefused { get; init; }
+
         public static StateUpdateCandidate FromOperationalState(
             VehicleOperationalState state,
             string reason
@@ -72,7 +75,7 @@ namespace Hydronom.Core.State.Authority
                 Reason: string.IsNullOrWhiteSpace(Reason) ? "UNSPECIFIED" : Reason.Trim(),
                 InputSampleIds: InputSampleIds ?? Array.Empty<string>(),
                 TraceId: string.IsNullOrWhiteSpace(TraceId) ? Guid.NewGuid().ToString("N") : TraceId.Trim()
-            ) { TemporalEvidence = TemporalEvidence };
+            ) { TemporalEvidence = TemporalEvidence, HorizontalRefused = HorizontalRefused };
         }
 
         private static double Clamp(double value, double min, double max)

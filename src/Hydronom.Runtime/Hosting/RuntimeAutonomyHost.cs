@@ -10,6 +10,7 @@ using Hydronom.Runtime.DigitalTwin;
 using Hydronom.Runtime.Execution;
 using Hydronom.Runtime.Lifecycle;
 using Hydronom.Runtime.Scenarios.Runtime;
+using Hydronom.Runtime.Sensors.Faults;
 using Hydronom.Runtime.StateRuntime;
 using Hydronom.Runtime.Tasks;
 using Hydronom.Runtime.Telemetry;
@@ -92,6 +93,9 @@ public sealed class RuntimeAutonomyHost : IAsyncDisposable
     public ActuatorManager ActuatorManager => _engine.ActuatorManager;
     public SimulationControlState ControlState => _engine.ControlState;
     public RuntimeTelemetryPipeline? TelemetryPipeline => _engine.TelemetryPipeline;
+    public SensorFaultAuditRecorder? SensorFaultAudit => _engine.SensorFaultAudit;
+    public SensorFaultTelemetrySnapshotV1? CaptureSensorFaultTelemetrySnapshot() => _engine.CaptureSensorFaultTelemetrySnapshot();
+    public PhysicsTelemetryV1? CapturePhysicsTelemetrySnapshot() => _engine.CapturePhysicsTelemetrySnapshot();
     public CommandServer CommandServer => _engine.CommandServer;
     public RuntimeScenarioController ScenarioController => _engine.ScenarioController;
     public VehicleActuationWriterRegistry WriterRegistry => _engine.WriterRegistry;
@@ -102,23 +106,45 @@ public sealed class RuntimeAutonomyHost : IAsyncDisposable
     public RuntimeAutonomyStepResult? LastStepResult => _engine.LastStepResult;
     public long CSharpAllocatorCallCount => _engine.CSharpAllocatorCallCount;
     public long ExternalHydRustCommandCount => _engine.ExternalHydRustCommandCount;
+    public long ExternalHydRustFailedCount => _engine.ExternalHydRustFailedCount;
     public long PhysicalOutputCount => _engine.PhysicalOutputCount;
     public int? ExternalHydRustHostPid => _engine.ExternalHydRustHostPid;
+    public double? AdvisedSpeedLimitMps { set => _engine.AdvisedSpeedLimitMps = value; }
     public HydRustHostExecutionResult? LastExternalHydRustResult => _engine.LastExternalHydRustResult;
     public LiveDigitalTwinRuntime DigitalTwinRuntime => _engine.DigitalTwinRuntime;
     public LiveDigitalTwinSession? DigitalTwinSession => _engine.DigitalTwinSession;
     public ControlIntent? LastConsumedIntent => _engine.LastConsumedIntent;
     public PredictiveMotionTargetProposal? LastSilProposal => _engine.LastSilProposal;
+    /// <inheritdoc cref="RuntimeHostEngine.SilProposalSkipped"/>
+    public string? SilProposalSkipped => _engine.SilProposalSkipped;
+    public SailGuidanceDecision? LastSailGuidance => _engine.LastSailGuidance;
     public TwinSnapshotV1? LastTwinSnapshot => _engine.LastTwinSnapshot;
     public TwinDynamicsOverride? ActiveTwinDynamicsModel => _engine.ActiveTwinDynamicsModel;
     public double LastPredictedTrackEnergyWh => _engine.LastPredictedTrackEnergyWh;
     public double LastSailRudderDeflectionDeg => _engine.LastSailRudderDeflectionDeg;
     public double LastWindNorthMps => _engine.LastWindNorthMps;
     public bool AdaptiveControlActive => _engine.AdaptiveControlActive;
+    /// <summary>Result of the last route search of the planner. Null before the first plan.</summary>
+    public Hydronom.Core.Planning.Planners.ObstacleRoute? PlannedRoute => _engine.PlannedRoute;
+    /// <summary>The present plan with its age, or an invalid one that names the reason.</summary>
+    public Hydronom.Runtime.Planning.RuntimePlanningSnapshot PlanningSnapshot => _engine.PlanningSnapshot;
+    /// <inheritdoc cref="Program.RuntimeHostEngine.LastClearance"/>
+    public Hydronom.Contracts.SilClearanceV1? LastClearance => _engine.LastClearance;
     public double? CurrentBatteryWhOverride { get => _engine.CurrentBatteryWhOverride; set => _engine.CurrentBatteryWhOverride = value; }
     public double? DynamicCurrentEastOverride { get => _engine.DynamicCurrentEastOverride; set => _engine.DynamicCurrentEastOverride = value; }
     public double? DynamicCurrentNorthOverride { get => _engine.DynamicCurrentNorthOverride; set => _engine.DynamicCurrentNorthOverride = value; }
     public double? DynamicWindNorthOverride { get => _engine.DynamicWindNorthOverride; set => _engine.DynamicWindNorthOverride = value; }
+    public double SimulatedSeabedZ { get => _engine.SimulatedSeabedZ; set => _engine.SimulatedSeabedZ = value; }
+    /// <summary>False while nothing measures the place of the vehicle and its estimate only carries the last one on.</summary>
+    public bool KnowsItsPlace => _engine.KnowsItsPlace;
+    public Hydronom.Runtime.Sensors.Backends.Sim.SimSurroundings SimulatedSurroundings => _engine.SimulatedSurroundings;
+    public Vec3 ExternalForceWorldN { get => _engine.ExternalForceWorldN; set => _engine.ExternalForceWorldN = value; }
+    /// <inheritdoc cref="Program.RuntimeHostEngine.SimulatedDrives"/>
+    public Hydronom.Runtime.Actuators.SimulatedDrives SimulatedDrives => _engine.SimulatedDrives;
+    /// <inheritdoc cref="Program.RuntimeHostEngine.DriveHealth"/>
+    internal Program.DriveHealth? DriveHealth => _engine.DriveHealth;
+    public double? DeadReckoningStdM => _engine.DeadReckoningStdM;
+    public Hydronom.Core.Fusion.Estimation.PositionFixResult ApplyExternalPositionFix(Hydronom.Core.Fusion.Estimation.ExternalPositionFix fix) => _engine.ApplyExternalPositionFix(fix);
     public double DynamicGroundSlipFactor { get => _engine.DynamicGroundSlipFactor; set => _engine.DynamicGroundSlipFactor = value; }
 
     public ValueTask InitializeAsync(CancellationToken ct = default) =>

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="440" viewBox="0 0 760 440">
+<rect width="100%" height="100%" fill="#0f1720"/>
+<text x="300" y="28" text-anchor="middle" fill="#e8eef5" font-size="16" font-family="sans-serif">legacy_stage_b_135 position RMSE</text>
+<line x1="70" y1="50" x2="70" y2="380" stroke="#8aa0b5"/>
+<line x1="70" y1="380" x2="600" y2="380" stroke="#8aa0b5"/>
+<text x="70.0" y="398" text-anchor="middle" fill="#c5d4e0" font-size="11" font-family="sans-serif">0.5</text>
+<text x="158.3" y="398" text-anchor="middle" fill="#c5d4e0" font-size="11" font-family="sans-serif">1</text>
+<text x="246.7" y="398" text-anchor="middle" fill="#c5d4e0" font-size="11" font-family="sans-serif">2</text>
+<text x="335.0" y="398" text-anchor="middle" fill="#c5d4e0" font-size="11" font-family="sans-serif">4</text>
+<text x="423.3" y="398" text-anchor="middle" fill="#c5d4e0" font-size="11" font-family="sans-serif">8</text>
+<text x="511.7" y="398" text-anchor="middle" fill="#c5d4e0" font-size="11" font-family="sans-serif">15</text>
+<text x="600.0" y="398" text-anchor="middle" fill="#c5d4e0" font-size="11" font-family="sans-serif">30</text>
+<circle cx="70.0" cy="379.2" r="3.5" fill="#5ec8c0"/>
+<circle cx="158.3" cy="379.2" r="3.5" fill="#5ec8c0"/>
+<circle cx="246.7" cy="378.5" r="3.5" fill="#5ec8c0"/>
+<circle cx="335.0" cy="375.1" r="3.5" fill="#5ec8c0"/>
+<circle cx="423.3" cy="361.1" r="3.5" fill="#5ec8c0"/>
+<circle cx="511.7" cy="312.9" r="3.5" fill="#5ec8c0"/>
+<circle cx="600.0" cy="93.0" r="3.5" fill="#5ec8c0"/>
+<polyline fill="none" stroke="#5ec8c0" stroke-width="2" points="70.0,379.2 158.3,379.2 246.7,378.5 335.0,375.1 423.3,361.1 511.7,312.9 600.0,93.0"/>
+<rect x="610" y="58" width="12" height="12" fill="#5ec8c0"/>
+<text x="628" y="68" fill="#e8eef5" font-size="12" font-family="sans-serif">physics truth</text>
+<circle cx="70.0" cy="379.9" r="3.5" fill="#f0c14a"/>
+<circle cx="158.3" cy="379.7" r="3.5" fill="#f0c14a"/>
+<circle cx="246.7" cy="378.7" r="3.5" fill="#f0c14a"/>
+<circle cx="335.0" cy="375.2" r="3.5" fill="#f0c14a"/>
+<circle cx="423.3" cy="361.1" r="3.5" fill="#f0c14a"/>
+<circle cx="511.7" cy="312.9" r="3.5" fill="#f0c14a"/>
+<circle cx="600.0" cy="93.0" r="3.5" fill="#f0c14a"/>
+<polyline fill="none" stroke="#f0c14a" stroke-width="2" points="70.0,379.9 158.3,379.7 246.7,378.7 335.0,375.2 423.3,361.1 511.7,312.9 600.0,93.0"/>
+<rect x="610" y="76" width="12" height="12" fill="#f0c14a"/>
+<text x="628" y="86" fill="#e8eef5" font-size="12" font-family="sans-serif">estimate</text>
+</svg>

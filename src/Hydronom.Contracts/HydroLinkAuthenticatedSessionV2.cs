@@ -294,7 +294,7 @@ public sealed class HydroLinkAuthenticatedSessionV2 : IDisposable
     {
         HydroLinkV2Kind.MotionTarget => HydroLinkPeerScope.SendMotionTargets,
         HydroLinkV2Kind.SessionHello or HydroLinkV2Kind.SessionAck => HydroLinkPeerScope.ManageSession,
-        HydroLinkV2Kind.Measurement or HydroLinkV2Kind.SensorHealth or HydroLinkV2Kind.MotionTargetAck =>
+        HydroLinkV2Kind.Measurement or HydroLinkV2Kind.SensorHealth or HydroLinkV2Kind.ActuatorHealth or HydroLinkV2Kind.MotionTargetAck =>
             HydroLinkPeerScope.ObserveTelemetry,
         _ => (HydroLinkPeerScope)0xFF
     };

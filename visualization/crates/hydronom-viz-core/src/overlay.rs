@@ -2,7 +2,8 @@
 use crate::math::*;
 use crate::model::{propeller_place, SensorModel, ThrusterModel, VehicleModel};
 use crate::view::layer;
-use crate::{SceneDomainKind, SceneWorld, VehicleNodeV1, Vec3f};
+use crate::fleet::PathV1;
+use crate::{SceneDomainKind, SceneOverlayV1, SceneWorld, VehicleNodeV1, Vec3f};
 
 /// a, b, rgba, width in pixels.
 pub type LineInstance = [f32; 11];
@@ -220,9 +221,10 @@ pub fn build(world: &SceneWorld) -> OverlayGeometry {
         let p = local(world, n.position_world_m);
         let len = model.length_m as f32;
 
+        let own = world.overlay_of(index, &n.vehicle_id);
         if index == 0 && view.has(layer::WAKE) && world.domain == SceneDomainKind::SurfaceSea {
             if let Some(v) = o.velocity_world_mps {
-                wake(&mut g, &trail, p, model.width_m as f32, ((v[0] * v[0] + v[1] * v[1]).sqrt() as f32 / 0.9).min(1.), surface + lift * 0.6);
+                wake(&mut g, &trail, p, model.width_m as f32, ((v[0] * v[0] + v[1] * v[1]).sqrt() as f32 / 0.9).min(1.), |_| surface + lift * 0.6);
             }
         }
         if view.has(layer::AXES) {
@@ -261,7 +263,7 @@ pub fn build(world: &SceneWorld) -> OverlayGeometry {
                 let mount = mul(&m, &pose(s.position.map(|v| v as f32), roll, pitch, yaw));
                 g.axes(&mount, len * 0.14, 2., 1.);
                 // The ring tells the reported health. Without a report there is no ring.
-                if let Some(state) = o.sensors.iter().find(|r| r.id == s.id).filter(|_| index == 0) {
+                if let Some(state) = own.and_then(|o| o.sensors.iter().find(|r| r.id == s.id)) {
                     let color = match state.level {
                         0 => DONE,
                         1 => ACTIVE,
@@ -271,9 +273,7 @@ pub fn build(world: &SceneWorld) -> OverlayGeometry {
                 }
             }
         }
-        if index != 0 {
-            continue;
-        }
+        let Some(o) = own else { continue };
         // A disc in the duct means that the source reported thrust. The blades do not turn: no source reports a shaft speed.
         for t in model.thrusters.iter().filter(|t| t.max_thrust_n > 0.) {
             if let Some((_, thrust)) = o.thrust_n.iter().find(|(id, _)| *id == t.id) {
@@ -333,7 +333,7 @@ pub fn build(world: &SceneWorld) -> OverlayGeometry {
             }
         }
         if view.has(layer::MEASUREMENTS) {
-            measurements(&mut g, world, len);
+            measurements(&mut g, world, o, len);
         }
         if view.has(layer::FORECAST) && !o.forecast.is_empty() {
             let mut last = p;
@@ -355,7 +355,10 @@ pub fn build(world: &SceneWorld) -> OverlayGeometry {
             }
         }
     }
-    if let Some(t) = &o.twin {
+    for path in world.paths.iter().flatten() {
+        draw_path(&mut g, world, path, surface, lift);
+    }
+    for (o, t) in std::iter::once(o).chain(world.vehicle_overlays.values()).filter_map(|o| Some((o, o.twin.as_ref()?))) {
         let q = local(world, t.position);
         if view.has(layer::TWIN) {
             let path: Vec<V3> = o.twin_path.iter().map(|p| add(local(world, *p), [0., 0., lift + 0.02])).collect();
@@ -370,10 +373,59 @@ pub fn build(world: &SceneWorld) -> OverlayGeometry {
     g
 }
 
+/// Height of the simulated sea above its rest level at a point in local coordinates.
+pub fn wave_height(world: &SceneWorld, p: V3) -> f32 {
+    wave_terms(world).iter().map(|w| w[0] * (w[1] * p[0] + w[2] * p[1] + w[3]).cos()).sum()
+}
+
+/// Amplitude, wave vector and phase at the local origin. Deep water: the longest waves here are shorter than twice the depth.
+pub fn wave_terms(world: &SceneWorld) -> Vec<[f32; 4]> {
+    let o = world.local_origin_world_m;
+    world.waves.iter().map(|w| {
+        let k = std::f64::consts::TAU / w.wavelength_m;
+        let (s, c) = w.direction_rad.sin_cos();
+        let phase = k * (o.x * c + o.y * s) - (9.81 * k).sqrt() * world.sim_time_s + w.phase_rad;
+        [w.amplitude_m as f32, (k * c) as f32, (k * s) as f32, phase.rem_euclid(std::f64::consts::TAU) as f32]
+    }).collect()
+}
+
+fn draw_path(g: &mut OverlayGeometry, world: &SceneWorld, path: &PathV1, surface: f32, lift: f32) {
+    let points: Vec<V3> = path.points.chunks_exact(3).map(|p| local(world, Vec3f { x: p[0], y: p[1], z: p[2] })).collect();
+    let afloat = |p: V3| surface + wave_height(world, p);
+    if path.wake_beam_m > 0. {
+        if let (true, Some((stern, past))) = (world.view.has(layer::WAKE), points.split_last()) {
+            wake(g, past, *stern, path.wake_beam_m as f32, path.wake_strength.clamp(0., 1.) as f32, |p| afloat(p) + 0.05);
+        }
+        return;
+    }
+    if path.fill > 0. && points.len() > 2 {
+        // A patch on the water rides on the waves.
+        let on = |p: V3| if (p[2] - surface).abs() < 0.01 { [p[0], p[1], afloat(p) + lift * 0.5] } else { p };
+        let center = on(scale(points.iter().fold([0.; 3], |a, p| add(a, *p)), 1. / points.len() as f32));
+        let (mut inner, mut outer) = (path.color, path.color);
+        inner[3] = path.fill;
+        outer[3] = path.fill * 0.55;
+        for i in 0..points.len() {
+            g.tri([center, on(points[i]), on(points[(i + 1) % points.len()])], [inner, outer, outer]);
+        }
+    }
+    if path.width <= 0. {
+        return;
+    }
+    let first = g.lines.len();
+    for w in points.windows(2).step_by(if path.pairs { 2 } else { 1 }) {
+        g.line(w[0], w[1], path.color, path.width);
+    }
+    if path.through {
+        let faint: Vec<_> = g.lines[first..].iter().map(|l| { let mut l = *l; l[9] *= 0.45; l }).collect();
+        g.through.extend(faint);
+    }
+}
+
 /// Measured data only. Older measurements are paler and stay where they were taken.
-fn measurements(g: &mut OverlayGeometry, world: &SceneWorld, len: f32) {
+fn measurements(g: &mut OverlayGeometry, world: &SceneWorld, o: &SceneOverlayV1, len: f32) {
     let fresh = |age: f64| (1. - age.max(0.) as f32 / 1.5).clamp(0.25, 1.);
-    for f in &world.overlay.fixes {
+    for f in &o.fixes {
         let (q, mut c, r) = (local(world, f.position), MEASURED, len * 0.16);
         c[3] = fresh(f.age_s);
         for (a, b) in [([r, 0., 0.], [-r, 0., 0.]), ([0., r, 0.], [0., -r, 0.])] {
@@ -382,7 +434,7 @@ fn measurements(g: &mut OverlayGeometry, world: &SceneWorld, len: f32) {
         g.line(q, add(q, [0., 0., len * 0.9]), c, 2.);
         g.circle(q, r * 0.7, c, 2.5);
     }
-    for s in &world.overlay.scans {
+    for s in &o.scans {
         let from = local(world, s.position);
         let fade = fresh(s.age_s);
         let hits: Vec<Option<V3>> = s
@@ -432,7 +484,8 @@ fn propeller_disc(g: &mut OverlayGeometry, m: &Mat4, model: &VehicleModel, t: &T
     }
 }
 
-fn wake(g: &mut OverlayGeometry, trail: &[V3], stern: V3, beam: f32, strength: f32, z: f32) {
+fn wake(g: &mut OverlayGeometry, trail: &[V3], stern: V3, beam: f32, strength: f32, z: impl Fn(V3) -> f32) {
+    let size = (beam / 0.68).max(1.);
     if strength < 0.05 {
         return;
     }
@@ -442,26 +495,29 @@ fn wake(g: &mut OverlayGeometry, trail: &[V3], stern: V3, beam: f32, strength: f
     for p in trail.iter().rev() {
         let step = [prev[0] - p[0], prev[1] - p[1], 0.];
         let len = length(step);
-        if len < 0.04 {
+        if len < 0.04 * size {
             continue;
         }
         travelled += len;
-        if travelled > 14. {
+        if travelled > 14. * size {
             break;
         }
         let side = scale([-step[1], step[0], 0.], 1. / len);
         let half = beam * 0.42 + travelled * 0.11;
-        let alpha = 0.34 * strength * (-travelled / 4.5).exp() * (travelled / 0.6).min(1.);
-        let pair = [
-            [p[0] + side[0] * half, p[1] + side[1] * half, z],
-            [p[0] - side[0] * half, p[1] - side[1] * half, z],
-        ];
+        let alpha = 0.34 * strength * (-travelled / (4.5 * size)).exp() * (travelled / (0.6 * size)).min(1.);
+        let pair = [1., -1.].map(|s: f32| {
+            let q = [p[0] + s * side[0] * half, p[1] + s * side[1] * half, 0.];
+            [q[0], q[1], z(q)]
+        });
         if let Some((last, a)) = row {
             let c = |a: f32| [0.90, 0.96, 0.98, a];
             let (mid0, mid1) = (scale(add(last[0], last[1]), 0.5), scale(add(pair[0], pair[1]), 0.5));
-            // Brighter edges and a calmer centre.
-            g.quad([last[0], pair[0], mid1, mid0], [c(a), c(alpha), c(alpha * 0.3), c(a * 0.3)]);
-            g.quad([mid0, mid1, pair[1], last[1]], [c(a * 0.3), c(alpha * 0.3), c(alpha), c(a)]);
+            // Brighter crests that fade to both sides, and a calmer centre.
+            for s in 0..2 {
+                let at = |row: &[V3; 2], mid: V3, t: f32| add(mid, scale([row[s][0] - mid[0], row[s][1] - mid[1], row[s][2] - mid[2]], t));
+                g.quad([at(&last, mid0, 0.8), at(&pair, mid1, 0.8), mid1, mid0], [c(a), c(alpha), c(alpha * 0.25), c(a * 0.25)]);
+                g.quad([at(&last, mid0, 1.25), at(&pair, mid1, 1.25), at(&pair, mid1, 0.8), at(&last, mid0, 0.8)], [c(0.), c(0.), c(alpha), c(a)]);
+            }
         }
         row = Some((pair, alpha));
         prev = *p;

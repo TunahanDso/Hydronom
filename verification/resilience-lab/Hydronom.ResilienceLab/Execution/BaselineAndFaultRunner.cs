@@ -413,7 +413,21 @@ public sealed class BaselineAndFaultRunner
                 SilProposalReason: ReadString(r, "silProposalReason"),
                 ConsumedIntentKind: ReadString(r, "consumedIntentKind"),
                 ConsumedIntentReason: ReadString(r, "consumedIntentReason"),
-                HydRustStepNs: ReadULong(r, "hydRustStepNs"));
+                HydRustStepNs: ReadULong(r, "hydRustStepNs"),
+                SilProposalExplanation: r.TryGetProperty("silProposalDecisionExplanation", out var spe) && spe.ValueKind == JsonValueKind.String
+                    ? spe.GetString()
+                    : (r.TryGetProperty("silProposalExplanation", out var spe2) && spe2.ValueKind == JsonValueKind.String ? spe2.GetString() : null),
+                EstimateAvailable: r.TryGetProperty("estimateAvailable", out var eaProp) && eaProp.ValueKind is JsonValueKind.True or JsonValueKind.False
+                    ? eaProp.GetBoolean() : null,
+                EstimateStatus: r.TryGetProperty("estimateStatus", out var esProp) && esProp.ValueKind == JsonValueKind.String
+                    ? esProp.GetString() : null,
+                EstimateAcceptedUpdateCount: r.TryGetProperty("estimateAcceptedUpdateCount", out var eauProp) && eauProp.ValueKind == JsonValueKind.Number
+                    ? eauProp.GetInt32() : null,
+                EstFieldsExplicitJsonNull:
+                    r.TryGetProperty("estX", out var exNull) && exNull.ValueKind == JsonValueKind.Null &&
+                    r.TryGetProperty("estY", out var eyNull) && eyNull.ValueKind == JsonValueKind.Null &&
+                    r.TryGetProperty("estZ", out var ezNull) && ezNull.ValueKind == JsonValueKind.Null &&
+                    r.TryGetProperty("estYawDeg", out var eyawNull) && eyawNull.ValueKind == JsonValueKind.Null);
 
             trace.Add(rec);
             health.Add(new HealthHistoryPoint(
@@ -429,6 +443,11 @@ public sealed class BaselineAndFaultRunner
             {
                 detectionEvents.Add(new RecoveryEventRecord(rec.SimTimeSec, rec.Tick, "detection", "warning",
                     "OBSERVABILITY_BLOCKED", "MissionObservabilityGate rejected mission authorization."));
+            }
+            if (rec.Tick > 0 && rec.ControlMode == "ESTIMATE_UNAVAILABLE" && prevControlMode != "ESTIMATE_UNAVAILABLE")
+            {
+                detectionEvents.Add(new RecoveryEventRecord(rec.SimTimeSec, rec.Tick, "detection", "warning",
+                    "ESTIMATE_UNAVAILABLE", $"State estimate unavailable (status={rec.EstimateStatus ?? "unknown"}, available={rec.EstimateAvailable?.ToString() ?? "n/a"})."));
             }
             if (rec.ConsumedIntentReason != prevIntentReason &&
                 rec.ConsumedIntentReason is "SIL_ECO_CRUISE_SPEED" or "SIL_ENERGY_RESERVE")
@@ -505,6 +524,14 @@ public sealed class BaselineAndFaultRunner
             UnexpectedTerminationCount = unexpectedTerminations,
             MissionOutcome = missionOutcome,
             RawTerminalStatus = rawTerminal,
+            TerminalReason = summary.HasValue && summary.Value.TryGetProperty("terminalReason", out var trProp) && trProp.ValueKind == JsonValueKind.String
+                ? trProp.GetString() : null,
+            EstimateAvailableTicks = summary.HasValue && summary.Value.TryGetProperty("estimateAvailableTicks", out var eatProp) && eatProp.ValueKind == JsonValueKind.Number
+                ? eatProp.GetInt32() : null,
+            EstimateUnavailableTicks = summary.HasValue && summary.Value.TryGetProperty("estimateUnavailableTicks", out var eutProp) && eutProp.ValueKind == JsonValueKind.Number
+                ? eutProp.GetInt32() : null,
+            ZeroWrenchFailClosedTicks = summary.HasValue && summary.Value.TryGetProperty("zeroWrenchFailClosedTicks", out var zwProp) && zwProp.ValueKind == JsonValueKind.Number
+                ? zwProp.GetInt32() : null,
             MissionCompleted = summary.HasValue && ReadBool(summary.Value, "missionCompleted"),
             WaypointsCompleted = summary.HasValue ? ReadInt(summary.Value, "waypointsCompleted") : 0,
             WaypointsTotal = summary.HasValue ? ReadInt(summary.Value, "waypointsTotal") : scenario.Mission.Waypoints.Count,

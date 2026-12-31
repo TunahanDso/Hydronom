@@ -27,7 +27,11 @@ namespace Hydronom.Core.Vehicles.Views
         Vec3 Direction,
         double MaxForwardThrustN,
         double MaxReverseThrustN,
-        bool CanReverse);
+        bool CanReverse)
+    {
+        /// <summary>Moment about the thrust axis per Newton from the spin of the rotor. 0 when the profile does not model it.</summary>
+        public double ReactionTorquePerNewtonM { get; init; }
+    }
 
     public sealed record PhysicalActuatorChannelBinding(
         string LogicalActuatorId,
@@ -232,7 +236,8 @@ namespace Hydronom.Core.Vehicles.Views
                         Direction: t.Direction,
                         MaxForwardThrustN: t.MaxForwardThrustN,
                         MaxReverseThrustN: t.CanReverse ? t.MaxReverseThrustN : 0.0,
-                        CanReverse: t.CanReverse && t.MaxReverseThrustN > 0.0))
+                        CanReverse: t.CanReverse && t.MaxReverseThrustN > 0.0)
+                    { ReactionTorquePerNewtonM = t.ReactionTorquePerNewtonM })
                     .ToArray()
                 : Array.Empty<DigitalTwinThrusterSpec>();
 

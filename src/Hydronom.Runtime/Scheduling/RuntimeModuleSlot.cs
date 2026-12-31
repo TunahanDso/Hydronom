@@ -78,6 +78,8 @@ public sealed class RuntimeModuleSlot
         return nowTicks >= Interlocked.Read(ref _nextDueTicks);
     }
 
+    internal void RequestImmediate() => Interlocked.Exchange(ref _nextDueTicks, 0);
+
     /// <summary>
     /// Runtime sırasında frekans güncellemesi yapılabilir.
     /// </summary>

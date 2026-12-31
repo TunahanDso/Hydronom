@@ -1,0 +1,57 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>ORION Fleet Acceptance</title>
+<style>body{font-family:Segoe UI,sans-serif;margin:24px;color:#122} table{border-collapse:collapse;width:100%;margin:12px 0} th,td{border:1px solid #ccd;padding:6px 8px;text-align:left} th{background:#eef} .Passed{color:#0a6} .Failed{color:#b00} .Blocked{color:#a60} .note{color:#456}</style></head><body>
+<h1>ORION Fleet Integration and Endurance Lab</h1>
+<p>Commit <code>76eb5d692d5d794e3d92e7c14729b7087f151bf8</code>. Independent verdicts do not use FleetSim TerminalStatus as the gate.</p>
+<h2>Acceptance cases</h2><table><tr><th>Id</th><th>Title</th><th>Status</th><th>Evidence</th></tr>
+<tr><td>BH-01</td><td>Three independent Runtime processes</td><td class="Passed">Passed</td><td>Runtime PIDs: 4424, 4429, 4432</td></tr>
+<tr><td>BH-02</td><td>Three independent HydRust hosts</td><td class="Passed">Passed</td><td>HydRust PIDs: 4480, 4473, 4477; commands: 1752, 1748, 1772</td></tr>
+<tr><td>BH-03</td><td>Shared simulation clock</td><td class="Passed">Passed</td><td>frames=91 lastT=90 sim=90</td></tr>
+<tr><td>BH-04</td><td>Vehicle identity isolation</td><td class="Passed">Passed</td><td>node ids: bh-mavera, bh-demirag, bh-derun</td></tr>
+<tr><td>BH-05</td><td>Telemetry mixing prevention</td><td class="Passed">Passed</td><td>each frame names three distinct vehicle ids with distinct poses</td></tr>
+<tr><td>BH-06</td><td>Mission transfer</td><td class="Passed">Passed</td><td>candidate=True survey=True verify=True tasks=8 events=67</td></tr>
+<tr><td>BH-07</td><td>Observation source validation</td><td class="Passed">Passed</td><td>truthReads0=True estimateApart=True sourcesOk=True observationsSeen=True</td></tr>
+<tr><td>BH-08</td><td>Communication delay</td><td class="Passed">Passed</td><td>rfMean=103.9 msgMean=148.8</td></tr>
+<tr><td>BH-09</td><td>Packet loss</td><td class="Passed">Passed</td><td>lost=61 delivered=286</td></tr>
+<tr><td>BH-10</td><td>Vehicle disconnect</td><td class="Passed">Passed</td><td>lostEvent=True outageEvent=True events=event:orion-rf-outage-mavera | lost:bh-mavera | reconnected:bh-mavera</td></tr>
+<tr><td>BH-11</td><td>Vehicle reconnect</td><td class="Passed">Passed</td><td>mavera lost then reconnected after the radio outage</td></tr>
+<tr><td>BH-12</td><td>Mission ownership change</td><td class="Passed">Passed</td><td>handover observed after owner loss</td></tr>
+<tr><td>BH-13</td><td>Operation with a missing vehicle</td><td class="Passed">Passed</td><td>sim=90 othersOnline=True derunOffline=True lost=True</td></tr>
+<tr><td>BH-14</td><td>Minimum distance between vehicles</td><td class="Passed">Passed</td><td>independentMinSeparationM=50.00 recorded=47.84 collisions=0</td></tr>
+<tr><td>BH-15</td><td>Joint mission success</td><td class="Passed">Passed</td><td>independent=MissionCompleted station=MissionCompleted fleetsim=MissionCompleted correct=10/10 failed= sim=3244.05</td></tr>
+<tr><td>BH-16</td><td>Record and replay consistency</td><td class="Passed">Passed</td><td>independent Stopped/Stopped fleetsimEvaluateExit=0</td></tr>
+<tr><td>BH-17</td><td>Repeatability</td><td class="Passed">Passed</td><td>distances A=192.1,25.5,60 B=192.1,25.5,60 sim 40/40</td></tr>
+<tr><td>BH-18</td><td>Process shutdown</td><td class="Passed">Passed</td><td>all Runtime and HydRust PIDs exited</td></tr>
+<tr><td>BH-19</td><td>Accelerated simulation</td><td class="Passed">Passed</td><td>sim=90s wall=9.5s rtf=9.47</td></tr>
+<tr><td>BH-20</td><td>Correct classification of an unfinished operation</td><td class="Passed">Passed</td><td>independent=Stopped station=Running fleetsim=Stopped sim=25 incomplete=True</td></tr>
+</table>
+<h2>Independent full-mission verdict</h2>
+<p>Result <strong>MissionCompleted</strong>; station declared MissionCompleted; FleetSim terminal MissionCompleted; false completion False.</p>
+<p class="note">Raw frames and message logs stay outside the repository. Failed runs are kept in the work folder.</p>
+
+<h2>Endurance metrics</h2>
+<p>Duration pilot, seed 1, wall 47.8 s. Unmeasured values are labelled, never written as zero.</p>
+<table><tr><th>Metric</th><th>Value</th><th>Status</th></tr>
+<tr><td>ActiveMissionTime</td><td>184 s</td><td>measured</td></tr>
+<tr><td>IdleTime</td><td>8 s</td><td>measured</td></tr>
+<tr><td>PostMissionIdleTime</td><td>0 s</td><td>measured</td></tr>
+<tr><td>TaskCompletionCount</td><td>0 count</td><td>measured</td></tr>
+<tr><td>SimulationTime</td><td>200 s</td><td>measured</td></tr>
+<tr><td>WallTime</td><td>47.846 s</td><td>measured</td></tr>
+<tr><td>CPU</td><td>63.061 %</td><td>measured</td></tr>
+<tr><td>RAM</td><td>824.473 MiB</td><td>measured</td></tr>
+<tr><td>HeapWorkingSet</td><td>77.4 MiB</td><td>measured</td></tr>
+<tr><td>GC</td><td>24 collections</td><td>measured</td></tr>
+<tr><td>CumulativeAllocatedBytes</td><td>not measured (cumulative allocation is not memory; not used as a RAM metric)</td><td>not_measured</td></tr>
+<tr><td>IpcLatency</td><td>1093.75 ms</td><td>measured</td></tr>
+<tr><td>QueueDepth</td><td>not measured (FleetSim records QueueDrops, not instantaneous queue depth)</td><td>not_measured</td></tr>
+<tr><td>QueueDrops</td><td>0 count</td><td>measured</td></tr>
+<tr><td>TelemetryLoss</td><td>5 count</td><td>measured</td></tr>
+<tr><td>TelemetryDelivered</td><td>233 count</td><td>measured</td></tr>
+<tr><td>RenderPerformance</td><td>not measured (FleetSim run mode has no renderer; Studio was not started)</td><td>not_measured</td></tr>
+<tr><td>ProcessCount</td><td>7 count</td><td>measured</td></tr>
+<tr><td>WorkerFaults</td><td>0 count</td><td>measured</td></tr>
+<tr><td>RssSlope</td><td>not measured (need a continuous window of at least 180 s; short looping pilots restart the fleet)</td><td>not_measured</td></tr>
+<tr><td>FrameInterval</td><td>970 ms</td><td>measured</td></tr>
+</table>
+<p class="note">Raw frames and message logs stay outside the repository. Failed runs are kept in the work folder.</p>
+</body></html>

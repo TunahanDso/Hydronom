@@ -31,6 +31,12 @@ namespace Hydronom.Core.Control
         double YawConfidence,
         string Summary)
     {
+        /// <summary>
+        /// Forward force that comes with each Nm of yaw moment, N per Nm. 0 = the vehicle can turn on the spot.
+        /// Propellers that only push forward turn a hull only while they also drive it.
+        /// </summary>
+        public double SurgeNPerYawNm { get; init; }
+
         public static VehicleCapabilityProfile Unknown { get; } = new(
             HasAnyThruster: false,
             HasReverseAuthority: false,
@@ -66,6 +72,12 @@ namespace Hydronom.Core.Control
             var lateralConfidence = Clamp01(LateralConfidence);
             var yawConfidence = Clamp01(YawConfidence);
 
+            // Checked in every control step. A clean profile is not copied.
+            if (posSurge == PositiveSurgeAuthority && negSurge == NegativeSurgeAuthority && posSway == PositiveSwayAuthority && negSway == NegativeSwayAuthority &&
+                posYaw == PositiveYawAuthority && negYaw == NegativeYawAuthority && S(SurgeNPerYawNm) == SurgeNPerYawNm && reverseConfidence == ReverseConfidence &&
+                lateralConfidence == LateralConfidence && yawConfidence == YawConfidence && !string.IsNullOrWhiteSpace(Summary) && Summary.Trim().Length == Summary.Length)
+                return this;
+
             return this with
             {
                 PositiveSurgeAuthority = posSurge,
@@ -74,6 +86,7 @@ namespace Hydronom.Core.Control
                 NegativeSwayAuthority = negSway,
                 PositiveYawAuthority = posYaw,
                 NegativeYawAuthority = negYaw,
+                SurgeNPerYawNm = S(SurgeNPerYawNm),
                 ReverseConfidence = reverseConfidence,
                 LateralConfidence = lateralConfidence,
                 YawConfidence = yawConfidence,

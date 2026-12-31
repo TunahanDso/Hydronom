@@ -1,0 +1,97 @@
+name: P11 Lifeline SIL
+on:
+  push:
+    branches: [development/cooperative-intelligence-p11]
+    paths:
+      - '.github/workflows/p11-sil.yml'
+      - 'research/intelligence-lab/hydronom_intelligence/p11.py'
+permissions:
+  contents: read
+jobs:
+  lifeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build simulation dependencies
+        run: |
+          cargo build --manifest-path hydrust/Cargo.toml --locked --release -p hydrust-host
+          dotnet build src/Hydronom.Runtime -c Release
+          dotnet build src/Hydronom.FleetSim -c Release
+      - name: Verify channel and ownership
+        run: dotnet test tests/Hydronom.FleetSim.Tests -c Release --filter 'FullyQualifiedName~P11'
+      - name: Three complete isolated missions
+        run: |
+          python3 research/intelligence-lab/hydronom_intelligence/p11.py --smoke --sim src/Hydronom.FleetSim/bin/Release/net8.0/Hydronom.FleetSim.dll --out "$RUNNER_TEMP/lifeline"
+      - name: Open Studio with the recorded C and B missions
+        env:
+          HYDRONOM_P11_REPLAY_CHECK: '1'
+        run: |
+          dotnet build src/Hydronom.Studio -c Release -p:BuildViz=true
+          for mode in C B; do
+            timeout 150s xvfb-run -a -s "-screen 0 1600x1000x24" dotnet src/Hydronom.Studio/bin/Release/net8.0/Hydronom.Studio.dll --replay "$RUNNER_TEMP/lifeline/lifeline-native-1-$mode" --language tr
+          done
+      - name: Show compact results
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/lifeline/p11.csv"; then cat "$RUNNER_TEMP/lifeline/p11.csv"; fi
+          for log in "$RUNNER_TEMP"/lifeline/*.log; do if test -f "$log"; then tail -c 1000 "$log"; fi; done
+
+  pilot:
+    needs: lifeline
+    if: startsWith(github.event.head_commit.message, 'P11 campaign |')
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [blue_horizon, broken_strait, lifeline]
+    runs-on: ubuntu-latest
+    timeout-minutes: 210
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build simulation dependencies
+        run: |
+          cargo build --manifest-path hydrust/Cargo.toml --locked --release -p hydrust-host
+          dotnet build src/Hydronom.Runtime -c Release
+          dotnet build src/Hydronom.FleetSim -c Release
+      - name: Run paired group
+        env:
+          GROUP_NAME: ${{ matrix.group }}
+        run: |
+          python3 research/intelligence-lab/hydronom_intelligence/p11.py  --group "$GROUP_NAME" --sim src/Hydronom.FleetSim/bin/Release/net8.0/Hydronom.FleetSim.dll --out "$RUNNER_TEMP/paired"
+
+  extended:
+    needs: pilot
+    if: startsWith(github.event.head_commit.message, 'P11 campaign |')
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [nominal, hard-environment, comms-degraded, sensor-faults, energy-actuator]
+    runs-on: ubuntu-latest
+    timeout-minutes: 210
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build simulation dependencies
+        run: |
+          cargo build --manifest-path hydrust/Cargo.toml --locked --release -p hydrust-host
+          dotnet build src/Hydronom.Runtime -c Release
+          dotnet build src/Hydronom.FleetSim -c Release
+      - name: Run paired group
+        env:
+          GROUP_NAME: ${{ matrix.group }}
+        run: |
+          python3 research/intelligence-lab/hydronom_intelligence/p11.py --full --group "$GROUP_NAME" --sim src/Hydronom.FleetSim/bin/Release/net8.0/Hydronom.FleetSim.dll --out "$RUNNER_TEMP/paired"

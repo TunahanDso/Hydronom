@@ -1,0 +1,24 @@
+[
+  {
+    "RunId": "f02_buoy_slalom__hydronom_usv_mavera_2026__s1337",
+    "ScenarioId": "f02_buoy_slalom",
+    "ProfileId": "hydronom_usv_mavera_2026",
+    "Seed": 1337,
+    "Status": "failed",
+    "FailureExample": "Minimum clearance 0.013 m is below 1.000 m. lastTruth=(2.480,1.381,0.000) speed=0.086 production=MissionTimeout/MISSION_TIMEOUT",
+    "IndependentReason": "Minimum clearance 0.013 m is below 1.000 m.",
+    "Disagreement": false,
+    "Production": "MissionTimeout"
+  },
+  {
+    "RunId": "f17_altitude_or_depth_change__hydronom_uuv_main_2026__s1337",
+    "ScenarioId": "f17_altitude_or_depth_change",
+    "ProfileId": "hydronom_uuv_main_2026",
+    "Seed": 1337,
+    "Status": "failed",
+    "FailureExample": "Vertical error 0.723 m exceeds 0.25 m. lastTruth=(0.000,0.000,-1.277) speed=0.561 production=MissionCompleted/MISSION_COMPLETED",
+    "IndependentReason": "Vertical error 0.723 m exceeds 0.25 m.",
+    "Disagreement": true,
+    "Production": "MissionCompleted"
+  }
+]

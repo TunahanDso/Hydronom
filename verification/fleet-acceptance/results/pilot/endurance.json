@@ -1,0 +1,218 @@
+{
+  "Commit": "76eb5d692d5d794e3d92e7c14729b7087f151bf8",
+  "Seed": 1,
+  "DurationName": "pilot",
+  "RequestedWallSeconds": 45,
+  "WallSeconds": 47.8464302,
+  "Configuration": {
+    "seed": 1,
+    "missionStopAtS": 25,
+    "twin": "Shadow",
+    "learning": "Fixed",
+    "skipEvents": true,
+    "samplePeriodMs": 250
+  },
+  "Metrics": [
+    {
+      "Name": "ActiveMissionTime",
+      "Unit": "s",
+      "Value": 184,
+      "Status": "measured",
+      "Reason": null,
+      "CsvValue": "184",
+      "Display": "184 s"
+    },
+    {
+      "Name": "IdleTime",
+      "Unit": "s",
+      "Value": 8,
+      "Status": "measured",
+      "Reason": null,
+      "CsvValue": "8",
+      "Display": "8 s"
+    },
+    {
+      "Name": "PostMissionIdleTime",
+      "Unit": "s",
+      "Value": 0,
+      "Status": "measured",
+      "Reason": null,
+      "CsvValue": "0",
+      "Display": "0 s"
+    },
+    {
+      "Name": "TaskCompletionCount",
+      "Unit": "count",
+      "Value": 0,
+      "Status": "measured",
+      "Reason": null,
+      "CsvValue": "0",
+      "Display": "0 count"
+    },
+    {
+      "Name": "SimulationTime",
+      "Unit": "s",
+      "Value": 200,
+      "Status": "measured",
+      "Reason": null,
+      "CsvValue": "200",
+      "Display": "200 s"
+    },
+    {
+      "Name": "WallTime",
+      "Unit": "s",
+      "Value": 47.8464302,
+      "Status": "measured",
+      "Reason": null,
+      "CsvValue": "47.8464302",
+      "Display": "47.846 s"
+    },
+    {
+      "Name": "CPU",
+      "Unit": "%",
+      "Value": 63.06067769183998,
+      "Status": "measured",
+      "Reason": null,
+      "CsvValue": "63.060677691839977",
+      "Display": "63.061 %"
+    },
+    {
+      "Name": "RAM",
+      "Unit": "MiB",
+      "Value": 824.47265625,
+      "Status": "measured",
+      "Reason": null,
+      "CsvValue": "824.47265625",
+      "Display": "824.473 MiB"
+    },
+    {
+      "Name": "HeapWorkingSet",
+      "Unit": "MiB",
+      "Value": 77.4,
+      "Status": "measured",
+      "Reason": null,
+      "CsvValue": "77.400000000000006",
+      "Display": "77.4 MiB"
+    },
+    {
+      "Name": "GC",
+      "Unit": "collections",
+      "Value": 24,
+      "Status": "measured",
+      "Reason": null,
+      "CsvValue": "24",
+      "Display": "24 collections"
+    },
+    {
+      "Name": "CumulativeAllocatedBytes",
+      "Unit": "bytes",
+      "Value": null,
+      "Status": "not_measured",
+      "Reason": "cumulative allocation is not memory; not used as a RAM metric",
+      "CsvValue": "not_measured",
+      "Display": "not measured (cumulative allocation is not memory; not used as a RAM metric)"
+    },
+    {
+      "Name": "IpcLatency",
+      "Unit": "ms",
+      "Value": 1093.75,
+      "Status": "measured",
+      "Reason": null,
+      "CsvValue": "1093.75",
+      "Display": "1093.75 ms"
+    },
+    {
+      "Name": "QueueDepth",
+      "Unit": "frames",
+      "Value": null,
+      "Status": "not_measured",
+      "Reason": "FleetSim records QueueDrops, not instantaneous queue depth",
+      "CsvValue": "not_measured",
+      "Display": "not measured (FleetSim records QueueDrops, not instantaneous queue depth)"
+    },
+    {
+      "Name": "QueueDrops",
+      "Unit": "count",
+      "Value": 0,
+      "Status": "measured",
+      "Reason": null,
+      "CsvValue": "0",
+      "Display": "0 count"
+    },
+    {
+      "Name": "TelemetryLoss",
+      "Unit": "count",
+      "Value": 5,
+      "Status": "measured",
+      "Reason": null,
+      "CsvValue": "5",
+      "Display": "5 count"
+    },
+    {
+      "Name": "TelemetryDelivered",
+      "Unit": "count",
+      "Value": 233,
+      "Status": "measured",
+      "Reason": null,
+      "CsvValue": "233",
+      "Display": "233 count"
+    },
+    {
+      "Name": "RenderPerformance",
+      "Unit": "ms",
+      "Value": null,
+      "Status": "not_measured",
+      "Reason": "FleetSim run mode has no renderer; Studio was not started",
+      "CsvValue": "not_measured",
+      "Display": "not measured (FleetSim run mode has no renderer; Studio was not started)"
+    },
+    {
+      "Name": "ProcessCount",
+      "Unit": "count",
+      "Value": 7,
+      "Status": "measured",
+      "Reason": null,
+      "CsvValue": "7",
+      "Display": "7 count"
+    },
+    {
+      "Name": "WorkerFaults",
+      "Unit": "count",
+      "Value": 0,
+      "Status": "measured",
+      "Reason": null,
+      "CsvValue": "0",
+      "Display": "0 count"
+    },
+    {
+      "Name": "RssSlope",
+      "Unit": "MiB/h",
+      "Value": null,
+      "Status": "not_measured",
+      "Reason": "need a continuous window of at least 180 s; short looping pilots restart the fleet",
+      "CsvValue": "not_measured",
+      "Display": "not measured (need a continuous window of at least 180 s; short looping pilots restart the fleet)"
+    },
+    {
+      "Name": "FrameInterval",
+      "Unit": "ms",
+      "Value": 970,
+      "Status": "measured",
+      "Reason": null,
+      "CsvValue": "970",
+      "Display": "970 ms"
+    }
+  ],
+  "Missions": [
+    "endurance-pilot-m1",
+    "endurance-pilot-m2",
+    "endurance-pilot-m3",
+    "endurance-pilot-m4",
+    "endurance-pilot-m5",
+    "endurance-pilot-m6",
+    "endurance-pilot-m7",
+    "endurance-pilot-m8"
+  ],
+  "Failed": false,
+  "Failure": null
+}

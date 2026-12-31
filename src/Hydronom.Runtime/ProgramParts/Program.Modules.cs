@@ -65,7 +65,7 @@ partial class Program
     /// <summary>
     /// Görev yöneticisini oluşturur.
     /// </summary>
-    private static AdvancedTaskManager CreateTaskManager(IConfiguration config)
+    private static AdvancedTaskManager CreateTaskManager(IConfiguration config, Func<long>? clockTicks = null)
     {
         var manager = new AdvancedTaskManager(
             arriveThresholdM: ReadDouble(config, "Task:ArriveThresholdM", 0.75),
@@ -73,8 +73,7 @@ partial class Program
             maxNoProgressSeconds: ReadDouble(config, "Task:MaxNoProgressSeconds", 60.0),
             maxObstacleHoldSeconds: ReadDouble(config, "Task:MaxObstacleHoldSeconds", 120.0),
             minProgressDeltaM: ReadDouble(config, "Task:MinProgressDeltaM", 0.25),
-            dynamicAcceptanceTauSeconds: ReadDouble(config, "Task:DynamicAcceptanceTauSeconds", 0.60),
-            maxArrivalThresholdM: ReadDouble(config, "Task:MaxArrivalThresholdM", 3.00)
+            clockTicks: clockTicks
         );
 
         Console.WriteLine(

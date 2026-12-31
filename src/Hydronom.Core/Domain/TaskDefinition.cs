@@ -19,6 +19,8 @@ namespace Hydronom.Core.Domain
         HoldStation = 12,
         Wait = 13,
         ReturnHome = 14,
+        /// <summary>Yön tutma. Derinlik de kontrol ediliyorsa hedefin Z değeri korunur; yatay konum gerekmez.</summary>
+        HoldHeading = 15,
 
         FlyThroughGate = 30,
         OrbitObject = 31,
@@ -264,6 +266,9 @@ namespace Hydronom.Core.Domain
 
         public bool RequiresExternalAck { get; init; } = false;
 
+        /// <summary>Görev zinciri bu görevin son noktasından durmadan devam eder. Hız ölçütü uygulanmaz.</summary>
+        public bool PassThroughFinalPoint { get; init; } = false;
+
         public static TaskCompletionCriteria Default { get; } = new();
 
         public static TaskCompletionCriteria ForKind(TaskKind kind)
@@ -337,6 +342,12 @@ namespace Hydronom.Core.Domain
                 TaskKind.Surface => new()
                 {
                     Mode = TaskCompletionMode.Surfaced
+                },
+
+                TaskKind.HoldHeading => new()
+                {
+                    Mode = TaskCompletionMode.DepthReached,
+                    AcceptanceRadiusM = 0.75
                 },
 
                 TaskKind.DiveToDepth or TaskKind.MaintainDepth => new()
@@ -480,6 +491,12 @@ namespace Hydronom.Core.Domain
         public double? DepthToleranceM { get; init; }
 
         public double? MaxSpeedMps { get; init; }
+
+        /// <summary>
+        /// Speed that the task needs even where the risk is high, for example to leave the way of a boat: going slowly there does not make it safer.
+        /// The rules that stop the vehicle before an obstacle stay above it.
+        /// </summary>
+        public double? MinSpeedMps { get; init; }
 
         public Vec3? AreaCenter { get; init; }
         public double? AreaRadiusM { get; init; }
@@ -660,6 +677,9 @@ namespace Hydronom.Core.Domain
         public string? ExternalOwnerId { get; set; }
 
         public string? ExternalObjectiveId { get; set; }
+
+        /// <summary>Point that the mission goes on to after this task. Null when the vehicle ends here. Only the owner of the sequence knows it.</summary>
+        public Vec3? NextTarget { get; set; }
 
         public Dictionary<string, string> Tags { get; set; } = new();
 

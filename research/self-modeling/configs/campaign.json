@@ -1,0 +1,35 @@
+{
+  "package": "PROMETHEUS",
+  "platform": "MAVERA",
+  "base_sha": "44c663533402305c7f611c56434aad2d34491bf5",
+  "dt_s": 0.05,
+  "synthetic": {
+    "train_seeds": [11, 12, 13, 14, 15],
+    "test_seeds": [111, 112, 113, 114, 115],
+    "noise_speed_std": [0.0, 0.01, 0.03],
+    "methods": ["bls", "rls", "huber", "iv"],
+    "cases": [
+      "open_loop_pe",
+      "closed_loop",
+      "low_excitation",
+      "unknown_force_scale",
+      "parameter_change",
+      "missing_measurements",
+      "sensor_bias",
+      "command_delay",
+      "uncertain_initial_condition"
+    ]
+  },
+  "sil": {
+    "archive": "docs/architecture/roadmap-v2/evidence/autonomy_pkg03_v2_stage_b_135/raw_ticks_all_runs.jsonl.gz",
+    "telemetry": "docs/architecture/roadmap-v2/evidence/autonomy_pkg03_v2_stage_b_135/telemetry_runs_v1.json",
+    "family_token": "Mavera_USV",
+    "train_seed": 9101,
+    "test_seed": 9375,
+    "holdout_seed": 9238,
+    "learning_arm": "Fixed",
+    "adt_mode": "Disabled",
+    "observation_fields": ["estX", "estY", "estYawDeg", "desiredFx", "desiredTz", "energyStepWh"],
+    "forbidden_truth_fields": ["posX", "posY", "posZ", "yawDeg"]
+  }
+}

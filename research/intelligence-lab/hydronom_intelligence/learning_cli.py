@@ -33,7 +33,7 @@ def run(argv):
     p.add_argument('--input',type=Path)
     p.add_argument('--test',type=Path)
     p.add_argument('--output',type=Path)
-    p.add_argument('--method',choices=METHODS)
+    p.add_argument('--method',choices=METHODS+('integral',))
     p.add_argument('--axis',choices=['surge','yaw','actuator'],default='surge')
     p.add_argument('--db',type=Path)
     p.add_argument('--session')

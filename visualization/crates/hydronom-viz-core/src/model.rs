@@ -137,6 +137,12 @@ impl MeshBuilder {
     fn push(&mut self, p: V3, n: V3, c: [f32; 4]) {
         self.vertices.push([p[0], p[1], p[2], n[0], n[1], n[2], c[0], c[1], c[2], c[3]]);
     }
+    pub fn triangle(&mut self, a: V3, b: V3, c: V3, col: [f32; 4]) {
+        self.tri(a, b, c, col);
+    }
+    pub fn boat_hull(&mut self, length: f32, half_beam: f32, keel_z: f32, deck_z: f32, col: [f32; 4]) {
+        self.hull(0., length, half_beam, keel_z, deck_z, col);
+    }
     fn tri(&mut self, a: V3, b: V3, c: V3, col: [f32; 4]) {
         let cr = cross(sub(b, a), sub(c, a));
         if length(cr) < 1e-10 {

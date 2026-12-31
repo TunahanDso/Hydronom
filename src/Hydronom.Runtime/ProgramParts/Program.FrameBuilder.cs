@@ -29,6 +29,7 @@ partial class Program
         => BuildRuntimeFrameAt(
             frameSource,
             committed,
+            committed.State,
             taskSnapshot,
             worldSnapshot,
             devMode,
@@ -41,6 +42,7 @@ partial class Program
     private static RuntimePerceptionSnapshot BuildRuntimeFrameAt(
         IFrameSource frameSource,
         SimulationControlSnapshot committed,
+        VehicleState? autonomyState,
         RuntimeTaskSnapshot taskSnapshot,
         RuntimeWorldSnapshot worldSnapshot,
         bool devMode,
@@ -59,7 +61,9 @@ partial class Program
                 externalMaxAgeMs, nowUtc, nowTick, out var evidence, taskSnapshot.Revision, worldSnapshot.Revision))
             return RuntimePerceptionSnapshot.Unavailable("PERCEPTION_SOURCE_UNAVAILABLE");
 
-        var state = committed.State;
+        // The autonomy sees obstacles from where it believes to be. The commit only proves that the simulation step is fresh.
+        if (autonomyState is not { } state)
+            return RuntimePerceptionSnapshot.Unavailable("ESTIMATED_STATE_UNAVAILABLE");
         Vec2? target2D = null;
         if (taskForFrame?.Target is Vec3 tg3Target)
         {
@@ -114,6 +118,15 @@ partial class Program
             ? new RuntimePerceptionSnapshot(frameToUse, evidence, "PERCEPTION_READY")
             : RuntimePerceptionSnapshot.Unavailable("INVALID_ANALYSIS_FRAME");
     }
+
+    /// <summary>
+    /// The vehicle sees an obstacle that no object of the world covers, so the planned route does not know it. Comparing only the numbers of
+    /// obstacles hid a new one behind an old one that was out of sight.
+    /// </summary>
+    internal static bool HasUnmappedObstacle(FusedFrame? frame, IReadOnlyList<Hydronom.Core.World.Models.HydronomWorldObject> known) =>
+        frame?.Obstacles.Any(seen => !known.Any(o => (o.IsBlocking || o.IsObstacleLike) &&
+            Vec2.Distance(seen.Position, new Vec2(o.X, o.Y)) + seen.RadiusM <=
+            ResolveRuntimeWorldObstacleRadius(o.Radius, o.Width, o.Height) + RuntimeWorldObstacleMergeDistanceMeters)) ?? false;
 
     /// <summary>
     /// RuntimeWorldModel içindeki aktif engelleri analiz frame'ine aktarır.
@@ -235,12 +248,12 @@ partial class Program
     /// </summary>
     private static TargetTelemetrySnapshot BuildTargetTelemetrySnapshot(
         ITaskManager tasks,
-        VehicleState state)
+        VehicleState? autonomyState)
     {
         double distToTarget = double.NaN;
         double deltaHeadDeg = double.NaN;
 
-        if (tasks.CurrentTask?.Target is Vec3 tg3Telemetry)
+        if (tasks.CurrentTask?.Target is Vec3 tg3Telemetry && autonomyState is { } state)
         {
             var dxT = tg3Telemetry.X - state.Position.X;
             var dyT = tg3Telemetry.Y - state.Position.Y;

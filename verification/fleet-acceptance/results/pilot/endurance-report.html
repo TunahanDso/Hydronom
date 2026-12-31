@@ -1,0 +1,33 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>ORION Fleet Acceptance</title>
+<style>body{font-family:Segoe UI,sans-serif;margin:24px;color:#122} table{border-collapse:collapse;width:100%;margin:12px 0} th,td{border:1px solid #ccd;padding:6px 8px;text-align:left} th{background:#eef} .Passed{color:#0a6} .Failed{color:#b00} .Blocked{color:#a60} .note{color:#456}</style></head><body>
+<h1>ORION Fleet Integration and Endurance Lab</h1>
+<p>Commit <code>76eb5d692d5d794e3d92e7c14729b7087f151bf8</code>. Independent verdicts do not use FleetSim TerminalStatus as the gate.</p>
+<h2>Acceptance cases</h2><table><tr><th>Id</th><th>Title</th><th>Status</th><th>Evidence</th></tr>
+</table>
+<h2>Endurance metrics</h2>
+<p>Duration pilot, seed 1, wall 47.8 s. Unmeasured values are labelled, never written as zero.</p>
+<table><tr><th>Metric</th><th>Value</th><th>Status</th></tr>
+<tr><td>ActiveMissionTime</td><td>184 s</td><td>measured</td></tr>
+<tr><td>IdleTime</td><td>8 s</td><td>measured</td></tr>
+<tr><td>PostMissionIdleTime</td><td>0 s</td><td>measured</td></tr>
+<tr><td>TaskCompletionCount</td><td>0 count</td><td>measured</td></tr>
+<tr><td>SimulationTime</td><td>200 s</td><td>measured</td></tr>
+<tr><td>WallTime</td><td>47.846 s</td><td>measured</td></tr>
+<tr><td>CPU</td><td>63.061 %</td><td>measured</td></tr>
+<tr><td>RAM</td><td>824.473 MiB</td><td>measured</td></tr>
+<tr><td>HeapWorkingSet</td><td>77.4 MiB</td><td>measured</td></tr>
+<tr><td>GC</td><td>24 collections</td><td>measured</td></tr>
+<tr><td>CumulativeAllocatedBytes</td><td>not measured (cumulative allocation is not memory; not used as a RAM metric)</td><td>not_measured</td></tr>
+<tr><td>IpcLatency</td><td>1093.75 ms</td><td>measured</td></tr>
+<tr><td>QueueDepth</td><td>not measured (FleetSim records QueueDrops, not instantaneous queue depth)</td><td>not_measured</td></tr>
+<tr><td>QueueDrops</td><td>0 count</td><td>measured</td></tr>
+<tr><td>TelemetryLoss</td><td>5 count</td><td>measured</td></tr>
+<tr><td>TelemetryDelivered</td><td>233 count</td><td>measured</td></tr>
+<tr><td>RenderPerformance</td><td>not measured (FleetSim run mode has no renderer; Studio was not started)</td><td>not_measured</td></tr>
+<tr><td>ProcessCount</td><td>7 count</td><td>measured</td></tr>
+<tr><td>WorkerFaults</td><td>0 count</td><td>measured</td></tr>
+<tr><td>RssSlope</td><td>not measured (need a continuous window of at least 180 s; short looping pilots restart the fleet)</td><td>not_measured</td></tr>
+<tr><td>FrameInterval</td><td>970 ms</td><td>measured</td></tr>
+</table>
+<p class="note">Raw frames and message logs stay outside the repository. Failed runs are kept in the work folder.</p>
+</body></html>

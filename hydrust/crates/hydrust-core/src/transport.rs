@@ -15,6 +15,7 @@ pub const fn classify_priority(kind: Hr2Kind) -> ChannelPriority {
         Hr2Kind::SessionHello
         | Hr2Kind::SessionAck
         | Hr2Kind::SensorHealth
+        | Hr2Kind::ActuatorHealth
         | Hr2Kind::MotionTarget
         | Hr2Kind::MotionTargetAck
         | Hr2Kind::AuthenticatedEnvelope => ChannelPriority::ControlAndSafety,

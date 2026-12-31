@@ -200,7 +200,7 @@ public sealed class HydronomArchive : IDisposable
             }, Lines)!.AsObject();
             manifest["manifestDigestSha256"] = DigestOf(manifest);
             File.WriteAllText(Path.Combine(work, ManifestFile), manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-            System.IO.Directory.Move(work, full);
+            SimulationRunArchive.MoveFolder(work, full);
             return full;
         }
         catch

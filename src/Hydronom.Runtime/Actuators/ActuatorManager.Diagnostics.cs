@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -53,6 +52,10 @@ namespace Hydronom.Runtime.Actuators
             return changed;
         }
 
+        /// <summary>
+        /// The clock that moves the vehicle also ages its command. A simulated vehicle stands still while the computer stalls, so a stall must not
+        /// cut its thrust: that would make the result of a simulation depend on the load of the computer.
+        /// </summary>
         private void WatchdogTick(object? _)
         {
             if (_disposed)
@@ -61,7 +64,7 @@ namespace Hydronom.Runtime.Actuators
             lock (_stateLock)
             {
                 long last = Interlocked.Read(ref _lastApplyTicks);
-                double elapsedMs = StopwatchTicksToMs(Stopwatch.GetTimestamp() - last);
+                double elapsedMs = (_timeSource.MonotonicTicks - last) * 1000.0 / _timeSource.MonotonicFrequency;
                 if (elapsedMs <= WatchdogTimeoutMs || _watchdogNeutralized != 0)
                     return;
 
@@ -92,6 +95,17 @@ namespace Hydronom.Runtime.Actuators
         /// Explicitly updates a thruster's health state and rebuilds solver/authority tables.
         /// Marking a thruster unhealthy immediately zeroes its current output so stale force never persists.
         /// </summary>
+        private double[]? _thrusterShares;
+
+        /// <summary>Share of its order that each thruster gives, as the vehicle estimates it. Null as long as nothing has been found.</summary>
+        public double[]? ThrusterShares => Volatile.Read(ref _thrusterShares);
+
+        public void SetThrusterShares(IReadOnlyList<double> shares)
+        {
+            if (shares.Count != _thrusters.Count || shares.Any(s => !(s is >= 0 and <= 1))) throw new ArgumentOutOfRangeException(nameof(shares), "One share of 0..1 for each thruster.");
+            Volatile.Write(ref _thrusterShares, [.. shares]);
+        }
+
         public bool SetThrusterHealth(int channel, bool isHealthy, ThrusterHealthFlags flags = ThrusterHealthFlags.None)
         {
             ThrowIfDisposed();
@@ -256,9 +270,6 @@ namespace Hydronom.Runtime.Actuators
             _logQueue.Enqueue(message);
             _logSignal.Set();
         }
-
-        private static double StopwatchTicksToMs(long ticks)
-            => ticks * 1000.0 / Stopwatch.Frequency;
 
         private static string Fmt(Vec3 v)
             => $"({v.X:F2},{v.Y:F2},{v.Z:F2})";

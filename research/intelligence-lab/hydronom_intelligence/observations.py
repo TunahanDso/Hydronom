@@ -43,6 +43,11 @@ def prepare(d,axis='surge',smooth=1.0):
 
 
 def split_check(a,b):
+    if a.get('seed') is not None or b.get('seed') is not None or 'HYDRONOM_SIL' in (a.get('provenance'),b.get('provenance')):
+        if any(type(d.get('seed')) is not int for d in (a,b)) or a['seed']==b['seed']:
+            raise ValueError('missing or overlapping seed')
+    if a.get('provenance')!=b.get('provenance'):
+        raise ValueError('different provenance')
     if a['run_id']==b['run_id'] or a['mission_id']==b['mission_id'] or a['scenario_id']==b['scenario_id']:
         raise ValueError('training and validation identities overlap')
     if any(a[k]!=b[k] for k in ('vehicle_id','profile_digest','frame','units','dt')):

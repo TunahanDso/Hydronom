@@ -27,7 +27,10 @@ namespace Hydronom.Core.Planning.Planners
             var start = safe.VehicleState.Position.Sanitized();
             var target = goal.TargetPosition.Sanitized();
 
-            var headingDeg = ResolveHeadingDeg(start, target, goal.PreferredHeadingDeg);
+            // Above or at the target there is no direction to it. Keep the heading instead of turning to an arbitrary one.
+            var headingDeg = Distance(start, target with { Z = start.Z }) < 0.05 && !double.IsFinite(goal.PreferredHeadingDeg)
+                ? safe.VehicleState.Orientation.YawDeg
+                : ResolveHeadingDeg(start, target, goal.PreferredHeadingDeg);
             var distance = Distance(start, target);
 
             var startPoint = new PlannedPathPoint
@@ -64,7 +67,8 @@ namespace Hydronom.Core.Planning.Planners
                 Goal = goal,
                 Points = new[] { startPoint, targetPoint },
                 Risk = PlanningRiskReport.Clear,
-                IsValid = distance > 0.01,
+                // A vehicle exactly at its target still needs a plan: to stay there. Without one it would lose its command.
+                IsValid = double.IsFinite(distance),
                 RequiresReplan = false,
                 Source = nameof(DirectGlobalPlanner),
                 Summary = $"GLOBAL_DIRECT distance={distance:F2}m"

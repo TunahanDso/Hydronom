@@ -68,7 +68,11 @@ public sealed record SailboatDynamicsEvaluation(
     double KeelLateralForceBodyN,
     double RudderYawTorqueNm,
     double EquilibriumHeelAngleDeg,
-    double PolarTargetSpeedMps);
+    double PolarTargetSpeedMps,
+    double HullSurgeDragBodyN = 0.0,
+    double HydroDragPowerLossW = 0.0,
+    double RollTorqueBodyNm = 0.0,
+    double LeewayAngleDeg = 0.0);
 
 /// <summary>
 /// Wind-propelled sailboat dynamics model coupling apparent wind, polar performance table,
@@ -131,15 +135,19 @@ public sealed class SailboatDynamicsModel
         RigidBody6DofState state,
         Vec3 trueWindVelocityWorldMps,
         double sailTrimAngleDeg,
-        double rudderDeflectionDeg)
+        double rudderDeflectionDeg,
+        Vec3 waterCurrentWorldMps = default,
+        bool includeRollHeelTorque = false)
     {
         double yawRad = state.Orientation.YawDeg * (Math.PI / 180.0);
         double cosY = Math.Cos(yawRad);
         double sinY = Math.Sin(yawRad);
 
-        // Boat linear velocity in body FLU frame (X forward, Y port/left).
-        double vSurge = state.LinearVelocityWorldMps.X * cosY + state.LinearVelocityWorldMps.Y * sinY;
-        double vSway = -state.LinearVelocityWorldMps.X * sinY + state.LinearVelocityWorldMps.Y * cosY;
+        // Boat water-relative linear velocity in body FLU frame (X forward, Y port/left).
+        double vRelWorldX = state.LinearVelocityWorldMps.X - waterCurrentWorldMps.X;
+        double vRelWorldY = state.LinearVelocityWorldMps.Y - waterCurrentWorldMps.Y;
+        double vSurge = vRelWorldX * cosY + vRelWorldY * sinY;
+        double vSway = -vRelWorldX * sinY + vRelWorldY * cosY;
 
         // Apparent wind velocity vector = true wind velocity - boat ground velocity.
         Vec3 apparentWindWorld = new(
@@ -175,6 +183,7 @@ public sealed class SailboatDynamicsModel
         }
 
         double absTwa = Math.Abs(twaDeg);
+        double absAwa = Math.Abs(awaDeg);
         bool inNoGo = trueWindSpeed > 1e-6 && absTwa < Spec.NoGoHalfAngleDeg;
 
         double sailDriveBodyN = 0.0;
@@ -199,9 +208,12 @@ public sealed class SailboatDynamicsModel
             }
             else
             {
-                // Drive force scaled by polar efficiency and sail trim; lateral heeling force pushes leeward.
-                double cDrive = polarFactor * 1.45 * trimEfficiency;
-                double cSide = Math.Sin(absTwa * Math.PI / 180.0) * 0.95 * trimEfficiency;
+                // Smooth apparent-wind luffing cutoff: if boat forward speed pulls |AWA| below 18 deg, sail luffs.
+                double awaLuffFactor = absAwa >= 22.0
+                    ? 1.0
+                    : Math.Clamp((absAwa - 14.0) / 8.0, 0.0, 1.0);
+                double cDrive = polarFactor * 1.45 * trimEfficiency * awaLuffFactor;
+                double cSide = Math.Sin(absTwa * Math.PI / 180.0) * 0.95 * trimEfficiency * awaLuffFactor;
                 double leewardSign = twaDeg >= 0.0 ? -1.0 : 1.0;
 
                 sailDriveBodyN = qAir * Spec.SailAreaM2 * cDrive;
@@ -209,26 +221,31 @@ public sealed class SailboatDynamicsModel
             }
         }
 
-        // Keel lateral hydrodynamic resistance counters leeway sway.
+        // Keel lateral hydrodynamic resistance counters water-relative leeway sway.
         double qWaterSway = 0.5 * Spec.WaterDensityKgM3 * Math.Abs(vSway) * vSway;
         double keelLateralBodyN = -qWaterSway * Spec.KeelAreaM2 * 2.8 - Spec.HullSwayDragQuad * Math.Abs(vSway) * vSway - 35.0 * vSway;
 
-        // Hull hydrodynamic surge drag.
+        // Hull hydrodynamic surge drag relative to water flow.
         double hullSurgeDragBodyN = -Spec.HullSurgeDragLinear * vSurge - Spec.HullSurgeDragQuad * Math.Abs(vSurge) * vSurge;
 
-        // Hydrodynamic rudder yaw torque requires water flow past the rudder (proportional to vSurge^2).
+        // Hydrodynamic rudder yaw torque requires water flow past the rudder (proportional to vRelSurge^2).
         double rudderRad = Math.Clamp(rudderDeflectionDeg, -35.0, 35.0) * (Math.PI / 180.0);
         double flowSpeedSq = vSurge * Math.Abs(vSurge);
         double rudderLiftN = 0.5 * Spec.WaterDensityKgM3 * flowSpeedSq * Spec.RudderAreaM2 * 2.4 * Math.Sin(rudderRad);
         double rudderYawTorqueNm = rudderLiftN * Spec.RudderLeverArmM;
 
-        // Static heel equilibrium angle: M_heel = F_side * CE_height; M_righting = m * g * GM * sin(heel).
+        // Static heel equilibrium angle and optional 6-DoF roll heeling + metacentric righting torque.
         double ceHeightM = 0.95;
         double rightingStiffness = Spec.MassKg * GravityMps2 * Spec.MetacentricHeightM;
         double sinHeel = rightingStiffness > 1e-6
             ? Math.Clamp((sailHeelBodyN * ceHeightM) / rightingStiffness, -0.75, 0.75)
             : 0.0;
         double heelDeg = Math.Asin(sinHeel) * (180.0 / Math.PI);
+
+        double rollRad = state.Orientation.RollDeg * (Math.PI / 180.0);
+        double rollTorqueNm = -sailHeelBodyN * ceHeightM
+                              - rightingStiffness * Math.Sin(rollRad)
+                              - 12.0 * state.AngularVelocityBodyRadPerSec.X;
 
         double totalBodyX = sailDriveBodyN + hullSurgeDragBodyN;
         double totalBodyY = sailHeelBodyN + keelLateralBodyN;
@@ -238,9 +255,16 @@ public sealed class SailboatDynamicsModel
         double fyWorld = totalBodyX * sinY + totalBodyY * cosY;
 
         double yawDampingNm = -10.0 * state.AngularVelocityBodyRadPerSec.Z;
+        double hydroDragPowerLossW = Math.Max(0.0,
+            -hullSurgeDragBodyN * vSurge - keelLateralBodyN * vSway - yawDampingNm * state.AngularVelocityBodyRadPerSec.Z);
+
         var wrench = new Wrench6Dof(
             ForceWorldN: new Vec3(fxWorld, fyWorld, 0.0),
-            TorqueBodyNm: new Vec3(0.0, 0.0, rudderYawTorqueNm + yawDampingNm));
+            TorqueBodyNm: new Vec3(includeRollHeelTorque ? rollTorqueNm : 0.0, 0.0, rudderYawTorqueNm + yawDampingNm));
+
+        double leewayDeg = (Math.Abs(vSurge) > 1e-4 || Math.Abs(vSway) > 1e-4)
+            ? Math.Atan2(vSway, Math.Max(1e-4, Math.Abs(vSurge))) * (180.0 / Math.PI)
+            : 0.0;
 
         return new SailboatDynamicsEvaluation(
             WrenchWorld: wrench,
@@ -254,6 +278,10 @@ public sealed class SailboatDynamicsModel
             KeelLateralForceBodyN: keelLateralBodyN,
             RudderYawTorqueNm: rudderYawTorqueNm,
             EquilibriumHeelAngleDeg: heelDeg,
-            PolarTargetSpeedMps: polarTargetSpeed);
+            PolarTargetSpeedMps: polarTargetSpeed,
+            HullSurgeDragBodyN: hullSurgeDragBodyN,
+            HydroDragPowerLossW: hydroDragPowerLossW,
+            RollTorqueBodyNm: rollTorqueNm,
+            LeewayAngleDeg: leewayDeg);
     }
 }

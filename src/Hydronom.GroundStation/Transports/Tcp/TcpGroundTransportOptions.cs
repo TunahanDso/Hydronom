@@ -40,12 +40,15 @@ public sealed record TcpGroundTransportOptions
 
     /// <summary>
     /// Inbound listener host/IP.
-    /// 
-    /// Ã–rnek:
-    /// - 127.0.0.1 sadece local test iÃ§in
-    /// - 0.0.0.0 tÃ¼m network arayÃ¼zlerinden dinlemek iÃ§in
+    /// Loopback (127.0.0.1 / ::1) is enforced by default (P07-06).
+    /// Non-loopback bind requires AllowExternalBind = true explicitly.
     /// </summary>
     public string ListenHost { get; init; } = "127.0.0.1";
+
+    /// <summary>
+    /// Explicit opt-in required to bind the GroundStation TCP receive listener on a non-loopback address.
+    /// </summary>
+    public bool AllowExternalBind { get; init; } = false;
 
     /// <summary>
     /// Inbound listener port.

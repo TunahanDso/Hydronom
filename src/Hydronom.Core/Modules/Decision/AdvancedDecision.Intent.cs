@@ -27,7 +27,8 @@ namespace Hydronom.Core.Modules
             Insights insights,
             TaskDefinition? task,
             VehicleState state,
-            double dt)
+            double dt,
+            ArrivalProfileKind? approach = null)
         {
             dt = SanitizeDt(dt);
             state = state.Sanitized();
@@ -67,9 +68,7 @@ namespace Hydronom.Core.Modules
             bool scenarioOwnedTask = task.IsExternallyCompleted;
             bool lastResortStop = IsLastResortStopReasonForIntent(advice.PrimaryReason);
 
-            var scenarioArrivalProfileForHold = scenarioOwnedTask
-                ? ResolveScenarioArrivalProfile(task, nav)
-                : ArrivalProfileKind.PrecisionStop;
+            var scenarioArrivalProfileForHold = approach ?? ArrivalRule.ProfileAt(task, 0, state);
 
             /*
              * World-aware obstacle arbitration:
@@ -150,9 +149,8 @@ namespace Hydronom.Core.Modules
              *   - PrecisionStop: final/hassas hedef; HoldPosition'a girebilir.
              */
             var canEnterHold =
-                !scenarioOwnedTask ||
-                (scenarioArrivalProfileForHold == ArrivalProfileKind.PrecisionStop &&
-                 nav.PlanarSpeedMps <= ScenarioMaxCaptureSpeedMps);
+                scenarioArrivalProfileForHold == ArrivalProfileKind.PrecisionStop &&
+                (!scenarioOwnedTask || nav.PlanarSpeedMps <= ScenarioMaxCaptureSpeedMps);
 
             if (nav.DistanceXY <= StopRadiusM && canEnterHold)
             {
@@ -196,7 +194,8 @@ namespace Hydronom.Core.Modules
                 task,
                 ComputeApproachThrottle(nav.DistanceXY),
                 nav,
-                advice);
+                advice,
+                scenarioArrivalProfileForHold);
 
             var desiredSpeed = ResolveNavigateSpeedMps(
                 nav,

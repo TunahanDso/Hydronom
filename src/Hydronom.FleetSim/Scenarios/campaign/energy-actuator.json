@@ -1,0 +1,57 @@
+[
+ {
+  "Id": "x-e-m",
+  "Kind": "EnergyDrop",
+  "Trigger": "phase:SurfaceVerification",
+  "DelayS": 120,
+  "DurationS": 120,
+  "Target": "bh-mavera",
+  "A": 35,
+  "B": 0,
+  "C": 0
+ },
+ {
+  "Id": "x-e-d",
+  "Kind": "EnergyDrop",
+  "Trigger": "phase:UnderwaterInspection",
+  "DelayS": 120,
+  "DurationS": 120,
+  "Target": "bh-derun",
+  "A": 25,
+  "B": 0,
+  "C": 0
+ },
+ {
+  "Id": "x-e-v",
+  "Kind": "EnergyDrop",
+  "Trigger": "time",
+  "DelayS": 200,
+  "DurationS": 120,
+  "Target": "bh-demirag",
+  "A": 50,
+  "B": 0,
+  "C": 0
+ },
+ {
+  "Id": "x-a-m",
+  "Kind": "ActuatorLoss",
+  "Trigger": "phase:UnderwaterInspection",
+  "DelayS": 60,
+  "DurationS": 60,
+  "Target": "bh-mavera",
+  "A": 0,
+  "B": 0,
+  "C": 0
+ },
+ {
+  "Id": "x-a-d",
+  "Kind": "ActuatorLoss",
+  "Trigger": "task-completed:inspect",
+  "DelayS": 150,
+  "DurationS": 0,
+  "Target": "bh-derun",
+  "A": 5,
+  "B": 0,
+  "C": 0
+ }
+]

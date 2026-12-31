@@ -1,0 +1,1459 @@
+{
+ "Id": "operation_broken_strait_v1",
+ "Name": "BROKEN STRAIT / AFTER THE STORM",
+ "Version": 1,
+ "NominalSeconds": 2700,
+ "MaxSeconds": 3600,
+ "AreaHalfM": 600,
+ "ShoreY": -480,
+ "DeepestM": 35,
+ "BaseX": -22,
+ "BaseY": -505,
+ "BaseMastZ": 18,
+ "Pad": [
+  25,
+  -468,
+  0
+ ],
+ "Dock": [
+  -15,
+  -438,
+  0
+ ],
+ "SurfaceStage": [
+  -40,
+  -195,
+  0
+ ],
+ "UnderwaterStage": [
+  -55,
+  -165,
+  -5
+ ],
+ "RecoveryPoint": [
+  -12,
+  -212,
+  0
+ ],
+ "Sea": {
+  "WindEastMps": 4.0,
+  "WindNorthMps": 2.0,
+  "CurrentEastMps": 0.14,
+  "CurrentNorthMps": 0.08,
+  "SignificantWaveM": 0.4,
+  "WavePeriodS": 3.8,
+  "WaveDirectionDeg": 50,
+  "VisibilityM": 5000,
+  "WaterVisibilityM": 6
+ },
+ "Zones": [
+  {
+   "Id": "A",
+   "X": -165,
+   "Y": -70,
+   "WidthM": 130,
+   "HeightM": 110
+  },
+  {
+   "Id": "B",
+   "X": 145,
+   "Y": -105,
+   "WidthM": 130,
+   "HeightM": 110
+  },
+  {
+   "Id": "C",
+   "X": -85,
+   "Y": 120,
+   "WidthM": 130,
+   "HeightM": 110
+  },
+  {
+   "Id": "D",
+   "X": 110,
+   "Y": 95,
+   "WidthM": 130,
+   "HeightM": 110
+  }
+ ],
+ "Bumps": [
+  {
+   "X": -165,
+   "Y": -70,
+   "HeightM": 17,
+   "SigmaM": 75
+  },
+  {
+   "X": 145,
+   "Y": -105,
+   "HeightM": 17,
+   "SigmaM": 75
+  },
+  {
+   "X": -85,
+   "Y": 120,
+   "HeightM": 18,
+   "SigmaM": 75
+  },
+  {
+   "X": 110,
+   "Y": 95,
+   "HeightM": 17.5,
+   "SigmaM": 75
+  },
+  {
+   "X": 0,
+   "Y": -20,
+   "HeightM": 6,
+   "SigmaM": 40
+  },
+  {
+   "X": -60,
+   "Y": 310,
+   "HeightM": 12,
+   "SigmaM": 60
+  },
+  {
+   "X": 300,
+   "Y": 250,
+   "HeightM": 15,
+   "SigmaM": 70
+  }
+ ],
+ "Solids": [
+  {
+   "Id": "reef-1",
+   "Kind": "rock",
+   "X": -150,
+   "Y": -298,
+   "RadiusM": 8,
+   "BottomZ": -32,
+   "TopZ": 2.9000000000000004,
+   "Charted": true
+  },
+  {
+   "Id": "reef-2",
+   "Kind": "rock",
+   "X": -128,
+   "Y": -291,
+   "RadiusM": 7,
+   "BottomZ": -32,
+   "TopZ": 3.6,
+   "Charted": true
+  },
+  {
+   "Id": "reef-3",
+   "Kind": "rock",
+   "X": -106,
+   "Y": -296,
+   "RadiusM": 9,
+   "BottomZ": -32,
+   "TopZ": 2.2,
+   "Charted": true
+  },
+  {
+   "Id": "reef-4",
+   "Kind": "rock",
+   "X": -82,
+   "Y": -290,
+   "RadiusM": 7.5,
+   "BottomZ": -32,
+   "TopZ": 2.9000000000000004,
+   "Charted": true
+  },
+  {
+   "Id": "reef-5",
+   "Kind": "rock",
+   "X": -58,
+   "Y": -295,
+   "RadiusM": 8,
+   "BottomZ": -32,
+   "TopZ": 3.6,
+   "Charted": true
+  },
+  {
+   "Id": "reef-6",
+   "Kind": "rock",
+   "X": -33,
+   "Y": -291,
+   "RadiusM": 7.5,
+   "BottomZ": -32,
+   "TopZ": 2.2,
+   "Charted": true
+  },
+  {
+   "Id": "reef-7",
+   "Kind": "rock",
+   "X": -24,
+   "Y": -303,
+   "RadiusM": 4,
+   "BottomZ": -32,
+   "TopZ": 2.9000000000000004,
+   "Charted": true
+  },
+  {
+   "Id": "reef-8",
+   "Kind": "rock",
+   "X": 12,
+   "Y": -291,
+   "RadiusM": 8,
+   "BottomZ": -32,
+   "TopZ": 3.6,
+   "Charted": true
+  },
+  {
+   "Id": "reef-9",
+   "Kind": "rock",
+   "X": 4,
+   "Y": -303,
+   "RadiusM": 4,
+   "BottomZ": -32,
+   "TopZ": 2.2,
+   "Charted": true
+  },
+  {
+   "Id": "reef-10",
+   "Kind": "rock",
+   "X": 38,
+   "Y": -296,
+   "RadiusM": 8,
+   "BottomZ": -32,
+   "TopZ": 2.9000000000000004,
+   "Charted": true
+  },
+  {
+   "Id": "reef-11",
+   "Kind": "rock",
+   "X": 62,
+   "Y": -290,
+   "RadiusM": 7,
+   "BottomZ": -32,
+   "TopZ": 3.6,
+   "Charted": true
+  },
+  {
+   "Id": "reef-12",
+   "Kind": "rock",
+   "X": 86,
+   "Y": -297,
+   "RadiusM": 9,
+   "BottomZ": -32,
+   "TopZ": 2.2,
+   "Charted": true
+  },
+  {
+   "Id": "reef-13",
+   "Kind": "rock",
+   "X": 112,
+   "Y": -292,
+   "RadiusM": 7,
+   "BottomZ": -32,
+   "TopZ": 2.9000000000000004,
+   "Charted": true
+  },
+  {
+   "Id": "gate-1",
+   "Kind": "buoy",
+   "X": -22,
+   "Y": -352,
+   "RadiusM": 0.6,
+   "BottomZ": -1.2,
+   "TopZ": 2.4,
+   "Charted": true
+  },
+  {
+   "Id": "gate-2",
+   "Kind": "buoy",
+   "X": 2,
+   "Y": -352,
+   "RadiusM": 0.6,
+   "BottomZ": -1.2,
+   "TopZ": 2.4,
+   "Charted": true
+  },
+  {
+   "Id": "gate-3",
+   "Kind": "buoy",
+   "X": -28,
+   "Y": -250,
+   "RadiusM": 0.6,
+   "BottomZ": -1.2,
+   "TopZ": 2.4,
+   "Charted": true
+  },
+  {
+   "Id": "gate-4",
+   "Kind": "buoy",
+   "X": -4,
+   "Y": -250,
+   "RadiusM": 0.6,
+   "BottomZ": -1.2,
+   "TopZ": 2.4,
+   "Charted": true
+  },
+  {
+   "Id": "breakwater-1",
+   "Kind": "breakwater",
+   "X": -60,
+   "Y": -452,
+   "RadiusM": 7,
+   "BottomZ": -9,
+   "TopZ": 2.6,
+   "Charted": true
+  },
+  {
+   "Id": "breakwater-2",
+   "Kind": "breakwater",
+   "X": -60,
+   "Y": -438,
+   "RadiusM": 7,
+   "BottomZ": -10,
+   "TopZ": 2.6,
+   "Charted": true
+  },
+  {
+   "Id": "breakwater-3",
+   "Kind": "breakwater",
+   "X": -58,
+   "Y": -424,
+   "RadiusM": 7,
+   "BottomZ": -12,
+   "TopZ": 2.6,
+   "Charted": true
+  },
+  {
+   "Id": "lighthouse",
+   "Kind": "tower",
+   "X": 70,
+   "Y": -486,
+   "RadiusM": 2.2,
+   "BottomZ": -2,
+   "TopZ": 24,
+   "Charted": true
+  },
+  {
+   "Id": "radio-mast",
+   "Kind": "tower",
+   "X": -22,
+   "Y": -505,
+   "RadiusM": 0.8,
+   "BottomZ": 0,
+   "TopZ": 18,
+   "Charted": true
+  },
+  {
+   "Id": "beacon-west",
+   "Kind": "beacon",
+   "X": -260,
+   "Y": -150,
+   "RadiusM": 1.2,
+   "BottomZ": -30,
+   "TopZ": 6,
+   "Charted": true
+  },
+  {
+   "Id": "beacon-east",
+   "Kind": "beacon",
+   "X": 250,
+   "Y": -190,
+   "RadiusM": 1.2,
+   "BottomZ": -30,
+   "TopZ": 6,
+   "Charted": true
+  },
+  {
+   "Id": "ridge-1",
+   "Kind": "rock",
+   "X": -215,
+   "Y": 20,
+   "RadiusM": 9,
+   "BottomZ": -34,
+   "TopZ": 2.4,
+   "Charted": true
+  },
+  {
+   "Id": "ridge-2",
+   "Kind": "rock",
+   "X": -190,
+   "Y": 28,
+   "RadiusM": 8,
+   "BottomZ": -34,
+   "TopZ": 2.9,
+   "Charted": true
+  },
+  {
+   "Id": "ridge-3",
+   "Kind": "rock",
+   "X": -164,
+   "Y": 22,
+   "RadiusM": 8,
+   "BottomZ": -34,
+   "TopZ": 3.4,
+   "Charted": true
+  },
+  {
+   "Id": "ridge-4",
+   "Kind": "rock",
+   "X": -118,
+   "Y": 30,
+   "RadiusM": 8,
+   "BottomZ": -34,
+   "TopZ": 2.4,
+   "Charted": true
+  },
+  {
+   "Id": "ridge-5",
+   "Kind": "rock",
+   "X": -93,
+   "Y": 24,
+   "RadiusM": 8,
+   "BottomZ": -34,
+   "TopZ": 2.9,
+   "Charted": true
+  },
+  {
+   "Id": "ridge-6",
+   "Kind": "rock",
+   "X": -68,
+   "Y": 30,
+   "RadiusM": 8,
+   "BottomZ": -34,
+   "TopZ": 3.4,
+   "Charted": false
+  },
+  {
+   "Id": "ridge-7",
+   "Kind": "rock",
+   "X": -14,
+   "Y": 26,
+   "RadiusM": 8,
+   "BottomZ": -34,
+   "TopZ": 2.4,
+   "Charted": true
+  },
+  {
+   "Id": "ridge-8",
+   "Kind": "rock",
+   "X": 12,
+   "Y": 20,
+   "RadiusM": 8,
+   "BottomZ": -34,
+   "TopZ": 2.9,
+   "Charted": true
+  },
+  {
+   "Id": "ridge-9",
+   "Kind": "rock",
+   "X": 38,
+   "Y": -4,
+   "RadiusM": 8,
+   "BottomZ": -34,
+   "TopZ": 3.4,
+   "Charted": true
+  },
+  {
+   "Id": "ridge-10",
+   "Kind": "rock",
+   "X": 82,
+   "Y": -2,
+   "RadiusM": 8,
+   "BottomZ": -34,
+   "TopZ": 2.4,
+   "Charted": true
+  },
+  {
+   "Id": "ridge-11",
+   "Kind": "rock",
+   "X": 108,
+   "Y": 4,
+   "RadiusM": 8,
+   "BottomZ": -34,
+   "TopZ": 2.9,
+   "Charted": true
+  },
+  {
+   "Id": "ridge-12",
+   "Kind": "rock",
+   "X": 133,
+   "Y": -2,
+   "RadiusM": 8,
+   "BottomZ": -34,
+   "TopZ": 3.4,
+   "Charted": false
+  },
+  {
+   "Id": "ridge-13",
+   "Kind": "rock",
+   "X": 158,
+   "Y": 4,
+   "RadiusM": 8,
+   "BottomZ": -34,
+   "TopZ": 2.4,
+   "Charted": true
+  },
+  {
+   "Id": "ridge-14",
+   "Kind": "rock",
+   "X": 208,
+   "Y": 0,
+   "RadiusM": 9,
+   "BottomZ": -34,
+   "TopZ": 2.9,
+   "Charted": true
+  },
+  {
+   "Id": "ridge-15",
+   "Kind": "rock",
+   "X": 232,
+   "Y": 6,
+   "RadiusM": 9,
+   "BottomZ": -34,
+   "TopZ": 3.4,
+   "Charted": true
+  },
+  {
+   "Id": "spine-1",
+   "Kind": "rock",
+   "X": 8,
+   "Y": 62,
+   "RadiusM": 7,
+   "BottomZ": -34,
+   "TopZ": 2.2,
+   "Charted": true
+  },
+  {
+   "Id": "spine-2",
+   "Kind": "rock",
+   "X": 14,
+   "Y": 86,
+   "RadiusM": 7,
+   "BottomZ": -34,
+   "TopZ": 2.6,
+   "Charted": true
+  },
+  {
+   "Id": "spine-3",
+   "Kind": "rock",
+   "X": 4,
+   "Y": 140,
+   "RadiusM": 7,
+   "BottomZ": -34,
+   "TopZ": 2.2,
+   "Charted": true
+  },
+  {
+   "Id": "spine-4",
+   "Kind": "rock",
+   "X": 10,
+   "Y": 164,
+   "RadiusM": 7,
+   "BottomZ": -34,
+   "TopZ": 2.6,
+   "Charted": true
+  },
+  {
+   "Id": "spine-5",
+   "Kind": "rock",
+   "X": 12,
+   "Y": 190,
+   "RadiusM": 8,
+   "BottomZ": -34,
+   "TopZ": 2.2,
+   "Charted": false
+  },
+  {
+   "Id": "islet-1",
+   "Kind": "rock",
+   "X": 262,
+   "Y": 70,
+   "RadiusM": 14,
+   "BottomZ": -34,
+   "TopZ": 7,
+   "Charted": true
+  },
+  {
+   "Id": "islet-2",
+   "Kind": "rock",
+   "X": -262,
+   "Y": 95,
+   "RadiusM": 12,
+   "BottomZ": -34,
+   "TopZ": 6,
+   "Charted": true
+  },
+  {
+   "Id": "pinnacle-1",
+   "Kind": "pinnacle",
+   "X": -140,
+   "Y": -60,
+   "RadiusM": 2.6,
+   "BottomZ": -30,
+   "TopZ": -9,
+   "Charted": true
+  },
+  {
+   "Id": "pinnacle-2",
+   "Kind": "pinnacle",
+   "X": 118,
+   "Y": -88,
+   "RadiusM": 2.6,
+   "BottomZ": -30,
+   "TopZ": -9,
+   "Charted": true
+  },
+  {
+   "Id": "pinnacle-3",
+   "Kind": "pinnacle",
+   "X": -104,
+   "Y": 92,
+   "RadiusM": 2.6,
+   "BottomZ": -32,
+   "TopZ": -8,
+   "Charted": true
+  },
+  {
+   "Id": "pinnacle-4",
+   "Kind": "pinnacle",
+   "X": 134,
+   "Y": 120,
+   "RadiusM": 2.6,
+   "BottomZ": -32,
+   "TopZ": -8,
+   "Charted": true
+  },
+  {
+   "Id": "pinnacle-5",
+   "Kind": "pinnacle",
+   "X": -192,
+   "Y": -96,
+   "RadiusM": 1.8,
+   "BottomZ": -30,
+   "TopZ": -7,
+   "Charted": false
+  },
+  {
+   "Id": "pinnacle-6",
+   "Kind": "pinnacle",
+   "X": 88,
+   "Y": 72,
+   "RadiusM": 1.8,
+   "BottomZ": -30,
+   "TopZ": -6,
+   "Charted": false
+  },
+  {
+   "Id": "pinnacle-7",
+   "Kind": "pinnacle",
+   "X": -62,
+   "Y": 148,
+   "RadiusM": 1.6,
+   "BottomZ": -30,
+   "TopZ": -8,
+   "Charted": false
+  },
+  {
+   "Id": "rock-awash-1",
+   "Kind": "rock",
+   "X": 40,
+   "Y": -170,
+   "RadiusM": 2.2,
+   "BottomZ": -28,
+   "TopZ": 0.8,
+   "Charted": false
+  },
+  {
+   "Id": "rock-awash-2",
+   "Kind": "rock",
+   "X": -60,
+   "Y": -110,
+   "RadiusM": 2.4,
+   "BottomZ": -30,
+   "TopZ": 0.7,
+   "Charted": false
+  },
+  {
+   "Id": "rock-awash-3",
+   "Kind": "rock",
+   "X": -40,
+   "Y": 70,
+   "RadiusM": 2.2,
+   "BottomZ": -30,
+   "TopZ": 0.6,
+   "Charted": false
+  },
+  {
+   "Id": "container-1",
+   "Kind": "debris",
+   "X": -45,
+   "Y": -235,
+   "RadiusM": 1.6,
+   "BottomZ": -1.5,
+   "TopZ": 0.9,
+   "Charted": false
+  },
+  {
+   "Id": "container-2",
+   "Kind": "debris",
+   "X": 90,
+   "Y": -215,
+   "RadiusM": 1.6,
+   "BottomZ": -1.5,
+   "TopZ": 0.9,
+   "Charted": false
+  },
+  {
+   "Id": "drift-log",
+   "Kind": "debris",
+   "X": -110,
+   "Y": -160,
+   "RadiusM": 0.7,
+   "BottomZ": -0.6,
+   "TopZ": 0.5,
+   "Charted": false
+  },
+  {
+   "Id": "net-buoy-1",
+   "Kind": "buoy",
+   "X": -120,
+   "Y": -30,
+   "RadiusM": 0.4,
+   "BottomZ": -0.8,
+   "TopZ": 0.9,
+   "Charted": false
+  },
+  {
+   "Id": "net-buoy-2",
+   "Kind": "buoy",
+   "X": 176,
+   "Y": -60,
+   "RadiusM": 0.4,
+   "BottomZ": -0.8,
+   "TopZ": 0.9,
+   "Charted": false
+  },
+  {
+   "Id": "net-buoy-3",
+   "Kind": "buoy",
+   "X": 70,
+   "Y": 130,
+   "RadiusM": 0.4,
+   "BottomZ": -0.8,
+   "TopZ": 0.9,
+   "Charted": false
+  },
+  {
+   "Id": "wreck-mast",
+   "Kind": "pile",
+   "X": 60,
+   "Y": 40,
+   "RadiusM": 0.5,
+   "BottomZ": -31,
+   "TopZ": 1.6,
+   "Charted": false
+  }
+ ],
+ "Boats": [
+  {
+   "Id": "ferry",
+   "Kind": "ferry",
+   "LengthM": 18,
+   "BeamM": 6,
+   "HeightM": 8,
+   "DraftM": 1.6,
+   "SpeedMps": 3.2,
+   "Course": [
+    [
+     -520,
+     -218
+    ],
+    [
+     520,
+     -212
+    ]
+   ],
+   "Loop": false,
+   "StartS": 120
+  },
+  {
+   "Id": "ferry-back",
+   "Kind": "ferry",
+   "LengthM": 18,
+   "BeamM": 6,
+   "HeightM": 8,
+   "DraftM": 1.6,
+   "SpeedMps": 3.2,
+   "Course": [
+    [
+     520,
+     -222
+    ],
+    [
+     -520,
+     -226
+    ]
+   ],
+   "Loop": false,
+   "StartS": 1150
+  },
+  {
+   "Id": "trawler",
+   "Kind": "trawler",
+   "LengthM": 12,
+   "BeamM": 4,
+   "HeightM": 5,
+   "DraftM": 1.5,
+   "SpeedMps": 1.4,
+   "Course": [
+    [
+     -220,
+     45
+    ],
+    [
+     -20,
+     50
+    ],
+    [
+     60,
+     62
+    ],
+    [
+     -20,
+     48
+    ],
+    [
+     -220,
+     60
+    ]
+   ],
+   "StartS": 0
+  },
+  {
+   "Id": "sailboat",
+   "Kind": "sailboat",
+   "LengthM": 9,
+   "BeamM": 3,
+   "HeightM": 11,
+   "DraftM": 1.5,
+   "SpeedMps": 1.8,
+   "Course": [
+    [
+     -320,
+     190
+    ],
+    [
+     -90,
+     180
+    ],
+    [
+     120,
+     200
+    ],
+    [
+     330,
+     170
+    ],
+    [
+     330,
+     250
+    ],
+    [
+     -320,
+     260
+    ]
+   ]
+  },
+  {
+   "Id": "patrol-rib",
+   "Kind": "rib",
+   "LengthM": 7,
+   "BeamM": 2.6,
+   "HeightM": 2,
+   "DraftM": 0.6,
+   "SpeedMps": 4.5,
+   "Course": [
+    [
+     -230,
+     -200
+    ],
+    [
+     -60,
+     -175
+    ],
+    [
+     60,
+     -185
+    ],
+    [
+     220,
+     -150
+    ],
+    [
+     215,
+     10
+    ],
+    [
+     -10,
+     30
+    ],
+    [
+     -215,
+     20
+    ]
+   ]
+  },
+  {
+   "Id": "coaster",
+   "Kind": "coaster",
+   "LengthM": 42,
+   "BeamM": 9,
+   "HeightM": 12,
+   "DraftM": 3.5,
+   "SpeedMps": 3.8,
+   "Course": [
+    [
+     -560,
+     360
+    ],
+    [
+     560,
+     380
+    ]
+   ],
+   "Loop": false,
+   "StartS": 300
+  },
+  {
+   "Id": "rowing-boat",
+   "Ais": false,
+   "Kind": "small",
+   "LengthM": 4,
+   "BeamM": 1.6,
+   "HeightM": 1.2,
+   "DraftM": 0.3,
+   "SpeedMps": 0.7,
+   "Course": [
+    [
+     60,
+     -250
+    ],
+    [
+     160,
+     -230
+    ],
+    [
+     190,
+     -170
+    ],
+    [
+     90,
+     -190
+    ]
+   ]
+  },
+  {
+   "Id": "workboat",
+   "Kind": "trawler",
+   "LengthM": 10,
+   "BeamM": 3,
+   "HeightM": 4,
+   "DraftM": 1,
+   "SpeedMps": 1.4,
+   "Course": [
+    [
+     -320,
+     205
+    ],
+    [
+     320,
+     210
+    ]
+   ],
+   "Loop": false,
+   "StartS": 300,
+   "Ais": false
+  },
+  {
+   "Id": "pilot-boat",
+   "Kind": "rib",
+   "LengthM": 8,
+   "BeamM": 2.8,
+   "HeightM": 3,
+   "DraftM": 0.8,
+   "SpeedMps": 4.0,
+   "Course": [
+    [
+     320,
+     -30
+    ],
+    [
+     60,
+     -30
+    ],
+    [
+     -40,
+     -30
+    ],
+    [
+     -320,
+     -10
+    ]
+   ],
+   "Loop": false,
+   "StartS": 1250
+  }
+ ],
+ "Sites": [
+  {
+   "Id": "A1",
+   "Zone": "A",
+   "X": -205,
+   "Y": -52,
+   "MarkKind": "sheen",
+   "ObjectKind": "pipe-joint",
+   "AerialSignature": 1.0,
+   "SurfaceSignature": 1.0,
+   "UnderwaterSignature": 1.0,
+   "MarkRadiusM": 3
+  },
+  {
+   "Id": "A2",
+   "Zone": "A",
+   "X": -152,
+   "Y": -104,
+   "MarkKind": "discolouration",
+   "ObjectKind": "lost-anchor",
+   "AerialSignature": 0.9,
+   "SurfaceSignature": 1.0,
+   "UnderwaterSignature": 1.0,
+   "MarkRadiusM": 2.5
+  },
+  {
+   "Id": "A3",
+   "Zone": "A",
+   "X": -150,
+   "Y": -38,
+   "MarkKind": "algae",
+   "ObjectKind": "none",
+   "AerialSignature": 0.8,
+   "SurfaceSignature": -1,
+   "UnderwaterSignature": -1,
+   "MarkRadiusM": 3.5
+  },
+  {
+   "Id": "B1",
+   "Zone": "B",
+   "X": 104,
+   "Y": -124,
+   "MarkKind": "bubbles",
+   "ObjectKind": "drum",
+   "AerialSignature": 0.9,
+   "SurfaceSignature": 1.0,
+   "UnderwaterSignature": 1.0,
+   "MarkRadiusM": 2.5
+  },
+  {
+   "Id": "B2",
+   "Zone": "B",
+   "X": 184,
+   "Y": -126,
+   "MarkKind": "sheen",
+   "ObjectKind": "sunken-net",
+   "AerialSignature": 1.0,
+   "SurfaceSignature": 1.0,
+   "UnderwaterSignature": 1.0,
+   "MarkRadiusM": 3
+  },
+  {
+   "Id": "B3",
+   "Zone": "B",
+   "X": 150,
+   "Y": -66,
+   "MarkKind": "foam",
+   "ObjectKind": "none",
+   "AerialSignature": 0.8,
+   "SurfaceSignature": -1,
+   "UnderwaterSignature": -1,
+   "MarkRadiusM": 3
+  },
+  {
+   "Id": "C1",
+   "Zone": "C",
+   "X": -126,
+   "Y": 130,
+   "MarkKind": "discolouration",
+   "ObjectKind": "cable-end",
+   "AerialSignature": 1.0,
+   "SurfaceSignature": 1.0,
+   "UnderwaterSignature": 1.0,
+   "MarkRadiusM": 3
+  },
+  {
+   "Id": "C2",
+   "Zone": "C",
+   "X": -78,
+   "Y": 98,
+   "MarkKind": "bubbles",
+   "ObjectKind": "pipe-joint",
+   "AerialSignature": 0.9,
+   "SurfaceSignature": 1.0,
+   "UnderwaterSignature": 1.0,
+   "MarkRadiusM": 2.5
+  },
+  {
+   "Id": "C3",
+   "Zone": "C",
+   "X": -44,
+   "Y": 148,
+   "MarkKind": "sheen",
+   "ObjectKind": "none",
+   "AerialSignature": 0.9,
+   "SurfaceSignature": 0.9,
+   "UnderwaterSignature": -1,
+   "MarkRadiusM": 2.5
+  },
+  {
+   "Id": "D1",
+   "Zone": "D",
+   "X": 68,
+   "Y": 108,
+   "MarkKind": "sheen",
+   "ObjectKind": "drum",
+   "AerialSignature": 1.0,
+   "SurfaceSignature": 1.0,
+   "UnderwaterSignature": 1.0,
+   "MarkRadiusM": 3
+  },
+  {
+   "Id": "D2",
+   "Zone": "D",
+   "X": 152,
+   "Y": 84,
+   "MarkKind": "bubbles",
+   "ObjectKind": "sunken-net",
+   "AerialSignature": 0.9,
+   "SurfaceSignature": 1.0,
+   "UnderwaterSignature": 1.0,
+   "MarkRadiusM": 2.5
+  },
+  {
+   "Id": "N1",
+   "Zone": "D",
+   "X": 112,
+   "Y": 136,
+   "MarkKind": "sheen",
+   "ObjectKind": "cable-end",
+   "AerialSignature": 1.0,
+   "SurfaceSignature": 1.0,
+   "UnderwaterSignature": 1.0,
+   "MarkRadiusM": 3,
+   "AppearsWith": "new-mark"
+  }
+ ],
+ "Events": [
+  {
+   "Id": "wind-rise",
+   "Kind": "Wind",
+   "Trigger": "phase:SurfaceVerification",
+   "DelayS": 60,
+   "DurationS": 900,
+   "Target": null,
+   "A": 3.5,
+   "B": 3.5,
+   "C": 0
+  },
+  {
+   "Id": "sea-rise",
+   "Kind": "Waves",
+   "Trigger": "phase:SurfaceVerification",
+   "DelayS": 120,
+   "DurationS": 900,
+   "Target": null,
+   "A": 0.65,
+   "B": 4.4,
+   "C": 60
+  },
+  {
+   "Id": "haze",
+   "Kind": "Visibility",
+   "Trigger": "time",
+   "DelayS": 700,
+   "DurationS": 500,
+   "Target": null,
+   "A": 1200,
+   "B": 0,
+   "C": 0
+  },
+  {
+   "Id": "current-rise",
+   "Kind": "Current",
+   "Trigger": "phase:UnderwaterInspection",
+   "DelayS": 90,
+   "DurationS": 900,
+   "Target": null,
+   "A": 0.16,
+   "B": -0.08,
+   "C": 0
+  },
+  {
+   "Id": "gnss-degraded",
+   "Kind": "GnssDegraded",
+   "Trigger": "task-completed:verify",
+   "DelayS": 120,
+   "DurationS": 200,
+   "Target": "bh-mavera",
+   "A": 2.5,
+   "B": 0,
+   "C": 0
+  },
+  {
+   "Id": "radio-outage",
+   "Kind": "RfOutage",
+   "Trigger": "progress:0.4",
+   "DelayS": 20,
+   "DurationS": 60,
+   "Target": null,
+   "A": 1,
+   "B": 0,
+   "C": 0
+  },
+  {
+   "Id": "late-sensors",
+   "Kind": "DelayedSensor",
+   "Trigger": "task-active:verify",
+   "DelayS": 90,
+   "DurationS": 120,
+   "Target": "bh-mavera",
+   "A": 0.6,
+   "B": 0,
+   "C": 0
+  },
+  {
+   "Id": "derun-energy",
+   "Kind": "EnergyDrop",
+   "Trigger": "progress:0.5",
+   "DelayS": 10,
+   "DurationS": 60,
+   "Target": "bh-derun",
+   "A": 5,
+   "B": 0,
+   "C": 0
+  },
+  {
+   "Id": "derun-thruster",
+   "Kind": "ActuatorLoss",
+   "Trigger": "task-completed:inspect",
+   "DelayS": 40,
+   "DurationS": 120,
+   "Target": "bh-derun",
+   "A": 4,
+   "B": 0,
+   "C": 0
+  },
+  {
+   "Id": "new-mark",
+   "Kind": "Site",
+   "Trigger": "task-completed:survey:D",
+   "DelayS": 30,
+   "DurationS": 0,
+   "Target": null,
+   "A": 0,
+   "B": 0,
+   "C": 0
+  },
+  {
+   "Id": "silence-1",
+   "Kind": "AcousticNoise",
+   "Trigger": "task-active:inspect",
+   "DelayS": 60,
+   "DurationS": 150,
+   "Target": null,
+   "A": 1,
+   "B": 0,
+   "C": 0
+  },
+  {
+   "Id": "silence-2",
+   "Kind": "AcousticNoise",
+   "Trigger": "task-active:inspect",
+   "DelayS": 420,
+   "DurationS": 170,
+   "Target": null,
+   "A": 1,
+   "B": 0,
+   "C": 0
+  },
+  {
+   "Id": "silence-3",
+   "Kind": "AcousticNoise",
+   "Trigger": "task-active:inspect",
+   "DelayS": 900,
+   "DurationS": 120,
+   "Target": null,
+   "A": 0.9,
+   "B": 0,
+   "C": 0
+  }
+ ],
+ "Vehicles": [
+  {
+   "Id": "bh-mavera",
+   "Name": "Mavera",
+   "ProfileId": "blue_horizon_mavera_usv",
+   "X": -15,
+   "Y": -438,
+   "Z": 0,
+   "YawDeg": 90,
+   "BatteryWh": 190,
+   "BatterySource": "Scenario assumption: the vehicle profile names no battery capacity.",
+   "CruiseMps": 1.6,
+   "SurgeForceShare": 0.85,
+   "HalfHeightM": 0.35,
+   "WindAreaM2": 0.35,
+   "Links": [
+    "rf",
+    "acoustic"
+   ]
+  },
+  {
+   "Id": "bh-derun",
+   "Name": "Derun",
+   "ProfileId": "blue_horizon_derun_uuv",
+   "X": -12,
+   "Y": -222,
+   "Z": -0.12,
+   "YawDeg": 90,
+   "BatteryWh": 120,
+   "BatterySource": "Scenario assumption: the vehicle profile names no battery capacity.",
+   "CruiseMps": 0.7,
+   "SurgeForceShare": 0.9,
+   "HalfHeightM": 0.15,
+   "WindAreaM2": 0.02,
+   "Links": [
+    "rf",
+    "acoustic"
+   ]
+  },
+  {
+   "Id": "bh-demirag",
+   "Name": "Demirağ",
+   "ProfileId": "blue_horizon_demirag_vtol",
+   "X": 25,
+   "Y": -468,
+   "Z": 0,
+   "YawDeg": 90,
+   "BatteryWh": 266,
+   "BatterySource": "Scenario assumption: the vehicle profile names no battery capacity.",
+   "CruiseMps": 6.0,
+   "SurgeForceShare": 0.85,
+   "HalfHeightM": 0.25,
+   "WindAreaM2": 0.3,
+   "Links": [
+    "rf"
+   ]
+  }
+ ],
+ "Links": {
+  "rf": {
+   "Medium": "air",
+   "RangeM": 2200,
+   "BitsPerSecond": 57600,
+   "PropagationMps": 300000000.0,
+   "BaseLatencyS": 0.03,
+   "JitterS": 0.02,
+   "BaseLoss": 0.02,
+   "DuplicateShare": 0.01,
+   "JoulesPerByte": 0.0004,
+   "Source": "Assumption: 57.6 kbit/s telemetry radio"
+  },
+  "acoustic": {
+   "Medium": "water",
+   "RangeM": 600,
+   "BitsPerSecond": 4800,
+   "PropagationMps": 1500,
+   "BaseLatencyS": 0.12,
+   "JitterS": 0.08,
+   "BaseLoss": 0.07,
+   "DuplicateShare": 0.02,
+   "JoulesPerByte": 0.09,
+   "Source": "Assumption: medium range acoustic modem"
+  }
+ },
+ "Acceptance": {
+  "Basis": "Fixed on 2026-12-29, before the acceptance campaign. Every present site counts, the marks without meaning included. MatchRadiusM: marks lie at least 44 m apart, so a radius of 12 m cannot mix two of them. MaxLocalizationErrorM: the underwater camera sees 6 m, so a position off by more than 5 m does not lead anybody back to the object. Landing pad 10 m x 10 m. Dock and recovery area: leg tolerance 3 m plus three times the expected position error.",
+  "MatchRadiusM": 12,
+  "MaxLocalizationErrorM": 5,
+  "MinCorrectShare": 1.0,
+  "MaxMissed": 0,
+  "MaxWrongClassifications": 0,
+  "MaxUnresolved": 0,
+  "MaxFalsePositives": 0,
+  "MaxDuplicates": 0,
+  "MinThreeVehicleObjectives": 3,
+  "MinSeconds": 1800,
+  "TaskArrivals": {
+   "survey": {
+    "Kind": "PassThrough",
+    "RadiusM": 250
+   },
+   "verify": {
+    "Kind": "PassThrough",
+    "RadiusM": 25
+   },
+   "inspect": {
+    "Kind": "PassThrough",
+    "RadiusM": 20
+   },
+   "station": {
+    "Kind": "Hold",
+    "RadiusM": 8,
+    "MaxSpeedMps": 0.5,
+    "MaxHeightErrorM": 2
+   },
+   "recover": {
+    "Kind": "Surface",
+    "RadiusM": 10,
+    "MaxSpeedMps": 0.5,
+    "MaxHeightErrorM": 0.5
+   }
+  },
+  "FinalStates": [
+   {
+    "VehicleId": "bh-mavera",
+    "X": -15,
+    "Y": -438,
+    "Arrival": {
+     "Kind": "Return",
+     "RadiusM": 5,
+     "MaxSpeedMps": 0.5
+    }
+   },
+   {
+    "VehicleId": "bh-derun",
+    "X": -12,
+    "Y": -212,
+    "Arrival": {
+     "Kind": "Surface",
+     "RadiusM": 10,
+     "MaxSpeedMps": 0.5,
+     "MaxHeightErrorM": 0.5
+    }
+   },
+   {
+    "VehicleId": "bh-demirag",
+    "X": 25,
+    "Y": -468,
+    "Arrival": {
+     "Kind": "Landing",
+     "RadiusM": 5,
+     "MaxSpeedMps": 0.2,
+     "MaxHeightErrorM": 0.5
+    }
+   }
+  ]
+ },
+ "Notes": [
+  "SIL only. Search four sectors on both sides of a broken ridge after a storm: twelve marks, one of which appears late. Return all vehicles.",
+  "Harder than the earlier maps: a fourth sector, two ridges with a wide and a narrow gate each, twelve solids that are on no chart, more wind, sea and current, and three long acoustic silences while a vehicle works under water.",
+  "Coordinates in metres ENU. All stressors are synthetic. The acceptance thresholds are those of Blue Horizon."
+ ]
+}

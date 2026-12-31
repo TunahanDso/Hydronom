@@ -1,4 +1,5 @@
 using System;
+using Hydronom.Core.Fusion.Models;
 using Hydronom.Core.State.Models;
 
 namespace Hydronom.Core.State.Authority
@@ -57,7 +58,7 @@ namespace Hydronom.Core.State.Authority
                     now);
             var policy = _policy.Sanitized();
             var current = currentState.Sanitized();
-            var safeCandidate = candidate.Sanitized();
+            var safeCandidate = KeepUnmeasured(current, candidate.Sanitized());
 
             double candidateAgeMs = Math.Max(0.0, (now - safeCandidate.TimestampUtc).TotalMilliseconds);
             // Distance3DTo maps overflow to zero, which would hide an invalid displacement.
@@ -68,7 +69,17 @@ namespace Hydronom.Core.State.Authority
             double positionDeltaMeters = double.IsFinite(squaredDistance) ? Math.Sqrt(squaredDistance) : 0.0;
 
             double dtSeconds = Math.Max(1e-6, (safeCandidate.TimestampUtc - current.TimestampUtc).TotalSeconds);
-            double impliedSpeedMps = positionDeltaMeters / dtSeconds;
+            // While nobody measured the place, the vehicle moved on. Its first new place is compared with the time since the last known one.
+            double horizontalDtSeconds = current.HorizontalObservedUtc is { } seen && seen < current.TimestampUtc
+                ? Math.Max(dtSeconds, (safeCandidate.TimestampUtc - seen).TotalSeconds) : dtSeconds;
+            double impliedSpeedMps = !double.IsFinite(squaredDistance) ? 0.0
+                : Math.Sqrt((dx * dx + dy * dy) / (horizontalDtSeconds * horizontalDtSeconds) + dz * dz / (dtSeconds * dtSeconds));
+
+            // A vehicle whose only other sensor is a compass has no acceptable estimate at all without satellites, so nothing was committed that could count the time.
+            // Where no estimate came through for longer than one stays valid, that time was without a measured place as well. A place that is measured and refused
+            // does not get here: its height and attitude are committed without it, see StateUpdatePipeline.
+            double blindSeconds = current.HorizontalBlindS +
+                (safeCandidate.TemporalEvidence is not null && dtSeconds * 1000 > policy.MaxStateAgeMs ? dtSeconds : 0);
 
             double yawDeltaDeg = NormalizeDeg(safeCandidate.Pose.YawDeg - current.Pose.YawDeg);
             double impliedYawRateDegSec = Math.Abs(yawDeltaDeg) / dtSeconds;
@@ -195,7 +206,8 @@ namespace Hydronom.Core.State.Authority
 
             if (!isInitialAcquisition)
             {
-                if (positionDeltaMeters > policy.MaxTeleportDistanceMeters)
+                // After a time without any measurement a new place far from the last known one is no jump, as long as the vehicle can have drifted there.
+                if (positionDeltaMeters > policy.MaxTeleportDistanceMeters + policy.MaxUnobservedDriftMps * blindSeconds || Math.Abs(dz) > policy.MaxTeleportDistanceMeters)
                 {
                     return RejectWithClock(
                         current,
@@ -255,7 +267,14 @@ namespace Hydronom.Core.State.Authority
                     ? $"INITIAL_ACQUISITION: {safeCandidate.Reason}"
                     : safeCandidate.Reason,
                 TraceId: safeCandidate.TraceId
-            ) { TemporalEvidence = safeCandidate.TemporalEvidence }.Sanitized();
+            )
+            {
+                TemporalEvidence = safeCandidate.TemporalEvidence,
+                HorizontalObservedUtc = safeCandidate.TemporalEvidence is not { } parts ? null
+                    : parts.HorizontalPosition.Observation?.CaptureUtc ?? current.HorizontalObservedUtc,
+                HorizontalBlindS = safeCandidate.TemporalEvidence is not { } seenParts || seenParts.HorizontalPosition.Mode != FusionComponentMode.Unavailable ? 0
+                    : current.HorizontalBlindS + (safeCandidate.HorizontalRefused || isInitialAcquisition ? 0 : dtSeconds)
+            }.Sanitized();
 
             return StateUpdateResult.Accept(
                 before: current,
@@ -271,6 +290,25 @@ namespace Hydronom.Core.State.Authority
                 impliedYawRateDegSec: impliedYawRateDegSec,
                 evaluatedUtc: now
             );
+        }
+
+        /// <summary>
+        /// A component without any evidence says nothing about the vehicle, so the last known value stays. Its evidence stays Unavailable, and nobody
+        /// may take it for a measurement. Taken as a value, its zero would be a jump to the origin: the whole estimate would be refused, and with it
+        /// the height and the attitude that are still measured.
+        /// </summary>
+        private static StateUpdateCandidate KeepUnmeasured(VehicleOperationalState current, StateUpdateCandidate candidate)
+        {
+            if (candidate.TemporalEvidence is not { } e || IsInitialAuthoritativeAcquisition(current, candidate)) return candidate;
+            static bool Nothing(FusionComponentEvidence c) => c.Mode == FusionComponentMode.Unavailable;
+            var pose = candidate.Pose;
+            var attitude = candidate.Attitude;
+            if (Nothing(e.HorizontalPosition)) pose = pose with { X = current.Pose.X, Y = current.Pose.Y };
+            if (Nothing(e.VerticalPosition)) pose = pose with { Z = current.Pose.Z };
+            if (Nothing(e.Yaw)) (pose, attitude) = (pose with { YawDeg = current.Pose.YawDeg }, attitude with { YawDeg = current.Attitude.YawDeg });
+            if (Nothing(e.Roll)) attitude = attitude with { RollDeg = current.Attitude.RollDeg };
+            if (Nothing(e.Pitch)) attitude = attitude with { PitchDeg = current.Attitude.PitchDeg };
+            return candidate with { Pose = pose, Attitude = attitude };
         }
 
         private static bool IsInitialAuthoritativeAcquisition(

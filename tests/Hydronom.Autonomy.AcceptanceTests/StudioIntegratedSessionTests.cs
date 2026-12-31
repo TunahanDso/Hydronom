@@ -90,10 +90,18 @@ public sealed class StudioIntegratedSessionTests : IDisposable
             Assert.Equal(s.Run.Last!.Position, replay.Last!.Position);
             Assert.Equal(record, replay.Session);
             Assert.True(replay.Last.Position.X > 9);
-            // What the trace does not have is absent. It is not a zero.
-            Assert.Null(replay.Last.Detail!.AngularVelocityDegSec);
-            Assert.Null(replay.Last.Detail.SaturationRatio);
-            Assert.Contains("Thrusters", replay.Last.Detail.Unreported!);
+            // The session reports the same quantities as a SIL route. The thrusts are the ones that hydrust-host acknowledged.
+            var d = replay.Last.Detail!;
+            Assert.NotNull(d.AngularVelocityDegSec);
+            Assert.True(d.Gate is { Authorized: true } && d.Fusion is not null && d.Chain is not null);
+            var way = Enumerable.Range(0, replay.Count).Select(i => replay[i].Detail!).ToArray();
+            Assert.Contains(way, t => t.Thrusters.Any(q => q.ThrustN > 1));
+            // Without an answer of hydrust-host there are no thrusts, and the record says so.
+            Assert.All(way, t => Assert.Equal(t.Thrusters.Length == 0, t.Unreported?.Contains("Thrusters") == true));
+            Assert.All(way.Where(t => t.Thrusters.Length > 0), t => Assert.InRange(t.Thrusters.Sum(q => q.ThrustN) - t.ForceBodyN.X, -0.5, 0.5));
+            Assert.Contains(way, t => t.Plan is { Valid: true, Status: "Direct", Points.Length: > 0 });
+            Assert.Contains(way, t => t.Arrival is { ToleranceM: > 0, SpeedLimitMps: > 0 });
+            Assert.Contains(way, t => t.Sensors!.Any(q => q.Measurement?.PositionM is not null));
         }
         Assert.NotEqual(a.RecordingDirectory, b.RecordingDirectory);
         Assert.Equal(4, new[] { a, b }.SelectMany(s => new[] { s.Record!.Evidence!.RuntimePid, s.Record.Evidence.HydRustPid }).Distinct().Count());

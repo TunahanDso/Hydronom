@@ -1,0 +1,598 @@
+{
+  "campaign_id": "v2_stage_b_135",
+  "n_origin_horizon_rows": 50183,
+  "missing_reference_ratio": 0.2835621624853038,
+  "forecast_validity": 1,
+  "invalid_forecasts": 0,
+  "by_horizon": {
+    "0.5": {
+      "n_origins": 7169,
+      "n_scored": 7034,
+      "missing_reference_ratio": 0.018831078253591853,
+      "forecast_validity": 1,
+      "position_rmse_physics_m": 1.7637599864169438,
+      "position_rmse_estimate_m": 0.6074794316738972,
+      "velocity_rmse_physics_mps": 2.1779943673693367,
+      "velocity_rmse_estimate_mps": 2.2778358449729486,
+      "heading_rmse_physics_deg": 74.88831620667516,
+      "heading_rmse_estimate_deg": 74.88831620667516,
+      "depth_rmse_physics_m": 0.06882482236817791,
+      "altitude_rmse_physics_m": 1.6070660206623328,
+      "energy_rmse_wh": 0.003655946486244013,
+      "position_bias_physics_x_m": -0.23282131075850632,
+      "uncertainty": {
+        "status": "estimated",
+        "coverage": 0.9009774755631109,
+        "calibration_error": 0.0009774755631108967,
+        "half_width": 1.8600445521117437,
+        "n_eval": 2353,
+        "mean_abs_error": 0.8477069335625212,
+        "reason": "coverage measured on the evaluation split with a calibration-only width"
+      },
+      "calibration_n": 4681,
+      "evaluation_n": 2353
+    },
+    "1.0": {
+      "n_origins": 7169,
+      "n_scored": 6899,
+      "missing_reference_ratio": 0.03766215650718371,
+      "forecast_validity": 1,
+      "position_rmse_physics_m": 2.6831226252133322,
+      "position_rmse_estimate_m": 2.1386845114552666,
+      "velocity_rmse_physics_mps": 4.083936425661312,
+      "velocity_rmse_estimate_mps": 4.143381917666503,
+      "heading_rmse_physics_deg": 69.7094722302855,
+      "heading_rmse_estimate_deg": 69.7094722302855,
+      "depth_rmse_physics_m": 0.11973252741940778,
+      "altitude_rmse_physics_m": 6.282738874396246,
+      "energy_rmse_wh": 0.010931729859814611,
+      "position_bias_physics_x_m": -0.2755994972561103,
+      "uncertainty": {
+        "status": "estimated",
+        "coverage": 0.9007798960138648,
+        "calibration_error": 0.0007798960138647448,
+        "half_width": 6.030154813847997,
+        "n_eval": 2308,
+        "mean_abs_error": 1.4973573241689366,
+        "reason": "coverage measured on the evaluation split with a calibration-only width"
+      },
+      "calibration_n": 4591,
+      "evaluation_n": 2308
+    },
+    "2.0": {
+      "n_origins": 7169,
+      "n_scored": 6629,
+      "missing_reference_ratio": 0.07532431301436741,
+      "forecast_validity": 1,
+      "position_rmse_physics_m": 7.966044071403778,
+      "position_rmse_estimate_m": 7.813347062101003,
+      "velocity_rmse_physics_mps": 7.4822354348469755,
+      "velocity_rmse_estimate_mps": 7.512881741750571,
+      "heading_rmse_physics_deg": 83.90222175709329,
+      "heading_rmse_estimate_deg": 83.90222175709327,
+      "depth_rmse_physics_m": 0.2693362489191878,
+      "altitude_rmse_physics_m": 23.905836861264806,
+      "energy_rmse_wh": 0.02529009707335382,
+      "position_bias_physics_x_m": -0.3867045630958621,
+      "uncertainty": {
+        "status": "estimated",
+        "coverage": 0.8990081154192967,
+        "calibration_error": 0.0009918845807033172,
+        "half_width": 8.034891755638563,
+        "n_eval": 2218,
+        "mean_abs_error": 3.550258418486917,
+        "reason": "coverage measured on the evaluation split with a calibration-only width"
+      },
+      "calibration_n": 4411,
+      "evaluation_n": 2218
+    },
+    "4.0": {
+      "n_origins": 7169,
+      "n_scored": 6089,
+      "missing_reference_ratio": 0.15064862602873483,
+      "forecast_validity": 1,
+      "position_rmse_physics_m": 28.375836832218408,
+      "position_rmse_estimate_m": 28.33143134084593,
+      "velocity_rmse_physics_mps": 13.7702385214737,
+      "velocity_rmse_estimate_mps": 13.788603107907278,
+      "heading_rmse_physics_deg": 97.12447377521598,
+      "heading_rmse_estimate_deg": 97.12447377521596,
+      "depth_rmse_physics_m": 0.7500701876694648,
+      "altitude_rmse_physics_m": 90.92993099196788,
+      "energy_rmse_wh": 0.05090011998813214,
+      "position_bias_physics_x_m": -0.7127227508287909,
+      "uncertainty": {
+        "status": "estimated",
+        "coverage": 0.9013738959764475,
+        "calibration_error": 0.0013738959764474368,
+        "half_width": 8.061786401701328,
+        "n_eval": 2038,
+        "mean_abs_error": 10.056676444070352,
+        "reason": "coverage measured on the evaluation split with a calibration-only width"
+      },
+      "calibration_n": 4051,
+      "evaluation_n": 2038
+    },
+    "8.0": {
+      "n_origins": 7169,
+      "n_scored": 5009,
+      "missing_reference_ratio": 0.30129725205746966,
+      "forecast_validity": 1,
+      "position_rmse_physics_m": 95.36328664186094,
+      "position_rmse_estimate_m": 95.34053943270177,
+      "velocity_rmse_physics_mps": 23.496204863098907,
+      "velocity_rmse_estimate_mps": 23.50980091635948,
+      "heading_rmse_physics_deg": 105.85996490680695,
+      "heading_rmse_estimate_deg": 105.85996490680695,
+      "depth_rmse_physics_m": 1.9970468999731725,
+      "altitude_rmse_physics_m": 349.79411435016954,
+      "energy_rmse_wh": 0.09050615347695734,
+      "position_bias_physics_x_m": -1.4137073675534024,
+      "uncertainty": {
+        "status": "estimated",
+        "coverage": 0.9153754469606674,
+        "calibration_error": 0.015375446960667394,
+        "half_width": 11.529532360729021,
+        "n_eval": 1678,
+        "mean_abs_error": 27.363172194047312,
+        "reason": "coverage measured on the evaluation split with a calibration-only width"
+      },
+      "calibration_n": 3331,
+      "evaluation_n": 1678
+    },
+    "15.0": {
+      "n_origins": 7169,
+      "n_scored": 3145,
+      "missing_reference_ratio": 0.5613056214255824,
+      "forecast_validity": 1,
+      "position_rmse_physics_m": 12.27975652903703,
+      "position_rmse_estimate_m": 12.235911460445042,
+      "velocity_rmse_physics_mps": 1.3990788502034792,
+      "velocity_rmse_estimate_mps": 1.5742370076983734,
+      "heading_rmse_physics_deg": 102.2374555947216,
+      "heading_rmse_estimate_deg": 102.2374555947216,
+      "depth_rmse_physics_m": 7.079929761345956,
+      "altitude_rmse_physics_m": null,
+      "energy_rmse_wh": 0.07596717461118685,
+      "position_bias_physics_x_m": -3.2304509499148173,
+      "uncertainty": {
+        "status": "estimated",
+        "coverage": 0.8975332068311196,
+        "calibration_error": 0.0024667931688804323,
+        "half_width": 14.628750756683427,
+        "n_eval": 1054,
+        "mean_abs_error": 10.115341896554037,
+        "reason": "coverage measured on the evaluation split with a calibration-only width"
+      },
+      "calibration_n": 2091,
+      "evaluation_n": 1054
+    },
+    "30.0": {
+      "n_origins": 7169,
+      "n_scored": 1148,
+      "missing_reference_ratio": 0.8398660901101966,
+      "forecast_validity": 1,
+      "position_rmse_physics_m": 17.38614281927548,
+      "position_rmse_estimate_m": 17.387268853089445,
+      "velocity_rmse_physics_mps": 0.7644943315534231,
+      "velocity_rmse_estimate_mps": 1.0777435154770318,
+      "heading_rmse_physics_deg": 75.41328734553714,
+      "heading_rmse_estimate_deg": 75.41328734553714,
+      "depth_rmse_physics_m": null,
+      "altitude_rmse_physics_m": null,
+      "energy_rmse_wh": 0.14750502436255858,
+      "position_bias_physics_x_m": -11.313760827141914,
+      "uncertainty": {
+        "status": "estimated",
+        "coverage": 0.9138381201044387,
+        "calibration_error": 0.013838120104438634,
+        "half_width": 22.77725738339833,
+        "n_eval": 383,
+        "mean_abs_error": 16.483865822768728,
+        "reason": "coverage measured on the evaluation split with a calibration-only width"
+      },
+      "calibration_n": 765,
+      "evaluation_n": 383
+    }
+  },
+  "learning_x_twin_mode_4s": {
+    "Fixed|OFF": {
+      "learning_arm": "Fixed",
+      "adt_mode": "Disabled",
+      "adt_mode_label": "OFF",
+      "n": 681,
+      "position_rmse_physics_m": 14.218700631997304,
+      "position_rmse_estimate_m": 14.121985291435022
+    },
+    "Fixed|SHADOW": {
+      "learning_arm": "Fixed",
+      "adt_mode": "Shadow",
+      "adt_mode_label": "SHADOW",
+      "n": 681,
+      "position_rmse_physics_m": 14.218700631997304,
+      "position_rmse_estimate_m": 14.121985291435022
+    },
+    "Fixed|PREDICTIVE": {
+      "learning_arm": "Fixed",
+      "adt_mode": "PredictiveAdvisory",
+      "adt_mode_label": "PREDICTIVE",
+      "n": 630,
+      "position_rmse_physics_m": 14.790487776926888,
+      "position_rmse_estimate_m": 14.691082162136787
+    },
+    "Passive|OFF": {
+      "learning_arm": "Passive",
+      "adt_mode": "Disabled",
+      "adt_mode_label": "OFF",
+      "n": 681,
+      "position_rmse_physics_m": 35.17634107629108,
+      "position_rmse_estimate_m": 35.1456990639025
+    },
+    "Passive|SHADOW": {
+      "learning_arm": "Passive",
+      "adt_mode": "Shadow",
+      "adt_mode_label": "SHADOW",
+      "n": 681,
+      "position_rmse_physics_m": 35.17634107629108,
+      "position_rmse_estimate_m": 35.1456990639025
+    },
+    "Passive|PREDICTIVE": {
+      "learning_arm": "Passive",
+      "adt_mode": "PredictiveAdvisory",
+      "adt_mode_label": "PREDICTIVE",
+      "n": 683,
+      "position_rmse_physics_m": 35.828768442358985,
+      "position_rmse_estimate_m": 35.81057197544896
+    },
+    "Active|OFF": {
+      "learning_arm": "Active",
+      "adt_mode": "Disabled",
+      "adt_mode_label": "OFF",
+      "n": 681,
+      "position_rmse_physics_m": 30.555328540880375,
+      "position_rmse_estimate_m": 30.503130876860038
+    },
+    "Active|SHADOW": {
+      "learning_arm": "Active",
+      "adt_mode": "Shadow",
+      "adt_mode_label": "SHADOW",
+      "n": 681,
+      "position_rmse_physics_m": 30.555328540880375,
+      "position_rmse_estimate_m": 30.503130876860038
+    },
+    "Active|PREDICTIVE": {
+      "learning_arm": "Active",
+      "adt_mode": "PredictiveAdvisory",
+      "adt_mode_label": "PREDICTIVE",
+      "n": 690,
+      "position_rmse_physics_m": 30.83244395112039,
+      "position_rmse_estimate_m": 30.795117225431582
+    }
+  },
+  "family_position_rmse_physics_4s": {
+    "Arazi_UGV": 3.1597277316134904,
+    "Demirag_VTOL": 91.05715433941356,
+    "Derun_UUV": 5.053037601533661,
+    "Mavera_USV": 2.402013412756102,
+    "Yelkin_Sailboat": 1.939688642485083
+  },
+  "family_by_horizon": {
+    "Arazi_UGV": {
+      "0.5": {
+        "n": 1121,
+        "position_rmse_physics_m": 0.36186201969111664,
+        "position_rmse_estimate_m": 0.36144582469644015,
+        "heading_rmse_physics_deg": 95.54439751776987
+      },
+      "1.0": {
+        "n": 1094,
+        "position_rmse_physics_m": 0.7189271895431015,
+        "position_rmse_estimate_m": 0.7199924526698542,
+        "heading_rmse_physics_deg": 87.60119129789628
+      },
+      "2.0": {
+        "n": 1040,
+        "position_rmse_physics_m": 1.4710848859614218,
+        "position_rmse_estimate_m": 1.4713337158412876,
+        "heading_rmse_physics_deg": 93.16160671935435
+      },
+      "4.0": {
+        "n": 932,
+        "position_rmse_physics_m": 3.1597277316134904,
+        "position_rmse_estimate_m": 3.164107724810426,
+        "heading_rmse_physics_deg": 82.57049429303645
+      },
+      "8.0": {
+        "n": 716,
+        "position_rmse_physics_m": 8.126435951276427,
+        "position_rmse_estimate_m": 8.131247464450842,
+        "heading_rmse_physics_deg": 86.57247682469823
+      },
+      "15.0": {
+        "n": 338,
+        "position_rmse_physics_m": 26.45053449781583,
+        "position_rmse_estimate_m": 26.453445764135747,
+        "heading_rmse_physics_deg": 93.41060286463023
+      },
+      "30.0": {
+        "n": 0,
+        "position_rmse_physics_m": null,
+        "position_rmse_estimate_m": null,
+        "heading_rmse_physics_deg": null
+      }
+    },
+    "Demirag_VTOL": {
+      "0.5": {
+        "n": 775,
+        "position_rmse_physics_m": 1.6459785522878607,
+        "position_rmse_estimate_m": 1.6462072368827116,
+        "heading_rmse_physics_deg": 6.391834665928324E-07
+      },
+      "1.0": {
+        "n": 748,
+        "position_rmse_physics_m": 6.322944408522029,
+        "position_rmse_estimate_m": 6.322925913269769,
+        "heading_rmse_physics_deg": 1.1062244993496223E-06
+      },
+      "2.0": {
+        "n": 694,
+        "position_rmse_physics_m": 23.963924600751124,
+        "position_rmse_estimate_m": 23.964000391184822,
+        "heading_rmse_physics_deg": 1.6263827974638765E-06
+      },
+      "4.0": {
+        "n": 586,
+        "position_rmse_physics_m": 91.05715433941356,
+        "position_rmse_estimate_m": 91.05696513843543,
+        "heading_rmse_physics_deg": 1.6991804173341773E-06
+      },
+      "8.0": {
+        "n": 370,
+        "position_rmse_physics_m": 350.2568122411903,
+        "position_rmse_estimate_m": 350.25725659435193,
+        "heading_rmse_physics_deg": 6.233193054550106E-07
+      },
+      "15.0": {
+        "n": 0,
+        "position_rmse_physics_m": null,
+        "position_rmse_estimate_m": null,
+        "heading_rmse_physics_deg": null
+      },
+      "30.0": {
+        "n": 0,
+        "position_rmse_physics_m": null,
+        "position_rmse_estimate_m": null,
+        "heading_rmse_physics_deg": null
+      }
+    },
+    "Derun_UUV": {
+      "0.5": {
+        "n": 804,
+        "position_rmse_physics_m": 4.898316865875982,
+        "position_rmse_estimate_m": 0.06966262292355847,
+        "heading_rmse_physics_deg": 27.24671212804536
+      },
+      "1.0": {
+        "n": 777,
+        "position_rmse_physics_m": 4.829852585663705,
+        "position_rmse_estimate_m": 0.12035963491478012,
+        "heading_rmse_physics_deg": 31.353463628586148
+      },
+      "2.0": {
+        "n": 723,
+        "position_rmse_physics_m": 4.707085526917592,
+        "position_rmse_estimate_m": 0.2696275011544341,
+        "heading_rmse_physics_deg": 43.53155975117923
+      },
+      "4.0": {
+        "n": 615,
+        "position_rmse_physics_m": 5.053037601533661,
+        "position_rmse_estimate_m": 0.7490571421101817,
+        "heading_rmse_physics_deg": 83.48316320496808
+      },
+      "8.0": {
+        "n": 399,
+        "position_rmse_physics_m": 7.678026014839062,
+        "position_rmse_estimate_m": 1.9971675608117534,
+        "heading_rmse_physics_deg": 129.61898083730168
+      },
+      "15.0": {
+        "n": 39,
+        "position_rmse_physics_m": 11.813191360600225,
+        "position_rmse_estimate_m": 7.077849453883331,
+        "heading_rmse_physics_deg": 115.49416784308754
+      },
+      "30.0": {
+        "n": 0,
+        "position_rmse_physics_m": null,
+        "position_rmse_estimate_m": null,
+        "heading_rmse_physics_deg": null
+      }
+    },
+    "Mavera_USV": {
+      "0.5": {
+        "n": 2249,
+        "position_rmse_physics_m": 0.28459932046567343,
+        "position_rmse_estimate_m": 0.28500377008574423,
+        "heading_rmse_physics_deg": 108.44686360939995
+      },
+      "1.0": {
+        "n": 2222,
+        "position_rmse_physics_m": 0.5181541913552165,
+        "position_rmse_estimate_m": 0.5185835971068187,
+        "heading_rmse_physics_deg": 89.1084815459469
+      },
+      "2.0": {
+        "n": 2168,
+        "position_rmse_physics_m": 1.0079104556454426,
+        "position_rmse_estimate_m": 1.006387214373686,
+        "heading_rmse_physics_deg": 95.92701365611504
+      },
+      "4.0": {
+        "n": 2060,
+        "position_rmse_physics_m": 2.402013412756102,
+        "position_rmse_estimate_m": 2.4029539575250953,
+        "heading_rmse_physics_deg": 109.02732367355175
+      },
+      "8.0": {
+        "n": 1844,
+        "position_rmse_physics_m": 5.633582754975463,
+        "position_rmse_estimate_m": 5.633964613669942,
+        "heading_rmse_physics_deg": 113.89315585284898
+      },
+      "15.0": {
+        "n": 1466,
+        "position_rmse_physics_m": 9.387948351566521,
+        "position_rmse_estimate_m": 9.388435809903683,
+        "heading_rmse_physics_deg": 99.45151448846113
+      },
+      "30.0": {
+        "n": 656,
+        "position_rmse_physics_m": 17.155914843753227,
+        "position_rmse_estimate_m": 17.15378555954546,
+        "heading_rmse_physics_deg": 83.63833458479282
+      }
+    },
+    "Yelkin_Sailboat": {
+      "0.5": {
+        "n": 2085,
+        "position_rmse_physics_m": 0.27901685278286315,
+        "position_rmse_estimate_m": 0.2791600571430755,
+        "heading_rmse_physics_deg": 32.249411955045574
+      },
+      "1.0": {
+        "n": 2058,
+        "position_rmse_physics_m": 0.48026883740091014,
+        "position_rmse_estimate_m": 0.48058004255924364,
+        "heading_rmse_physics_deg": 57.1536351361961
+      },
+      "2.0": {
+        "n": 2004,
+        "position_rmse_physics_m": 0.9064614576828371,
+        "position_rmse_estimate_m": 0.9058337237343482,
+        "heading_rmse_physics_deg": 90.2401568635788
+      },
+      "4.0": {
+        "n": 1896,
+        "position_rmse_physics_m": 1.939688642485083,
+        "position_rmse_estimate_m": 1.9410630677903054,
+        "heading_rmse_physics_deg": 108.47748843184641
+      },
+      "8.0": {
+        "n": 1680,
+        "position_rmse_physics_m": 4.348067138315074,
+        "position_rmse_estimate_m": 4.34959623951318,
+        "heading_rmse_physics_deg": 109.49801631803173
+      },
+      "15.0": {
+        "n": 1302,
+        "position_rmse_physics_m": 8.89953450710339,
+        "position_rmse_estimate_m": 8.901379348273705,
+        "heading_rmse_physics_deg": 106.99077957581545
+      },
+      "30.0": {
+        "n": 492,
+        "position_rmse_physics_m": 17.688452715649067,
+        "position_rmse_estimate_m": 17.693787903252176,
+        "heading_rmse_physics_deg": 62.79241809155222
+      }
+    }
+  },
+  "family_acceptance": {
+    "Arazi_UGV": {
+      "campaign_id": "v2_stage_b_135:Arazi_UGV",
+      "status": "RESEARCH_ONLY",
+      "reasons": [
+        "seed_count_below_10"
+      ],
+      "evaluation_position_rmse_physics_m": 3.0070119076638355,
+      "promotion_to_runtime": false
+    },
+    "Demirag_VTOL": {
+      "campaign_id": "v2_stage_b_135:Demirag_VTOL",
+      "status": "REJECT",
+      "reasons": [
+        "seed_count_below_10",
+        "position_rmse_physics_above_5m"
+      ],
+      "evaluation_position_rmse_physics_m": 90.71413924978785,
+      "promotion_to_runtime": false
+    },
+    "Derun_UUV": {
+      "campaign_id": "v2_stage_b_135:Derun_UUV",
+      "status": "REJECT",
+      "reasons": [
+        "seed_count_below_10",
+        "position_rmse_physics_above_5m"
+      ],
+      "evaluation_position_rmse_physics_m": 5.048793216459343,
+      "promotion_to_runtime": false
+    },
+    "Mavera_USV": {
+      "campaign_id": "v2_stage_b_135:Mavera_USV",
+      "status": "RESEARCH_ONLY",
+      "reasons": [
+        "seed_count_below_10"
+      ],
+      "evaluation_position_rmse_physics_m": 2.403787421637119,
+      "promotion_to_runtime": false
+    },
+    "Yelkin_Sailboat": {
+      "campaign_id": "v2_stage_b_135:Yelkin_Sailboat",
+      "status": "RESEARCH_ONLY",
+      "reasons": [
+        "seed_count_below_10"
+      ],
+      "evaluation_position_rmse_physics_m": 1.9545407224536826,
+      "promotion_to_runtime": false
+    }
+  },
+  "acceptance": {
+    "campaign_id": "v2_stage_b_135",
+    "status": "REJECT",
+    "reasons": [
+      "seed_count_below_10",
+      "position_rmse_physics_above_5m"
+    ],
+    "promotion_to_runtime": false,
+    "note": "This validator does not promote a twin model into Runtime."
+  },
+  "pooled_rmse_note": "Pooled RMSE mixes families. Demirag runs are short, so 15 s and 30 s pooled scores drop the aerial family. Read family_by_horizon before using a pooled number.",
+  "references": {
+    "estimate": "recorded estimated pose; Derun horizontal estimate excluded when placeholder zeros",
+    "physics_truth": "recorded posX/posY/posZ and yawDeg",
+    "velocity": "finite difference of recorded pose; body velocity is not archived",
+    "energy": "sum of recorded energyStepWh versus PredictiveRolloutEngine PredictedEnergyWh"
+  },
+  "provenance": {
+    "evaluation_base_sha": "44c663533402305c7f611c56434aad2d34491bf5",
+    "base_sha": "44c663533402305c7f611c56434aad2d34491bf5",
+    "producer_sha": "bc49c9b650a93cb827d64d924f0e8324c1e7307c",
+    "predictor": "PredictiveRolloutEngine",
+    "force_input": "recorded achieved wrench held constant over the horizon",
+    "force_input_note": "Production SilReserve uses a desired-speed heuristic. Desired speed is not archived, so this evaluation drives the real engine with recorded achieved forces and labels that contract.",
+    "initial_velocity": "finite difference of recorded estimates",
+    "angular_unit_mode": "production_main_deg_as_rad",
+    "origin_stride_s": 0.5,
+    "calibration_seeds": [
+      9101,
+      9238
+    ],
+    "evaluation_seeds": [
+      9375
+    ],
+    "horizons_s": [
+      0.5,
+      1,
+      2,
+      4,
+      8,
+      15,
+      30
+    ],
+    "valid_forecasts": 35953,
+    "invalid_forecasts": 0,
+    "generated_utc": "2026-12-29T23:27:16.2233085Z",
+    "evaluation_commit_note": "Evaluation ran on the package working tree based on 44c663533402305c7f611c56434aad2d34491bf5."
+  }
+}
