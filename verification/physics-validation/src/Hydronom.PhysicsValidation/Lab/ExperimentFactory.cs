@@ -64,6 +64,7 @@ internal static class ExperimentFactory
         PlantKind.LiveCoreIntegrator => "LIVE Runtime plant / VehicleState.IntegrateMarine|IntegrateAdvanced",
         PlantKind.LiveFamilyPhysics => "LIVE family physics (GroundTirePhysics|AerialFlightPhysics|SailboatDynamicsModel)",
         PlantKind.LiveRuntimeSequence => "LIVE Runtime sequence reconstruction (family force + IntegrateMarine + clamp)",
+        PlantKind.LiveVehiclePlant => "LIVE vehicle plant (VehiclePlant, the body that the Runtime steps)",
         PlantKind.SimulationLibrary => "Hydronom.Simulation library (SimulationEngine RK4 / IDynamicsModel)",
         _ => plant.ToString()
     };

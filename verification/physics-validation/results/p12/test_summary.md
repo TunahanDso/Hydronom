@@ -1,0 +1,81 @@
+# Test özeti
+
+Self-check laboratuvar referans matematiğidir. Plant/known-defect satırları üretim fiziğini sınar ve kusurları gizlemez.
+
+- [SelfCheck] PASS `constant-force-kinematics` — pass
+- [SelfCheck] PASS `linear-drag-limit` — pass
+- [SelfCheck] PASS `quadratic-terminal` — pass
+- [SelfCheck] PASS `mixed-terminal-quadratic-limit` — pass
+- [SelfCheck] PASS `free-fall` — pass
+- [SelfCheck] PASS `buoyancy-neutral-volume` — pass
+- [SelfCheck] PASS `apparent-wind` — pass
+- [SelfCheck] PASS `hover-thrust` — pass
+- [SelfCheck] PASS `observed-order-first` — pass
+- [SelfCheck] PASS `slope-hold` — pass
+- [SelfCheck] PASS `relative-error-undefined-at-zero` — pass
+- [SelfCheck] PASS `semi-implicit-euler-position` — pass
+- [PlantValidation] PASS `E01-LIVE-V` — Pass: vx=1.33333333 m/s
+- [PlantValidation] PASS `E01-LIVE-X` — Pass: x=0.68 m; surekli analitik=0.666666667 m; Euler kapali bicim=0.68 m; surekli sapma=0.0133333333 m
+- [PlantValidation] PASS `E01-LIB-X` — Pass: x=0.666666667 m; vx=1.33333333 m/s
+- [PlantValidation] PASS `E02-LIVE-W` — Pass: wz=0.222222222 rad/s (12.7323954 deg/s)
+- [PlantValidation] PASS `E02-LIB-W` — Pass: wz=2.73972603 rad/s
+- [PlantValidation] PASS `E03-LIVE-Z` — Pass: z=6.63275855 m; vz=-5.59759819 m/s; z_drag_ref=6.63275855; z_vacuum=5.096675
+- [PlantValidation] PASS `E03-LIVE-UUV` — Pass: z=-1.60194546 m; vz=0.0936465746 m/s; z_ref=-1.60194546 m; Fnet=1.55827669 N
+- [PlantValidation] PASS `E03-LIB-Z` — Pass: z=5.096675 m
+- [PlantValidation] PASS `E04-LIVE` — Pass: vx=0.802171606 m/s; v_term=0.802171606 m/s; profile cap=1,2
+- [PlantValidation] PASS `E04-LIVE-CAP` — Pass: vx=1.28496222; v_term=1.28496222; envelope=1,2; envelope left reported=True
+- [PlantValidation] PASS `E05-LIVE` — Pass: vx=0.305698123 m/s
+- [PlantValidation] PASS `E05-LIB` — Pass: vx=0.305689565
+- [PlantValidation] PASS `E06-LIVE` — Pass: vx=0.999999999; v_ref=0.999999999; v_t=1
+- [PlantValidation] PASS `E07-LIVE` — Pass: z=-1.37883158 m; vz=0.0875229813 m/s; z_ref=-1.37883158 m; F_net_ref=1.55827669 N; V=0,0137 m^3 (JSON, ölçüm değil)
+- [PlantValidation] PASS `E07-LIB` — Pass: Fz=1.55827669 N
+- [PlantValidation] PASS `E08-LIVE` — Pass: tau_inferred=-1.38816857 N·m; tau_ref=-1.3924683 N·m; roll=11.999951 deg; GM_profile=0.05 m
+- [PlantValidation] PASS `E08-LIB` — Pass: tau_x=-1.3924683 N·m; small-angle ref=-1.3924683
+- [PlantValidation] PASS `E09-LIVE` — Pass: drag Fx=0 N; ax=0 m/s^2; vx=0.4
+- [PlantValidation] PASS `E09-LIVE-QUAD` — Pass: F_live=4.368 N; F_relative=4.368 N
+- [PlantValidation] PASS `E09-LIB` — Pass: Fx=0 N; Fz=1.55827669 N; Fz_hydro=1.55827669
+- [KnownDefect] PASS `E10-LIVE` — Pass: KE0=0.625988798 J; KE1=0.625988798 J; rel=6.53730879E-13
+- [PlantValidation] PASS `E10-LIB` — Pass: KE0=0.0656298231; KE1=0.0656298231; rel=1.9030996E-15
+- [PlantValidation] PASS `E11-LIVE` — Pass: |dv|=0
+- [PlantValidation] PASS `E11-LIB` — Pass: |dv|=0
+- [PlantValidation] PASS `E12-LIVE` — Pass: max | |q|-1 | = 2.22044605E-16
+- [PlantValidation] PASS `E12-LIB` — Pass: max | |q|-1 | = 2.22044605E-16
+- [PlantValidation] PASS `E13-CORE` — Pass: max|err|=5.43895982E-16 over 16 seeded samples; last RightWorld=Vec3 { X = -0,831433745167939, Y = -0,5074473677155098, Z = 0,22630752615548347, Length = 1 }
+- [PlantValidation] PASS `E13-YAW` — Pass: ForwardWorld=Vec3 { X = -2,220446049250313E-16, Y = 1,0000000000000002, Z = 0, Length = 1,0000000000000002 }
+- [PlantValidation] PASS `E14-LIVE` — Pass: observed order (last halving)=1
+- [PlantValidation] PASS `E14-LIB` — Pass: last observed order=4.00713272; finest abs error=2.32869279E-13
+- [KnownDefect] PASS `E15-LIVE-ARAZI` — Pass: vx_dt0.10=0.326315789; vx_sliced=0.326315789; liveDragX=0
+- [PlantValidation] PASS `E15-LIVE-DERUN` — Pass: vx_dt0.10=0.341274308; vx_sliced=0.341274382
+- [KnownDefect] PASS `E15-MASS-FLOOR` — Pass: vx=0.04; expected=0.04
+- [PlantValidation] PASS `E16-LIVE-HOVER-F` — Pass: Fz=0 N; T=31.38128 N
+- [PlantValidation] PASS `E16-LIVE-GROUNDSPD` — Pass: Fx_wind=v: 0 N, canlı gövde 0 N; Fx_calm=-6 N
+- [KnownDefect] PASS `E16-LIB-VTOL` — Pass: |F|_east=10.0151858; |F|_north=10.0151858; dF=1.77635684E-15
+- [PlantValidation] PASS `E17-ZERO` — Pass: |F|=0
+- [PlantValidation] PASS `E17-APP` — Pass: app=6.18465844; ref=6.18465844
+- [KnownDefect] PASS `E17-UNITS` — Pass: Tz_runtime_source=-19.6085785; Tz_rad=-19.6085785; Source-derived: ApplySailEnvironment uses FromVehicleState.
+- [PlantValidation] PASS `E17-HEEL` — Pass: roll_before=8; roll_after=8; model heel=-13.346133
+- [PlantValidation] PASS `E18-LIVE` — Pass: speed=5.0698205E-09 m/s; moved=0.00326972702 m; traction=64.7104593 N; m g sin=64.7104623 N
+- [PlantValidation] PASS `E18-LIB` — Pass: speed=9.29972498E-14 m/s; x=0.00183030845; m g sin=64.7104623 N; hold=True
+- [PlantValidation] PASS `E19-LIVE` — Pass: Fy=-44; formula=-44
+- [PlantValidation] PASS `E19-SAT` — Pass: Fy=-120
+- [PlantValidation] PASS `E19-LIB` — Pass: N=180 N; |Ftan|=99.121613 N; muN=99 N; Fy=-99.0747337 N; Fy*vy=-59.4448402 W
+- [PlantValidation] PASS `E19-SLIPRATIO` — Pass: kappa=0.0397105123; reported=0.0397150049; reference=0.0376707941; traction=84.9369898 N; v=1.9399451 m/s
+- [PlantValidation] PASS `E20-LIVE` — Pass: z=2; vz=0; T=31.38128 N
+- [PlantValidation] PASS `E20-LIB` — Pass: Fz=31.38128; Tz=0
+- [PlantValidation] PASS `E20-LIVE-VTOL` — Pass: z=3; vz=0
+- [PlantValidation] PASS `E01-hydronom_usv_mavera_2026` — Pass: vx=0.303030303 m/s; m=16,5 kg
+- [PlantValidation] PASS `E01-hydronom_surface_mk1` — Pass: vx=0.416666667 m/s; m=12 kg
+- [PlantValidation] PASS `E01-hydronom_uuv_main_2026` — Pass: vx=0.37037037 m/s; m=13,5 kg
+- [PlantValidation] PASS `E01-hydronom_mini_rov_2026` — Pass: vx=2.08333333 m/s; m=2,4 kg
+- [PlantValidation] PASS `E01-hydronom_ugv_arazi_ref` — Pass: vx=0.131578947 m/s; m=38 kg
+- [PlantValidation] PASS `E01-hydronom_uav_quad_ref` — Pass: vx=1.5625 m/s; m=3,2 kg
+- [PlantValidation] PASS `E01-hydronom_vtol_demirag_2026` — Pass: vx=0.588235294 m/s; m=8,5 kg
+- [PlantValidation] PASS `E01-hydronom_sailboat_yelkin_2026` — Pass: vx=0.119047619 m/s; m=42 kg
+- [PlantValidation] PASS `E21-LIVE-ENERGY` — Pass: measured=0.625988798; reference=0.625988798
+- [PlantValidation] PASS `E21-LIVE-ORDER` — Pass: measured=4.01782181; reference=4
+- [PlantValidation] PASS `E22-LIVE-BUDGET` — Pass: measured=7.02174038; reference=7.02174036
+- [PlantValidation] PASS `E23-LIVE-ROLL` — Pass: measured=0.35921235; reference=0.359195042
+- [PlantValidation] PASS `E23-LIVE-DRAFT` — Pass: measured=-0.00966141569; reference=-0.00966141569
+- [PlantValidation] PASS `E18-LIVE-SLIDE` — Pass: measured=0.928823501; reference=0.930293705
+- [PlantValidation] PASS `E24-LIVE-BRAKE` — Pass: measured=0.91075147; reference=0.916388747
+- [PlantValidation] PASS `E24-LIVE-CLIMB` — Pass: measured=-1; reference=-1
