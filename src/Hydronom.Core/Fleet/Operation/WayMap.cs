@@ -295,9 +295,15 @@ public static class LandTravel
         Field or Shore => 0.30, Meadow => 0.20, Dirt or Village => 0.10, _ => 0
     };
 
+    private const double WetBand = 0.05;
+
     public static double SecondsPerMeter(byte cover, double slope, double soilWater = 0)
     {
         double speed = cover switch { Asphalt or Bridge => 2.2, Dirt => 2.0, Village => 1.7, Meadow => 1.3, Field => 1.0, Rock => 0.9, Shore => 0.7, _ => 0 };
-        return speed <= 0 || slope > SteepestOn(cover, soilWater) && cover != Bridge ? double.PositiveInfinity : (1 + 3 * Math.Max(0, slope - 0.05)) / speed;
+        if (speed <= 0) return double.PositiveInfinity;
+        // Beyond the plan for wet soil the tyres still hold for a while, on a bank least of all. Such ground is dear: it is taken only where nothing else leads there, and whoever
+        // sinks in goes back and marks the place.
+        double over = cover == Bridge ? 0 : slope - SteepestOn(cover, soilWater), usual = (1 + 3 * Math.Max(0, slope - 0.05)) / speed;
+        return over <= 0 ? usual : over <= WetBand && slope <= MaxSlope && cover != Shore ? 5 * usual : double.PositiveInfinity;
     }
 }

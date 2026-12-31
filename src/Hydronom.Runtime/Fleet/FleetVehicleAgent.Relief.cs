@@ -991,7 +991,7 @@ public sealed partial class FleetVehicleAgent
         // Places on the line of the river that were looked at. The line itself changes with every word of the station.
         var passed = new List<(Vec3 P, double At)>();
         double lost = double.NaN, firstSeen = double.NaN;
-        Vec3? spot = null, stand = null;
+        Vec3? spot = null, stand = null, ahead = null;
         bool began = false;
         void Enter(string next, string activity) { (state, since) = (next, Now); if (Activity != activity) { Activity = activity; ReportWork("Active", activity); } }
         bool Fail(string reason, string? verdict = null)
@@ -1035,9 +1035,9 @@ public sealed partial class FleetVehicleAgent
                         passed.Clear();
                         return false;
                     }
-                    var ahead = open.MinBy(q => Flat(q - p));
-                    if (Ways().NearestFree(ahead.X, ahead.Y, 30) is not { } next || To(next.X, next.Y).Seconds(p.X, p.Y) is null) { passed.Add((ahead, Now)); return false; }
-                    if (Travel("Along", new(next.X, next.Y, 0), 8, began ? 1.6 : null) != Going.OnTheWay) { passed.Add((ahead, Now)); began = true; }
+                    var nearest = open.MinBy(q => Flat(q - p));
+                    if (Ways().NearestFree(nearest.X, nearest.Y, 30) is not { } next || To(next.X, next.Y).Seconds(p.X, p.Y) is null) { passed.Add((nearest, Now)); return false; }
+                    if (Travel("Along", new(next.X, next.Y, 0), 8, began ? 1.6 : null) != Going.OnTheWay) { passed.Add((nearest, Now)); began = true; }
                     return false;
                 case "Going":
                     if (seen && Flat(aim - p) < 45) { Enter("Approach", "Approach"); return false; }
@@ -1081,10 +1081,28 @@ public sealed partial class FleetVehicleAgent
                     if (far > 70 && !drifts) { Enter("Going", "Way"); return false; }
                     // On wheels it can stop at once. A boat that is still moving would drift on toward the bank.
                     if (Rolls && far <= HandOverM && far >= Math.Min(3, _ability.RadiusM + 1)) { Enter("Handing", "HandOver"); still = Now; return false; }
+                    if (Now - since > 300) return Fail("TIMEOUT_Approach");
+                    if (drifts && person.Moves && person.SpeedMps >= DriftMeeting.FastMps && !Rolls)
+                    {
+                        var drift = new Vec3(person.East, person.North, 0);
+                        double away = ahead is { } a ? DriftMeeting.Passes(aim, drift, a) : double.PositiveInfinity;
+                        if (away > HandOverM - 1 || away < _ability.RadiusM + 1.5)
+                        {
+                            var here = To(p.X, p.Y);
+                            ahead = DriftMeeting.Place(aim, drift, (x, y) => Ways().Free(x, y) ? here.Seconds(x, y) * _ability.CruiseMps / 1.5 : null, _ability.RadiusM + 2.5, HandOverM + 0.5);
+                        }
+                        if (ahead is { } wait)
+                        {
+                            stand = wait;
+                            var on = Travel("Await", wait, 2, 1.5);
+                            if (on == Going.There) { Enter("Handing", "HandOver"); still = Now; }
+                            if (on != Going.NoWay) return false;
+                            ahead = null;
+                        }
+                    }
                     // Below a steep bank the only water that is deep enough can lie at the very end of the reach.
                     if ((Beside(aim, tries) ?? Beside(aim, 0) ?? (Rolls ? null : Beside(aim, -3))) is not { } beside) { Note($"no place beside ({aim.X:F0},{aim.Y:F0})"); return Fail("NO_WAY"); }
                     stand = beside;
-                    if (Now - since > 300) return Fail("TIMEOUT_Approach");
                     if (drifts && far <= HandOverM - 0.5) { Enter("Handing", "HandOver"); still = Now; return false; }
                     // Near enough and nearly at rest: there is no reason to go still closer to the bank.
                     if (!Rolls && !drifts && far <= Math.Max(HandOverM - 1.5, Flat(aim - beside) + 0.3) && Flat(_body.Velocity) < 0.5) { stand = p with { Z = 0 }; Enter("Handing", "HandOver"); still = Now; return false; }
@@ -1098,8 +1116,8 @@ public sealed partial class FleetVehicleAgent
                     }
                     return false;
                 default: // Handing
-                    // In the same water both drift alike. A boat that held its place would lose somebody who drifts.
-                    if (drifts) _body.Clear();
+                    // In slow water both drift alike, and a boat that held its place would lose somebody who drifts. In fast water it lies ahead of them and lets them pass.
+                    if (drifts && ahead is null) _body.Clear();
                     else if (!Rolls && stand is { } place && Flat(place - p) < 15) { if (_body.LegName != "FleetHandOver" || !_body.HasLeg) _body.Hold("FleetHandOver", place); }
                     else Stay("HandOver");
                     _orders.Add("supply:" + w.Id);
@@ -1109,6 +1127,14 @@ public sealed partial class FleetVehicleAgent
                         if (person is not null) Tell(person, NearCamera, 0.5, true);
                         EndWork("Completed", "HANDED_OVER", new() { ["verdict"] = "served", ["x"] = N(aim.X, "0.0"), ["y"] = N(aim.Y, "0.0"), ["std"] = N(std, "0.0"), ["kitsLeft"] = _kits.ToString(CultureInfo.InvariantCulture) });
                         return true;
+                    }
+                    if (ahead is { } waits && person is not null)
+                    {
+                        // They come toward it, or they are still beside it.
+                        bool coming = (aim.X - waits.X) * person.East + (aim.Y - waits.Y) * person.North < 0;
+                        if (Now - still < 150 && (coming ? DriftMeeting.Passes(aim, new(person.East, person.North, 0), waits) < HandOverM + 1 : Flat(aim - p) < HandOverM + 1.5)) return false;
+                        ahead = null;
+                        still = double.NegativeInfinity;
                     }
                     if (Flat(aim - p) > HandOverM + (Rolls ? 2 : 1) || Now - still > 40)
                     {
