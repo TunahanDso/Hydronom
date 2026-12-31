@@ -30,10 +30,12 @@ public static class RelayTrialScenario
         new("all-good", "Both antennas are whole", "safe", ["B", "C"], []) { NoFault = true },
         new("mast", "The mast of the station is damaged, the valley lies beyond its reach", "relay", ["B", "C"], []),
         new("vehicle-antenna", "The antenna of Arazi is damaged", "relay", ["B", "C"], []) { OnVehicle = true },
-        new("mast-repaired", "The mast is repaired while the aircraft relays", "relay", ["C"], [new("direk-onarildi", "WeakAntenna", "task-active:role-", 100, 0, Station, 1)]),
-        new("aircraft-low", "The aircraft has little energy and no charger", "refuse", ["C"], []) { AirWh = 84 },
-        new("aircraft-busy", "Somebody in more danger needs the aircraft at the same time", "safe", ["C"], []) { OtherCallAtS = 215 },
-        new("aircraft-silent", "The radio of the aircraft fails for 90 s while it relays", "safe", ["C"], [new("ucak-telsiz", "RfOutage", "task-active:role-", 80, 90, Air, 1)]),
+        // With a damaged mast whoever stands at the base and hears both passes the words on without being asked. Only where nobody hears the vehicle does somebody have to go there,
+        // so whatever is about the aircraft that was asked begins with the antenna of the vehicle.
+        new("antenna-repaired", "The antenna of Arazi works again while the aircraft relays", "relay", ["C"], [new("anten-onarildi", "WeakAntenna", "task-active:role-", 100, 0, Wheels, 1)]) { OnVehicle = true },
+        new("aircraft-low", "The aircraft has little energy and no charger", "refuse", ["C"], []) { AirWh = 84, OnVehicle = true },
+        new("aircraft-busy", "Somebody in more danger needs the aircraft at the same time", "safe", ["C"], []) { OtherCallAtS = 215, OnVehicle = true },
+        new("aircraft-silent", "The radio of the aircraft fails for 90 s while it relays", "safe", ["C"], [new("ucak-telsiz", "RfOutage", "task-active:role-", 80, 90, Air, 1)]) { OnVehicle = true },
         new("diver-near-boat", "Derun measures the bridge with Mavera within reach of sound", "acoustic", ["C"], []) { Diving = true, BoatNear = true, NoFault = true },
         new("diver-alone", "Derun measures the bridge and nobody is within reach of sound", "alone", ["C"], []) { Diving = true, NoFault = true },
         new("diver-noise", "Noise in the water takes 70 percent of the sound messages", "acoustic", ["C"], [new("gurultu", "AcousticNoise", "time", 30, 0, null, 0.7)]) { Diving = true, BoatNear = true, NoFault = true }
