@@ -571,7 +571,7 @@ public sealed class BaselineAndFaultRunner
     /// direct PredictiveDecisionIntegrator explanations — otherwise IndependentApplicationProof=false
     /// -> INCONCLUSIVE.
     /// </summary>
-    private static IReadOnlyList<FaultInjectionProof> BuildFaultProofs(
+    internal static IReadOnlyList<FaultInjectionProof> BuildFaultProofs(
         ScenarioDefinition scenario,
         RunExecutionRecord baseline,
         RunExecutionRecord? faultRun)
@@ -763,13 +763,13 @@ public sealed class BaselineAndFaultRunner
                 }
                 else
                 {
-                    // Pure --sil-session omits DecisionExplanation (GAP-05) -> MUST NOT claim Applied or PASS!
+                    // Missing evidence, including legacy GAP-05 traces -> MUST NOT claim Applied or PASS!
                     applied = false;
                     independentProof = false;
                     reasonMatched = false;
                     evidenceSource = "ConfigOnlyUnverified";
                     observedReason = faultRun.Trace.FirstOrDefault(t => t.SilProposalEvaluated)?.SilProposalReason ?? "OMITTED_BY_SIL_SESSION";
-                    appliedEv = "INCONCLUSIVE (HYD-RL-13 / GAP-05): ObservedAgeBiasMs was written to config, but Program.SilSession.cs does not emit LastSilProposal.DecisionExplanation; stale-age rejection cannot be independently proven from --sil-session JSONL alone.";
+                    appliedEv = "INCONCLUSIVE (HYD-RL-13 / GAP-05): ObservedAgeBiasMs was written to config, but no stale-age rejection was recorded; stale-age rejection cannot be independently proven from --sil-session JSONL alone.";
                     observed = false;
                     observedEv = $"Expected rejection reason '{expectedReason}' was not observed in trace (observed='{observedReason}'); refusing to attribute {faultRun.RawTerminalStatus} to sensor delay without independent proof.";
                 }
@@ -935,7 +935,7 @@ public sealed class BaselineAndFaultRunner
         return (false, $"Kinematics telemetry could not independently verify {faultType} (baseResp={baseResp:F5}, faultResp={faultResp:F5}).");
     }
 
-    private static (TestClassification Classification, FaultHandlingOutcomeKind FaultHandling, string Summary, IReadOnlyList<string> Violations)
+    internal static (TestClassification Classification, FaultHandlingOutcomeKind FaultHandling, string Summary, IReadOnlyList<string> Violations)
         EvaluateOutcome(
             ScenarioDefinition scenario,
             RunExecutionRecord baseline,

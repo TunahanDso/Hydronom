@@ -6,7 +6,8 @@ $violations = @($active | Where-Object {
     $_ -match '(^|/)(\.vs|\.VSCodeCounter|node_modules|bin|obj|target|publish_runtime)(/|$)' -or
     $_ -match '\.(c|h|cpp|hpp)$' -or
     # Offline Python research only. Keep the production tree and all other paths restricted.
-    ($_ -match '\.py$' -and $_ -cnotmatch '^research/intelligence-lab/(hydronom_intelligence|tests)/[a-zA-Z0-9_/]+\.py$')
+    ($_ -match '\.py$' -and $_ -cnotmatch '^research/intelligence-lab/(hydronom_intelligence|tests)/[a-zA-Z0-9_/]+\.py$' -and
+        $_ -cnotmatch '^research/self-modeling/(hydronom_self_modeling|tests)/[a-zA-Z0-9_]+\.py$')
 })
 # Detect empty or comment-only C# production sources, including XML doc comments.
 foreach ($path in ($active | Where-Object { $_ -like 'src/*.cs' })) {

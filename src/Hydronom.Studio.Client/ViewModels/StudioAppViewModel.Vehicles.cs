@@ -121,7 +121,7 @@ public sealed partial class StudioAppViewModel
     public IReadOnlyList<ViewportCameraKind> Cameras =>
     [
         ViewportCameraKind.Orbit, ViewportCameraKind.Follow, ViewportCameraKind.Free, ViewportCameraKind.Top, ViewportCameraKind.Onboard, ViewportCameraKind.Chase, ViewportCameraKind.Side,
-        ViewportCameraKind.Cinematic, .. _vehicle?.Domain is Contracts.VizSceneDomainV1.GroundTerrain or Contracts.VizSceneDomainV1.AerialSky ? [] : new[] { ViewportCameraKind.Underwater }
+        ViewportCameraKind.Cinematic, .. (_vehicle?.Domain is Contracts.VizSceneDomainV1.GroundTerrain or Contracts.VizSceneDomainV1.AerialSky ? Array.Empty<ViewportCameraKind>() : new[] { ViewportCameraKind.Underwater })
     ];
     public string EmptyText => Text["viewport.noVehicle"];
 

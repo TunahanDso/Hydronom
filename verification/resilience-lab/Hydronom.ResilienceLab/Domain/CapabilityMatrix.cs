@@ -29,7 +29,7 @@ public static class CapabilityMatrix
         new("sensor_gps", "static_loss", "sil_session", true, ExecutionScopeKind.ProductionSilTwoProcess,
             "Supported via VehicleProfile:SensorSource=Config + Runtime:TelemetrySummary:EnableGps=false (triggers MissionObservabilityGate -> OBSERVABILITY_BLOCKED or ESTIMATE_UNAVAILABLE)."),
         new("sensor_gps", "delayed_observation_age_bias", "sil_session", true, ExecutionScopeKind.ProductionSilTwoProcess,
-            "Configurable via ActiveDigitalTwin:ObservedAgeBiasMs, but Program.SilSession.cs omits DecisionExplanation (GAP-05) so pure --sil-session yields INCONCLUSIVE."),
+            "Requires runtime evidence of stale rejection via silProposalExplanation. Legacy traces without rejection evidence remain INCONCLUSIVE."),
         new("sensor_gps", "delayed_observation_age_bias", "runtime_host_hydrust", true, ExecutionScopeKind.ProductionHostWithHydRust,
             "Supported with exact PredictiveDecisionIntegrator.DecisionExplanation capture over real RuntimeAutonomyHost + external hydrust-host OS process."),
         new("sensor_gps", "all_measurements_unavailable", "sil_session", true, ExecutionScopeKind.ProductionSilTwoProcess,

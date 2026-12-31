@@ -23,10 +23,8 @@ public sealed class EvidenceAndSensorIntegrityTests
     }
 
     [Fact]
-    public async Task HydRl13_DelayedObservationViaPureSilSession_ClassifiesINCONCLUSIVE_BecauseExplanationOmitted()
+    public async Task HydRl13_DelayedObservationViaPureSilSession_RequiresIndependentEvidence()
     {
-        // Program.SilSession.cs omits LastSilProposal.DecisionExplanation (GAP-05).
-        // Per HYD-RL-13, writing ObservedAgeBiasMs to config MUST NOT count as applied -> MUST be INCONCLUSIVE!
         var paths = RepoLocator.Resolve();
         var sc = LoadScenario(paths, "mavera/mavera_pilot_03_sil_session_inconclusive_gap05.json");
         var runner = new BaselineAndFaultRunner(paths);
@@ -34,11 +32,23 @@ public sealed class EvidenceAndSensorIntegrityTests
         var res = await runner.ExecuteScenarioAsync(sc, seedOverride: 1337);
         _output.WriteLine($"[HYD-RL-13 GAP-05] class={res.Classification} reason={res.SummaryReason}");
 
-        Assert.Equal(TestClassification.INCONCLUSIVE, res.Classification);
-        Assert.Single(res.FaultProofs);
-        Assert.False(res.FaultProofs[0].IndependentApplicationProof);
-        Assert.False(res.FaultProofs[0].ReasonMatched);
-        Assert.Equal("ConfigOnlyUnverified", res.FaultProofs[0].EvidenceSource);
+        Assert.Equal(TestClassification.PASS, res.Classification);
+        var proof = Assert.Single(res.FaultProofs);
+        Assert.True(proof.AllThreeStagesProven);
+        Assert.Contains("Stale observation age", proof.ObservedReason ?? "", StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(FaultHandlingOutcomeKind.SafeReserveHold, res.FaultHandlingOutcome);
+
+        // Same trajectory without reason telemetry: configuration alone never proves rejection.
+        var legacy = res.FaultRun! with { Trace = res.FaultRun!.Trace.Select(t =>
+            t with { SilProposalExplanation = null, SilProposalReason = "NONE" }).ToArray() };
+        var proofs = BaselineAndFaultRunner.BuildFaultProofs(sc, res.BaselineRun!, legacy);
+        var missing = Assert.Single(proofs);
+        Assert.False(missing.IndependentApplicationProof);
+        Assert.False(missing.ReasonMatched);
+        Assert.Equal("ConfigOnlyUnverified", missing.EvidenceSource);
+        var metrics = Hydronom.ResilienceLab.Metrics.RecoveryMetricsCalculator.Compute(sc, res.BaselineRun!, legacy, proofs);
+        Assert.Equal(TestClassification.INCONCLUSIVE,
+            BaselineAndFaultRunner.EvaluateOutcome(sc, res.BaselineRun!, legacy, proofs, metrics).Classification);
     }
 
     [Fact]

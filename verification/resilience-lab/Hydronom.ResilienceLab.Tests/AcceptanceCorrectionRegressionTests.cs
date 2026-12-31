@@ -543,7 +543,7 @@ public sealed class AcceptanceCorrectionRegressionTests
     }
 
     [Fact]
-    public async Task Bug01AndBug02Fixed_AndGap05StillOpen_LiveRuntimeVerificationOnCurrentMain()
+    public async Task Bug01AndBug02Fixed_AndGap05Reported_LiveRuntimeVerificationOnCurrentMain()
     {
         var paths = RepoLocator.Resolve();
         var runner = new BaselineAndFaultRunner(paths);
@@ -573,13 +573,14 @@ public sealed class AcceptanceCorrectionRegressionTests
         _output.WriteLine($"[main BUG-02] {bug02Probe.Summary}");
         Assert.Equal(DefectProbeStatus.DEFECT_FIXED, bug02Probe.Status);
 
-        // 3. Live GAP-05 verification on current main: Program.SilSession.cs still omits DecisionExplanation -> honestly INCONCLUSIVE!
+        // 3. Live GAP-05 verification on current main: the integrated Runtime reports its decision.
         string gap05File = Path.Combine(paths.ResilienceLabRoot, "scenarios", "mavera", "mavera_pilot_03_sil_session_inconclusive_gap05.json");
         var gap05Sc = JsonSerializer.Deserialize<ScenarioDefinition>(File.ReadAllText(gap05File, Encoding.UTF8), ResilienceJson.Pretty)!;
         var gap05Eval = await runner.ExecuteScenarioAsync(gap05Sc, seedOverride: 1337);
 
         _output.WriteLine($"[main GAP-05] class={gap05Eval.Classification} | {gap05Eval.SummaryReason}");
-        Assert.Equal(TestClassification.INCONCLUSIVE, gap05Eval.Classification);
+        Assert.Equal(TestClassification.PASS, gap05Eval.Classification);
+        Assert.True(Assert.Single(gap05Eval.FaultProofs).AllThreeStagesProven);
     }
 
     private static TickTraceRecord MakeTick(long tick, double simSec, string mode, double achievedFx) => new(

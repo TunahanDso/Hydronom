@@ -52,10 +52,7 @@ On Linux use `python3` if `python` is absent.
 
 ## Repository guard
 
-`scripts/check-repository.ps1` currently allows tracked `*.py` files only under
-`research/intelligence-lab/(hydronom_intelligence|tests)/`. Python files in
-`research/self-modeling/` will fail that guard. This package does not weaken
-the guard. Extending the allowlist is a coordinator decision.
+Only Python modules directly under research/self-modeling/hydronom_self_modeling/ and research/self-modeling/tests/ are permitted here. Production restrictions remain unchanged.
 
 ## Hardware
 

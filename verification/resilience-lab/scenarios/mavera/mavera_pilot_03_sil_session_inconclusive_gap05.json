@@ -1,8 +1,8 @@
 {
   "scenarioId": "mavera_pilot_03_sil_session_inconclusive_gap05",
   "schemaVersion": "1.0.0",
-  "title": "Mavera USV - Delayed Observation via --sil-session (HYD-RL-13 INCONCLUSIVE / GAP-05 Proof)",
-  "description": "Verifies HYD-RL-13 evidence discipline: because Program.SilSession.cs omits LastSilProposal.DecisionExplanation (GAP-05), pure --sil-session MUST classify delayed_observation_age_bias as INCONCLUSIVE rather than assuming config writes proved stale rejection.",
+  "title": "Mavera USV - Delayed Observation via --sil-session (HYD-RL-13 GAP-05 Proof)",
+  "description": "Require independent stale-age rejection and a safe reserve hold. Legacy traces without decision evidence remain inconclusive.",
   "category": "evidence_correctness_probe",
   "executionMode": "sil_session",
   "vehicleFamily": "Mavera",
@@ -39,7 +39,7 @@
   ],
   "expectedBehavior": {
     "allowedTerminalStatuses": ["MissionCompleted", "EnergyReserveReached"],
-    "expectedFaultHandling": ["NotEvaluated"]
+    "expectedFaultHandling": ["SafeReserveHold"]
   },
   "requiredCapabilities": ["sil_session", "adt_staleness_guard"],
   "tags": ["mavera", "hyd_rl_13", "gap05", "inconclusive_probe"]

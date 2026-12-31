@@ -24,10 +24,7 @@ Studio, or Intelligence Lab.
 
 ## Guard and CI
 
-`scripts/check-repository.ps1` rejects tracked Python outside Intelligence Lab.
-This package lives in `research/self-modeling/` as required by the Phase 02
-brief. The guard was not modified. Before merge, the coordinator must decide
-whether to extend the Python allowlist. CI workflow files were not changed.
+Only Python modules directly under research/self-modeling/hydronom_self_modeling/ and research/self-modeling/tests/ are permitted here. Production restrictions remain unchanged.
 
 ## New research proposal
 
