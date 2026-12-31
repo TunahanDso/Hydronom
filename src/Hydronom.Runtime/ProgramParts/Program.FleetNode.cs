@@ -82,6 +82,8 @@ partial class Program
             ["Execution:HydRustHost:LocalVirtualArm"] = "true", ["Execution:HydRustHost:StepBudgetUs"] = "4000", ["Execution:HydRustHost:ReadTimeoutMs"] = "15000",
             ["Execution:HydRustHost:SessionId"] = c.SessionId.ToString(CultureInfo.InvariantCulture), ["Execution:HydRustHost:SessionEpoch"] = "1"
         };
+        // In a river the water changes from place to place. A drive must not be blamed for that.
+        if (c.Land is not null) s["Control:FlowChangeMps"] = "0.1";
         foreach (var (key, value) in c.Settings ?? []) s[key] = value;
         return s;
     }
@@ -136,12 +138,19 @@ partial class Program
             var can = new List<string>();
             if (air && Has("Camera")) can.Add("aerial-survey");
             if (!air && !under && Has("Camera")) can.Add("surface-verification");
+            bool ground = medium == Hydronom.Core.Simulation.Environment.SimMediumKind.Ground;
+            if (ground) { can.Remove("surface-verification"); if (Has("Camera")) can.Add("ground-verification"); }
             if (under && Has("ImagingSonar")) can.Add("underwater-inspection");
+            if (c.Kits > 0) can.Add("cargo");
             if (c.Links.Contains("acoustic") && c.Links.Contains("rf") && !under) can.Add("acoustic-relay");
             can.Add("navigation");
-            return new(c.VehicleId, c.DisplayName, c.ProfileId, p.Identity.PlatformKind.ToString(), [air ? "air" : under ? "underwater" : "surface_water"], [.. can],
+            return new(c.VehicleId, c.DisplayName, c.ProfileId, p.Identity.PlatformKind.ToString(), [air ? "air" : under ? "underwater" : ground ? "ground" : "surface_water"], [.. can],
                 p.Physical.CollisionRadiusM, c.HalfHeightM, c.CruiseMps, Math.Max(0.1, limits.MaxVerticalSpeedMps * (air ? 0.6 : 0.8)), limits.MaxDepthM, limits.MaxOperatingTimeSeconds,
-                limits.MinBatteryPercent / 100, air, platform.ControlledVerticalMotion.ProfileSupported, c.Links);
+                limits.MinBatteryPercent / 100, air, platform.ControlledVerticalMotion.ProfileSupported, c.Links)
+            {
+                MassKg = p.Physical.Mass.MassKg,
+                GearM = Hydronom.Core.Vehicles.Physics.VehiclePlantProfile.Model(p, p.Physical.Mass.MassKg, p.Physical.Mass.InertiaKgM2, Vec3.Zero, Vec3.Zero, Vec3.Zero, Vec3.Zero).Gear is { } gear ? 2 * Math.Max(gear.HalfBaseM, gear.HalfTrackM) : 0
+            };
         }
 
         // ---- What the agent sees: the estimate only ----
@@ -158,10 +167,21 @@ partial class Program
         public double? HeightOverGroundM { get; private set; }
         public double InitialWh => _config.BatteryWh;
         public double DrawnWh => _meter.Total.PropulsionWh + _meter.Total.ServoWh + _meter.Total.AvionicsWh + _compute + _comms + _twin + _learning;
-        public double RemainingWh => Math.Max(0, _config.BatteryWh - DrawnWh - _lost);
+        private double _charged, _chargingW;
+        private (int Feet, bool Clamped) _deckSwitches;
+        public double RemainingWh => Math.Clamp((_config.StartWh ?? _config.BatteryWh) - DrawnWh - _lost + _charged, 0, _config.BatteryWh);
+        public double ChargingW => _chargingW;
+        public double ChargedWh => _charged;
+        public int FeetOnDeck => _deckSwitches.Feet;
+        public bool DeckClamped => _deckSwitches.Clamped;
+        public double RollDeg => Store?.Current.Attitude.RollDeg ?? 0;
+        public double PitchDeg => Store?.Current.Attitude.PitchDeg ?? 0;
         public int CompletedLegs => _host.Tasks.LastReport.CompletedTaskCount;
         public string? LegName => _host.Tasks.CurrentTask?.Name;
         public double? SpeedLimitMps { set => _host.AdvisedSpeedLimitMps = value; }
+        // Three of the four switches at the feet are pressed.
+        public bool GearLoaded => _host.StandsOnItsGear;
+        public double GroundZ { set => _host.GroundZ = value; }
         public bool CanSteer => _host.DriveHealth?.CanSteer ?? true;
         public bool Repositions => _host.LastConsumedIntent is { DesiredForwardSpeedMps: > 0 };
         public bool HasLeg => !_host.Tasks.IsStandby && _host.Tasks.Snapshot().HasActiveTask;
@@ -180,28 +200,45 @@ partial class Program
             var task = TaskDefinition.Route(name, route, loop);
             task.Completion = task.Completion with { AcceptanceRadiusM = toleranceM };
             if (maxSpeedMps is { } v) task.Spatial = task.Spatial with { MaxSpeedMps = v };
+            SetTask(task);
+        }
+
+        /// <summary>On wheels every height is the height of the road.</summary>
+        private void SetTask(TaskDefinition task)
+        {
+            if (_profile.Manifest.PlatformKind == VehiclePlatformKind.GroundVehicle) task.Spatial = task.Spatial with { HeightsAreGround = true };
+            _host.Hover = null;
             _host.Tasks.SetTask(task);
         }
+
+        public void Follow(string name, Vec3 to, Vec3 velocity, double yawDeg)
+        {
+            if (LegName != name || !HasLeg) SetTask(TaskDefinition.HoldStation(name, to, 7200, 0.3));
+            _host.Hover = new(to, velocity, yawDeg);
+        }
+
+        public Vec3 DriftMps => _host.DriftWorldMps;
 
         public void Escape(Vec3 to, double speedMps)
         {
             var task = TaskDefinition.Route("FleetEvade", [to], false);
             task.Completion = task.Completion with { AcceptanceRadiusM = 1.5 };
             task.Spatial = task.Spatial with { MinSpeedMps = speedMps };
-            _host.Tasks.SetTask(task);
+            SetTask(task);
         }
 
         public void Vertical(string name, double z)
         {
             var p = Position;
+            _host.Hover = null;
             _host.Tasks.SetTask(new TaskDefinition(name, new Vec3(p.X, p.Y, z)) { Kind = TaskKind.DiveToDepth, Completion = TaskCompletionCriteria.ForKind(TaskKind.DiveToDepth) with { AcceptanceRadiusM = z == 0 ? 0.15 : 0.5 } });
         }
 
         // A task that only asks for a height is over when it is reached, and then the vehicle keeps the place where it happens to be. Here the place counts all the way.
-        public void Descend(string name, Vec3 to) => _host.Tasks.SetTask(TaskDefinition.HoldStation(name, to, 7200, 0.5));
+        public void Descend(string name, Vec3 to) => SetTask(TaskDefinition.HoldStation(name, to, 7200, 0.5));
 
-        public void Hold(string name, Vec3 at) => _host.Tasks.SetTask(TaskDefinition.HoldStation(name, at, 7200, 2.0));
-        public void Clear() => _host.Tasks.ClearTask();
+        public void Hold(string name, Vec3 at) => SetTask(TaskDefinition.HoldStation(name, at, 7200, 2.0));
+        public void Clear() { _host.Hover = null; _host.Tasks.ClearTask(); }
 
         public void SetObstacle(string id, string kind, double x, double y, double radiusM, bool active)
         {
@@ -236,6 +273,7 @@ partial class Program
             _host.DynamicCurrentNorthOverride = step.FlowNorth;
             _host.ExternalForceWorldN = new(step.Force.X, step.Force.Y, step.Force.Z);
             _host.SimulatedSeabedZ = step.GroundZ;
+            if (step.Ground is not null || step.Surface is not null || step.Deck is not null || step.DeckLoad is not null || _host.SharedSurroundings is not null) Surround(step);
             _host.SimulatedSurroundings.GnssBlocked = step.GnssBlocked;
             _host.SimulatedSurroundings.GnssExtraNoiseM = Math.Max(GnssNoiseM, step.GnssNoiseM);
             var thrusters = _host.ActuatorManager.Thrusters;
@@ -256,6 +294,9 @@ partial class Program
                     faults.Where(f => f.Kind == "Slow").Select(f => f.Value ?? 0).DefaultIfEmpty(0).Max());
             }
             _lost += step.EnergyLossWh;
+            _charged += step.ChargeWh;
+            _chargingW = step.ChargeWh / 0.05 * 3600;
+            _deckSwitches = (step.DeckFeet, step.DeckClamped);
             _host.CurrentBatteryWhOverride = RemainingWh;
             if (step.Tick == 1 || step.Tick % 20 == 0)
             {
@@ -285,10 +326,30 @@ partial class Program
             var report = new FleetNodeReportV1(step.Tick, V(p), V(v), o.RollDeg, o.PitchDeg, o.YawDeg)
             {
                 Execution = execution, Assistance = Agent.DrainAid(),
+                FeetOnDeck = _host.LastPlantStep?.FeetOnDeck ?? 0,
+                OnDeck = _host.LastPlantStep is { FeetOnDeck: > 0 } q ? new(V(q.ForceOnDeckWorldN), V(q.TorqueOnDeckWorldNm)) : null,
+                Docking = Agent.DockingState,
+                Orders = Agent.EquipmentOrders,
+                WheelSlip = _host.LastPlantStep?.SlipRatio is { Length: > 0 } slip ? Math.Round(slip.Average(Math.Abs), 3) : null,
                 Outbox = outbox.Length > 0 ? outbox : null, Log = log.Length > 0 ? log : null, Detail = detail ? Describe(r) : null
             };
             if (detail) _computeMs = 0;
             return report;
+        }
+
+        /// <summary>Puts what the shared world has around the vehicle into its simulated body. No decision reads it: an estimate only comes from the sensors.</summary>
+        private void Surround(FleetNodeStepV1 step)
+        {
+            var at = _last?.State.Position ?? new Vec3(_config.Start.X, _config.Start.Y, _config.Start.Z);
+            static Vec3 W(Vector3SiV1 v) => new(v.X, v.Y, v.Z);
+            var ground = step.Ground is { } g ? new GroundPlane(at.X, at.Y, step.GroundZ, g.SlopeEast, g.SlopeNorth, g.Friction, g.Rolling) : new GroundPlane(at.X, at.Y, step.GroundZ, Friction: 0.5);
+            _host.SharedSurroundings = new PlantSurroundings
+            {
+                FlowWorldMps = new(step.FlowEast, step.FlowNorth, 0), Ground = ground,
+                SurfaceZ = step.Surface?.Z ?? 0, SurfaceSlopeX = step.Surface?.SlopeEast ?? 0, SurfaceSlopeY = step.Surface?.SlopeNorth ?? 0, SurfaceRateMps = step.Surface?.RateMps ?? 0,
+                Deck = step.Deck is { } d ? new MovingDeck(W(d.Center), new Orientation(d.RollDeg, d.PitchDeg, d.YawDeg), W(d.Velocity), W(d.AngularVelocityRad), d.HalfLengthM, d.HalfWidthM, d.Friction, d.ClampHoldN) : null,
+                ExternalForceWorldN = step.DeckLoad is { } l ? W(l.ForceWorldN) : Vec3.Zero, ExternalTorqueBodyNm = step.DeckLoad is { } t ? W(t.TorqueBodyNm) : Vec3.Zero
+            };
         }
 
         /// <summary>
@@ -404,9 +465,9 @@ partial class Program
             string source = _host.DeadReckoningStdM is not null ? Position.Z < FleetVehicleAgent.SurfaceAntennaZ - 0.05 ? "DVL+IMU" : "GNSS+DVL" : _host.SimulatedSurroundings.GnssBlocked ? "NONE" : "GNSS";
             using var me = _describes++ % 100 == 0 ? Process.GetCurrentProcess() : null;
             if (me is not null) _workingSet = me.WorkingSet64 / 1048576.0;
-            return new(R(NowS, 3), r.ControlMode, Agent.Activity, Agent.TaskId, Agent.TaskRevision, R(Agent.Progress), Short(intent?.Reason), HasEstimate ? V(Position) : null, HasEstimate ? R(YawDeg, 1) : null,
+            return new(R(NowS, 3), r.ControlMode, Agent.Activity, Agent.TaskId, Agent.TaskRevision, R(Agent.Progress), r.ControlMode == "OBSERVABILITY_BLOCKED" ? Short(_host.LastObservabilityDecision?.Summary) : Short(intent?.Reason), HasEstimate ? V(Position) : null, HasEstimate ? R(YawDeg, 1) : null,
                 R(PositionStdM), source, R(intent?.DesiredForwardSpeedMps ?? 0), intent is null ? null : V(intent.TargetPosition),
-                new(_config.BatteryWh, R(RemainingWh, 3), R(e.PropulsionWh, 3), R(e.AvionicsWh, 3), R(_compute, 3), R(_comms, 4), R(_twin, 3), R(_learning, 3), R(_lost, 3), R(back.EnergyWh), R(Agent.ReserveWh), R(usable * 3600 / use, 0)),
+                new(_config.BatteryWh, R(RemainingWh, 3), R(e.PropulsionWh, 3), R(e.AvionicsWh, 3), R(_compute, 3), R(_comms, 4), R(_twin, 3), R(_learning, 3), R(_lost, 3), R(back.EnergyWh), R(Agent.ReserveWh), R(usable * 3600 / use, 0)) { ChargedWh = R(_charged, 3) },
                 [.. thrust.Select(t => R(t))], [.. _host.ActuatorManager.Thrusters.Select(t => t.IsHealthy)], Array.Exists(thrust, t => t != 0) ? R(r.AllocationReport.SaturationRatio, 3) : 0,
                 new(_config.TwinMode, _hasForecast ? V(_forecast) : null, R(_horizon), null, R(_powerForecast, 1), R(Agent.Energy.MeasuredSpeedMps), R(Agent.Energy.NominalMovingW, 1), R(Agent.Energy.NominalSpeedMps),
                     _forecastError is { } err ? R(err, 3) : null, _forecasts, Agent.TwinActs) { RiskWith = Agent.Foreseen?.Id, RiskInS = Agent.Foreseen?.InS, RiskDistanceM = Agent.Foreseen?.DistanceM, AdvisedPace = Agent.Foreseen?.Pace, Interventions = Agent.PaceChanges }, R(_computeMs, 3))
@@ -419,11 +480,13 @@ partial class Program
                 LocalObservations = Agent.Knowledge.LocalCount, SharedObservations = Agent.Knowledge.SharedCount, RejectedObservations = Agent.Knowledge.DuplicateCount + Agent.Knowledge.ExpiredCount + Agent.Knowledge.RejectedCount,
                 DecisionTruthReads = _host.LastDecisionStateProvenance?.DecisionTruthReadCount ?? 0, PhysicalOutputs = _host.PhysicalOutputCount, CSharpAllocations = _host.CSharpAllocatorCallCount,
                 HydRustCommands = _host.ExternalHydRustCommandCount, HydRustFailed = _host.ExternalHydRustFailedCount, HydRustPid = _host.ExternalHydRustHostPid, RuntimePid = Environment.ProcessId, PowerW = R(Agent.PowerW, 1),
+                Relief = NowS - _reliefTold >= 5 && Agent.DescribeRelief() is { } relief && (_reliefTold = NowS) >= 0 ? relief : null,
                 GcCollections = GC.CollectionCount(0), WorkingSetMb = R(_workingSet, 1)
             };
         }
 
         private int _describes;
+        private double _reliefTold = -5;
         private double _workingSet;
         private static string Short(string? reason) => reason is null ? "NONE" : reason.IndexOf('|') is > 0 and var cut ? reason[..cut] : reason.Length > 90 ? reason[..90] : reason;
     }

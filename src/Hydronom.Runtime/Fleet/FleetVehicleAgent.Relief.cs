@@ -1,0 +1,1143 @@
+using System.Globalization;
+using Hydronom.Contracts;
+using Hydronom.Core.Communication;
+using Hydronom.Core.Domain;
+using Hydronom.Core.Fleet.Operation;
+
+namespace Hydronom.Runtime.Fleet;
+
+/// <summary>
+/// The vehicle as a member of a rescue in a river basin. It is asked by the station or by another vehicle, looks at its own chart, battery and work, and offers
+/// or refuses. What it accepted it does by its own means: it finds the way, looks for the person with its own sensors and hands the supplies over. What it learns
+/// on the way changes its own map, and that of the others when the group shares.
+/// </summary>
+public sealed partial class FleetVehicleAgent
+{
+    private readonly string? _relief;
+    private readonly PersonTracker _persons = new();
+    private readonly Dictionary<string, WayNotice> _ways = new(StringComparer.Ordinal);
+    private readonly List<(double X, double Y, double R)> _shut = [];
+    private readonly SupportDesk? _desk;
+    private readonly HashSet<string> _orders = new(StringComparer.Ordinal);
+    private readonly List<(string To, SupportUpdate Update, double At, int Times)> _ends = [];
+    private readonly Dictionary<string, (Vec3 Sum, int Hits, double Last)> _changes = [];
+    private (SupportCall Call, double UntilS)? _queued;
+    private BasinBulletin? _bulletin;
+    private double _waitsSince = -1;
+    private double _riseM, _groundDirect = double.NegativeInfinity, _idleSince = -1;
+    private int _kits, _wayNumber, _personNumber, _mapVersion;
+
+    private bool Shares => _relief is not (null or "Independent");
+    private bool Negotiates => _relief is "Support" or "Energy";
+    private bool Rolls => _ability.Domains.Contains("ground");
+    /// <summary>Camera that looks at people from the level of the vehicle.</summary>
+    private string NearCamera => Rolls ? "ground-camera" : "surface-camera";
+    /// <summary>Height of the place where the vehicle stands or comes down. Zero at sea.</summary>
+    private double Floor => _relief is null ? 0 : _deckZ ?? _config.Home.Z - _riseM;
+    private double? _deckZ;
+    /// <summary>Height over the place where it stands or comes down.</summary>
+    private double Up => _body.Position.Z - Floor;
+
+    public string[]? EquipmentOrders => _orders.Count == 0 ? null : [.. _orders.Order(StringComparer.Ordinal)];
+    public IReadOnlyList<PersonTracker.Person> Persons => _persons.People;
+    public IReadOnlyCollection<WayNotice> KnownWays => _ways.Values;
+    public IReadOnlyList<SupportCase> OwnCalls => _desk?.Cases ?? [];
+    public int KitsLeft => _kits;
+
+    /// <summary>What the vehicle knows and asked for, for a viewer. Null outside a rescue.</summary>
+    public FleetReliefDetailV1? DescribeRelief()
+    {
+        if (_relief is null) return null;
+        static double R(double v, int d = 1) => Math.Round(v, d);
+        return new(_kits, R(_riseM, 2), SeeksGround, Relayed, _queued?.Call.CallId,
+            [.. _persons.People.Select(p => new FleetKnownPersonV1(p.Id, R(p.At(Now).X), R(p.At(Now).Y), R(p.StdAt(Now)), R(p.LogOdds, 2), R(p.SpeedMps, 2), p.Supplied, [.. p.SeenBy.Order(StringComparer.Ordinal)]))],
+            [.. _ways.Values.Select(w => new FleetKnownWayV1(w.NoticeId, w.Kind, w.For, w.X, w.Y, w.RadiusM, w.WidthM, w.SeenBy))],
+            [.. OwnCalls.Select(c => new FleetSupportV1(c.Call.CallId, c.Call.Revision, c.Call.Caller, c.Call.Kind, c.Call.X, c.Call.Y, c.Call.Urgency, c.State.ToString(), c.Helper, c.Reason, R(c.OpenedS), R(c.UntilS), R(c.Progress, 2),
+                [.. c.Offers.Select(o => new FleetSupportOfferV1(o.Helper, o.Reason, o.ArrivesInS, o.WorkS, o.EnergyWh, o.ReserveAfterWh, o.OwnImportance, o.Confidence, o.Possible ? R(SupportDesk.Weight(c.Call, o)) : null))]))])
+        { Docking = DescribeDocking() };
+    }
+
+    // ---- What the vehicle hears ----
+
+    /// <summary>True when the message belongs to the rescue and is dealt with.</summary>
+    private bool ReceiveRelief(HydronomEnvelope envelope, FleetInboxV1 message)
+    {
+        if (_relief is null) return false;
+        if (envelope.SourceNodeId == _config.GroundId && (message.Via ?? _config.GroundId) == _config.GroundId && message.Link == "rf") _groundDirect = Now;
+        if (Negotiates) PassOn(envelope, message);
+        bool mine = envelope.TargetNodeId == _config.VehicleId;
+        switch (envelope.Payload)
+        {
+            case SupportCall c when envelope.IsBroadcast || mine: Offer(c); return true;
+            case SupportAward a when mine && a.Helper == _config.VehicleId: Take(a); return true;
+            case SupportCancel c when mine: CalledOff(c); return true;
+            case SupportReceipt r when mine: _ends.RemoveAll(e => e.Update.CallId == r.CallId && e.Update.Revision <= r.Revision); return true;
+            case DeckBeacon or DeckRequest: return ReceiveDeck(envelope);
+            case SupportOffer or SupportAnswer or SupportUpdate when mine: _desk?.Receive(Now, envelope.Payload); return true;
+            case PersonReport p when Shares: _persons.Add(p, _config.VehicleId); return true;
+            case WayNotice w when Shares: Learn(w); return true;
+            case BasinBulletin b when _bulletin is null || b.AtS > _bulletin.AtS: (_bulletin, _riseM) = (b, b.RiseM); return true;
+            case SupportCall or SupportAward or SupportCancel or SupportReceipt or SupportOffer or SupportAnswer or SupportUpdate or PersonReport or WayNotice or BasinBulletin: return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Who has not heard the station itself for a while says so in its own track. Whoever hears both passes the words on once, unchanged; the receivers know a
+    /// message that they already have by its number.
+    /// </summary>
+    private void PassOn(HydronomEnvelope envelope, FleetInboxV1 message)
+    {
+        if (message.Link != "rf" || Submerged || Now - _groundDirect > 8 || envelope.TargetNodeId == _config.VehicleId) return;
+        bool Seeks(string id) => _peers.TryGetValue(id, out var p) && p.Track.SeeksGround && Now - p.HeardS < 20;
+        bool up = envelope.TargetNodeId == _config.GroundId && Seeks(envelope.SourceNodeId) && message.Via != _config.GroundId;
+        bool down = envelope.SourceNodeId == _config.GroundId && (envelope.IsBroadcast ? _peers.Keys.Any(Seeks) : Seeks(envelope.TargetNodeId));
+        if (!up && !down) return;
+        Forward(envelope, ["rf"]);
+        Relayed++;
+    }
+
+    public long Relayed { get; private set; }
+    private bool SeeksGround => _relief is not null && Now - _groundDirect > 12;
+
+    // ---- The map of the vehicle ----
+
+    private (int Version, double Rise, WayMap Map)? _wayMap;
+    private readonly Dictionary<(int, int), WayMap.Field> _fields = [];
+
+    private double ChartZ(double x, double y)
+    {
+        if (_config.Depths is not { } d) return 0;
+        double u = Math.Clamp((x - d.MinX) / d.StepM, 0, d.Columns - 1.001), v = Math.Clamp((y - d.MinY) / d.StepM, 0, d.GroundZ.Length / d.Columns - 1.001);
+        int c = (int)u, r = (int)v, i = r * d.Columns + c;
+        double fx = u - c, fy = v - r;
+        return (d.GroundZ[i] * (1 - fx) + d.GroundZ[i + 1] * fx) * (1 - fy) + (d.GroundZ[i + d.Columns] * (1 - fx) + d.GroundZ[i + d.Columns + 1] * fx) * fy - _riseM;
+    }
+
+    private byte CoverAt(double x, double y)
+    {
+        if (_config.Land is not { } l) return LandTravel.Meadow;
+        int c = Math.Clamp((int)((x - l.MinX) / l.StepM), 0, l.Columns - 1), r = Math.Clamp((int)((y - l.MinY) / l.StepM), 0, l.Cover.Length / l.Columns - 1);
+        return l.Cover[r * l.Columns + c];
+    }
+
+    private void Learn(WayNotice w)
+    {
+        if (!double.IsFinite(w.X + w.Y + w.RadiusM + w.WidthM) || !_ways.TryAdd(w.NoticeId, w)) return;
+        Note($"knows of {w.Kind} for {w.For} at ({w.X:F0},{w.Y:F0}) from {w.SeenBy}");
+        if (w.For == (Rolls ? "land" : _ability.ControlsHeight ? "underwater" : "surface")) _mapVersion++;
+    }
+
+    private void Notice(string kind, string whom, double x, double y, double radius, double width = 0)
+    {
+        if (_ways.Values.Any(w => w.Kind == kind && Math.Pow(w.X - x, 2) + Math.Pow(w.Y - y, 2) < Math.Pow(kind == "bridge-down" ? 60 : 3.5, 2))) return;
+        var notice = new WayNotice($"{_config.VehicleId}-yol-{++_wayNumber}", _config.VehicleId, Math.Round(Now, 1), kind, whom, Math.Round(x, 1), Math.Round(y, 1), Math.Round(radius, 1)) { WidthM = Math.Round(width, 1) };
+        Learn(notice);
+        if (Shares) Send("BROADCAST", notice, MessagePriority.High);
+    }
+
+    private const double MapCellM = 4;
+
+    /// <summary>Where this vehicle can go, by the chart, the river gauge and everything that somebody found on the way.</summary>
+    private WayMap Ways()
+    {
+        if (_wayMap is { } known && known.Version == _mapVersion && Math.Abs(known.Rise - _riseM) < 0.15) return known.Map;
+        _fields.Clear();
+        double half = _config.AreaHalfM;
+        int n = (int)Math.Ceiling(2 * half / MapCellM);
+        var shut = new bool[n * n];
+        void Close(double x, double y, double r)
+        {
+            int reach = (int)Math.Ceiling(r / MapCellM), cx = (int)((x + half) / MapCellM), cy = (int)((y + half) / MapCellM);
+            for (int j = Math.Max(0, cy - reach); j <= Math.Min(n - 1, cy + reach); j++)
+                for (int i = Math.Max(0, cx - reach); i <= Math.Min(n - 1, cx + reach); i++)
+                    if (Math.Pow((i + 0.5) * MapCellM - half - x, 2) + Math.Pow((j + 0.5) * MapCellM - half - y, 2) <= r * r) shut[j * n + i] = true;
+        }
+        void Strip(FleetBridgeV1 b, double halfWidth, Func<double, bool> closed)
+        {
+            double dx = b.BX - b.AX, dy = b.BY - b.AY, length = Math.Sqrt(dx * dx + dy * dy);
+            for (int j = 0; j < n; j++)
+                for (int i = 0; i < n; i++)
+                {
+                    double x = (i + 0.5) * MapCellM - half - b.AX, y = (j + 0.5) * MapCellM - half - b.AY, u = (x * dx + y * dy) / length;
+                    if (u >= 0 && u <= length && Math.Abs(-x * dy + y * dx) / length <= halfWidth && closed(u - length / 2)) shut[j * n + i] = true;
+                }
+        }
+        double keep = Rolls ? 1.0 : 1.5, level = _ability.ControlsHeight ? -1 : 0;
+        foreach (var c in _config.Chart)
+            if (Rolls ? c.TopZ > ChartZ(c.X, c.Y) + 0.2 && c.Kind != "rock" || c.TopZ > ChartZ(c.X, c.Y) + 0.4 && c.TopZ > 0.2 : c.TopZ - _riseM > level - _ability.HalfHeightM - 0.8)
+                Close(c.X, c.Y, c.RadiusM + _ability.RadiusM + keep);
+        foreach (var (x, y, r) in _shut) Close(x, y, r);
+        var bridges = _config.Land?.Bridges ?? [];
+        var wrecks = _config.Land?.Doubtful ?? [];
+        double Off(FleetBridgeV1 b, WayNotice w) => Math.Pow((b.AX + b.BX) / 2 - w.X, 2) + Math.Pow((b.AY + b.BY) / 2 - w.Y, 2);
+        // A notice means the nearest bridge of all, also one that the chart already calls broken. Otherwise news about that one would close a bridge that stands.
+        var fallen = _ways.Values.Where(w => w.Kind == "bridge-down").Select(w => bridges.Concat(wrecks).MinBy(b => Off(b, w))).OfType<FleetBridgeV1>().ToHashSet(ReferenceEqualityComparer.Instance);
+        foreach (var w in _ways.Values)
+        {
+            if (w.Kind == "blocked" && w.For == (Rolls ? "land" : "surface")) Close(w.X, w.Y, w.RadiusM + _ability.RadiusM + 0.8);
+        }
+        if (!Rolls && !_ability.ControlsHeight)
+            foreach (var d in wrecks.Concat(bridges.Where(fallen.Contains)))
+            {
+                // Nobody passes the wreck of a bridge on a guess. A measured gap opens it, as wide as the hull leaves it.
+                var gap = _ways.Values.Where(w => w.Kind == "clear" && Off(d, w) < 100 * 100).OrderByDescending(w => w.WidthM).FirstOrDefault();
+                double dx = d.BX - d.AX, dy = d.BY - d.AY, length = Math.Sqrt(dx * dx + dy * dy);
+                double at = gap is null ? 0 : ((gap.X - (d.AX + d.BX) / 2) * dx + (gap.Y - (d.AY + d.BY) / 2) * dy) / length, free = gap is null ? -1 : gap.WidthM / 2 - _ability.RadiusM - 0.5;
+                Strip(d, 12, u => Math.Abs(u - at) > free);
+            }
+        double pace = 1 / Math.Max(0.1, _ability.CruiseMps), deep = -(_ability.HalfHeightM + ReliefKeelM + (_ability.ControlsHeight ? 0.8 : 0));
+        double Cost(double x, double y)
+        {
+            if (shut[Math.Min(n - 1, (int)((y + half) / MapCellM)) * n + Math.Min(n - 1, (int)((x + half) / MapCellM))]) return double.PositiveInfinity;
+            double z = ChartZ(x, y);
+            if (!Rolls) return Math.Max(z, Math.Max(ChartZ(x - 2, y), ChartZ(x + 2, y))) < deep ? pace : double.PositiveInfinity;
+            byte cover = CoverAt(x, y);
+            if (cover == LandTravel.Bridge) return double.PositiveInfinity; // Only along its line, from end to end.
+            if (z < 0.35) return double.PositiveInfinity;
+            // Whether it can be driven follows from the slope. The steepest side makes it dearer: the edge of a bank beside a level road is as steep as the bank.
+            double Rise(double dx, double dy) => Math.Max(Math.Abs(ChartZ(x + dx, y + dy) - z), Math.Abs(ChartZ(x - dx, y - dy) - z)) / 3;
+            double sx = (ChartZ(x + 3, y) - ChartZ(x - 3, y)) / 6, sy = (ChartZ(x, y + 3) - ChartZ(x, y - 3)) / 6, rx = Rise(3, 0), ry = Rise(0, 3);
+            return LandTravel.SecondsPerMeter(cover, Math.Sqrt(sx * sx + sy * sy)) * (1 + 6 * Math.Max(0, Math.Sqrt(rx * rx + ry * ry) - 0.2));
+        }
+        // A bridge is entered in line with it, from some meters before its head.
+        WayMap.Link Over(FleetBridgeV1 b)
+        {
+            double dx = b.BX - b.AX, dy = b.BY - b.AY, l = Math.Sqrt(dx * dx + dy * dy), ahead = 7 / l;
+            return new(b.AX - ahead * dx, b.AY - ahead * dy, b.BX + ahead * dx, b.BY + ahead * dy, 4.5, LandTravel.SecondsPerMeter(LandTravel.Bridge, 0));
+        }
+        var stand = !Rolls ? null : bridges.Where(b => !fallen.Contains(b) && !_shut.Any(s => Over(b).On(s.X, s.Y) is not null)).Select(Over).ToArray();
+        var map = new WayMap(half, MapCellM, Cost, Rolls ? 7 : _ability.ControlsHeight ? 6 : 12, stand);
+        _wayMap = (_mapVersion, _riseM, map);
+        return map;
+    }
+
+    private const double ReliefKeelM = 0.7;
+
+    private WayMap.Field To(double x, double y)
+    {
+        var map = Ways();
+        var key = ((int)Math.Round(x / 2), (int)Math.Round(y / 2));
+        if (_fields.TryGetValue(key, out var field)) return field;
+        if (_fields.Count > 16) _fields.Clear();
+        return _fields[key] = map.To(x, y, 24);
+    }
+
+    /// <summary>Seconds to a place at the speed that the ground or the water allows. Null without a way.</summary>
+    private double? SecondsTo(Vec3 to, Vec3 from) => _ability.PoweredLift ? Flat(to - from) / Math.Max(0.1, _ability.CruiseMps) : To(to.X, to.Y).Seconds(from.X, from.Y);
+
+    /// <summary>Highest ground on a line, for whoever flies over it.</summary>
+    private double RidgeZ(Vec3 a, Vec3 b)
+    {
+        double length = Flat(b - a), top = Math.Max(ChartZ(a.X, a.Y), ChartZ(b.X, b.Y));
+        for (double d = 0; d < length; d += 12) { var p = a + (b - a) * (d / length); top = Math.Max(top, ChartZ(p.X, p.Y)); }
+        return Math.Max(0, top);
+    }
+
+    // ---- To judge a call ----
+
+    private const double SurveyUpM = 45, HandOverNearM = 4.5;
+
+    /// <summary>From how far a kit is handed over. A boat reaches farther with a boat hook and a line, and the shallow water before a bank asks for that.</summary>
+    private double HandOverM => Rolls ? 9 : 10.5;
+
+    private bool Busy => _work is { } w && (!w.Id.StartsWith("local:", StringComparison.Ordinal) || w.Id == "local:charge");
+
+    /// <param name="battery">Energy that the judgement counts with. Null: what is stored, or what will be when the vehicle has taken energy.</param>
+    private SupportOffer Judge(SupportCall c, bool now, double? battery = null)
+    {
+        double stored = battery ?? BatteryAheadWh;
+        SupportOffer No(string reason) => new(c.CallId, c.Revision, _config.VehicleId, reason, 0, 0, 0, 0, 0, 0);
+        bool Can(string what) => _ability.Capabilities.Contains(what);
+        if (_emergency is not null) return No("LOCAL_" + _emergency);
+        if (!_body.HasEstimate || !_body.KnowsPlace) return No("NO_POSITION");
+        if (_recalled) return No("RECALLED");
+        if (!double.IsFinite(c.X + c.Y + c.StdM + c.DeadlineS) || Math.Abs(c.X) > _config.AreaHalfM || Math.Abs(c.Y) > _config.AreaHalfM) return No("OUTSIDE_AREA");
+        if (c.Kind switch { "sweep" or "search" or "scout" or "track" or "relay" => !Can("aerial-survey"), "deliver" => !Can("cargo"), "sound" => !Can("underwater-inspection"), "charge" => !CanCharge(), _ => true }) return No("CANNOT_" + c.Kind.ToUpperInvariant());
+        // What can wait waits until the battery is worth a flight.
+        if (_chargesAtHome && c.Kind != "return" && c.Urgency < 0.7 && _body.RemainingWh < 0.55 * _body.InitialWh) return No("CHARGING");
+        if (c.Kind == "deliver" && _kits - (_work is { Kind: "deliver" } ? 1 : 0) - (_queued is { Call.Kind: "deliver" } ? 1 : 0) <= 0) return No("NO_KITS");
+        // One work now and one after it. What is much more urgent may push the present one aside, but only when nothing was handed over halfway.
+        double importance = 0, wait = 0;
+        var from = _body.Position;
+        if (Busy && !now)
+        {
+            var w = _work!;
+            if (c.Urgency > w.Urgency + 0.25 && w.Kind is "sweep" or "search" or "scout") importance = w.Urgency;
+            else if (_queued is not null) return No("BUSY");
+            else (wait, from) = (Math.Max(15, w.EndsAtS - Now), w.Target);
+        }
+        var at = new Vec3(c.X, c.Y, 0);
+        double arrives, work, confidence = 1, back;
+        if (_ability.PoweredLift)
+        {
+            double width = c.With is { } a ? Number(a, "width", 4 * c.StdM) : 4 * c.StdM, height = c.With is { } b ? Number(b, "height", 4 * c.StdM) : 4 * c.StdM, swath = 2 * SurveyHeight() * Math.Tan(33 * Math.PI / 180) * 0.9;
+            var rest = RestOf(c);
+            arrives = Flat((rest is { } begun ? begun[0] : at) - from) / _ability.CruiseMps + (Up < 1.5 ? 45 : 10);
+            work = c.Kind switch
+            {
+                "sweep" or "search" when rest is { } r => r.Zip(r.Skip(1), (p, q) => Flat(q - p)).Sum() / (0.85 * _ability.CruiseMps) + 20,
+                "sweep" or "search" => Math.Max(1, Math.Ceiling((Math.Min(width, height) - swath * 0.3) / swath)) * (Math.Max(width, height) + swath) / (0.85 * _ability.CruiseMps) + 20,
+                "scout" => WayOf(c).Zip(WayOf(c).Skip(1), (p, q) => Flat(q - p)).Sum() / _ability.CruiseMps + 10,
+                "track" or "relay" => 240, _ => 60
+            };
+            back = Flat(at - new Vec3(_config.Home.X, _config.Home.Y, 0)) / _ability.CruiseMps + 50;
+            if (_visibilityM is { } sight) confidence = Math.Clamp(sight / 900, 0.2, 1);
+        }
+        else if (c.Kind == "deliver")
+        {
+            // The place is only known so well. How much of where the person may be can this vehicle get near to?
+            var (share, nearest) = Reach(at, c.StdM);
+            if (nearest is not { } goal || share < 0.25 || c.StdM < 4 && Beside(at, 0) is null) return No("NO_WAY");
+            if (SecondsTo(goal, from) is not { } way || SecondsTo(goal, new(_config.Home.X, _config.Home.Y, 0)) is not { } home) return No("NO_WAY");
+            (arrives, work, back, confidence) = (way * 1.15, 40 + Math.Max(0, c.StdM - 10) * 4, home * 1.15, share);
+        }
+        else if (c.Kind == "charge") return JudgeCharge(c, from, wait, importance);
+        else // sound
+        {
+            double half = c.With is { } q ? Number(q, "half", 40) : 40;
+            if (SecondsTo(at, from) is not { } way || SecondsTo(at, new(_config.Home.X, _config.Home.Y, 0)) is not { } home) return No("NO_WAY");
+            (arrives, work, back) = (way * 1.2, 2 * half * 1.6 / 0.45 + 60, home * 1.2);
+        }
+        // On a deck the time until then costs nothing.
+        double busy = _docking is { Phase: not "Ask" } ? 0 : Math.Max(0, wait);
+        double wh = Energy.Way((arrives + back) * Math.Max(0.1, _ability.CruiseMps), work + busy, RatesAct).EnergyWh;
+        wh = Math.Max(wh, (arrives + back + work + busy) * Math.Max(Energy.MeasuredMovingW, Energy.NominalMovingW) * (_ability.PoweredLift ? 1 : 0.8) / 3600);
+        double left = stored - wh - WaitAtHomeWh - ReserveWh;
+        if (left < 0)
+        {
+            if (_ability.PoweredLift && c.Kind is "search" or "sweep" or "scout" && (_missed is not { } before || Now - before.HeardS > 60 || c.Urgency >= before.Urgency)) _missed = (at, c.Urgency, wh + WaitAtHomeWh + ReserveWh, Now);
+            return No($"ENERGY_{N(stored, "0")}_NEEDS_{N(wh + WaitAtHomeWh + ReserveWh, "0")}");
+        }
+        if (Now + wait + arrives + work > c.DeadlineS) return No("TOO_LATE");
+        return new(c.CallId, c.Revision, _config.VehicleId, "", Math.Round(wait + arrives), Math.Round(work), Math.Round(wh, 1), Math.Round(left, 1), Math.Round(importance, 2), Math.Round(confidence, 2));
+    }
+
+    private static double Number(Dictionary<string, string> d, string key, double otherwise) => double.TryParse(d.GetValueOrDefault(key), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : otherwise;
+
+    private static Vec3[] WayOf(SupportCall c) => Points(c.With?.GetValueOrDefault("way"));
+    private static Vec3[] Points(string? text) => [.. (text ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split(','))
+        .Where(p => p.Length == 2).Select(p => new Vec3(double.Parse(p[0], CultureInfo.InvariantCulture), double.Parse(p[1], CultureInfo.InvariantCulture), 0))];
+
+    /// <summary>Which share of the places where somebody may be lies within reach of a hand-over, and the best place to begin at.</summary>
+    private (double Share, Vec3? Nearest) Reach(Vec3 at, double std)
+    {
+        var home = To(_config.Home.X, _config.Home.Y);
+        const int samples = 48;
+        int near = 0;
+        for (int i = 0; i < samples; i++)
+        {
+            double r = std * Math.Sqrt(-2 * Math.Log(1 - (i + 0.5) / samples)), a = i * 2.399963;
+            var p = at + new Vec3(r * Math.Cos(a), r * Math.Sin(a), 0);
+            if (Access(p, HandOverM) is not null) near++;
+        }
+        var first = Access(at, Math.Max(HandOverM, 2 * std));
+        return ((double)near / samples, first);
+
+        Vec3? Access(Vec3 p, double within) => home.Nearest(p.X, p.Y, within) is { } q ? new Vec3(q.X, q.Y, 0) : null;
+    }
+
+    private void Offer(SupportCall c)
+    {
+        // The station alone sends in the first two groups.
+        if (c.Caller != _config.GroundId && !Negotiates || c.Caller == _config.VehicleId) return;
+        if (_over.GetValueOrDefault(c.CallId) >= c.Revision) return;
+        var o = Judge(c, false);
+        // Whoever can never do such work stays silent; the air is for those who can.
+        if (o.Reason.StartsWith("CANNOT_", StringComparison.Ordinal)) return;
+        Note(o.Possible ? $"offers {c.CallId} to {c.Caller}: {o.ArrivesInS:F0} s, {o.EnergyWh:F0} Wh" : $"declines {c.CallId}: {o.Reason}");
+        Send(c.Caller, o, MessagePriority.High);
+    }
+
+    private void Take(SupportAward a)
+    {
+        var c = a.Call;
+        void Answer(string reason) => Send(c.Caller, new SupportAnswer(c.CallId, c.Revision, _config.VehicleId, reason.Length == 0, reason), MessagePriority.High);
+        if (_work is { } w && w.Id == c.CallId)
+        {
+            if (c.Revision < w.Revision) return;
+            (w.Revision, w.UntilS, w.Urgency, w.Call) = (c.Revision, a.UntilS, c.Urgency, c);
+            if (w.Kind == "deliver" && Flat(new Vec3(c.X, c.Y, 0) - w.Target) > 6) (w.Target, w.TargetStdM) = (new(c.X, c.Y, 0), Math.Max(1, c.StdM));
+            if (!w.Answered) { w.Answered = true; Answer(""); }
+            return;
+        }
+        if (_queued is { } q && q.Call.CallId == c.CallId) { if (c.Revision >= q.Call.Revision) { _queued = (c, a.UntilS); Answer(""); } return; }
+        if (c.Revision <= _over.GetValueOrDefault(c.CallId)) { Answer("STALE_REVISION"); return; }
+        if (c.Kind == "return" && _docking is { OnDeck: true } docked)
+        {
+            // It stands in the clamps of a boat. First the clamps have to open.
+            _recallAfter = (c, a.UntilS);
+            docked.Leave = "RECALLED";
+            if (_queued is { } given) Give(given.Call, "RECALLED");
+            _queued = null;
+            Answer("");
+            return;
+        }
+        if (c.Kind == "return") { Drop("RECALLED"); if (_queued is { } lost) Give(lost.Call, "RECALLED"); _queued = null; Answer(""); Start(c, a.UntilS); return; }
+        var o = Judge(c, false);
+        if (!o.Possible) { Answer(o.Reason); return; }
+        if (Busy && o.OwnImportance <= 0) { _queued = (c, a.UntilS); Answer(""); Say(c, SupportState.Assigned, "AFTER_" + _work!.Id, o.ArrivesInS); return; }
+        Drop("LEFT_FOR_" + c.CallId);
+        Answer("");
+        Start(c, a.UntilS);
+    }
+
+    private void Drop(string why) { if (Busy) EndWork("Cancelled", why); }
+
+    private void CalledOff(SupportCancel c)
+    {
+        _over[c.CallId] = Math.Max(_over.GetValueOrDefault(c.CallId), c.Revision);
+        if (_queued is { } q && q.Call.CallId == c.CallId && c.Revision >= q.Call.Revision) _queued = null;
+        if (_work is { } w && w.Id == c.CallId && c.Revision >= w.Revision) EndWork("Cancelled", "CALLED_OFF " + c.Reason);
+    }
+
+    private void Give(SupportCall c, string why) => Send(c.Caller, new SupportUpdate(c.CallId, c.Revision, _config.VehicleId, SupportState.Cancelled, Math.Round(Now, 1), 0, 0, why), MessagePriority.High);
+    private void Say(SupportCall c, SupportState state, string reason, double arrives) => Send(c.Caller, new SupportUpdate(c.CallId, c.Revision, _config.VehicleId, state, Math.Round(Now, 1), Math.Round(Progress, 2), Math.Round(arrives), reason), MessagePriority.Normal);
+
+    // ---- To do it ----
+
+    private void Start(SupportCall c, double until)
+    {
+        var o = Judge(c, true);
+        _work = new()
+        {
+            Id = c.CallId, Kind = c.Kind, Revision = c.Revision, AcceptedS = Now, LastReportS = Now, Target = new(c.X, c.Y, c.Z), TargetStdM = Math.Max(1, c.StdM), Caller = c.Caller, UntilS = until,
+            Urgency = c.Urgency, EndsAtS = Now + (o.Possible ? o.ArrivesInS + o.WorkS : 120), Call = c, Answered = true
+        };
+        _steps.Clear();
+        (_stepBegun, _stepDone, _travel, _idleSince) = (false, 0, null, -1);
+        _orders.Clear();
+        switch (c.Kind)
+        {
+            case "sweep" or "search": PlanSearch(c); break;
+            case "deliver": PlanDelivery(); break;
+            case "scout": PlanScout(c); break;
+            case "track": PlanTrack(); break;
+            case "relay": PlanRelay(); break;
+            case "sound": PlanSounding(c); break;
+            case "charge": PlanCharge(c); break;
+            case "return": _recalled = true; PlanWayHome(); break;
+        }
+        ReportWork("Active", c.Kind);
+    }
+
+    /// <summary>The end of a support goes to the one who asked, until that one confirms it.</summary>
+    private void EndSupport(Work w, string outcome, string reason, Dictionary<string, string>? result)
+    {
+        _post = null; // Where it waits now is chosen anew.
+        if (w.Id == "local:charge") { if (outcome == "Completed") CloseDocking(); else LeaveDocking(reason); }
+        if (w.Kind == "charge") CloseCarrying(outcome);
+        KeepRest(w);
+        Note($"task {w.Id} ended: {outcome} {reason}");
+        _orders.Clear();
+        _travel = null;
+        if (!w.Id.StartsWith("local:", StringComparison.Ordinal))
+        {
+            _over[w.Id] = Math.Max(_over.GetValueOrDefault(w.Id), w.Revision);
+            var state = outcome == "Completed" ? SupportState.Completed : outcome == "Cancelled" ? SupportState.Cancelled : SupportState.Failed;
+            var u = new SupportUpdate(w.Id, w.Revision, _config.VehicleId, state, Math.Round(Now, 1), outcome == "Completed" ? 1 : Math.Round(Progress, 2), 0, reason) { Result = result };
+            Send(w.Caller, u, MessagePriority.High);
+            _ends.RemoveAll(e => e.Update.CallId == w.Id);
+            _ends.Add((w.Caller, u, Now, 0));
+        }
+        if (_desk is not null) foreach (var own in _desk.Cases.Where(c => c.IsOpen && c.Call.With?.GetValueOrDefault("for") == w.Id).ToArray()) _desk.Cancel(Now, own, "NOT_NEEDED");
+        _work = null;
+        _steps.Clear();
+        _legSpeed = null;
+        Activity = "Ready";
+        if (_body.HasEstimate) Rest();
+        if (_recallAfter is { } recall && w.Id == "local:charge") { _recallAfter = null; Start(recall.Call, recall.UntilS); }
+    }
+
+    /// <summary>Five times a second: leases, the next work, own calls, and home when nobody needs the vehicle.</summary>
+    private void TickRelief()
+    {
+        if (_ability.PoweredLift && _docking is not { Phase: not ("Ask" or "Go") }) _body.GroundZ = Up < 25 && Flat(_body.Position - new Vec3(_config.Home.X, _config.Home.Y, 0)) < 12 ? Floor : ChartZ(_body.Position.X, _body.Position.Y);
+        if (_relief is null) return;
+        if (_work is { } w && !w.Id.StartsWith("local:", StringComparison.Ordinal) && w.Kind != "return" && Now > w.UntilS) EndWork("Cancelled", "LEASE_ENDED");
+        if (_queued is { } old && Now > old.UntilS) { _over[old.Call.CallId] = old.Call.Revision; _queued = null; }
+        bool comesDown = _ability.PoweredLift && _work is { Kind: "local" } && Up is > 0.3 and < 7 && Activity.StartsWith("L", StringComparison.Ordinal);
+        if (!Busy && _queued is { } next && !comesDown && _body.HasEstimate)
+        {
+            _queued = null;
+            if (Now > next.UntilS) return;
+            var o = Judge(next.Call, true);
+            if (o.Possible) Start(next.Call, next.UntilS);
+            else { _over[next.Call.CallId] = next.Call.Revision; Give(next.Call, o.Reason); }
+        }
+        if (_queued is { } waiting && Every("queued", 20)) Say(waiting.Call, SupportState.Assigned, "AFTER_" + _work?.Id, Math.Max(15, (_work?.EndsAtS ?? Now) - Now));
+        for (int i = 0; i < _ends.Count; i++)
+            if (Now - _ends[i].At > 9 + 3 * _ends[i].Times)
+            {
+                Send(_ends[i].To, _ends[i].Update, MessagePriority.High);
+                _ends[i] = (_ends[i].To, _ends[i].Update, Now, _ends[i].Times + 1);
+                if (_ends[i].Times > 40) _ends.RemoveAt(i);
+                break;
+            }
+        // Who has nothing to do goes back: there it is safe, in the middle of everything, and can take supplies and energy.
+        if (!_ability.PoweredLift && _work is null && _queued is null && !AtHome && _body.KnowsPlace)
+        {
+            if (_waitsSince < 0) _waitsSince = Now;
+            if (Now - _waitsSince > 90) { _waitsSince = -1; Note("nothing to do: goes back to its place"); GoHome(); }
+        }
+        else _waitsSince = -1;
+        StayDown();
+        ChargeAtHome();
+        // The air costs an aircraft its battery. It waits on the ground.
+        if (_ability.PoweredLift && _work is null && Up > 1.5)
+        {
+            if (_idleSince < 0) _idleSince = Now;
+            if (Now - _idleSince > 12 && _docking is null) { _idleSince = -1; Note("nothing to do: waits on the ground"); GoHome(); }
+        }
+        else _idleSince = -1;
+        FindBlocks();
+        if (_desk is null) return;
+        AskForSupport();
+        AskForEnergy();
+        _desk.Tick(Now);
+        foreach (var (to, message) in _desk.Drain()) Send(to, message, message is SupportCall ? MessagePriority.Normal : MessagePriority.High);
+    }
+
+    // ---- To go somewhere ----
+
+    private enum Going { OnTheWay, There, NoWay }
+    private (string Name, Vec3 Goal, Vec3 Real, int Version, double Since)? _travel;
+    private (double At, Vec3 P)? _moved;
+    private Vec3[] _way = [];
+    private double _lookedAt = double.NegativeInfinity;
+    private int _stuck;
+
+    /// <summary>
+    /// One look at the way to a place, called again and again until the vehicle is there. The way is found anew when the map has changed or the task authority
+    /// dropped the leg. Somebody who does not get on although he drives closes the place before him on his own map and looks for another way.
+    /// </summary>
+    private Going Travel(string name, Vec3 goal, double tolerance, double? speed = null)
+    {
+        if (!_body.KnowsPlace) return Going.OnTheWay;
+        var p = _body.Position;
+        string leg = "Fleet" + name;
+        if (_travel is { } t && t.Name == name && Flat(t.Goal - goal) < 1 && t.Version == _mapVersion)
+        {
+            if (Flat(t.Real - p) <= tolerance) { _travel = null; return Going.There; }
+            if (_body.HasLeg && _body.LegName == leg)
+            {
+                if (_moved is not { } m || Flat(m.P - p) > 2.5) _moved = (Now, p);
+                else if (Now - m.At > 25)
+                {
+                    _moved = null;
+                    double yaw = _body.YawDeg * Math.PI / 180;
+                    Note($"does not get on at ({p.X:F0},{p.Y:F0}): looks for another way");
+                    if (++_stuck > 5) { _stuck = 0; _travel = null; return Going.NoWay; }
+                    double ahead = _ability.RadiusM + 3;
+                    // The planner stops at once when something stands on the very place where the way ends. Then that place is closed, not the one ahead.
+                    var there = _travel!.Value.Real;
+                    if (_echoes.Find(e => e.Hits > 5 && Flat(e.V) < 0.4 && Flat(e.P - there) < e.R + _ability.RadiusM + 2) is { } stands && Flat(there - p) > ahead + 3) _shut.Add((stands.P.X, stands.P.Y, stands.R + _ability.RadiusM + 2));
+                    else _shut.Add((p.X + ahead * Math.Cos(yaw), p.Y + ahead * Math.Sin(yaw), 2.5));
+                    _mapVersion++;
+                }
+                // Wind, current or a slope may carry it off its way. From there the straight line to the next corner may lead over a shoal or down a bank.
+                if (Now - _lookedAt < 1.5 || !Strayed(p)) return Going.OnTheWay;
+                _lookedAt = Now;
+            }
+            else
+            if (Now - t.Since < 1.5) return Going.OnTheWay;
+        }
+        var field = To(goal.X, goal.Y);
+        if (field.Path(p.X, p.Y) is not { } path) { _travel = null; return Going.NoWay; }
+        double z = Rolls ? p.Z : _ability.ControlsHeight ? goal.Z : 0;
+        var end = path[^1];
+        if (_travel is null || _travel.Value.Name != name) (_stuck, _moved) = (0, null);
+        _travel = (name, goal, new(end.X, end.Y, z), _mapVersion, Now);
+        if (Flat(_travel.Value.Real - p) <= tolerance) { _travel = null; return Going.There; }
+        _legSpeed = speed;
+        _way = [p, .. path.Select(q => new Vec3(q.X, q.Y, z))];
+        // The corners of the way matter also where the end does not.
+        _body.Go(leg, _way[1..], Math.Clamp(tolerance * 0.7, 1, Rolls ? 1.3 : 3), speed, false);
+        return Going.OnTheWay;
+    }
+
+    /// <summary>Too far from every part of the planned way, or without a free line to the next corner.</summary>
+    private bool Strayed(Vec3 p)
+    {
+        double least = double.PositiveInfinity;
+        for (int i = 0; i + 1 < _way.Length; i++)
+        {
+            Vec3 a = _way[i], b = _way[i + 1];
+            double dx = b.X - a.X, dy = b.Y - a.Y, l2 = dx * dx + dy * dy, u = l2 < 1e-6 ? 0 : Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / l2, 0, 1);
+            least = Math.Min(least, Math.Sqrt(Math.Pow(a.X + u * dx - p.X, 2) + Math.Pow(a.Y + u * dy - p.Y, 2)));
+        }
+        if (least > (Rolls ? 2.5 : 7)) return true;
+        var map = Ways();
+        return least > 1.5 && _body.RemainingRoute is { Count: > 0 } rest && map.Free(p.X, p.Y) && !map.FreeLine(p.X, p.Y, rest[0].X, rest[0].Y);
+    }
+
+    /// <summary>Stands still: brakes on wheels, a held place on the water.</summary>
+    private void Stay(string name)
+    {
+        if (Rolls) { if (_body.HasLeg) _body.Clear(); }
+        else if (_body.LegName != "Fleet" + name || !_body.HasLeg) _body.Hold("Fleet" + name, _body.Position with { Z = _ability.ControlsHeight ? _body.Position.Z : 0 });
+    }
+
+    private void PlanWayHome()
+    {
+        var home = new Vec3(_config.Home.X, _config.Home.Y, _config.Home.Z);
+        if (_ability.PoweredLift) { PlanReturn(home); return; }
+        double z = _ability.ControlsHeight ? -0.15 : 0, since = double.NaN;
+        if (_ability.ControlsHeight && _body.Position.Z < -0.6) _steps.Add(Height("Surface", () => -0.12, 240));
+        _steps.Add(new("WayHome", () => since = double.NaN, () =>
+        {
+            var went = Travel("WayHome", home with { Z = z }, 4);
+            if (went != Going.NoWay) { since = double.NaN; return went == Going.There; }
+            if (double.IsNaN(since)) { since = Now; Note("no way home on the map: waits and looks again"); }
+            Stay("Wait");
+            // Closures that only this vehicle assumed may be wrong. Without them it tries again.
+            if (Now - since > 40) { since = Now; _shut.Clear(); _mapVersion++; }
+            return false;
+        }, 3000, false));
+        _steps.Add(new("SettleHome", () => Stay("Settle"), () => _body.KnowsPlace && _body.Velocity.Length < 0.4 && Now - _stepStart > 3, 60, false));
+        _steps.Add(new("Home", () => EndWork("Completed", "AT_HOME"), () => true));
+    }
+
+    /// <summary>A place to wait at: with water all around, so that no current sets it on a bank while it has nothing to do.</summary>
+    private Vec3 Berth(Vec3 p)
+    {
+        var map = Ways();
+        var here = To(p.X, p.Y);
+        for (double r = 0; r <= 70; r += 5)
+            for (int k = 0; k < (r == 0 ? 1 : 16); k++)
+            {
+                double x = p.X + r * Math.Cos(k * Math.PI / 8), y = p.Y + r * Math.Sin(k * Math.PI / 8);
+                if (map.Free(x, y) && here.Seconds(x, y) is not null && Enumerable.Range(0, 8).All(q => map.Free(x + 12 * Math.Cos(q * Math.PI / 4), y + 12 * Math.Sin(q * Math.PI / 4)))) return new(x, y, p.Z);
+            }
+        return p;
+    }
+
+    // ---- To hand supplies over ----
+
+    /// <summary>Not the one who is looked for: somebody who has got supplies, or who belongs to another call.</summary>
+    private Func<PersonTracker.Person, bool> NotTaken(SupportCall? c)
+    {
+        var known = Points(c?.With?.GetValueOrDefault("known"));
+        return p => !p.Supplied && !known.Any(k => p.At(Now) is var a && Math.Pow(a.X - k.X, 2) + Math.Pow(a.Y - k.Y, 2) < Math.Pow(8 + 2 * Math.Min(6, p.StdAt(Now)), 2));
+    }
+
+    private PersonTracker.Person? Sought(Work w) => _persons.Near(w.Target.X, w.Target.Y, Math.Max(22, 2.5 * w.TargetStdM + 15), Now, 0.8, NotTaken(w.Call));
+
+    /// <summary>
+    /// Goes to where somebody is said to be, looks with its own camera, and hands a kit over only to somebody whom it saw itself. A call that is wrong ends with
+    /// "nothing" when the vehicle has looked at nearly all of the places in question, and with "inconclusive" when it could not.
+    /// </summary>
+    private void PlanDelivery()
+    {
+        var w = _work!;
+        string state = "Going";
+        double since = Now, still = double.NaN;
+        int spots = 0, tries = 0, kits = _kits, rounds = 0;
+        // Places on the line of the river that were looked at. The line itself changes with every word of the station.
+        var passed = new List<(Vec3 P, double At)>();
+        double lost = double.NaN, firstSeen = double.NaN;
+        Vec3? spot = null, stand = null;
+        void Enter(string next, string activity) { (state, since) = (next, Now); if (Activity != activity) { Activity = activity; ReportWork("Active", activity); } }
+        bool Fail(string reason, string? verdict = null)
+        {
+            EndWork("Failed", reason, new() { ["verdict"] = verdict ?? "inconclusive", ["unseen"] = N(w.Absence is { } a ? Math.Exp(a.LogRatio(w.TargetStdM)) : 1) });
+            return true;
+        }
+        bool Tick()
+        {
+            if (!_body.KnowsPlace) return false;
+            var p = _body.Position;
+            var person = Sought(w);
+            bool seen = person is not null && person.OddsOf(NearCamera) >= 2.2;
+            // From close by it shows what is there. A thing that only looked like somebody from the air is nobody.
+            if (person is not null && !seen && person.OddsOf(NearCamera) < -2.2 && person.LogOdds < PersonTracker.Likely) return Fail("NOBODY_THERE", "nothing");
+            var aim = person is { } q && (seen || q.LogOdds >= PersonTracker.Likely) ? new Vec3(q.At(Now).X, q.At(Now).Y, 0) : w.Target with { Z = 0 };
+            double std = person is not null && aim != w.Target ? Math.Max(1, person.StdAt(Now)) : w.TargetStdM;
+            // Somebody who drifts is only there where somebody sees them now. The word of the station says along which line to look.
+            bool drifts = w.Call is { } said && WayOf(said).Length >= 2, sees = person is not null && Now - person.AtS < 15;
+            if (drifts && state is "Approach" or "Handing" && !sees) { _orders.Clear(); passed.Clear(); Enter("Along", "LookForPerson"); }
+            bool NoWay(Vec3 to)
+            {
+                // The river gauge or a word from others may just have changed the map. One new look at it, then it is certain.
+                if (double.IsNaN(lost)) { lost = Now; _entry = null; return false; }
+                if (Now - lost < 6) return false;
+                Note($"no way from ({p.X:F0},{p.Y:F0}) to ({to.X:F0},{to.Y:F0}): {(Ways().Free(to.X, to.Y) ? "cut off" : "the place itself is closed")}, water {_riseM:F2} m up");
+                return Fail("NO_WAY");
+            }
+            switch (state)
+            {
+                case "Along":
+                    if (sees) { Enter("Approach", "Approach"); return false; }
+                    if (Now - since > 700) return Fail("NOT_FOUND");
+                    var open = WayOf(w.Call!).Where(q => !passed.Exists(o => Flat(o.P - q) < 7)).ToArray();
+                    if (open.Length == 0)
+                    {
+                        // The whole line, and nobody there. Something that drifts can have passed behind the camera, so it is looked at once more.
+                        if (++rounds >= 3) return Fail("NOT_FOUND");
+                        passed.Clear();
+                        return false;
+                    }
+                    var ahead = open.MinBy(q => Flat(q - p));
+                    if (Ways().NearestFree(ahead.X, ahead.Y, 30) is not { } next || To(next.X, next.Y).Seconds(p.X, p.Y) is null) { passed.Add((ahead, Now)); return false; }
+                    if (Travel("Along", new(next.X, next.Y, 0), 8, 1.6) != Going.OnTheWay) passed.Add((ahead, Now));
+                    return false;
+                case "Going":
+                    if (seen && Flat(aim - p) < 45) { Enter("Approach", "Approach"); return false; }
+                    var (share, first) = Entry(aim, std);
+                    if (first is not { } entry) { Note($"no place to begin at near ({aim.X:F0},{aim.Y:F0}) ±{std:F1} m"); return Fail("NO_WAY"); }
+                    switch (Travel("Way", entry, Math.Max(4, Math.Min(12, std * 0.5))))
+                    {
+                        case Going.NoWay: return NoWay(entry);
+                        case Going.OnTheWay: lost = double.NaN; break;
+                        case Going.There: w.AtPlaceS = Now; if (drifts) { passed.Clear(); Enter("Along", "LookForPerson"); } else Enter("Looking", "LookForPerson"); break;
+                    }
+                    return false;
+                case "Looking":
+                    if (seen) { Enter("Approach", "Approach"); return false; }
+                    w.Absence ??= new(aim, std * 1.15, 110);
+                    if (w.Absence.LogRatio(std) <= -Answer) return Fail("NOBODY_THERE", "nothing");
+                    if (Now - since > 420 || spots > 40) return Fail("NOT_FOUND");
+                    if (spot is not { } look)
+                    {
+                        // The next place to look from: as near to the likeliest unseen spot as the vehicle can get.
+                        if (w.Absence.NextSpot(std, 8) is not { } unseen) return Fail("NOT_FOUND");
+                        spots++;
+                        if (Ways().NearestFree(unseen.X, unseen.Y, 24) is not { } near || To(near.X, near.Y).Seconds(p.X, p.Y) is null) { w.Absence.Give(unseen, 8); return false; }
+                        (spot, still) = (new(near.X, near.Y, 0), double.NaN);
+                        return false;
+                    }
+                    var went = double.IsNaN(still) ? Travel("Search", look, 3, Rolls ? 1.2 : 1.3) : Going.There;
+                    if (went == Going.NoWay) { w.Absence.Give(look, 8); spot = null; }
+                    if (went == Going.There)
+                    {
+                        if (double.IsNaN(still)) still = Now;
+                        if (Now - still > 2.5) { w.Absence.Give(look, 5); spot = null; } // What cannot be seen from here will not be seen from here later either.
+                    }
+                    return false;
+                case "Approach":
+                    if (person is null) { Enter("Looking", "LookForPerson"); return false; }
+                    double far = Flat(aim - p);
+                    if (far > 70 && !drifts) { Enter("Going", "Way"); return false; }
+                    // On wheels it can stop at once. A boat that is still moving would drift on toward the bank.
+                    if (Rolls && far <= HandOverM && far >= Math.Min(3, _ability.RadiusM + 1)) { Enter("Handing", "HandOver"); still = Now; return false; }
+                    if ((Beside(aim, tries) ?? Beside(aim, 0)) is not { } beside) { Note($"no place beside ({aim.X:F0},{aim.Y:F0})"); return Fail("NO_WAY"); }
+                    stand = beside;
+                    if (Now - since > 300) return Fail("TIMEOUT_Approach");
+                    if (drifts && far <= HandOverM - 0.5) { Enter("Handing", "HandOver"); still = Now; return false; }
+                    // Near enough and nearly at rest: there is no reason to go still closer to the bank.
+                    if (!Rolls && !drifts && far <= HandOverM - 1.5 && Flat(_body.Velocity) < 0.5) { stand = p with { Z = 0 }; Enter("Handing", "HandOver"); still = Now; return false; }
+                    // Before a bank a boat does not brake at the last moment: the last meters are slow all the way.
+                    bool creeps = !Rolls && !drifts && Flat(beside - p) < 10;
+                    switch (Travel(creeps ? "Creep" : "Approach", beside, 1.5, Rolls ? 1.2 : creeps ? 0.5 : drifts ? 1.5 : 1.0))
+                    {
+                        case Going.NoWay: return NoWay(beside);
+                        case Going.OnTheWay: lost = double.NaN; break;
+                        case Going.There: Enter("Handing", "HandOver"); still = Now; break;
+                    }
+                    return false;
+                default: // Handing
+                    // In the same water both drift alike. A boat that held its place would lose somebody who drifts.
+                    if (drifts) _body.Clear();
+                    else if (!Rolls && stand is { } place && Flat(place - p) < 15) { if (_body.LegName != "FleetHandOver" || !_body.HasLeg) _body.Hold("FleetHandOver", place); }
+                    else Stay("HandOver");
+                    _orders.Add("supply:" + w.Id);
+                    if (_kits < kits)
+                    {
+                        _orders.Clear();
+                        if (person is not null) Tell(person, NearCamera, 0.5, true);
+                        EndWork("Completed", "HANDED_OVER", new() { ["verdict"] = "served", ["x"] = N(aim.X, "0.0"), ["y"] = N(aim.Y, "0.0"), ["std"] = N(std, "0.0"), ["kitsLeft"] = _kits.ToString(CultureInfo.InvariantCulture) });
+                        return true;
+                    }
+                    if (Flat(aim - p) > HandOverM + (Rolls ? 2 : 1) || Now - still > 40)
+                    {
+                        _orders.Clear();
+                        if (++tries > 4) return Fail("HAND_OVER_FAILED");
+                        Enter("Approach", "Approach");
+                    }
+                    return false;
+            }
+        }
+        _steps.Add(new("Deliver", () => { }, Tick, 2400, false));
+    }
+
+    private (double Share, Vec3? At) Entry(Vec3 at, double std)
+    {
+        var map = Ways();
+        if (_entry is { } e && ReferenceEquals(e.Map, map) && Flat(e.For - at) < 2 && e.At is not null) return (1, e.At);
+        var here = To(_body.Position.X, _body.Position.Y);
+        Vec3? best = null;
+        double least = double.PositiveInfinity, within = Math.Max(HandOverM, 2 * std);
+        // The nearest place that the vehicle can get to. A place that is a little farther but on this side of the water is better than one beyond it.
+        int rings = (int)Math.Ceiling(within / (within < 24 ? 1.5 : 4));
+        for (int ring = 0; ring <= rings; ring++)
+            for (int k = 0; k < 24; k++)
+            {
+                double r = within * ring / rings, x = at.X + r * Math.Cos(k * Math.PI / 12), y = at.Y + r * Math.Sin(k * Math.PI / 12);
+                if (!map.Free(x, y) || here.Seconds(x, y) is not { } s) continue;
+                double cost = r * 3 + s * 0.2;
+                if (cost < least) (least, best) = (cost, new(x, y, 0));
+            }
+        _entry = (map, at, best);
+        return (1, best);
+    }
+
+    private (WayMap Map, Vec3 For, Vec3? At)? _entry;
+
+    /// <summary>A place to stand at beside somebody: near enough to hand over, and not so near that it becomes a danger.</summary>
+    private Vec3? Beside(Vec3 person, int tries)
+    {
+        var map = Ways();
+        var here = To(_body.Position.X, _body.Position.Y);
+        double clear = Math.Max(HandOverNearM, _ability.RadiusM + 2) , least = double.PositiveInfinity, far = Math.Max(clear + 0.5, HandOverM - (Rolls ? 1.5 : 1) - 0.5 * tries);
+        Vec3? best = null;
+        for (double r = clear; r <= far + 1e-6; r += 1)
+            for (int k = 0; k < 24; k++)
+            {
+                double x = person.X + r * Math.Cos(k * Math.PI / 12), y = person.Y + r * Math.Sin(k * Math.PI / 12);
+                if (!map.Free(x, y) || here.Seconds(x, y) is not { } s) continue;
+                // On the water it has to stay there against the current, so it wants room around it.
+                if (!Rolls) { s += 6 * (far - r); for (int q = 0; q < 8; q++) if (!map.Free(x + 7 * Math.Cos(q * Math.PI / 4), y + 7 * Math.Sin(q * Math.PI / 4))) s += 15; else if (ChartZ(x + 4 * Math.Cos(q * Math.PI / 4), y + 4 * Math.Sin(q * Math.PI / 4)) > -(_ability.HalfHeightM + ReliefKeelM + 0.6)) s += 8; }
+                if (s < least) (least, best) = (s, new(x, y, 0));
+            }
+        return best;
+    }
+
+    // ---- To look from above ----
+
+    private double SurveyHeight() => _visibilityM is { } far ? Math.Clamp(far / SightRanges, 22, SurveyUpM) : SurveyUpM;
+
+    private void Climb(Vec3 to, double up)
+    {
+        double z = RidgeZ(_body.Position, to) + up;
+        if (Up < 2) { _steps.Add(PadClear("TakeoffClear")); _steps.Add(Height("Takeoff", () => Math.Max(Floor + 18, Math.Min(z, ChartZ(_body.Position.X, _body.Position.Y) + up)))); }
+        if (Flat(to - _body.Position) > 25) _steps.Add(Leg("Transit", () => [new(to.X, to.Y, RidgeZ(_body.Position, to) + up)], 10));
+    }
+
+    private readonly Dictionary<string, (double AtS, Vec3[] Route)> _unfinished = new(StringComparer.Ordinal);
+
+    /// <summary>What is left of an area that this vehicle has searched in part. Somebody who drifts is not where the rest is, so for them it begins anew.</summary>
+    private Vec3[]? RestOf(SupportCall c) => c.Kind is "sweep" or "search" && WayOf(c).Length < 2 && _unfinished.TryGetValue(c.CallId, out var u) && Now - u.AtS < 1500 ? u.Route : null;
+
+    private void KeepRest(Work w)
+    {
+        if (w.Call is not { Kind: "sweep" or "search" } c) return;
+        if (_body.LegName == "FleetSearch" && _body.HasLeg && _body.RemainingRoute is { Count: > 0 } left) _unfinished[c.CallId] = (Now, [_body.Position, .. left]);
+        else if (Activity != "Transit" && Activity != "Takeoff" && Activity != "TakeoffClear") _unfinished.Remove(c.CallId);
+    }
+
+    private void PlanSearch(SupportCall c)
+    {
+        double width = Math.Clamp(c.With is { } a ? Number(a, "width", 4 * c.StdM) : 4 * c.StdM, 40, 600), height = Math.Clamp(c.With is { } b ? Number(b, "height", 4 * c.StdM) : 4 * c.StdM, 40, 600);
+        double up = SurveyHeight(), swath = 2 * up * Math.Tan(33 * Math.PI / 180) * 0.9;
+        bool alongX = width >= height;
+        double length = alongX ? width : height, across = alongX ? height : width;
+        int passes = Math.Max(1, (int)Math.Ceiling((across - swath * 0.3) / swath));
+        double side = Math.Sign(alongX ? _body.Position.Y - c.Y : _body.Position.X - c.X), along = Math.Sign(alongX ? _body.Position.X - c.X : _body.Position.Y - c.Y);
+        (side, along) = (side == 0 ? 1 : side, along == 0 ? 1 : along);
+        var route = new List<Vec3>();
+        for (int i = 0; i < passes; i++, along = -along)
+        {
+            double off = side * across * (0.5 - (i + 0.5) / passes);
+            Vec3 P(double q) => alongX ? new(c.X + q, c.Y + off, 0) : new(c.X + off, c.Y + q, 0);
+            var (head, tail) = (P(along * length / 2), P(-along * length / 2));
+            double z = RidgeZ(head, tail) + up;
+            route.Add(head with { Z = z });
+            route.Add(tail with { Z = z });
+        }
+        var w = _work!;
+        w.Area = new(new(c.X, c.Y, 0), width, height);
+        // Down one side of the river and back on the other, when it is somebody who drifts.
+        var stream = c.Kind == "search" ? WayOf(c) : [];
+        if (stream.Length >= 2)
+        {
+            var out1 = new List<Vec3>();
+            var back1 = new List<Vec3>();
+            double lane = Math.Min(20, 0.35 * swath);
+            for (int i = 0; i < stream.Length; i++)
+            {
+                var d = stream[Math.Min(stream.Length - 1, i + 1)] - stream[Math.Max(0, i - 1)];
+                double l = Math.Max(1, Flat(d)), z = RidgeZ(stream[Math.Max(0, i - 1)], stream[Math.Min(stream.Length - 1, i + 1)]) + up;
+                out1.Add(new(stream[i].X - d.Y / l * lane, stream[i].Y + d.X / l * lane, z));
+                back1.Add(new(stream[i].X + d.Y / l * lane, stream[i].Y - d.X / l * lane, z));
+            }
+            back1.Reverse();
+            route = [.. out1, .. back1];
+            if (Flat(route[^1] - _body.Position) < Flat(route[0] - _body.Position)) route.Reverse();
+            (width, height) = (stream.Max(p => p.X) - stream.Min(p => p.X) + 40, stream.Max(p => p.Y) - stream.Min(p => p.Y) + 40);
+        }
+        // What was seen before stays seen: a search that this vehicle had to leave goes on where it stopped.
+        if (RestOf(c) is { } open) route = [.. open];
+        var others = NotTaken(c);
+        PersonTracker.Person? Found()
+        {
+            if (c.Kind != "search") return null;
+            if (stream.Length < 2) return _persons.Near(c.X, c.Y, 2.5 * c.StdM + 15, Now, PersonTracker.Likely, others);
+            return _persons.People.FirstOrDefault(p => p.LogOdds >= PersonTracker.Likely && others(p) && p.At(Now) is var a && stream.Any(q => Math.Pow(a.X - q.X, 2) + Math.Pow(a.Y - q.Y, 2) < 70 * 70));
+        }
+        Climb(route[0], up);
+        _steps.Add(new("Search", () => { _legSpeed = 0.85 * _ability.CruiseMps; _body.Go("FleetSearch", route, 9, _legSpeed, false); }, () => Found() is not null || _body.CompletedLegs > _legsBefore, 1200));
+        // What may be somebody gets a second look from lower down.
+        var looked = new HashSet<string>(StringComparer.Ordinal);
+        int legs = -1;
+        PersonTracker.Person? Doubt() => _persons.People.Where(p => !looked.Contains(p.Id) && p.LogOdds is > -1 and < PersonTracker.Likely && Now - p.AtS < 400 && Math.Abs(p.X - c.X) < width / 2 + 25 && Math.Abs(p.Y - c.Y) < height / 2 + 25)
+            .OrderByDescending(p => p.LogOdds).ThenBy(p => p.Id, StringComparer.Ordinal).FirstOrDefault();
+        _steps.Add(new("LookCloser", () => legs = -1, () =>
+        {
+            if (legs >= 0 && _body.CompletedLegs <= legs && _body.HasLeg && Now - _stepStart < 260) return false;
+            if (Found() is not null || looked.Count >= 4 || Now - _stepStart > 200 || Doubt() is not { } p) return true;
+            looked.Add(p.Id);
+            legs = _body.CompletedLegs;
+            double z = ChartZ(p.X, p.Y) + Math.Max(20, up * 0.55);
+            _legSpeed = 3;
+            _body.Go("FleetLookCloser", [.. Ring(new(p.X, p.Y, z), 9, 4, 45), new(p.X, p.Y, z)], 4, 3, false);
+            return false;
+        }, 300, false));
+        _steps.Add(new("Judge", () =>
+        {
+            var r = w.Area!.Result(_knowledge, _visibilityM);
+            r.Remove("marks");
+            r.Remove("hits");
+            var found = Found();
+            r["verdict"] = c.Kind == "sweep" ? "swept" : found is not null ? "found" : "nothing";
+            if (found is not null) (r["x"], r["y"], r["std"]) = (N(found.X, "0.0"), N(found.Y, "0.0"), N(found.StdM, "0.0"));
+            EndWork("Completed", r["verdict"].ToUpperInvariant(), r);
+        }, () => true));
+    }
+
+    private void PlanScout(SupportCall c)
+    {
+        var way = WayOf(c);
+        if (way.Length < 2) { EndWork("Failed", "NO_WAY_GIVEN"); return; }
+        double up = Math.Min(40, SurveyHeight());
+        int before = _ways.Count;
+        Climb(way[0], up);
+        _steps.Add(Leg("Scout", () => [.. way.Select((p, i) => p with { Z = RidgeZ(way[Math.Max(0, i - 1)], p) + up })], 8, 0.9 * _ability.CruiseMps, 600));
+        _steps.Add(new("Scouted", () => EndWork("Completed", "WAY_SEEN", new() { ["verdict"] = _ways.Count > before ? "blocked" : "clear", ["found"] = (_ways.Count - before).ToString(CultureInfo.InvariantCulture) }), () => true));
+    }
+
+    /// <summary>Stays over somebody who moves and tells everybody where.</summary>
+    private void PlanTrack()
+    {
+        var w = _work!;
+        double told = double.NegativeInfinity;
+        Climb(w.Target, 35);
+        _steps.Add(new("Track", () => told = double.NegativeInfinity, () =>
+        {
+            var p = Sought(w);
+            if (p is { Supplied: true } || Now - _stepStart > 420) { EndWork("Completed", p is null ? "LOST_FROM_SIGHT" : "TRACKED"); return true; }
+            if (p is not null) { var (x, y) = p.At(Now); w.Target = new(x, y, 0); }
+            if (Now - told > 9 || !_body.HasLeg)
+            {
+                told = Now;
+                double z = ChartZ(w.Target.X, w.Target.Y) is var g && g > 0 ? g + 35 : 35;
+                double a = Math.Atan2(_body.Position.Y - w.Target.Y, _body.Position.X - w.Target.X) * 180 / Math.PI;
+                _legSpeed = 3;
+                _body.Go("FleetTrack", Ring(w.Target with { Z = z }, 14, 6, a + 60), 5, 3, true);
+            }
+            return false;
+        }, 460, false));
+    }
+
+    /// <summary>Hangs high between the station and somebody whom the station does not hear.</summary>
+    private void PlanRelay()
+    {
+        var w = _work!;
+        Climb(w.Target, 70);
+        _steps.Add(new("Relay", () => _body.Go("FleetRelay", Ring(w.Target with { Z = Math.Max(0, ChartZ(w.Target.X, w.Target.Y)) + 70 }, 20, 8, 0), 6, 4, true), () => Now - _stepStart > 180, 200));
+        _steps.Add(new("Relayed", () => EndWork("Completed", "RELAYED"), () => true));
+    }
+
+    // ---- To measure a passage ----
+
+    /// <summary>
+    /// Along the wreck of a bridge, in legs that each look at it. From the echoes of the own sonar follows where the widest gap is. Boats may use it as soon as
+    /// the word of it reaches them.
+    /// </summary>
+    private void PlanSounding(SupportCall c)
+    {
+        double ax = Number(c.With ?? [], "alongX", 1), ay = Number(c.With ?? [], "alongY", 0), half = Number(c.With ?? [], "half", 40);
+        double side = Math.Sign((_body.Position.X - c.X) * -ay + (_body.Position.Y - c.Y) * ax);
+        if (side == 0) side = 1;
+        Vec3 At(double u, double d) => new(c.X + ax * u - ay * side * d, c.Y + ay * u + ax * side * d, -1.2);
+        var map = Ways();
+        bool Wet(double u, double d) => At(u, d) is var p && map.Free(p.X, p.Y);
+        double first = -half, last = half;
+        while (first < 0 && !Wet(first, 16)) first += 2;
+        while (last > 0 && !Wet(last, 16)) last -= 2;
+        if (last - first < 12) { EndWork("Failed", "NO_WATER"); return; }
+        if (Math.Sign((_body.Position.X - c.X) * ax + (_body.Position.Y - c.Y) * ay) > 0) (first, last) = (last, first);
+        double step = Math.Sign(last - first) * 13;
+        var legs = new List<Vec3>();
+        bool near = false;
+        for (double u = first; Math.Sign(last - u) == Math.Sign(step) || Math.Abs(last - u) < 1; u += step, near = !near) legs.Add(At(u, near && Wet(u, 12) ? 12 : 23));
+        legs.Add(At(last, 12));
+        _steps.Add(new("WayToPassage", () => { }, () => Travel("WayToPassage", legs[0] with { Z = -0.2 }, 3) switch { Going.There => true, Going.NoWay => NoWay(), _ => false }, 1800, false));
+        double seenFrom = double.PositiveInfinity, seenTo = double.NegativeInfinity;
+        // Down there nobody may hear it. After each stretch it comes up, tells how far it is, and hears whether the work is still its own.
+        for (int i = 0; i < legs.Count; i += 2)
+        {
+            var stretch = legs.GetRange(i, Math.Min(2, legs.Count - i));
+            _steps.Add(Height("Submerge", () => -1.2, 120));
+            int tries = 0;
+            _steps.Add(new("Sound", () =>
+            {
+                _legSpeed = 0.5;
+                tries++;
+                // What it has just found may lie on its way. It keeps clear of it and looks from farther off.
+                _body.Go("FleetSound", [.. stretch.Select(q =>
+                {
+                    double u = (q.X - c.X) * ax + (q.Y - c.Y) * ay, d = Math.Abs((q.X - c.X) * -ay + (q.Y - c.Y) * ax);
+                    while (d < 40 && _echoes.Any(e => e.Hits >= 3 && Flat(e.P - At(u, d)) < e.R + _ability.RadiusM + 4)) d += 2;
+                    return At(u, d);
+                })], 2, 0.5, false);
+            }, () =>
+            {
+                double u = (_body.Position.X - c.X) * ax + (_body.Position.Y - c.Y) * ay;
+                (seenFrom, seenTo) = (Math.Min(seenFrom, u), Math.Max(seenTo, u));
+                if (_body.CompletedLegs > _legsBefore) return true;
+                if (tries < 4 && Now - _stepStart < 300) return false;
+                Note("leaves out a part of the passage that it cannot get to");
+                return true;
+            }, 400));
+            _steps.Add(Height("SurfaceToReport", () => -0.12, 120));
+            _steps.Add(new("Report", () => ReportWork("Active", "Report"), () => GroundHeardS > _stepStart || Now - _stepStart > 12, 30));
+        }
+        _steps.Add(new("Judge", () =>
+        {
+            // A gap counts only where the sonar has looked.
+            double begin = Math.Max(Math.Min(first, last), seenFrom - 8), end = Math.Min(Math.Max(first, last), seenTo + 8);
+            var walls = _echoes.Where(e => e.Hits >= 4 && e.Explained is null && e.V.Length < 0.45).Select(e => (U: (e.P.X - c.X) * ax + (e.P.Y - c.Y) * ay, D: Math.Abs((e.P.X - c.X) * -ay + (e.P.Y - c.Y) * ax), e.R)).Where(e => e.D < 11 && e.U > begin - 4 && e.U < end + 4).OrderBy(e => e.U).ToArray();
+            double open = begin, best = 0, middle = 0;
+            foreach (var (u, _, r) in walls.Append((U: end, D: 0.0, R: 0.0)))
+            {
+                double free = u - r - open;
+                if (free > best) (best, middle) = (free, open + free / 2);
+                open = Math.Max(open, u + r);
+            }
+            var gap = At(middle, 0);
+            var result = new Dictionary<string, string> { ["verdict"] = best >= 9 ? "clear" : "blocked", ["x"] = N(gap.X, "0.0"), ["y"] = N(gap.Y, "0.0"), ["width"] = N(best, "0.0"), ["echoes"] = walls.Length.ToString(CultureInfo.InvariantCulture) };
+            if (best >= 9) Notice("clear", "surface", gap.X, gap.Y, best / 2, best);
+            EndWork("Completed", result["verdict"].ToUpperInvariant(), result);
+        }, () => true));
+        bool NoWay() { EndWork("Failed", "NO_WAY"); return true; }
+    }
+
+    // ---- What the own sensors say ----
+
+    /// <summary>The picture of a look at somebody becomes one report. Others get it once; what they told is never told again as an own look.</summary>
+    private void Saw(Look l)
+    {
+        double n = l.Count, range = l.RangeM / n, std = Math.Sqrt(Math.Pow(_body.PositionStdM, 2) + Math.Pow(0.4 + 0.02 * range, 2));
+        double ratio = LogRatio(l.Sensor == "ground-camera" ? "surface-camera" : l.Sensor, l.Score / n, range, l.HeightM / n) / (CommonErrorShare + (1 - CommonErrorShare) / n);
+        var report = new PersonReport($"{_config.VehicleId}-gor-{++_personNumber}", _config.VehicleId, l.Sensor, Math.Round(l.From + LookS / 2, 2), Math.Round(l.At.X, 1), Math.Round(l.At.Y, 1), Math.Round(std, 2), Math.Round(ratio, 3));
+        var p = _persons.Add(report, _config.VehicleId);
+        if (p is { Looks: 1 }) Note($"sees somebody or something at ({report.X:F0},{report.Y:F0}) with {l.Sensor}");
+        if (Shares && p is not null && Every($"person:{p.Id}:{l.Sensor}", 2)) Send("BROADCAST", report, MessagePriority.High);
+    }
+
+    private void Tell(PersonTracker.Person p, string sensor, double ratio, bool supplied)
+    {
+        var (x, y) = p.At(Now);
+        var report = new PersonReport($"{_config.VehicleId}-gor-{++_personNumber}", _config.VehicleId, sensor, Math.Round(Now, 2), Math.Round(x, 1), Math.Round(y, 1), Math.Round(Math.Max(1, p.StdAt(Now)), 2), ratio) { Supplied = supplied };
+        _persons.Add(report, _config.VehicleId);
+        if (Shares) Send("BROADCAST", report, MessagePriority.High);
+    }
+
+    private double _lookFrom = double.NaN;
+    private bool _lookHit;
+
+    private void SenseRelief(FleetReturnV1[] returns, string[] swept, (Vec3 Position, double Yaw) pose, double at, Func<FleetReturnV1, Vec3> place)
+    {
+        foreach (var r in returns)
+            if (r.Kind is "landslide" or "bridge-down")
+            {
+                var p = place(r);
+                string key = $"{r.Kind}:{Math.Round(p.X / 6)}:{Math.Round(p.Y / 6)}";
+                var (sum, hits, _) = _changes.GetValueOrDefault(key);
+                _changes[key] = (sum + p, hits + 1, at);
+                if (hits + 1 >= 2) { var m = (sum + p) * (1.0 / (hits + 1)); Notice(r.Kind == "landslide" ? "blocked" : "bridge-down", "land", m.X, m.Y, r.Kind == "landslide" ? 4 : 10); }
+            }
+        if (_work is not { Absence: { } absence } w || !swept.Contains(NearCamera)) return;
+        double far = Math.Min(20, 20 * SightShare(45));
+        bool InView(Vec3 spot)
+        {
+            double dx = spot.X - pose.Position.X, dy = spot.Y - pose.Position.Y, d = Math.Sqrt(dx * dx + dy * dy);
+            return d < 1.5 || d < far && Math.Abs(Norm(Math.Atan2(dy, dx) * 180 / Math.PI - pose.Yaw)) < 38;
+        }
+        if (double.IsNaN(_lookFrom) || at - _lookFrom > LookS + 2) (_lookFrom, _lookHit) = (at, false);
+        absence.Frame(InView);
+        _lookHit |= returns.Any(r => r.Sensor == NearCamera && r.Kind == "mark" && r.Score > 0 && Flat(place(r) - w.Target) < AbsenceEvidence.ReachM(w.TargetStdM));
+        if (at - _lookFrom < LookS) return;
+        absence.EndLook(!_lookHit);
+        _lookFrom = double.NaN;
+    }
+
+    /// <summary>What stands in the way and is on no chart closes that place for all who go there.</summary>
+    private void FindBlocks()
+    {
+        if (_ability.PoweredLift || !Every("blocks", 1)) return;
+        foreach (var e in _echoes)
+            if (e.Hits >= 6 && e.R > 0.8 && e.Explained is null && e.V.Length < 0.3 && Now - e.First > 1.5 && Now - e.Last < 2)
+            {
+                if (_ability.ControlsHeight) continue;
+                int before = _ways.Count;
+                Notice("blocked", Rolls ? "land" : "surface", e.P.X, e.P.Y, e.R + 0.4);
+                if (_ways.Count > before && Rolls && _work is { Kind: "deliver" }) _wantsScout = Now;
+            }
+    }
+
+    // ---- To ask others ----
+
+    private double _wantsScout = -1;
+    private int _callNumber;
+
+    /// <summary>
+    /// What a vehicle cannot see itself it asks others for: whether the way around a landslide is open, or where a boat has drifted to. Nobody tells it to ask,
+    /// and nobody has to come.
+    /// </summary>
+    private void AskForSupport()
+    {
+        if (_desk is null || _work is not { } w || !_body.KnowsPlace) return;
+        if (_wantsScout > 0 && Now - _wantsScout > 3)
+        {
+            _wantsScout = -1;
+            if (Rolls && w.Kind == "deliver" && !_desk.Cases.Any(c => c.IsOpen && c.Call.Kind == "scout") && Entry(w.Target, w.TargetStdM).At is { } goal && To(goal.X, goal.Y).Path(_body.Position.X, _body.Position.Y) is { } path)
+            {
+                var way = new List<Vec3> { _body.Position };
+                way.AddRange(path.Select(p => new Vec3(p.X, p.Y, 0)));
+                double length = way.Zip(way.Skip(1), (a, b) => Flat(b - a)).Sum();
+                if (length > 150)
+                {
+                    int skip = Math.Max(1, (int)Math.Ceiling(way.Count / 14.0));
+                    var few = way.Where((_, i) => i % skip == 0 || i == way.Count - 1).ToArray();
+                    var middle = few[few.Length / 2];
+                    _desk.Open(Now, new($"{_config.VehicleId}-kesif-{++_callNumber}", 0, _config.VehicleId, "scout", Math.Round(middle.X, 1), Math.Round(middle.Y, 1), 0, 0, Math.Round(Math.Min(0.95, w.Urgency), 2), 0, Now + 240)
+                    { With = new() { ["for"] = w.Id, ["way"] = string.Join(';', few.Select(p => $"{N(p.X, "0")},{N(p.Y, "0")}")) } });
+                    Note($"asks for a look at {length:F0} m of way around the slide");
+                }
+            }
+        }
+        if (w.Kind == "deliver" && !Rolls && Sought(w) is { Supplied: false } person && person.LogOdds >= PersonTracker.Likely && (person.SpeedMps > 0.12 || person.StdAt(Now) > 15) && person.StdAt(Now) > 8 && !_desk.Cases.Any(c => c.IsOpen && c.Call.Kind == "track") && Every("ask-track", 60))
+        {
+            var (x, y) = person.At(Now);
+            _desk.Open(Now, new($"{_config.VehicleId}-izle-{++_callNumber}", 0, _config.VehicleId, "track", Math.Round(x, 1), Math.Round(y, 1), 0, Math.Round(person.StdAt(Now), 1), Math.Round(Math.Min(0.95, w.Urgency), 2), 0, Now + 200) { With = new() { ["for"] = w.Id } });
+            Note("asks for somebody who keeps the drifting boat in sight");
+        }
+    }
+
+    // ---- Energy at the own place ----
+
+    private bool _chargesAtHome;
+
+    /// <summary>On its pad at the station an aircraft takes what the charger gives. With enough in the battery it is ready again.</summary>
+    private void ChargeAtHome()
+    {
+        bool stands = _config.HomeChargerW > 0 && _body.GearLoaded && AtHome && (_work is null || _work.Kind == "return");
+        double full = _body.RemainingWh / _body.InitialWh;
+        _chargesAtHome = stands && full < (_chargesAtHome ? 0.97 : 0.93);
+        if (_chargesAtHome) _orders.Add("charge"); else if (stands) _orders.Remove("charge");
+        // Home and at the charger the emergency is over. What the battery allows from now on is judged call by call.
+        if (_emergency == "ENERGY_RETURN" && stands && _body.RemainingWh > ReserveWh + 0.04 * _body.InitialWh) { _emergency = null; Note("is home at the charger: takes calls again as far as the battery goes"); }
+    }
+
+}

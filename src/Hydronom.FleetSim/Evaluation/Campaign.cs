@@ -8,7 +8,13 @@ namespace Hydronom.FleetSim.Evaluation;
 
 /// <summary>One mission of a campaign.</summary>
 /// <param name="Until">Ends the run early. It is then no mission, only the part that the question needs.</param>
-public sealed record CampaignRun(string Id, int Seed, string Twin, string Learning, FleetEvent[] Events, double? Until = null, FleetDriveQuestion? Drive = null, string? Models = null, bool Lands = false);
+public sealed record CampaignRun(string Id, int Seed, string Twin, string Learning, FleetEvent[] Events, double? Until = null, FleetDriveQuestion? Drive = null, string? Models = null, bool Lands = false)
+{
+    /// <summary>More options for the simulator, for example the variant of the basin.</summary>
+    public string[] Options { get; init; } = [];
+    /// <summary>Condition of a landing on the boat.</summary>
+    public string? Deck { get; init; }
+}
 
 /// <summary>Which drive of the boat fails, and when.</summary>
 public sealed record FleetDriveQuestion(int Channel, string Kind, double Value, double AtS, double ForS);
@@ -99,18 +105,21 @@ public static class Campaign
                 var start = new ProcessStartInfo(Environment.ProcessPath!) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
                 if (Path.GetFileNameWithoutExtension(Environment.ProcessPath!).Equals("dotnet", StringComparison.OrdinalIgnoreCase)) start.ArgumentList.Add(typeof(Campaign).Assembly.Location);
                 foreach (string a in (string[])["run", "--out", folder, "--run-id", r.Id, "--experiment", "campaign", "--seed", r.Seed.ToString(CultureInfo.InvariantCulture), "--twin", r.Twin, "--learning", r.Learning, "--events", events,
-                    .. r.Until is { } u ? new[] { "--stop-at", u.ToString(CultureInfo.InvariantCulture) } : [], .. r.Models is { } m ? new[] { "--models", m } : [], .. passOn]) start.ArgumentList.Add(a);
+                    .. r.Until is { } u ? new[] { "--stop-at", u.ToString(CultureInfo.InvariantCulture) } : [], .. r.Models is { } m ? new[] { "--models", m } : [], .. r.Options, .. passOn]) start.ArgumentList.Add(a);
                 using var p = Process.Start(start)!;
                 var (said, wrong) = (p.StandardOutput.ReadToEndAsync(stop), p.StandardError.ReadToEndAsync(stop));
                 await p.WaitForExitAsync(stop);
                 line = (await said).Trim() + (await wrong).Trim();
                 if (p.ExitCode != 0) Interlocked.Increment(ref failed);
                 File.Delete(events);
+                if (r.Options.Length > 0 && File.Exists(Path.Combine(folder, "summary.json"))) ConfluenceCampaigns.Pack(folder);
             }
             lock (runs) to.WriteLine($"{++done}/{runs.Length} {clock.Elapsed.TotalMinutes:F1} min {r.Id} {line}");
         });
         if (runs.Any(r => r.Drive is not null)) await File.WriteAllTextAsync(Path.Combine(output, "drive-faults.csv"), DriveTable(runs, output), new UTF8Encoding(false));
         if (runs.Any(r => r.Lands)) await File.WriteAllTextAsync(Path.Combine(output, "landings.csv"), LandingTable(runs, output), new UTF8Encoding(false));
+        if (runs.Any(r => r.Deck is not null)) await File.WriteAllTextAsync(Path.Combine(output, "decks.csv"), ConfluenceCampaigns.DeckTable(runs, output), new UTF8Encoding(false));
+        else if (runs.Any(r => r.Options.Length > 0)) await File.WriteAllTextAsync(Path.Combine(output, "operations.csv"), ConfluenceCampaigns.OperationTable(runs, output), new UTF8Encoding(false));
         return failed;
     }
 
