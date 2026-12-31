@@ -154,6 +154,20 @@ public sealed class ObstacleRouteTests
         Assert.Equal(Plan(null).Points.Select(p => p.Position), Plan((_, _) => 0.1).Points.Select(p => p.Position));
     }
 
+    /// <summary>Something lies on a bridge. Wheels cannot go around it through the river, so there is no way; on open ground there is one.</summary>
+    [Theory]
+    [InlineData(3.8, false)]
+    [InlineData(9.0, true)]
+    public void WayAround_DoesNotLeaveABridge(double halfWidthM, bool goesAround)
+    {
+        var slide = new HydronomWorldObject { Id = "slide", Kind = "obstacle", X = 40, Y = 0, Radius = 2.5, IsBlocking = true };
+        var path = new ObstacleAwareGlobalPlanner().PlanGlobal(Context(Vec3.Zero, new Vec3(80, 0, 0), default, slide) with { WaterBelowM = (_, y) => Math.Abs(y) < halfWidthM ? 10 : double.NegativeInfinity });
+        Assert.Equal(goesAround ? RouteStatus.Around : RouteStatus.NoRoute, path.Route!.Status);
+        Assert.Equal(goesAround, path.IsValid);
+        if (!goesAround) Assert.Equal("slide", path.Route.BlockedBy);
+        Assert.All(path.Points, p => Assert.True(Math.Abs(p.Position.Y) < halfWidthM));
+    }
+
     [Fact]
     public void WayOutOfASafetyDistance_NeverLeadsOnABank()
     {

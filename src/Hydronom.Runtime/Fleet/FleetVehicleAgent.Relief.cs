@@ -319,6 +319,12 @@ public sealed partial class FleetVehicleAgent
     private bool KeepDry()
     {
         if (_relief is null || !Rolls || !_body.HasEstimate || !_body.KnowsPlace) return false;
+        if (!_tellsWater)
+        {
+            // The planner bends a way around what stands in it. Beside a bridge there is no ground for that, whatever stands there.
+            _tellsWater = true;
+            _body.WaterBelowM = (x, y) => Ways().Free(x, y) ? 10 : double.NegativeInfinity;
+        }
         var p = _body.Position with { Z = 0 };
         if (_climbs is { } on)
         {
@@ -1051,6 +1057,20 @@ public sealed partial class FleetVehicleAgent
         return least > 1.5 && _body.RemainingRoute is { Count: > 0 } rest && map.Free(p.X, p.Y) && !map.FreeLine(p.X, p.Y, rest[0].X, rest[0].Y);
     }
 
+    /// <summary>Something that lies still is where the water carries the vehicle in the next seconds.</summary>
+    private bool CarriedOnto(double seconds)
+    {
+        var here = _body.Position;
+        bool Near(Vec3 v, Vec3 at, double r)
+        {
+            double vv = v.X * v.X + v.Y * v.Y, dx = at.X - here.X, dy = at.Y - here.Y, t = vv < 1e-4 ? 0 : Math.Clamp((dx * v.X + dy * v.Y) / vv, 0, seconds);
+            return vv >= 1e-4 && dx * v.X + dy * v.Y > 0 && Math.Sqrt(Math.Pow(dx - v.X * t, 2) + Math.Pow(dy - v.Y * t, 2)) < r + _ability.RadiusM + 2;
+        }
+        bool Hits(Vec3 at, double r) => Near(_body.DriftMps, at, r) || Near(_body.Velocity, at, r);
+        return _config.Chart.Any(c => c.TopZ > -_ability.HalfHeightM - 1 && c.BottomZ < 1 && Hits(new(c.X, c.Y, 0), c.RadiusM)) ||
+            _echoes.Any(e => e.Explained is null && IsFixed(e) && Hits(e.P, e.R));
+    }
+
     /// <summary>Stands still: brakes on wheels, a held place on the water.</summary>
     private void Stay(string name)
     {
@@ -1285,7 +1305,8 @@ public sealed partial class FleetVehicleAgent
                     return false;
                 default: // Handing
                     // In slow water both drift alike, and a boat that held its place would lose somebody who drifts. In fast water it lies ahead of them and lets them pass.
-                    if (drifts && ahead is null) _body.Clear();
+                    // Not where the water would carry it onto something that lies still: whoever clings to a wreck is beside that wreck.
+                    if (drifts && ahead is null) { if (CarriedOnto(25)) Stay("HandOver"); else _body.Clear(); }
                     else if (!Rolls && stand is { } place && Flat(place - p) < 15) { if (_body.LegName != "FleetHandOver" || !_body.HasLeg) _body.Hold("FleetHandOver", place); }
                     else Stay("HandOver");
                     if (seen) _orders.Add("supply:" + w.Id); else _orders.Remove("supply:" + w.Id);

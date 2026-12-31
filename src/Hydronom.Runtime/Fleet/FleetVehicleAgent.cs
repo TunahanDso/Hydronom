@@ -1445,7 +1445,7 @@ public sealed partial class FleetVehicleAgent
 
     // ---- Moving out of the way ----
 
-    private const double EvadeHorizonS = 25, EvadeNearM = 35;
+    private const double EvadeHorizonS = 25, EvadeNearM = 35, TurnDegPerS = 25;
     private double _evadeSince = -1, _evadeQuiet = -1, _evadeChecked = -1;
     private bool _evadeRests, _drifts;
     private string _evading = "";
@@ -1517,14 +1517,22 @@ public sealed partial class FleetVehicleAgent
             _evadeChecked = Now;
             var here = _body.Position;
             double speed = _ability.CruiseMps * 0.85;
-            // Smallest distance to any boat on the way to a place and while waiting there. Turning towards it takes time first.
+            // Smallest distance to any boat on the way to a place and while waiting there. Turning towards it takes time first, and all that time the water carries the vehicle.
+            var set = _body.DriftMps with { Z = 0 };
             double Room(Vec3 goal)
             {
                 var way = goal - here;
-                double length = Flat(way), turn = length < 1 ? 0 : Math.Abs(Norm(Math.Atan2(way.Y, way.X) * 180 / Math.PI - _body.YawDeg)) / 40, least = double.PositiveInfinity;
+                double length = Flat(way), turn = length < 1 ? 0 : Math.Abs(Norm(Math.Atan2(way.Y, way.X) * 180 / Math.PI - _body.YawDeg)) / TurnDegPerS, least = double.PositiveInfinity;
+                var turned = here + set * turn;
+                way = goal - turned;
+                length = Flat(way);
+                // On its way it heads into the current as far as it has to. What is left of its speed brings it on.
+                double across = length < 1 ? 0 : (way.X * set.Y - way.Y * set.X) / length, along = length < 1 ? 0 : (way.X * set.X + way.Y * set.Y) / length;
+                double makes = Math.Abs(across) >= speed ? 0 : Math.Sqrt(speed * speed - across * across) + along;
+                if (length >= 1 && makes < 0.3) return double.NegativeInfinity; // It cannot get there against this current.
                 for (double t = 0; t <= EvadeHorizonS; t += 1)
                 {
-                    var at = length < 1 ? here : here + way * Math.Clamp((t - turn) * speed / length, 0, 1);
+                    var at = t < turn ? here + set * t : length < 1 ? turned : turned + way * Math.Clamp((t - turn) * makes / length, 0, 1);
                     foreach (var o in boats) least = Math.Min(least, Flat(o.P + o.V * t - at) - o.R);
                 }
                 return least;
@@ -1715,7 +1723,7 @@ public sealed partial class FleetVehicleAgent
         foreach (string id in _told.Keys.Where(k => k.StartsWith("warned:", StringComparison.Ordinal) && Flat(_told[k].At - e.P) < e.R + 4).ToArray()) Forget(id); // The own look is better than the warning.
         if (_peerAssistance && !moving && at - e.First > 6 && !_ability.PoweredLift && _body.PositionStdM < AidStdM) Warn(e, at);
         // Boats are shared: a submerged peer cannot see them before it comes up.
-        if (moving && at - e.First > 4 && Every("boat:" + e.Id, 4))
+        if (moving && !Rolls && at - e.First > 4 && Every("boat:" + e.Id, 4))
         {
             var t = new VehicleTrack($"contact:{e.Id}", Math.Round(at, 1), new(Math.Round(e.P.X, 1), Math.Round(e.P.Y, 1), 0), new(Math.Round(v.X, 2), Math.Round(v.Y, 2), 0), Math.Round(e.R, 1), 1.5, 1, 3, "surface", "contact", []);
             Send("BROADCAST", t, MessagePriority.Normal);
@@ -1796,7 +1804,12 @@ public sealed partial class FleetVehicleAgent
     }
 
     /// <summary>It moved steadily when it was last seen, not long ago, and nobody has found its place empty since.</summary>
-    private bool DriftsOn(Echo e) => Now - e.Last < DriftMemoryS && e.Hits >= SeenOften && e.Last - e.First > 3 && Flat(e.V) >= 0.4;
+    private bool DriftsOn(Echo e) => Now - e.Last < DriftMemoryS && Drifted(e);
+    /// <summary>
+    /// Only water carries things on. On land a vehicle that drives along a slide or a wall sees one piece after the other, which looks like one thing that comes with it.
+    /// Such echoes once went on for 45 s at 9 m/s, and one of them lay in the way on a bridge half a kilometre farther on.
+    /// </summary>
+    private bool Drifted(Echo e) => !Rolls && e.Hits >= SeenOften && e.Last - e.First > 3 && Flat(e.V) >= 0.4;
     private const double DriftMemoryS = 45;
 
     private static bool IsFixed(Echo e) => e.Hits >= SeenOften && e.Last - e.First > SeenLongS && e.V.Length < 0.45;
@@ -1816,6 +1829,8 @@ public sealed partial class FleetVehicleAgent
         foreach (var e in _echoes)
             if (e.Explained is null && Now - e.Last > 2 && DriftsOn(e) && _told.ContainsKey(e.Id))
                 _body.SeeObstacle(e.Id, e.P + e.V * (Now - e.Last), e.R, 0.5 + 0.06 * (Now - e.Last), e.V, 4, true);
+        // After that nobody knows where the river has it. It is certainly not where it was.
+        foreach (var e in _echoes.Where(e => e.Explained is null && Now - e.Last >= DriftMemoryS && Drifted(e) && _told.ContainsKey(e.Id)).ToArray()) Forget(e.Id);
         // Peers on the same level are obstacles that move as they told. The one that gives way keeps a wider berth.
         if (OwnTrack is not { } own) return;
         foreach (var (id, peer) in _peers)

@@ -58,8 +58,10 @@ public sealed class GuardTests
             Position += Velocity * 0.05;
         }
         public void SetObstacle(string id, string kind, double x, double y, double radiusM, bool active) { }
-        public void SeeObstacle(string id, Vec3 position, double radiusM, double uncertaintyM, Vec3 velocity, double lifeS, bool own) { }
-        public void FreeObstacle(string id) { }
+        public readonly List<(double AtS, string Id, Vec3 At, Vec3 V)> Seen = [];
+        public readonly List<string> Freed = [];
+        public void SeeObstacle(string id, Vec3 position, double radiusM, double uncertaintyM, Vec3 velocity, double lifeS, bool own) => Seen.Add((NowS, id, position, velocity));
+        public void FreeObstacle(string id) => Freed.Add(id);
         public PositionFixResult Fix(ExternalPositionFix fix) => new(true, 0, 1, 1, "OK");
     }
 
@@ -325,6 +327,95 @@ public sealed class GuardTests
         string legs = string.Join(' ', body.Legs.Select(l => $"{l.Name}({l.To.X:F0},{l.To.Y:F0})").Distinct());
         Assert.False(early, $"{body.Position} {body.YawDeg:F0} {string.Join('\n', log)} | {legs}");
         Assert.True(open, $"{body.Position} {body.YawDeg:F0} {string.Join('\n', log)} | {legs}");
+    }
+
+    /// <summary>
+    /// Somebody holds on to a wreck in the river. The station took them for drifting, and with people who drift a boat drifts along. Here that brought it onto the wreck:
+    /// it lay beside them for 14 s without any thrust while the river took it there.
+    /// </summary>
+    [Theory]
+    [InlineData(0.33)]
+    [InlineData(0.6)]
+    public void Beside_a_wreck_a_boat_does_not_drift_along(double current)
+    {
+        var body = new Body { Position = new(-60, 40, 0), YawDeg = -90 };
+        var agent = Agent(body, "surface_water", 0.02, new(-60, 80, 0), 2.3);
+        Vec3 person = new(-56.5, -4, 0), wreck = new(-62.5, -9.5, 0);
+        const double wreckR = 2.8;
+        long n = 0;
+        int open = 0;
+        double least = double.PositiveInfinity;
+        var log = new List<string>();
+        for (int i = 0; i < 6000 && open < 400; i++)
+        {
+            body.NowS = Math.Round(body.NowS + 0.05, 2);
+            body.DriftMps = new(0, -current, 0);
+            if (body.HasLeg) body.Move(); else { body.Velocity = body.DriftMps; body.Position += body.Velocity * 0.05; }
+            FleetReturnV1? See(string sensor, string kind, Vec3 at, double r, double view, double score)
+            {
+                var to = at - body.Position;
+                double d = Math.Sqrt(to.X * to.X + to.Y * to.Y), bearing = Math.IEEERemainder(Math.Atan2(to.Y, to.X) * 180 / Math.PI - body.YawDeg, 360);
+                return Math.Abs(bearing) < view && d < 40 ? new(sensor, kind, d - r, bearing, 0, 2 * r + 0.1, score, null) : null;
+            }
+            agent.Update(new((long)Math.Round(body.NowS * 20), 0, 0, new(0, 0, 0), 0)
+            {
+                Inbox = i % 200 == 0 ? [new("rf", FleetWire.Encode(FleetWire.Envelope("GROUND", "BROADCAST", new BasinBulletin(body.NowS, 0, 0, 0, 0), Epoch.AddSeconds(body.NowS), id: "s" + ++n)), false)]
+                    : i == 401 ? [new("rf", FleetWire.Encode(FleetWire.Envelope("GROUND", "x", new SupportAward(new("ulastir-1", 1, "GROUND", "deliver", person.X, person.Y, 0, 3, 1, 0, 5000) { With = new() { ["way"] = "-56,30;-56.5,-4;-57,-30" } }, "x", body.NowS + 900), Epoch.AddSeconds(body.NowS), id: "s" + ++n)), false)] : null,
+                Returns = i % 2 == 0 ? [.. new[] { See("lidar", "obstacle", wreck, wreckR, 135, 1), See("surface-camera", "mark", person, 0, 45, 1.5) }.OfType<FleetReturnV1>()] : null,
+                Swept = i % 2 == 0 ? ["surface-camera", "lidar"] : null, SensedAt = body.NowS
+            });
+            log.AddRange(agent.Drain().Log);
+            bool gives = agent.EquipmentOrders?.Any(o => o.StartsWith("supply:", StringComparison.Ordinal)) == true;
+            if (open > 0 && !gives) break; // This hand-over is over.
+            if (gives && open++ == 0) log.Add($"opens at {body.NowS:F0} {body.Position} yaw {body.YawDeg:F0}");
+            if (open > 0) least = Math.Min(least, Math.Sqrt(Math.Pow(wreck.X - body.Position.X, 2) + Math.Pow(wreck.Y - body.Position.Y, 2)) - wreckR - 2.3);
+        }
+        string legs = string.Join(' ', body.Legs.Select(l => $"{l.Name}({l.To.X:F0},{l.To.Y:F0})").Distinct());
+        Assert.True(open >= 200, $"open {open} at {body.Position} {body.YawDeg:F0}: {string.Join('\n', log)} | {legs}");
+        Assert.True(least > 0.5, $"{least:F1} m at {body.Position}: {string.Join('\n', log)} | {legs}");
+    }
+
+    /// <summary>
+    /// Wheels drive along a slide. One pile after the other comes into the picture, and that looks like one that comes along. It is gone from the picture, and nothing carries
+    /// it on: on water the same echo is followed for a while, and then nobody claims to know where it is.
+    /// </summary>
+    [Theory]
+    [InlineData("ground", false)]
+    [InlineData("surface_water", true)]
+    public void Only_water_carries_on_what_left_the_picture(string domain, bool follows)
+    {
+        var body = new Body { Position = new(domain == "ground" ? 100 : -100, 0, 0) };
+        var agent = Agent(body, domain, 0.02, body.Position, 0.7);
+        Vec3 at = body.Position + new Vec3(20, -6, 0);
+        Run(agent, body, 70, t =>
+        {
+            var to = at + new Vec3(0, 1.2 * t, 0) - body.Position;
+            return (0, t < 9 ? [new FleetReturnV1("lidar", "obstacle", Math.Sqrt(to.X * to.X + to.Y * to.Y) - 1.5, Math.Atan2(to.Y, to.X) * 180 / Math.PI, 0, 3, 1, null)] : []);
+        }, null, "lidar");
+        Assert.Contains(body.Seen, s => s.AtS < 9);
+        Assert.Equal(follows, body.Seen.Exists(s => s.AtS > 12 && s.At.Y > 15));
+        Assert.DoesNotContain(body.Seen, s => s.AtS > 60);
+        Assert.Equal(follows, body.Freed.Count > 0);
+    }
+
+    /// <summary>
+    /// A trunk ahead in a fast river, seen late. To turn round takes seconds in which the river carries the boat on toward it, so the way out lies where the bow points already.
+    /// </summary>
+    [Fact]
+    public void Way_out_counts_the_current_during_the_turn()
+    {
+        var body = new Body { Position = new(-100, 0, 0), YawDeg = 157, DriftMps = new(-0.3, -1.3, 0), Velocity = new(-0.4, -1.7, 0) };
+        var agent = Agent(body, "surface_water", 0.02, new(-100, 60, 0), 2.3);
+        Run(agent, body, 8, t =>
+        {
+            var to = new Vec3(-105.3 + 0.08 * (t - 8), -8 - 0.46 * (t - 8), 0) - body.Position;
+            double d = Math.Sqrt(to.X * to.X + to.Y * to.Y), bearing = Math.IEEERemainder(Math.Atan2(to.Y, to.X) * 180 / Math.PI - body.YawDeg, 360);
+            return (0, [new FleetReturnV1("lidar", "obstacle", d - 1.4, bearing, 0, 2.8, 1, null)]);
+        }, null, "lidar");
+        Assert.NotEmpty(body.Escapes);
+        var way = body.Escapes[0] - body.Position;
+        double turns = Math.Abs(Math.IEEERemainder(Math.Atan2(way.Y, way.X) * 180 / Math.PI - 157, 360));
+        Assert.True(turns < 75, $"turns {turns:F0} degrees to {body.Escapes[0]}");
     }
 
     /// <summary>The station gives little time to begin. The work alone took as long as that, so no aircraft could ever say yes.</summary>

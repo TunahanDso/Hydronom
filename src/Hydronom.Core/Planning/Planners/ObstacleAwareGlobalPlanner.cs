@@ -101,6 +101,7 @@ namespace Hydronom.Core.Planning.Planners
         /// <summary>
         /// A way around an obstacle leaves the way that the mission chose, and with it the water that was chosen. Where it comes over ground that is known to be too shallow,
         /// that ground is one more obstacle, and the way is searched again. Without such a way the shorter one stays: the vehicle still measures the depth itself.
+        /// Negative infinity stands for a place where it cannot go at all, such as the river beside a bridge for wheels. Then there is no way around.
         /// </summary>
         private static ObstacleRoute AroundWithWater(ObstacleRoute found, Func<double, double, double> water, Vec3 start, Vec3 target, List<RouteObstacle> obstacles, Func<IReadOnlyList<RouteObstacle>, ObstacleRoute> find)
         {
@@ -112,9 +113,10 @@ namespace Hydronom.Core.Planning.Planners
                 if (shallow is not { } at) return way;
                 those.Add(new($"shoal-{round}", at.X, at.Y, 0.5));
                 way = find(those);
-                if (!way.Found) return found;
+                if (!way.Found) break;
             }
-            return found;
+            return Shallow(found.Points, water, start, target) is { } closed && double.IsNegativeInfinity(water(closed.X, closed.Y))
+                ? new(RouteStatus.NoRoute, [], double.NaN, found.MarginM, obstacles.MinBy(o => Flat(start, o.X, o.Y)).Id) : found;
         }
 
         /// <summary>The shallowest place on a way that has too little water. Close to its ends nothing can be chosen: there the vehicle is, or was sent.</summary>
