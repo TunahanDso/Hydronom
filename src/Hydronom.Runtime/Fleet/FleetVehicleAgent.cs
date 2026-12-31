@@ -241,7 +241,7 @@ public sealed partial class FleetVehicleAgent
         {
             RunSteps();
             // The task authority ends every leg after ten minutes, also one that only keeps the vehicle where it is. Without a new one it would drift away.
-            if (_work is null && !_body.HasLeg && _body.KnowsPlace && !(_ability.PoweredLift && Up < 1.5) && !Rolls && Every("rest-again", 5)) Rest();
+            if (_work is null && !_body.HasLeg && _body.KnowsPlace && !(_ability.PoweredLift && (Up < 1.5 || _body.GearLoaded)) && !Rolls && Every("rest-again", 5)) Rest();
             Foresee();
         }
         if (_peerAssistance) { AskForTrack(); AskForHelp(); }
@@ -927,7 +927,8 @@ public sealed partial class FleetVehicleAgent
         if (Rolls) { _body.Clear(); return; }
         if (_ability.PoweredLift)
         {
-            if (Up < 1.5) { _body.Clear(); return; }
+            // The first heights of an estimate may be meters wrong. Whoever stands on its feet does not circle.
+            if (Up < 1.5 || _body.GearLoaded) { _body.Clear(); return; }
             _body.Go("FleetLoiter", Ring(new(p.X, p.Y, p.Z), 25, 8, 0), 6, 4, true);
         }
         else _body.Hold("FleetHold", new(p.X, p.Y, _ability.ControlsHeight ? Math.Min(-0.15, p.Z) : 0));
@@ -1842,6 +1843,18 @@ public sealed partial class FleetVehicleAgent
         return f with { EnergyWh = f.EnergyWh + (AtHome ? 0 : WaitAtHomeWh) };
     }
 
+    private readonly Queue<(double At, double Left, double Drawn)> _drain = new();
+
+    /// <summary>A battery that loses more than the drives and computers take is failing. What it may lose on the first quarter minute of the way home is kept for it.</summary>
+    private double DrainMarginWh()
+    {
+        if (_drain.Count == 0 || Now - _drain.Last().At >= 1) _drain.Enqueue((Now, _body.RemainingWh, _body.DrawnWh));
+        while (_drain.Count > 0 && Now - _drain.Peek().At > 6) _drain.Dequeue();
+        if (_drain.Count == 0 || _drain.Peek() is var a && Now - a.At < 3) return 0;
+        double lost = (a.Left - _body.RemainingWh - (_body.DrawnWh - a.Drawn)) / (Now - a.At);
+        return lost < 0.02 ? 0 : Math.Min(0.1 * _body.InitialWh, 15 * lost);
+    }
+
     private void Guard()
     {
         if (!_body.HasEstimate) return;
@@ -1849,7 +1862,7 @@ public sealed partial class FleetVehicleAgent
         if (_docking is { } dock && (dock.OnDeck || dock.Phase == "Descend")) return;
         var back = SafeReturn();
         bool home = _recalled && (_work is null || _work.Kind is "return" or "recover");
-        if (_emergency is null && !home && !AtHome && _body.RemainingWh - back.EnergyWh < PlanningReserve(back.EnergyWh))
+        if (_emergency is null && !home && !AtHome && _body.RemainingWh - back.EnergyWh < PlanningReserve(back.EnergyWh) + DrainMarginWh())
         {
             _emergency = "ENERGY_RETURN";
             Note($"returns on its own: {_body.RemainingWh:F1} Wh left, the way back takes {back.EnergyWh:F1} Wh, reserve {ReserveWh:F1} Wh");

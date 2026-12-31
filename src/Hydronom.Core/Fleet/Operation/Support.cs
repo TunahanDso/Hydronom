@@ -65,6 +65,8 @@ public sealed class SupportCase
     internal Dictionary<string, double> NotBefore { get; } = [];
     /// <summary>Only this vehicle can mean it, such as its own return. There is nothing to compare then.</summary>
     public string? Directed { get; init; }
+    /// <summary>How long its holder may work on without a word. Longer when nobody else could take over: then waiting for the radio costs nobody anything.</summary>
+    internal double LeaseS { get; set; }
     internal double DecideAtS, AskAgainAtS;
     internal bool Asked;
     public bool IsOpen => State is not (SupportState.Completed or SupportState.Rejected or SupportState.Cancelled or SupportState.Failed);
@@ -87,7 +89,7 @@ public sealed class SupportCase
 public sealed class SupportDesk(string self, double answerS = 4, double leaseS = 150)
 {
     /// <summary>The clocks agree to this much, and a message may be under way for so long.</summary>
-    private const double GraceS = 6;
+    private const double GraceS = 6, MostLeaseS = 600;
     private readonly List<SupportCase> _cases = [];
     private readonly List<(string To, object Message)> _out = [];
 
@@ -185,6 +187,7 @@ public sealed class SupportDesk(string self, double answerS = 4, double leaseS =
         }
         if (Declines?.Invoke(c.Call, best) is { } better) { End(now, c, SupportState.Rejected, self, better); return; }
         c.Taken = best;
+        c.LeaseS = c.Offers.Count(o => o.Possible) == 1 ? Math.Clamp(best.ArrivesInS + best.WorkS + 90, leaseS, Math.Max(leaseS, MostLeaseS)) : leaseS;
         Award(now, c, best.Helper, best.ArrivesInS);
     }
 
@@ -260,9 +263,10 @@ public sealed class SupportDesk(string self, double answerS = 4, double leaseS =
         }
         if (u.State is SupportState.Assigned or SupportState.EnRoute or SupportState.Assisting && (u.State != c.State || u.Reason != c.Reason)) { c.To(now, u.State, u.Helper, u.Reason); Changed?.Invoke(c); }
         // Each word from the holder makes its time longer.
-        if (c.UntilS - now < leaseS * 0.75)
+        double lease = Math.Max(leaseS, c.LeaseS);
+        if (c.UntilS - now < lease * 0.75)
         {
-            c.UntilS = now + leaseS;
+            c.UntilS = now + lease;
             _out.Add((u.Helper, new SupportAward(c.Call, u.Helper, Math.Round(c.UntilS, 1))));
         }
     }

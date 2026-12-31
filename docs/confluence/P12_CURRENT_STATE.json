@@ -1,9 +1,22 @@
 {
-  "updated": "2026-12-31T15:40:00+03:00",
+  "updated": "2026-12-31T17:50:00+03:00",
   "branch": "development/operation-confluence-p12",
   "base": "e924d6307e1c3d9530d61dfc8e211b3c8fb18ab9",
-  "phase": "P12-03",
-  "physicsLab": { "commit": "5c62580a", "selfCheck": "12/0", "plant": "65/0", "baseline": "44/13" },
-  "tests": null,
-  "p09": { "commit": "9fa08718", "state": "campaign running" }
+  "phase": "P12-07",
+  "physicsLab": {
+    "commit": "5c62580a",
+    "selfCheck": "12/0",
+    "plant": "65/0",
+    "baseline": "44/13"
+  },
+  "tests": {
+    "Core": "338/338",
+    "ReliefStation+ReliefEvaluator": "20/20",
+    "HiddenTruth": "1/1",
+    "note": "Debug, only these after the latest changes; the full set has not been run on this commit"
+  },
+  "p09": {
+    "commit": "9fa08718",
+    "state": "all flights finished; real-time mission, report and delivery documents open"
+  }
 }

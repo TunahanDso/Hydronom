@@ -1,0 +1,109 @@
+using Hydronom.Core.Communication;
+using Hydronom.Core.Domain;
+using Hydronom.Core.Fleet;
+using Hydronom.Core.Fleet.Operation;
+using Hydronom.GroundStation.Operations;
+using Xunit;
+
+namespace Hydronom.FleetSim.Tests;
+
+/// <summary>The station of the rescue with vehicles that only answer what a test lets them answer.</summary>
+public sealed class ReliefStationTests
+{
+    private static readonly DateTime Epoch = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    private sealed class Radio(ReliefMode mode, Func<double, double, (double, double)>? current = null)
+    {
+        private long _n;
+        private double _now;
+        public readonly ReliefOperation Station = new(new("test", mode, ["ucak", "kara"], new Dictionary<string, Vec3> { ["ucak"] = Vec3.Zero, ["kara"] = Vec3.Zero }, 2000, 4000, [], [])
+            { WatchS = 3000, Current = current }, Epoch);
+        public readonly List<(double T, SupportCall Call)> Calls = [];
+        public readonly List<(double T, SupportAward Award)> Awards = [];
+        public readonly HashSet<string> Silent = [];
+
+        public void Say(string from, object payload)
+        {
+            if (!Silent.Contains(from)) Station.Receive(FleetWire.Envelope(from, "GROUND", payload, Epoch.AddSeconds(_now), MessagePriority.Normal, $"{from}-{++_n}"), _now);
+        }
+
+        /// <param name="answers">What a vehicle does with a call for offers.</param>
+        public void Run(double until, Func<SupportCall, SupportOffer?>? answers = null, Action<double>? also = null)
+        {
+            for (; _now < until; _now = Math.Round(_now + 1, 1))
+            {
+                foreach (string id in (string[])["ucak", "kara"])
+                {
+                    Say(id, new FleetHeartbeat { Identity = new() { NodeId = id } });
+                    Say(id, new VehicleTrack(id, _now, id == "kara" ? new(900, 400, 0) : Vec3.Zero, Vec3.Zero, 1, 0.5, 1, 1, "ground", "Deliver", []));
+                }
+                also?.Invoke(_now);
+                Station.Tick(_now);
+                foreach (var m in Station.Drain().Messages)
+                {
+                    if (m.Payload is SupportCall c)
+                    {
+                        Calls.Add((_now, c));
+                        if (answers?.Invoke(c) is { } offer) Say(offer.Helper, offer);
+                    }
+                    if (m.Payload is SupportAward a)
+                    {
+                        Awards.Add((_now, a));
+                        Say(a.Helper, new SupportAnswer(a.Call.CallId, a.Call.Revision, a.Helper, true, ""));
+                    }
+                }
+            }
+        }
+
+        public void Update(string helper, string call, SupportState state, Dictionary<string, string>? result = null) =>
+            Say(helper, new SupportUpdate(call, Station.Supports.Single(s => s.Call.CallId == call).Call.Revision, helper, state, _now, 0.5, 60, "") { Result = result });
+    }
+
+    private static SupportOffer? Carrier(SupportCall c) => c.Kind == "deliver" ? new(c.CallId, c.Revision, "kara", "", 300, 60, 20, 300, 0, 1) : null;
+
+    [Fact]
+    public void Who_was_served_on_the_river_stays_recorded_where_the_kit_changed_hands()
+    {
+        var r = new Radio(ReliefMode.Sharing, (_, _) => (1.5, 0));
+        r.Station.Take(new("ihbar-1", 200, 100, 5, "", 1, 1, Adrift: true), 1);
+        r.Run(40, Carrier);
+        Assert.Contains(r.Awards, a => a.Award.Call.CallId == "ulastir-ihbar-1");
+        r.Update("kara", "ulastir-ihbar-1", SupportState.Completed, new() { ["x"] = "260", ["y"] = "104", ["std"] = "1", ["verdict"] = "supplied" });
+        r.Run(400, Carrier);
+        var shown = r.Station.Candidates.Single(c => c.Id == "ihbar-1");
+        Assert.Equal("Served", shown.Status);
+        Assert.Equal((260, 104), (shown.Position.X, shown.Position.Y));
+    }
+
+    [Theory]
+    [InlineData(ReliefMode.Support, true)]
+    [InlineData(ReliefMode.Energy, true)]
+    [InlineData(ReliefMode.Sharing, false)]
+    [InlineData(ReliefMode.Independent, false)]
+    public void Somebody_at_work_behind_a_mountain_gets_a_relay_in_the_groups_that_cooperate(ReliefMode mode, bool asks)
+    {
+        var r = new Radio(mode);
+        r.Station.Take(new("ihbar-1", 900, 400, 5, "", 1, 1), 1);
+        r.Run(30, Carrier);
+        r.Update("kara", "ulastir-ihbar-1", SupportState.EnRoute);
+        r.Run(60, Carrier);
+        Assert.DoesNotContain(r.Calls, c => c.Call.Kind == "relay"); // It is heard.
+        r.Silent.Add("kara");
+        r.Run(130, Carrier);
+        Assert.Equal(asks, r.Calls.Any(c => c.Call.Kind == "relay"));
+        if (!asks) return;
+        var call = r.Calls.First(c => c.Call.Kind == "relay");
+        Assert.InRange(call.T, 100, 115);
+        Assert.Equal((900, 400), (call.Call.X, call.Call.Y)); // The last place that it told itself.
+    }
+
+    [Fact]
+    public void Nobody_who_waits_without_work_is_looked_for()
+    {
+        var r = new Radio(ReliefMode.Support);
+        r.Run(20);
+        r.Silent.Add("kara");
+        r.Run(200);
+        Assert.DoesNotContain(r.Calls, c => c.Call.Kind == "relay");
+    }
+}

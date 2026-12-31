@@ -379,7 +379,8 @@ internal sealed class FleetRun : IAsyncDisposable
     private void ApplyDisturbances()
     {
         _channel.Disturbance.Clear();
-        foreach (var shadow in _scenario.Shadows)
+        // In the mountains a shadow belongs to the way between two antennas, and the world adds it there.
+        foreach (var shadow in _scenario.Basin is null ? _scenario.Shadows : [])
             foreach (var member in _members)
             {
                 var p = member.Report.TruePosition;

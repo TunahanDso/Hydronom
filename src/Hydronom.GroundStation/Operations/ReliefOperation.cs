@@ -159,6 +159,21 @@ public sealed class ReliefOperation : IFleetOperation
         return c;
     }
 
+    private readonly Dictionary<string, (double AtS, Vec3 P)> _places = new(StringComparer.Ordinal);
+    private const double SilentS = 45;
+
+    /// <summary>A vehicle at work that is not heard any more is behind a mountain or in trouble. From high above it the aircraft hears both sides and passes the words on.</summary>
+    private void AskForRelay()
+    {
+        foreach (var (id, (at, p)) in _places)
+        {
+            if (_now - at is < SilentS or > LostS || _heard.TryGetValue(id, out var h) && _now - h.At < SilentS) continue;
+            if (!_desk.Cases.Any(c => c.Helper == id && c.IsHeld && c.Call.Kind is "deliver" or "return")) continue;
+            if (_desk.Find("role-" + id) is { } before && (before.IsOpen || _now - (before.EndedS ?? 0) < 120)) continue;
+            _desk.Open(_now, new($"role-{id}", 0, _me, "relay", Math.Round(p.X, 1), Math.Round(p.Y, 1), 0, 60, 0.65, 0, _now + 240));
+        }
+    }
+
     public void Receive(HydronomEnvelope envelope, double now)
     {
         _now = now;
@@ -176,6 +191,7 @@ public sealed class ReliefOperation : IFleetOperation
                 _desk.Receive(now, o);
                 break;
             case SupportAnswer or SupportUpdate when envelope.TargetNodeId == _me: _desk.Receive(now, envelope.Payload); break;
+            case VehicleTrack t: _places[from] = (now, t.At(now)); break;
             case PersonReport p when _plan.Mode != ReliefMode.Independent: _people.Add(p, "kisi"); break;
             case WayNotice w when _plan.Mode != ReliefMode.Independent:
                 if (_ways.TryAdd(w.NoticeId, w)) Tell("way", w.NoticeId, $"{w.Kind} for {w.For} at ({N(w.X)},{N(w.Y)}), seen by {w.SeenBy}");
@@ -212,6 +228,7 @@ public sealed class ReliefOperation : IFleetOperation
         }
         Match();
         foreach (var c in _cases) if (!c.Closed && !_recalled) Need(c);
+        if (_plan.Mode is ReliefMode.Support or ReliefMode.Energy && !_recalled) AskForRelay();
         if (_plan.Mode != ReliefMode.Independent && Every(ref _toldWays, 60)) foreach (var w in _ways.Values) Send("BROADCAST", w, MessagePriority.Normal);
         _desk.Tick(now);
         End();
@@ -284,7 +301,7 @@ public sealed class ReliefOperation : IFleetOperation
         var (east, north) = river(c.X, c.Y);
         double pace = Math.Sqrt(east * east + north * north);
         (c.X, c.Y, c.StdM) = (c.X + east, c.Y + north, Math.Min(150, c.StdM + 0.25 * pace));
-        (c.Shown.Position, c.Shown.StdM) = (new(c.X, c.Y, 0), c.StdM);
+        if (!c.Closed) (c.Shown.Position, c.Shown.StdM) = (new(c.X, c.Y, 0), c.StdM); // The record of who was served names the place where the kit was handed over.
     }
 
     /// <summary>The line on which the river carries it, from behind to ahead of where it should be when somebody gets there.</summary>
@@ -348,7 +365,12 @@ public sealed class ReliefOperation : IFleetOperation
                 if (c.Call is { Adrift: true } && Every(ref c.ToldWay, 15) && Stream(c) is { } way) with = new(with ?? []) { ["way"] = way };
                 _desk.Refine(s, Math.Round(c.X, 1), Math.Round(c.Y, 1), 0, Math.Round(c.StdM, 1), c.Urgency, with);
             }
-        if (deliver?.State == SupportState.Completed) { Close(c, "Served", $"by {deliver.Helper}"); return; }
+        if (deliver?.State == SupportState.Completed)
+        {
+            if (deliver.Result is { } met && met.ContainsKey("x")) (c.Shown.Position, c.Shown.StdM) = (new(Read(met, "x", c.X), Read(met, "y", c.Y), 0), Read(met, "std", c.StdM));
+            Close(c, "Served", $"by {deliver.Helper}");
+            return;
+        }
         // Somebody stood there and looked at all of it.
         if (deliver is { Result: { } said } && !ReferenceEquals(said, c.Used) && said.GetValueOrDefault("verdict") == "nothing") { c.Used = said; Unsee(c, $"nobody there, says {deliver.Helper}"); return; }
         bool known = c.Located || c.StdM <= KnownPlaceM;

@@ -83,7 +83,8 @@ public static class ReliefEvaluator
         var results = people.Select(p =>
         {
             var w = watch[p.Id];
-            var near = cases.Select(c => (C: c, D: Math.Sqrt(Math.Pow(c.X - w.LastX, 2) + Math.Pow(c.Y - w.LastY, 2)))).Where(c => c.D < 60).OrderBy(c => c.C.Status == "Served" ? 0 : 1).ThenBy(c => c.D).FirstOrDefault();
+            var (atX, atY) = w.Served is null ? (w.LastX, w.LastY) : (w.ServedX, w.ServedY);
+            var near = cases.Select(c => (C: c, D: Math.Sqrt(Math.Pow(c.X - atX, 2) + Math.Pow(c.Y - atY, 2)))).Where(c => c.D < 60).OrderBy(c => c.C.Status == "Served" ? 0 : 1).ThenBy(c => c.D).FirstOrDefault();
             double? verified = w.By is { } by && w.SeenBy.TryGetValue(by, out double at) && at <= w.Served + 0.6 ? at : null;
             return new PersonResult(p.Id, p.Zone, p.AppearsAtS, scenario.Calls.FirstOrDefault(c => c.SiteId == p.Id)?.AtS, w.Located, verified, w.Served, w.By, w.Distance is { } d ? Math.Round(d, 2) : null, kits.Count(k => k.Person == p.Id), near.C?.Id, near.C?.Status, near.C is { } n ? Math.Round(near.D, 1) : null);
         }).ToArray();
@@ -118,10 +119,10 @@ public static class ReliefEvaluator
             new("A-10", $"within {scenario.MaxSeconds:F0} s", $"{sim:F0} s, {(root.TryGetProperty("Phase", out var ph) ? ph.GetString() : "")}", sim < scenario.MaxSeconds && ph.GetString() == "Finished")
         };
         bool Fails(string id) => !criteria.First(c => c.Id == id).Passed;
-        string result = last is null || broken > 1 || widest > 2.5 || fleet.Any(v => v.LeastAboveReserveWh == -1) ? "EvidenceIncomplete" : Fails("A-06") || Fails("A-07") || Fails("A-08") ? "SafetyFailure"
+        string result = last is null || broken > 1 || widest > 2.5 || fleet.Any(v => !least.ContainsKey(v.VehicleId)) ? "EvidenceIncomplete" : Fails("A-06") || Fails("A-07") || Fails("A-08") ? "SafetyFailure"
             : criteria.All(c => c.Passed) ? "MissionCompleted" : served == 0 ? "MissionFailed" : "PartialMission";
         var times = results.Where(r => r.Served).Select(r => r.ServedS!.Value - Math.Max(r.AppearsAtS, r.CalledS ?? r.AppearsAtS)).ToArray();
-        return new(Version, Text("RunId"), scenario.Id, scenario.Basin?.Variant ?? "", root.GetProperty("Seed").GetInt32(), Text("ReliefMode"), Text("GitCommit"), result, declared, declared == "Completed" && (unfounded > 0 || served < people.Length), [.. criteria.Where(c => !c.Passed).Select(c => c.Id)],
+        return new(Version, Text("RunId"), scenario.Id, scenario.Basin?.Variant ?? "", root.GetProperty("Seed").GetInt32(), Text("ReliefMode"), Text("GitCommit"), result, declared, declared == "Completed" && result != "MissionCompleted", [.. criteria.Where(c => !c.Passed).Select(c => c.Id)],
             criteria, results, fleet, people.Length, served, cases.Count(c => c.Status == "NothingThere"), wrong.Length, hits, aground, contacts.Count(c => c.Kind == "NearMiss"), contacts.Count(c => c.Kind == "HardLanding"), sim)
         { MeanResponseS = times.Length == 0 ? null : Math.Round(times.Average(), 1) };
     }

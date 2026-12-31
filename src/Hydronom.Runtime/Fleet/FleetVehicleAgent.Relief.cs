@@ -265,6 +265,7 @@ public sealed partial class FleetVehicleAgent
             var w = _work!;
             if (c.Urgency > w.Urgency + 0.25 && w.Kind is "sweep" or "search" or "scout") importance = w.Urgency;
             else if (_queued is not null) return No("BUSY");
+            else if (OnTheWay(c)) wait = 0;
             else (wait, from) = (Math.Max(15, w.EndsAtS - Now), w.Target);
         }
         var at = new Vec3(c.X, c.Y, 0);
@@ -376,11 +377,34 @@ public sealed partial class FleetVehicleAgent
         if (c.Kind == "return") { Drop("RECALLED"); if (_queued is { } lost) Give(lost.Call, "RECALLED"); _queued = null; Answer(""); Start(c, a.UntilS); return; }
         var o = Judge(c, false);
         if (!o.Possible) { Answer(o.Reason); return; }
+        if (Busy && o.OwnImportance <= 0 && OnTheWay(c))
+        {
+            // Hardly any way round: this one first, and then on to the present one. That stays the work of this vehicle.
+            var present = _work!;
+            _queued = (present.Call!, present.UntilS);
+            Note($"takes {c.CallId} on the way to {present.Id}");
+            Answer("");
+            Say(present.Call!, SupportState.Assigned, "AFTER_" + c.CallId, present.EndsAtS - Now + o.ArrivesInS + o.WorkS);
+            Start(c, a.UntilS);
+            return;
+        }
         if (Busy && o.OwnImportance <= 0) { _queued = (c, a.UntilS); Answer(""); Say(c, SupportState.Assigned, "AFTER_" + _work!.Id, o.ArrivesInS); return; }
         Drop("LEFT_FOR_" + c.CallId);
         Answer("");
         Start(c, a.UntilS);
     }
+
+    /// <summary>Somebody who waits so near to the present way that a kit for them costs the other one hardly any time.</summary>
+    private bool OnTheWay(SupportCall c)
+    {
+        if (c.Kind != "deliver" || c.StdM > 12 || _queued is not null || _work is not { Kind: "deliver", AtPlaceS: null, Call: not null } w) return false;
+        var home = To(_config.Home.X, _config.Home.Y);
+        Vec3? Near(Vec3 p, double within) => home.Nearest(p.X, p.Y, within) is { } q ? new Vec3(q.X, q.Y, 0) : null;
+        if (Near(new(c.X, c.Y, 0), HandOverM) is not { } stop || Near(w.Target, Math.Max(HandOverM, 2 * w.TargetStdM)) is not { } goal) return false;
+        return SecondsTo(stop, _body.Position) is { } there && SecondsTo(goal, stop) is { } on && SecondsTo(goal, _body.Position) is { } straight && 1.15 * (there + on - straight) + 45 <= MostDetourS;
+    }
+
+    private const double MostDetourS = 180;
 
     private void Drop(string why) { if (Busy) EndWork("Cancelled", why); }
 
@@ -506,6 +530,7 @@ public sealed partial class FleetVehicleAgent
     private Vec3[] _way = [];
     private double _lookedAt = double.NegativeInfinity;
     private int _stuck;
+    private double _stuckOutAt = double.NegativeInfinity;
 
     /// <summary>
     /// One look at the way to a place, called again and again until the vehicle is there. The way is found anew when the map has changed or the task authority
@@ -527,7 +552,7 @@ public sealed partial class FleetVehicleAgent
                     _moved = null;
                     double yaw = _body.YawDeg * Math.PI / 180;
                     Note($"does not get on at ({p.X:F0},{p.Y:F0}): looks for another way");
-                    if (++_stuck > 5) { _stuck = 0; _travel = null; return Going.NoWay; }
+                    if (++_stuck > 5) { (_stuck, _travel, _stuckOutAt) = (0, null, Now); return Going.NoWay; }
                     double ahead = _ability.RadiusM + 3;
                     // The planner stops at once when something stands on the very place where the way ends. Then that place is closed, not the one ahead.
                     var there = _travel!.Value.Real;
@@ -659,6 +684,7 @@ public sealed partial class FleetVehicleAgent
             bool NoWay(Vec3 to)
             {
                 // The river gauge or a word from others may just have changed the map. One new look at it, then it is certain.
+                if (Now - _stuckOutAt < 2) return Fail("NO_WAY");
                 if (double.IsNaN(lost)) { lost = Now; _entry = null; return false; }
                 if (Now - lost < 6) return false;
                 Note($"no way from ({p.X:F0},{p.Y:F0}) to ({to.X:F0},{to.Y:F0}): {(Ways().Free(to.X, to.Y) ? "cut off" : "the place itself is closed")}, water {_riseM:F2} m up");
@@ -772,7 +798,10 @@ public sealed partial class FleetVehicleAgent
         for (int ring = 0; ring <= rings; ring++)
             for (int k = 0; k < 24; k++)
             {
-                double r = within * ring / rings, x = at.X + r * Math.Cos(k * Math.PI / 12), y = at.Y + r * Math.Sin(k * Math.PI / 12);
+                double r = within * ring / rings;
+                // Where somebody stands, nobody else can stand: the planner would refuse that place at the very end of the way.
+                if (std < 8 && r < _ability.RadiusM + 3.5) continue;
+                double x = at.X + r * Math.Cos(k * Math.PI / 12), y = at.Y + r * Math.Sin(k * Math.PI / 12);
                 if (!map.Free(x, y) || here.Seconds(x, y) is not { } s) continue;
                 double cost = r * 3 + s * 0.2;
                 if (cost < least) (least, best) = (cost, new(x, y, 0));
