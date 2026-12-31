@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Hydronom.Contracts;
 using Hydronom.Core.Domain;
 using Hydronom.Simulation.Basin;
 using Hydronom.Simulation.Fleet;
@@ -20,6 +21,28 @@ public sealed class ConfluenceTests
         Assert.Equal(Text(Scenario(1, "storm")), Text(ConfluenceScenario.Build(1, "storm")));
         Assert.NotEqual(Text(Scenario(1, "storm")), Text(Scenario(2, "storm")));
         Assert.NotEqual(Text(Scenario(1, "storm")), Text(Scenario(1, "normal")));
+    }
+
+    /// <summary>A viewer draws the land from this output. It must be the land on which the vehicles were.</summary>
+    [Fact]
+    public void The_land_for_a_viewer_is_the_land_of_the_mission()
+    {
+        var land = FleetLand.Of(1);
+        var scene = new RiverBasin(1);
+        static int Height(FleetLandGridV1 g, int i, int j) => BitConverter.ToInt32(g.HeightsCm, 4 * (j * g.N + i));
+        foreach (var g in new[] { land.Near, land.Far })
+        {
+            Assert.Equal((4 * g.N * g.N, g.N * g.N), (g.HeightsCm.Length, g.Cover.Length));
+            for (int j = 0; j < g.N; j += 23)
+                for (int i = 0; i < g.N; i += 23)
+                    // Each grid where it is the one that counts. On the line between them both do.
+                    if (Math.Max(Math.Abs(g.MinM + i * g.StepM), Math.Abs(g.MinM + j * g.StepM)) is var far && (g == land.Near ? far < RiverBasin.FineHalfM : far > RiverBasin.FineHalfM))
+                        Assert.Equal(scene.GroundZ(g.MinM + i * g.StepM, g.MinM + j * g.StepM), Height(g, i, j) / 100.0, 0.011);
+        }
+        double fastest = 0;
+        for (int k = 0; k < land.Flow.EastNorthMmps.Length; k += 4)
+            fastest = Math.Max(fastest, Math.Sqrt(Math.Pow(BitConverter.ToInt16(land.Flow.EastNorthMmps, k), 2) + Math.Pow(BitConverter.ToInt16(land.Flow.EastNorthMmps, k + 2), 2)) / 1000);
+        Assert.InRange(fastest, 0.3, 3);
     }
 
     [Theory, MemberData(nameof(All))]

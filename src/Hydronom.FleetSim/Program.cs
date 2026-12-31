@@ -8,7 +8,7 @@ using Hydronom.FleetSim.Evaluation;
 using Hydronom.Simulation.Fleet;
 
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-if (args.Length == 0 || args[0] is not ("run" or "serve" or "evaluate" or "compare" or "scene" or "trace" or "campaign" or "causes"))
+if (args.Length == 0 || args[0] is not ("run" or "serve" or "evaluate" or "compare" or "scene" or "trace" or "campaign" or "causes" or "land"))
 {
     Console.Error.WriteLine("""
         Hydronom.FleetSim run   [options]   runs one operation as fast as the computer allows
@@ -17,6 +17,7 @@ if (args.Length == 0 || args[0] is not ("run" or "serve" or "evaluate" or "compa
         Hydronom.FleetSim compare <folder> --out <folder>   pairs missions with and without the vehicles helping each other: runs.csv, pairs.csv, comparison.json
         Hydronom.FleetSim causes <folder>   follows each person of the rescue records in a folder and writes causes.csv: which link of the chain did not hold
         Hydronom.FleetSim scene [--scenario <file>]   prints the map and starts nothing
+        Hydronom.FleetSim land [--seed 1] [--out <file>]   prints the whole land of a basin for a viewer
         Hydronom.FleetSim campaign missions --out <folder> [--seeds 1,2,3] [--twins Disabled,Shadow] [--groups nominal] [--learning <mode>] [--models <folder>] [--parallel 4]
         Hydronom.FleetSim campaign drive-faults --out <folder> [--seeds 3,5]   one drive of the boat fails in each way; writes drive-faults.csv
         Hydronom.FleetSim campaign landings --out <folder> [--seeds 1,2,3,4,5]   the aircraft lands in wind, without satellites, radio or energy; writes landings.csv
@@ -68,6 +69,12 @@ try
     {
         if (args.Length < 2 || !Directory.Exists(args[1])) throw new DirectoryNotFoundException("compare needs a folder with records");
         return AssistanceComparison.Compare(Path.GetFullPath(args[1]), Path.GetFullPath(Opt("--out") ?? throw new ArgumentException("compare needs --out <folder>")));
+    }
+    if (args[0] == "land")
+    {
+        string land = JsonSerializer.Serialize(FleetLand.Of((int)Num("--seed", 1)));
+        if (Opt("--out") is { } file) File.WriteAllText(file, land); else Console.WriteLine(land);
+        return 0;
     }
     if (args[0] == "causes")
     {

@@ -12,6 +12,7 @@ using Hydronom.Core.Time;
 using Hydronom.Core.Vehicles;
 using Hydronom.FleetSim.Evaluation;
 using Hydronom.GroundStation.Operations;
+using Hydronom.Simulation.Basin;
 using Hydronom.Simulation.Fleet;
 
 namespace Hydronom.FleetSim;
@@ -269,7 +270,7 @@ internal sealed class FleetRun : IAsyncDisposable
         if (_world.Basin is not { } b) return null;
         return new(Math.Round(b.RiseM, 3), Math.Round(b.RainMmPerHour, 1), Math.Round(b.SoilWater, 3), Math.Round(b.VisibilityM), Math.Round(b.WaterVisibilityM, 2), Math.Round(b.SunElevationDeg, 2), Math.Round(b.SunAzimuthDeg, 1), Math.Round(b.LightLux), Math.Round(b.CloudShare, 2),
             [.. _scenario.Sites.Where(q => q.Person && _world.Present(q)).Select(q => (Q: q, P: _world.SiteAt(q))).Select(q => new FleetPersonFrameV1(q.Q.Id, Math.Round(q.P.X, 2), Math.Round(q.P.Y, 2), Math.Round(q.P.Z, 2), q.Q.Drifts, _world.Deliveries.Find(d => d.PersonId == q.Q.Id)?.AtS))],
-            [.. _scenario.Land!.Bridges.Where(q => !_world.Stands(q.Id)).Select(q => q.Id)], [.. _world.Started.Where(e => e.Event.Kind == "Landslide").Select(e => e.Event.Id)]);
+            [.. _scenario.Land!.Bridges.Where(q => !_world.Stands(q.Id)).Select(q => q.Id)], [.. _world.Started.Where(e => e.Event.Kind == "Landslide").Select(e => e.Event.Id)]) { FlowFactor = Math.Round(b.FlowFactor, 3) };
     }
 
     // ---- Decks and chargers ----

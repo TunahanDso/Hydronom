@@ -98,7 +98,18 @@ public sealed record FleetSceneBuildingV1(string Id, double X, double Y, double 
 
 /// <summary>Weather, water and people of the simulated world now. No vehicle and no station receives any of it.</summary>
 public sealed record FleetBasinFrameV1(double RiseM, double RainMmPerHour, double SoilWater, double VisibilityM, double WaterVisibilityM, double SunElevationDeg, double SunAzimuthDeg, double LightLux, double CloudShare,
-    FleetPersonFrameV1[] People, string[] BridgesDown, string[] Slides);
+    FleetPersonFrameV1[] People, string[] BridgesDown, string[] Slides)
+{
+    /// <summary>Water in the rivers against an ordinary day. Null in records from before.</summary>
+    public double? FlowFactor { get; init; }
+}
+/// <summary>The land of a basin as a picture needs it: finer than the grid of a scene, with the mountains around it. The seed makes it, so records do not carry it.</summary>
+/// <param name="Flow">On an ordinary day. The speeds grow with the power 0.4 of the flow factor of a frame.</param>
+public sealed record FleetLandV1(int Seed, FleetLandGridV1 Near, FleetLandGridV1 Far, FleetFlowGridV1 Flow);
+/// <param name="HeightsCm">Little-endian 32-bit numbers, row by row from the south-west.</param>
+public sealed record FleetLandGridV1(double MinM, double StepM, int N, byte[] HeightsCm, byte[] Cover);
+/// <param name="EastNorthMmps">Little-endian 16-bit pairs: mean flow over the depth on an ordinary day.</param>
+public sealed record FleetFlowGridV1(double MinM, double StepM, int N, byte[] EastNorthMmps);
 public sealed record FleetPersonFrameV1(string Id, double X, double Y, double Z, bool Drifts, double? SuppliedS);
 
 /// <summary>One request for support with the offers that came and the state it is in, as the one who asked knows it.</summary>
