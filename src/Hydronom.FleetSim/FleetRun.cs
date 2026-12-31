@@ -186,6 +186,8 @@ internal sealed class FleetRun : IAsyncDisposable
         _channel.Trace = (what, f, to) =>
         {
             Said(_conversation.Of(f, what, to), Time);
+            // The words themselves once, when they go out; whatever becomes of them follows by the same message id.
+            if (options.RecordMessages && what == "sent" && _relief is not null) _messages.WriteLine(JsonSerializer.Serialize(new { t = Math.Round(Time, 2), what, f.From, f.To, f.Link, f.Type, f.Bytes, f.MessageId, raw = f.Text }));
             if (options.RecordMessages && what is not ("queued" or "sent")) _messages.WriteLine(JsonSerializer.Serialize(new { t = Math.Round(Time, 2), what, f.From, f.To, at = to, f.Link, f.Type, f.Bytes, f.MessageId }));
         };
     }
