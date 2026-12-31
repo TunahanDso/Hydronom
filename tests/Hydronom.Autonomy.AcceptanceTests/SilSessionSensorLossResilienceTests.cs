@@ -220,7 +220,7 @@ public sealed class SilSessionSensorLossResilienceTests
         }
     }
 
-    private static void AssertFailClosedUnavailableEstimateOutcome(SilSessionRawOutcome outcome, string scenarioLabel)
+    private static void AssertFailClosedUnavailableEstimateOutcome(SilSessionRawOutcome outcome, string scenarioLabel, double riseMps2 = 0.0)
     {
         Assert.True(outcome.ExitCode == 0, $"{scenarioLabel}: expected clean exit 0, got {outcome.ExitCode}. stderr={outcome.Stderr}");
         Assert.DoesNotContain("SIL-SESSION FAILED", outcome.Stderr, StringComparison.OrdinalIgnoreCase);
@@ -273,8 +273,10 @@ public sealed class SilSessionSensorLossResilienceTests
         Assert.Equal(0, sum.GetProperty("decisionTruthReadCount").GetInt64());
         Assert.Equal(0, sum.GetProperty("csharpAllocatorCallCount").GetInt64());
         Assert.Equal(0, sum.GetProperty("physicalOutputCount").GetInt64());
-        Assert.True(sum.GetProperty("totalPathLengthM").GetDouble() < 1e-3,
-            $"{scenarioLabel}: vehicle must remain stationary under fail-closed zero wrench.");
+        // Without thrust a hull on the water stays where it is. A diver that displaces more than its weight rises, and that is what its trim is for:
+        // no farther than the net buoyancy accelerates it without drag.
+        double seconds = outcome.TickRecords.Count * 0.05;
+        Assert.InRange(sum.GetProperty("totalPathLengthM").GetDouble(), 0.0, 1e-3 + 0.5 * riseMps2 * seconds * seconds);
     }
 
     [Fact]
@@ -319,7 +321,7 @@ public sealed class SilSessionSensorLossResilienceTests
             targetY: 0.0,
             targetZ: -1.5);
 
-        AssertFailClosedUnavailableEstimateOutcome(outcome, "Derun GPS+Depth loss");
+        AssertFailClosedUnavailableEstimateOutcome(outcome, "Derun GPS+Depth loss", riseMps2: (997.0 * 0.0137 / 13.5 - 1.0) * 9.80665);
         _output.WriteLine(
             $"[Derun GPS+Depth Loss] exit={outcome.ExitCode} ticks={outcome.TickRecords.Count} " +
             $"terminal={outcome.MissionSummary!.Value.GetProperty("terminalStatus").GetString()}");
