@@ -27,7 +27,8 @@ public sealed record ReliefEvaluation(int EvaluatorVersion, string RunId, string
 /// </summary>
 public static class ReliefEvaluator
 {
-    public const int Version = 1;
+    /// <summary>2: a carrier that leaves right after the kit changed hands has still stood by. Version 1 missed that when it was gone before the next frame.</summary>
+    public const int Version = 2;
     private const double VerifyM = 25, StandM = 12, StandMps = 0.5, StandS = 10, HomeM = 15;
 
     private sealed class Watch { public double? Served, Distance; public string? By; public Dictionary<string, double> SeenBy = []; public double LastX, LastY, ServedX, ServedY; public double? Located; }
@@ -40,13 +41,16 @@ public static class ReliefEvaluator
         var people = scenario.Sites.Where(q => q.Person).ToArray();
         var watch = people.ToDictionary(p => p.Id, _ => new Watch());
         var standing = new Dictionary<(string Vehicle, string Person), double>();
+        // The last stand that ended, with the time of its first and its last frame, the distance and the place of the person.
+        var ended = new Dictionary<(string Vehicle, string Person), (double Since, double Until, double Far, double X, double Y)>();
+        var stood = new Dictionary<(string Vehicle, string Person), (double T, double Far, double X, double Y)>();
         var least = new Dictionary<string, double>();
         FleetFrameV1? last = null;
         FleetCandidateV1[] cases = [];
         int frames = 0, broken = 0;
         double widest = 0, before = 0;
         // The run may still have the file open.
-        using var reader = new StreamReader(new FileStream(Path.Combine(folder, "frames.jsonl"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+        using var reader = ReliefCauses.Open(folder, "frames.jsonl");
         while (reader.ReadLine() is { } line)
         {
             FleetFrameV1? f;
@@ -70,7 +74,15 @@ public static class ReliefEvaluator
                     if (carrier && far <= VerifyM && !w.SeenBy.ContainsKey(v.Id) && f.Sensing?.FirstOrDefault(s => s.VehicleId == v.Id) is { Returns: { } seen } &&
                         seen.Any(r => r.Kind == "mark" && r.Sensor is "ground-camera" or "surface-camera" && Math.Abs(r.RangeM - far) < 3 + 0.05 * far)) w.SeenBy[v.Id] = f.T;
                     var key = (v.Id, p.Id);
-                    if (!carrier || far > StandM + 0.05 || speed > StandMps + 0.02) { standing.Remove(key); continue; }
+                    if (!carrier || far > StandM + 0.05 || speed > StandMps + 0.02)
+                    {
+                        if (standing.Remove(key, out double from) && stood.TryGetValue(key, out var at)) ended[key] = (from, at.T, at.Far, at.X, at.Y);
+                        // The kit changed hands at a time that lies inside the stand which ended with the frame before this one.
+                        if (w.Served is null && p.SuppliedS is { } handed && f.T - handed < 1.1 && ended.TryGetValue(key, out var stand) && handed - stand.Until is <= 0.6 and > -1.1 && handed - stand.Since >= StandS - 0.6)
+                            (w.Served, w.By, w.Distance, w.ServedX, w.ServedY) = (handed, v.Id, stand.Far, stand.X, stand.Y);
+                        continue;
+                    }
+                    stood[key] = (f.T, far, p.X, p.Y);
                     if (!standing.TryGetValue(key, out double since)) standing[key] = since = f.T;
                     // The frames are half a second apart, and the stand began somewhere between two of them.
                     if (w.Served is null && p.SuppliedS is { } given && Math.Abs(f.T - given) < 1.1 && f.T - since >= StandS - 1.1) (w.Served, w.By, w.Distance, w.ServedX, w.ServedY) = (given, v.Id, far, p.X, p.Y);

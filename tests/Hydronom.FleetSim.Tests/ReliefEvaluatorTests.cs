@@ -26,6 +26,8 @@ public sealed class ReliefEvaluatorTests : IDisposable
         public string[] Contacts = [];
         public bool AwayAtTheEnd;
         public string Phase = "Finished";
+        /// <summary>The carrier drives off in the very moment in which the kit has changed hands, before the next frame.</summary>
+        public bool LeavesAtOnce;
     }
 
     /// <summary>One carrier goes from person to person. Frames twice a second, as in a real record.</summary>
@@ -60,9 +62,10 @@ public sealed class ReliefEvaluatorTests : IDisposable
                 double from = t;
                 for (; t < from + story.StandS;)
                 {
-                    if (t - from >= 10 && !given.ContainsKey(p.Id) && p.Id != story.NoKitFor) given[p.Id] = t;
+                    if (!story.LeavesAtOnce && t - from >= 10 && !given.ContainsKey(p.Id) && p.Id != story.NoKitFor) given[p.Id] = t;
                     Frame(p.X + story.StandOffM, p.Y, p, false);
                 }
+                if (story.LeavesAtOnce) given[p.Id] = t - 0.1;
                 Frame(0, 0, null, false);
             }
             for (int i = 0; i < 4; i++) Frame(500, 500, null, !story.AwayAtTheEnd);
@@ -76,6 +79,16 @@ public sealed class ReliefEvaluatorTests : IDisposable
             Contacts = story.Contacts.Select(k => new { Kind = k, VehicleId = carrier, OtherId = "wall" })
         });
         return ReliefEvaluator.Evaluate(_folder, summary, S);
+    }
+
+    [Theory]
+    [InlineData(10.5, true)]
+    [InlineData(6, false)]
+    public void Carrier_that_leaves_right_after_the_hand_over_has_stood_by_and_one_that_was_too_short_has_not(double standsS, bool served)
+    {
+        var e = Judge(new() { LeavesAtOnce = true, StandS = standsS });
+        Assert.Equal(served ? People.Length : 0, e.Served);
+        Assert.Equal(served, e.Criteria.First(c => c.Id == "A-03").Passed);
     }
 
     private static FleetNodeDetailV1 Detail(FleetEnergyV1 e)
