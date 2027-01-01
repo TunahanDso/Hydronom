@@ -36,7 +36,11 @@ def rows(path):
     return list(csv.DictReader(open(path, encoding="utf-8-sig")))
 
 
-REFUSAL = {"BUSY": "başka işte", "RECALLED": "eve çağrıldı", "NO_WAY": "yol bulamadı", "CHARGING": "şarj oluyor", "TOO_LATE": "yetişemez", "ENERGY": "enerjisi yetmez", "LOCAL_ENERGY_RETURN": "enerji için dönüyor", "NOT_ABLE": "bu işi yapamaz", "OWN_TASK": "kendi işi var"}
+REFUSAL = {"BUSY": "başka işte", "RECALLED": "eve çağrıldı", "NO_WAY": "yol bulamadı", "CHARGING": "şarj oluyor", "TOO_LATE": "yetişemez", "ENERGY": "enerjisi yetmez", "LOCAL_ENERGY_RETURN": "enerji için dönüyor", "NOT_ABLE": "bu işi yapamaz", "OWN_TASK": "kendi işi var", "POSITION_UNCERTAIN": "konumundan emin değil", "SENSOR_LOST": "algılayıcısı susmuş", "BOGGED_DOWN": "çamura saplanmış", "NO_POSITION": "konumu yok", "BATTERY_FAILING": "bataryası eriyor"}
+CONDITION = {"all-good": "her şey sağlam", "mast": "istasyon direği hasarlı", "vehicle-antenna": "Arazi'nin anteni hasarlı", "antenna-repaired": "anten sonradan düzeliyor", "aircraft-busy": "uçağa daha acil iş var", "aircraft-silent": "uçağın telsizi 90 s susuyor", "diver-near-boat": "Derun, Mavera yakında", "diver-alone": "Derun yalnız", "diver-noise": "su altı gürültüsü",
+             "calm": "sakin nehir", "river": "olağan nehir", "fast-river": "iki kat akıntı", "wind-6": "6 m/s rüzgâr", "wind-9": "9 m/s rüzgâr", "gust": "inişte 5 m/s sağanak", "waves": "0,28 m dalga", "gnss-aircraft": "uçağın konumu bozuk", "gnss-both": "teknede uydu yok, uçakta zayıf", "radio-approach": "yaklaşırken telsiz yok", "radio-charging": "şarjda telsiz yok", "camera-descent": "inişte kamera 5 s karanlık", "camera-gone": "kamera tümüyle karanlık",
+             "aircraft-low": "uçağın enerjisi az", "boat-low": "teknenin enerjisi az", "boat-thruster": "tekne iticisi zayıf", "battery-drop": "yolda 20 Wh kayıp"}
+name = lambda k: CONDITION.get(k, k)
 
 
 class Book:
@@ -137,7 +141,7 @@ def campaign(b):
     strip("gecikme", "Radyo gecikmesi, P95", "Her nokta bir görevin mesajlarının 95. yüzdeliği. Benzetilmiş kanal.", "RfP95Ms", "ms")
     strip("kayip", "Kaybolan mesajların payı", "Her nokta bir görev. Benzetilmiş kanal.", "LossShare", "yüzde", None, 100)
     strip("el_degistirme", "El değiştiren işler", "Bir aracın bıraktığı, başka birinin aldığı iş sayısı", "Reassignments", "iş / görev")
-    strip("adim", "Bir 50 ms'lik adımın hesap süresi, P95", "Dört araç altı uçuş birlikte hesaplanırken. Kesikli çizgi gerçek zaman sınırı.", "StepP95Ms", "ms", 50)
+    strip("adim", "Bir 50 ms'lik adımın hesap süresi, P95", "Yedi uçuş aynı anda hesaplanırken. Kesikli çizgi gerçek zaman sınırı.", "StepP95Ms", "ms", 50)
     # safety
     fig, ax = b.begin("Güvenlik olayları", "Olayın görüldüğü görev sayısı. Çarpışma, karaya oturma ve rezerv ihlali görevi başarısız yapar.")
     data = [*op, *fa]; here = [*gs, *(["E"] if fa else [])]; kinds = [("Çarpışma", lambda r: (num(r["Collisions"]) or 0) > 0), ("Karaya oturma", lambda r: (num(r["Groundings"]) or 0) > 0), ("Rezerv ihlali", lambda r: (num(r["LeastAboveReserveWh"]) or 0) < 0), ("Yanlış tamamlama", lambda r: (num(r["FalseCompletion"]) or 0) > 0), ("Yakın geçiş", lambda r: (num(r["NearMisses"]) or 0) > 0)]
@@ -166,15 +170,15 @@ def campaign(b):
             b.end(fig, "retler", "Ret nedenleri", "yanıt", sum(c.values()), "causes.csv", sha)
 
 
-def conditions(b, name, title, sub, stem):
-    op = [r for r in rows(pathlib.Path(b.src[name]) / "operations.csv") if r["Result"] != "NOT_FLOWN"]; by = collections.defaultdict(list)
+def conditions(b, plan, title, sub, stem):
+    op = [r for r in rows(pathlib.Path(b.src[plan]) / "operations.csv") if r["Result"] != "NOT_FLOWN"]; by = collections.defaultdict(list)
     for r in op: by["-".join(r["Run"].split("-")[1:-1])].append(r)
     ks = sorted(by, key=lambda k: -np.mean([int(r["Served"]) for r in by[k]])); fig, ax = b.begin(title, sub, h=max(5, 1.9 + 0.5 * len(ks)))
     for i, k in enumerate(ks):
         v = [int(r["Served"]) for r in by[k]]; bad = [r["Result"] == "SafetyFailure" for r in by[k]]
         for j, (q, f) in enumerate(zip(v, bad)): ax.plot(q, i + jitter(len(v), 0.2)[j], "X" if f else "o", ms=9, color=BAD if f else GROUP["C"], mec=SURFACE, mew=1)
         ax.plot([np.mean(v)] * 2, [i - 0.34, i + 0.34], color=INK, lw=2); ax.text(6.25, i, f"{np.mean(v):.2f}", va="center")
-    ax.set_yticks(range(len(ks)), ks); ax.invert_yaxis(); ax.set_xlim(-0.2, 6.6); ax.set_xlabel("ulaşılan kişi (kırmızı çarpı: güvenlik ölçütü sağlanmadı; dik çizgi ortalama)"); ax.grid(axis="y", visible=False); b.end(fig, stem, title, "kişi / görev", len(op), f"{name}/operations.csv", op[0]["Commit"])
+    ax.set_yticks(range(len(ks)), [name(k) for k in ks]); ax.invert_yaxis(); ax.set_xlim(-0.2, 6.6); ax.set_xlabel("ulaşılan kişi (kırmızı çarpı: güvenlik ölçütü sağlanmadı; dik çizgi ortalama)"); ax.grid(axis="y", visible=False); b.end(fig, stem, title, "kişi / görev", len(op), f"{plan}/operations.csv", op[0]["Commit"])
 
 
 def decks(b):
@@ -188,7 +192,7 @@ def decks(b):
             n = sum(1 for r in by[k] if r["Class"] == e)
             if n: ax.barh(i, n, left=left, color=colour[e], height=0.7, edgecolor=SURFACE, linewidth=2); ax.text(left + n / 2, i, n, ha="center", va="center", color=SURFACE, fontsize=10.5); left += n
     for e, n in ends: ax.plot([], [], "s", color=colour[e], ms=10, label=f"{e} ({n})")
-    ax.set_yticks(range(len(ks)), ks); ax.invert_yaxis(); ax.grid(axis="y", visible=False); ax.set_xlabel("deneme"); ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.09), ncol=min(3, len(ends))); b.end(fig, "inis_sonuclari", "Güverteye iniş sonuçları", "deneme", len(r0), "decks.csv", sha)
+    ax.set_yticks(range(len(ks)), [name(k) for k in ks]); ax.invert_yaxis(); ax.grid(axis="y", visible=False); ax.set_xlabel("deneme"); ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.09), ncol=min(3, len(ends))); b.end(fig, "inis_sonuclari", "Güverteye iniş sonuçları", "deneme", len(r0), "decks.csv", sha)
     off = sorted(v for r in r0 if (v := num(r.get("OffM"))) is not None); 
     if off:
         fig, ax = b.begin("İniş hassasiyeti", "Temas noktasının işaretin ortasına uzaklığı, birikimli"); ax.step([0, *off], [0, *[100 * (i + 1) / len(off) for i in range(len(off))]], where="post", color=CRAFT["cf-demirag"][1])
@@ -207,11 +211,11 @@ def relays(b):
         for g in "BC":
             v = [x for r in r0 if r["Condition"] == k and r["Group"] == g and (x := num(r["SilentS"])) is not None]
             if v: m[g] = np.mean(v); ax.plot(v, [i + (0.13 if g == "C" else -0.13)] * len(v), "o", ms=6, color=GROUP["A"] if g == "B" else ACCENT, alpha=0.8); ax.plot(m[g], i + (0.13 if g == "C" else -0.13), "D", ms=10, color=GROUP["A"] if g == "B" else ACCENT, mec=INK, mew=1)
-    ax.plot([], [], "D", color=GROUP["A"], ms=9, label="B, ortalama"); ax.plot([], [], "D", color=ACCENT, ms=9, label="C, ortalama"); ax.set_yticks(range(len(ks)), ks); ax.invert_yaxis(); ax.grid(axis="y", visible=False); ax.set_xlabel("sessiz süre, s"); ax.legend(); b.end(fig, "role_sessizlik", "Röle ve sessizlik", "s", len(r0), "relays.csv", sha)
+    ax.plot([], [], "D", color=GROUP["A"], ms=9, label="B, ortalama"); ax.plot([], [], "D", color=ACCENT, ms=9, label="C, ortalama"); ax.set_yticks(range(len(ks)), [name(k) for k in ks]); ax.invert_yaxis(); ax.grid(axis="y", visible=False); ax.set_xlabel("sessiz süre, s"); ax.legend(); b.end(fig, "role_sessizlik", "Röle ve sessizlik", "s", len(r0), "relays.csv", sha)
     c = [r for r in r0 if r["Group"] == "C"]; fig, ax = b.begin("Rölenin taşıdığı mesajlar", "Koşul başına ortalama, C grubu", h=max(5, 2 + 0.5 * len(ks))); kk = [k for k in ks if any(r["Condition"] == k for r in c)]
     for i, k in enumerate(kk):
         u = np.mean([num(r["PassedUp"]) or 0 for r in c if r["Condition"] == k]); d = np.mean([num(r["PassedDown"]) or 0 for r in c if r["Condition"] == k]); ax.barh(i - 0.19, u, height=0.34, color=CRAFT["cf-demirag"][1], label="araçtan istasyona" if i == 0 else None); ax.barh(i + 0.19, d, height=0.34, color=CRAFT["cf-mavera"][1], label="istasyondan araca" if i == 0 else None); ax.text(u, i - 0.19, f" {u:.0f}", va="center", fontsize=10); ax.text(d, i + 0.19, f" {d:.0f}", va="center", fontsize=10)
-    ax.set_yticks(range(len(kk)), kk); ax.invert_yaxis(); ax.grid(axis="y", visible=False); ax.set_xlabel("mesaj / deneme"); ax.legend(); b.end(fig, "role_mesajlari", "Rölenin taşıdığı mesajlar", "mesaj", len(c), "relays.csv", sha)
+    ax.set_yticks(range(len(kk)), [name(k) for k in kk]); ax.invert_yaxis(); ax.grid(axis="y", visible=False); ax.set_xlabel("mesaj / deneme"); ax.legend(); b.end(fig, "role_mesajlari", "Rölenin taşıdığı mesajlar", "mesaj", len(c), "relays.csv", sha)
 
 
 def series(folder, hz=0.5):
