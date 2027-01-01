@@ -206,8 +206,8 @@ public sealed partial class FleetVehicleAgent
             if (z < DryM + soon) return double.PositiveInfinity; // Dry now is not enough where the river comes up while somebody is on the way.
             // Whether it can be driven follows from the slope. The steepest side makes it dearer: the edge of a bank beside a level road is as steep as the bank.
             double Rise(double dx, double dy) => Math.Max(Math.Abs(ChartZ(x + dx, y + dy) - z), Math.Abs(ChartZ(x - dx, y - dy) - z)) / 3;
-            double sx = (ChartZ(x + 3, y) - ChartZ(x - 3, y)) / 6, sy = (ChartZ(x, y + 3) - ChartZ(x, y - 3)) / 6, rx = Rise(3, 0), ry = Rise(0, 3);
-            return LandTravel.SecondsPerMeter(cover, Math.Sqrt(sx * sx + sy * sy), _soil) * (1 + 6 * Math.Max(0, Math.Sqrt(rx * rx + ry * ry) - 0.2));
+            double slope = SlopeAt(x, y), rx = Rise(3, 0), ry = Rise(0, 3);
+            return LandTravel.SecondsPerMeter(cover, slope, _soil) * (SankBefore(cover, slope) ? 20 : 1) * (1 + 6 * Math.Max(0, Math.Sqrt(rx * rx + ry * ry) - 0.2));
         }
         // A bridge is entered in line with it, from some meters before its head.
         WayMap.Link Over(FleetBridgeV1 b)
@@ -251,6 +251,28 @@ public sealed partial class FleetVehicleAgent
     }
 
     private double _soil;
+
+    /// <summary>
+    /// The gentlest slope on which the wheels have spun, for each cover, and how much water the soil held. The next bank of the same kind will hold them no better: such ground is
+    /// taken only when nothing else leads there, and it counts in what an offer promises. Forgotten when the soil dries.
+    /// </summary>
+    private readonly Dictionary<byte, (double Slope, double Soil)> _sank = [];
+    /// <summary>On gentler ground than this it was not the slope that stopped it.</summary>
+    private const double SlopeCountsFrom = 0.1;
+    private double SlopeAt(double x, double y)
+    {
+        double sx = (ChartZ(x + 3, y) - ChartZ(x - 3, y)) / 6, sy = (ChartZ(x, y + 3) - ChartZ(x, y - 3)) / 6;
+        return Math.Sqrt(sx * sx + sy * sy);
+    }
+    private bool SankBefore(byte cover, double slope) => _sank.TryGetValue(cover, out var s) && slope >= s.Slope - 0.01 && _soil >= s.Soil - 0.05;
+    private void Sank(Vec3 at)
+    {
+        byte cover = CoverAt(at.X, at.Y);
+        double slope = SlopeAt(at.X, at.Y);
+        if (slope < SlopeCountsFrom || SankBefore(cover, slope)) return;
+        _sank[cover] = (slope, _soil);
+        Note($"wheels do not hold on a slope of {100 * slope:F0} % here: keeps to gentler ground of this kind");
+    }
 
     /// <summary>Wet soil changes where wheels get on, so the map is made anew when it got wetter or dryer.</summary>
     private void Soak(double? water)
@@ -377,10 +399,57 @@ public sealed partial class FleetVehicleAgent
 
     public int BoggedDown { get; private set; }
 
-    private double? _rangedAt, _blindSince;
+    private double? _rangedAt, _blindSince, _edgeSince;
     /// <summary>A vehicle that looks five times a second has come four meters without a look by then, and it stops within two.</summary>
     private const double UnseenS = 2, BlindWorkS = 120;
     private bool Blind => Rolls && _relief is not null && _rangedAt is { } at && Now - at > UnseenS;
+
+    /// <summary>With the usual quality of its position a vehicle keeps to the middle of a road or a bridge. What is worse than this is worth a look at the edges.</summary>
+    private const double UsualStdM = 1;
+
+    /// <summary>
+    /// Whether the edge of a bridge or the river lies within the error that the vehicle itself reports for its position, two standard deviations to the side and half its body.
+    /// Two meters beside the believed line are nothing on a meadow and a fall on a bridge.
+    /// </summary>
+    private bool NearAnEdge()
+    {
+        double std = _body.PositionStdM;
+        if (!Rolls || _relief is null || !_body.HasEstimate || !(std > (_edgeSince is null ? UsualStdM : 0.85 * UsualStdM))) return false;
+        double reach = 2 * std + _ability.RadiusM;
+        var p = _body.Position;
+        foreach (var b in _config.Land?.Bridges ?? [])
+        {
+            double dx = b.BX - b.AX, dy = b.BY - b.AY, l = Math.Sqrt(dx * dx + dy * dy), u = ((p.X - b.AX) * dx + (p.Y - b.AY) * dy) / l, v = Math.Abs(-(p.X - b.AX) * dy + (p.Y - b.AY) * dx) / l;
+            // Before the head there is firm ground to wait on. The deck itself ends at its edge.
+            if (u > -9 && u < l + 9 && v < b.HalfWidthM + reach) return reach > b.HalfWidthM;
+        }
+        for (int i = 0; i < 16; i++)
+        {
+            double a = i * Math.PI / 8, x = p.X + reach * Math.Cos(a), y = p.Y + reach * Math.Sin(a);
+            if (_config.Land is not null && CoverAt(x, y) == LandTravel.Water || ChartZ(x, y) < _riseM) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Wheels that do not know well enough where they are stand still beside an edge until they do. A work that waits too long goes back.</summary>
+    private bool WaitToKnow()
+    {
+        if (!NearAnEdge())
+        {
+            if (_edgeSince is { } since) Note($"knows its place again to {_body.PositionStdM:F1} m after {Now - since:F0} s and goes on");
+            _edgeSince = null;
+            return false;
+        }
+        if (_edgeSince is null)
+        {
+            _edgeSince = Now;
+            Note($"stops at ({_body.Position.X:F0},{_body.Position.Y:F0}): its place is known to {_body.PositionStdM:F1} m and the edge is nearer");
+        }
+        if (_body.HasLeg) _body.Clear();
+        (_moved, _pulls) = (null, null);
+        if (Now - _edgeSince.Value > BlindWorkS && _work is { } w && w.Kind != "return" && w.Id != "local:return") EndWork("Failed", "POSITION_UNCERTAIN");
+        return true;
+    }
 
     /// <summary>
     /// Nothing but its own range sensor tells wheels what lies on the road since the map was drawn. Without it the vehicle stands still: it can, other than a boat in a current,
@@ -401,7 +470,7 @@ public sealed partial class FleetVehicleAgent
         }
         if (_body.HasLeg) _body.Clear();
         (_moved, _pulls) = (null, null);
-        if (Now - _blindSince.Value > BlindWorkS && _work is { } w && w.Kind != "return") EndWork("Failed", "SENSOR_LOST");
+        if (Now - _blindSince.Value > BlindWorkS && _work is { } w && w.Kind != "return" && w.Id != "local:return") EndWork("Failed", "SENSOR_LOST");
         return true;
     }
 
@@ -416,7 +485,8 @@ public sealed partial class FleetVehicleAgent
         if (_bogged is { } b)
         {
             double moved = Flat(p - b.From);
-            if (moved > 5 || moved > 2 && !_body.HasLeg && b.Tries > 0 && b.RestsUntilS < Now)
+            // Two meters are out, unless it still drives on and the time of the try has not passed.
+            if (moved > 5 || moved > 2 && b.Tries > 0 && (_body.HasLeg ? _pulls is not { } pull || Now - pull.At >= TriesS : b.RestsUntilS <= Now))
             {
                 Note($"is out of the mud at ({p.X:F0},{p.Y:F0}) after {Now - b.Since:F0} s and {b.Tries} tries");
                 (_bogged, _pulls, _stepBegun, _travel) = (null, null, false, null);
@@ -466,6 +536,7 @@ public sealed partial class FleetVehicleAgent
         Note($"wheels turn and it stays at ({p.X:F0},{p.Y:F0}), {watts:F0} W, pitch {_body.PitchDeg:F0}°: backs out");
         BoggedDown++;
         _mud.Add((p.X + 1.5 * Math.Cos(ahead), p.Y + 1.5 * Math.Sin(ahead)));
+        Sank(p);
         _mapVersion++;
         _body.Clear();
         _bogged = (Now, p, 0, 0);
@@ -688,6 +759,7 @@ public sealed partial class FleetVehicleAgent
         if (_recalled) return No("RECALLED");
         if (_bogged is not null) return No("BOGGED_DOWN");
         if (Blind) return No("SENSOR_LOST");
+        if (_edgeSince is not null) return No("POSITION_UNCERTAIN");
         if (!double.IsFinite(c.X + c.Y + c.StdM + c.DeadlineS) || Math.Abs(c.X) > _config.AreaHalfM || Math.Abs(c.Y) > _config.AreaHalfM) return No("OUTSIDE_AREA");
         if (c.Kind switch { "sweep" => !Can("aerial-survey") && !Patrols, "search" or "scout" or "track" or "relay" => !Can("aerial-survey"), "deliver" => !Can("cargo"), "sound" => !Can("underwater-inspection"), "charge" => !CanCharge(), _ => true }) return No("CANNOT_" + c.Kind.ToUpperInvariant());
         // What can wait waits until the battery is worth a flight.
@@ -1729,9 +1801,14 @@ public sealed partial class FleetVehicleAgent
             if (Found() is not null || looked.Count >= 4 || Now - _stepStart > 200 || Doubt() is not { } p) return true;
             looked.Add(p.Id);
             legs = _body.CompletedLegs;
-            double z = ChartZ(p.X, p.Y) + Math.Max(20, up * 0.55);
             _legSpeed = 3;
-            _body.Go("FleetLookCloser", [.. Ring(new(p.X, p.Y, z), 9, 4, 45), new(p.X, p.Y, z)], 4, 3, false);
+            // Who drifts is not where the picture was taken, and goes on while the aircraft comes back. The last look goes a little farther down.
+            double pace = stream.Length >= 2 && c.With is { } said ? Math.Clamp(Number(said, "mps", 0), 0, 3) : 0;
+            Vec3 Later(double s) => StreamLine.Carry(stream, new(p.X, p.Y, 0), pace * (Now - p.AtS + s));
+            var there = Later(Flat(Later(0) - _body.Position) / 3);
+            var on = pace > 0 ? Later(Flat(there - _body.Position) / 3 + 40) : there;
+            double z = ChartZ(there.X, there.Y) + Math.Max(20, up * 0.55);
+            _body.Go("FleetLookCloser", [.. Ring(there with { Z = z }, 9, 4, 45), on with { Z = z }], 4, 3, false);
             return false;
         }, 300, false));
         _steps.Add(new("Judge", () =>

@@ -26,7 +26,7 @@ public sealed class GuardTests
         public Vec3 Velocity { get; set; }
         public Vec3 DriftMps { get; set; }
         public double YawDeg { get; set; }
-        public double PositionStdM => 0.4;
+        public double PositionStdM { get; set; } = 0.4;
         public double? HeightOverGroundM => 15;
         public double RemainingWh { get; set; } = 250;
         public double DrawnWh { get; set; }
@@ -72,13 +72,13 @@ public sealed class GuardTests
         return new(-200, -200, 4, n, [.. from j in Enumerable.Range(0, n) from i in Enumerable.Range(0, n) select (-200 + 4 * i) * perM]);
     }
 
-    private static FleetVehicleAgent Agent(Body body, string domain, double perM, Vec3 home, double radiusM = 1.2, FleetDepthChartV1? depths = null)
+    private static FleetVehicleAgent Agent(Body body, string domain, double perM, Vec3 home, double radiusM = 1.2, FleetDepthChartV1? depths = null, FleetBridgeV1[]? bridges = null)
     {
         bool air = domain == "air", boat = domain == "surface_water";
         var ability = new FleetVehicleAbility("x", "X", "p", domain, [domain], air ? ["aerial-survey"] : boat ? ["cargo", "surface-verification"] : ["cargo"], radiusM, domain == "surface_water" ? 0.45 : 0.3, 6, 1.5, 0, 4000, 0.22, air, air, ["rf"]);
         return new(body, ability, new("x", "X", "", "p", "run", "s", 1, new(body.Position.X, body.Position.Y, body.Position.Z), 0, 266, 6, 0.5, 0.3, ["rf"], new(home.X, home.Y, home.Z), [], 200, "Shadow", "Fixed", "", 1, "GROUND")
         {
-            Depths = depths ?? Ramp(perM), Land = new(-200, -200, 4, 101, [.. Enumerable.Repeat(LandTravel.Meadow, 101 * 101)]), Settings = new() { ["Fleet:Relief"] = "Energy" }, Kits = 2, HomeChargerW = air ? 400 : 0
+            Depths = depths ?? Ramp(perM), Land = new(-200, -200, 4, 101, [.. Enumerable.Repeat(LandTravel.Meadow, 101 * 101)]) { Bridges = bridges ?? [] }, Settings = new() { ["Fleet:Relief"] = "Energy" }, Kits = 2, HomeChargerW = air ? 400 : 0
         });
     }
 
@@ -784,6 +784,84 @@ public sealed class GuardTests
         Assert.True(body.Backs[0].X < -51, $"{body.Backs[0]}");
         // Spinning all the time would have taken 300 Wh.
         Assert.True(before - body.RemainingWh < 40, $"{before - body.RemainingWh:F0} Wh");
+    }
+
+    /// <summary>
+    /// In normal weather, seed 21, the satellites became poor on a bridge. The vehicle knew its place to 2.6 m, its deck was 3.8 m wide to each side, and it went on at 2 m/s until it fell into the river.
+    /// On a meadow the same uncertainty is no reason to stop.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 60, 2.6, true)]
+    [InlineData(true, 60, 0.6, false)]
+    [InlineData(false, 60, 2.6, false)]
+    [InlineData(true, 200, 2.6, true)]
+    public void Wheels_that_do_not_know_their_place_do_not_go_on_over_a_bridge(bool bridge, double poorS, double std, bool stands)
+    {
+        var body = new Body { Position = new(-60, 0, 5), RemainingWh = 400, PositionStdM = 0.6 };
+        // The ground is flat and dry everywhere, the bridge lies along the way to its own place.
+        var flat = new FleetDepthChartV1(-200, -200, 4, 101, [.. Enumerable.Repeat(5.0, 101 * 101)]);
+        var agent = Agent(body, "ground", 0, new(150, 0, 5), 0.75, flat, bridge ? [new("b", "B", -20, 0, 100, 0, 5, 5) { HalfWidthM = 3.8 }] : []);
+        double from = double.PositiveInfinity, moved = 0;
+        bool Poor(double t) => t > from && t < from + poorS;
+        var log = Run(agent, body, 200 + poorS, t => (0, []), t =>
+        {
+            if (body.Position.X > 0 && from > t) from = t; // In the middle of the bridge.
+            body.PositionStdM = Poor(t) ? std : 0.6;
+            if (!body.HasLeg) return;
+            body.Position += new Vec3(0.08, 0, 0);
+            if (Poor(t) && t > from + 2) moved += 0.08;
+        }, "lidar").ToList();
+        string all = string.Join('\n', log);
+        Assert.True(stands == (moved == 0), $"{moved:F1} m, at {body.Position}\n{all}");
+        Assert.True(stands == log.Exists(l => l.Contains("the edge is nearer", StringComparison.Ordinal)), $"{from} {body.NowS}\n{all}");
+        Assert.True(stands == log.Exists(l => l.Contains("knows its place again", StringComparison.Ordinal)), $"{from} {body.NowS}\n{all}");
+        Assert.True(body.HasLeg || body.Position.X > 100, all);
+    }
+
+    /// <summary>In torrents, seed 22, it spun its wheels forty times on one hillside: each time it closed three meters of it and tried again beside them.</summary>
+    [Theory]
+    [InlineData(0.02, false)]
+    [InlineData(0.15, true)]
+    public void Wheels_that_spin_on_a_slope_remember_how_steep_it_was(double perM, bool learns)
+    {
+        var body = new Body { Position = new(60, 0, 60 * perM), RemainingWh = 300 };
+        var agent = Agent(body, "ground", perM, new(150, 0, 150 * perM));
+        var log = Run(agent, body, 300, _ => (0, null), t =>
+        {
+            if (!body.HasLeg) return;
+            if (body.LegName == "FleetBackOut") { body.Position -= new Vec3(0.02, 0, 0); return; }
+            if (body.Position.X < 70) { body.Position += new Vec3(0.05, 0, 0); return; }
+            body.DrawnWh += 1300 * 0.05 / 3600;
+            body.RemainingWh -= 1300 * 0.05 / 3600;
+        });
+        Assert.True(agent.BoggedDown >= 1);
+        Assert.Equal(learns ? 1 : 0, log.Count(l => l.Contains("do not hold on a slope of 15 %", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// In normal weather, seed 23, the vehicle backed four meters out of the mud with 0.8 m/s, was stopped because its time for a try was over, and began the next try, back to where it had been.
+    /// It went to and fro like that for half an hour and never came home.
+    /// </summary>
+    [Theory]
+    [InlineData(0.4)]
+    [InlineData(0.25)]
+    public void Wheels_that_have_come_out_of_the_mud_do_not_go_back_into_it(double backMps)
+    {
+        var body = new Body { Position = new(-60, 0, 0), RemainingWh = 300 };
+        var agent = Agent(body, "ground", 0.02, new(100, 0, 0));
+        double outAt = double.PositiveInfinity;
+        var log = Run(agent, body, 120, _ => (0, null), t =>
+        {
+            if (!body.HasLeg || t > outAt) return;
+            if (body.LegName == "FleetBackOut") { body.Position -= new Vec3(backMps * 0.05, 0, 0); return; }
+            if (body.Backs.Count > 0) { outAt = t; return; }
+            if (body.Position.X < -50) { body.Position += new Vec3(0.05, 0, 0); body.DrawnWh += 0.0014; body.RemainingWh -= 0.0014; return; }
+            body.DrawnWh += 1300 * 0.05 / 3600;
+            body.RemainingWh -= 1300 * 0.05 / 3600;
+        }).ToList();
+        string all = string.Join('\n', log);
+        Assert.True(log.Exists(l => l.Contains("is out of the mud", StringComparison.Ordinal)), all);
+        Assert.False(log.Exists(l => l.Contains("try 2", StringComparison.Ordinal)), all);
     }
 
     /// <summary>In storm, seed 16, the lidar failed and the vehicle went on at 2 m/s, through nine heaps of a landslide that it had not seen.</summary>

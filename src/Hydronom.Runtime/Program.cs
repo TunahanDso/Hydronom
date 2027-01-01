@@ -899,6 +899,7 @@ partial class Program
                         }
 
                         intent = ApplySailGuidance(intent, decisionState, nowUtc);
+                        intent = KeepToTheLine(intent, taskSnapshot, decisionState);
                         if (taskSnapshot.Task is { } route)
                             intent = intent with { DistanceToStopM = ArrivalRule.DistanceToStopM(route, taskSnapshot.WaypointIndex, decisionState.Position) };
                         if (taskSnapshot.Task?.Spatial.MinSpeedMps is { } needed && intent.Kind == ControlIntentKind.Navigate && intent.DesiredForwardSpeedMps < needed

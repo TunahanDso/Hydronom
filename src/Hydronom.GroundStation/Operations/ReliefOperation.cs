@@ -141,8 +141,32 @@ public sealed class ReliefOperation : IFleetOperation
         Tell("call", call.Id, $"({N(call.X)},{N(call.Y)}) ±{N(call.StdM)} m, {call.People} kişi, aciliyet {N(call.Urgency)}: {call.Text}");
         var known = _cases.Find(c => !c.Closed && c.Call is null && Far(c, call.X, call.Y) < 2 * call.StdM);
         if (known is not null) { known.Call = call; known.Urgency = Math.Max(known.Urgency, call.Urgency); Tell("call-known", call.Id, $"belongs to {known.Shown.Id}"); return; }
-        Add(call.Id, call, call.X, call.Y, call.StdM, call.Urgency, "call");
+        var (x, y) = Stated(call);
+        Add(call.Id, call, x, y, call.StdM, call.Urgency, "call");
     }
+
+    /// <summary>A caller is some tens of meters wrong. Who drifts is on the river all the same, so a place on the bank cannot be right.</summary>
+    private (double X, double Y) Stated(ReliefCall call) => call.Adrift ? OnTheRiver(call.X, call.Y, call.StdM) : (call.X, call.Y);
+
+    /// <summary>The likeliest place on moving water for somebody who is said to be here. The same place when the chart has no current near it.</summary>
+    private (double X, double Y) OnTheRiver(double x, double y, double stdM)
+    {
+        if (_plan.Current is not { } river) return (x, y);
+        double Pace(double px, double py) { var (east, north) = river(px, py); return Math.Sqrt(east * east + north * north); }
+        if (Pace(x, y) > MovesMps) return (x, y);
+        double std = Math.Max(10, stdM), step = std / 8, most = 0;
+        var best = (x, y);
+        for (int j = -32; j <= 32; j++)
+            for (int i = -32; i <= 32; i++)
+            {
+                double dx = i * step, dy = j * step, pace = Pace(x + dx, y + dy), w = pace * Math.Exp(-(dx * dx + dy * dy) / (2 * std * std));
+                if (pace > MovesMps && w > most) (most, best) = (w, (x + dx, y + dy));
+            }
+        return best;
+    }
+
+    /// <summary>Slower than this is the edge of the river and not its stream.</summary>
+    private const double MovesMps = 0.1;
 
     public void Read(BasinBulletin bulletin, double now)
     {
@@ -313,7 +337,11 @@ public sealed class ReliefOperation : IFleetOperation
         if (c.Closed) { c.PersonId = null; return; }
         Tell("case-again", c.Shown.Id, $"what was found there is the person of {of}");
         (c.PersonId, c.Located, c.Again, c.Shown.Status) = (null, false, true, "Called");
-        if (c.Call is { } call) (c.X, c.Y, c.StdM) = (call.X, call.Y, call.StdM);
+        if (c.Call is { } call)
+        {
+            var (x, y) = Stated(call);
+            (c.X, c.Y, c.StdM) = (x, y, call.StdM);
+        }
         if (_desk.Find("ulastir-" + c.Shown.Id) is { IsOpen: true } s) _desk.Cancel(_now, s, "WRONG_PERSON");
         if (c.Call is { Adrift: true }) for (double t = c.SinceS; t < _now; t += 1) Drift(c);
     }
@@ -324,6 +352,8 @@ public sealed class ReliefOperation : IFleetOperation
         if (_plan.Current is not { } river) return;
         // Aground they stay, but the water may rise and take them along.
         if (c.Aground) { c.StdM = Math.Min(150, c.StdM + 0.02); return; }
+        // The line that the chart gives may end at a bank. The river goes on beside it.
+        (c.X, c.Y) = OnTheRiver(c.X, c.Y, Math.Min(25, c.StdM));
         var (east, north) = river(c.X, c.Y);
         double pace = Math.Sqrt(east * east + north * north);
         (c.X, c.Y, c.StdM) = (c.X + east, c.Y + north, Math.Min(150, c.StdM + 0.25 * pace));
@@ -356,6 +386,8 @@ public sealed class ReliefOperation : IFleetOperation
         return all.Length < 2 ? null : string.Join(';', all.Select(p => $"{N(Math.Round(p.X))},{N(Math.Round(p.Y))}"));
     }
 
+    private string Pace(Casualty c) => _plan.Current!(c.X, c.Y) is var (e, n) ? N(Math.Round(Math.Sqrt(e * e + n * n), 2)) : "0";
+
     private void Unsee(Casualty c, string why)
     {
         (c.PersonId, c.Located) = (null, false);
@@ -383,7 +415,7 @@ public sealed class ReliefOperation : IFleetOperation
             var with = new Dictionary<string, string>();
             string known = string.Join(';', _cases.Where(q => q != c && q.PersonId is not null && Far(q, c.X, c.Y) < 4 * c.StdM + 80).Select(q => $"{N(q.X)},{N(q.Y)}"));
             if (known.Length > 0) with["known"] = known;
-            if (Stream(c) is { } line) with["way"] = line;
+            if (Stream(c) is { } line) (with["way"], with["mps"]) = (line, Pace(c));
             return _desk.Open(_now, new(prefix + c.Shown.Id, 0, _me, kind, Math.Round(c.X, 1), Math.Round(c.Y, 1), 0, Math.Round(c.StdM, 1), Urgency(c), 0, _plan.MaxS - _plan.RecallBeforeEndS - 120) { With = with.Count > 0 ? with : null });
         }
         var search = _desk.Find("bul-" + c.Shown.Id);
@@ -395,8 +427,8 @@ public sealed class ReliefOperation : IFleetOperation
         foreach (var s in (SupportCase?[])[search, deliver]) if (s is { IsOpen: true })
             {
                 var with = s.Call.With;
-                if (c.Aground && with?.ContainsKey("way") == true) with = with.Where(q => q.Key != "way").ToDictionary();
-                else if (stream is not null) with = new(with ?? []) { ["way"] = stream };
+                if (c.Aground && with?.ContainsKey("way") == true) with = with.Where(q => q.Key is not ("way" or "mps")).ToDictionary();
+                else if (stream is not null) with = new(with ?? []) { ["way"] = stream, ["mps"] = Pace(c) };
                 _desk.Refine(s, Math.Round(c.X, 1), Math.Round(c.Y, 1), 0, Math.Round(c.StdM, 1), Urgency(c), with);
             }
         if (deliver?.State == SupportState.Completed)

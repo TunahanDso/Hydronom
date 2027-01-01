@@ -243,7 +243,7 @@ public sealed partial class FleetVehicleAgent
         RefreshObstacles();
         Guard();
         if (_work is null && _next is not null) BeginNext();
-        if (KeepWater() || WaitToSee() || FreeWheels() || KeepDry() || Evade()) SetPace(1);
+        if (KeepWater() || WaitToSee() || WaitToKnow() || FreeWheels() || KeepDry() || Evade()) SetPace(1);
         else
         {
             RunSteps();

@@ -202,10 +202,20 @@ public sealed class WayMap
         /// <summary>Seconds from here at the speeds of the map. Null when the chart shows no way.</summary>
         public double? Seconds(double x, double y) => OnLink(x, y) is { } l ? l.Seconds : From(x, y) is { } i ? _time[i] : null;
 
-        /// <summary>Somebody on a bridge goes on to the end that is better, counted with the way to it.</summary>
-        private (double Seconds, (double X, double Y) End, int Cell)? OnLink(double x, double y)
+        private const double BackToLineM = 10;
+
+        /// <summary>The place on a line, some meters on, for somebody who is more than a meter beside it. Null in line with it or near its end.</summary>
+        private static (double X, double Y)? BackToLine((double X, double Y) from, (double X, double Y) to, double x, double y)
         {
-            (double, (double, double), int)? best = null;
+            double dx = to.X - from.X, dy = to.Y - from.Y, l = Math.Sqrt(dx * dx + dy * dy), u = ((x - from.X) * dx + (y - from.Y) * dy) / l, v = ((y - from.Y) * dx - (x - from.X) * dy) / l;
+            double on = Math.Max(0, u) + BackToLineM;
+            return Math.Abs(v) > 1 && on + BackToLineM < l ? (from.X + on / l * dx, from.Y + on / l * dy) : null;
+        }
+
+        /// <summary>Somebody on a bridge goes on to the end that is better, counted with the way to it.</summary>
+        private (double Seconds, (double X, double Y)[] Way, int Cell)? OnLink(double x, double y)
+        {
+            (double, (double, double)[], int)? best = null;
             double least = double.PositiveInfinity;
             foreach (var l in _map._links)
             {
@@ -214,7 +224,9 @@ public sealed class WayMap
                 {
                     int cell = _map.Cell(ex) + _map._n * _map.Cell(ey);
                     double s = _time[cell] + way * l.SecondsPerMeter;
-                    if (s < least) (least, best) = (s, (s, (ex, ey), cell));
+                    if (s >= least) continue;
+                    // Beside the middle it goes back to it first: the straight line to the far end would keep it near the edge for most of the way.
+                    (least, best) = (s, (s, BackToLine((ex == l.BX && ey == l.BY ? l.AX : l.BX, ex == l.BX && ey == l.BY ? l.AY : l.BY), (ex, ey), x, y) is { } m ? [m, (ex, ey)] : [(ex, ey)], cell));
                 }
             }
             return best;
@@ -230,6 +242,7 @@ public sealed class WayMap
             var time = new List<double>();
             // Where a link begins or ends the way has a corner of its own, at exactly that place.
             var fix = new HashSet<int>();
+            (double X, double Y)? entry = null;
             for (int i = at; i >= 0; i = _next[i])
             {
                 cells.Add((_map.Middle(i % n), _map.Middle(i / n)));
@@ -237,6 +250,7 @@ public sealed class WayMap
                 if (_over[i] == 0) continue;
                 var l = _map._links[Math.Abs(_over[i]) - 1];
                 var (from, to) = _over[i] > 0 ? ((l.AX, l.AY), (l.BX, l.BY)) : ((l.BX, l.BY), (l.AX, l.AY));
+                if (cells.Count == 1 && bridge is null) entry = BackToLine(from, to, x, y);
                 cells[^1] = from;
                 fix.Add(cells.Count - 1);
                 i = _next[i];
@@ -245,7 +259,8 @@ public sealed class WayMap
                 fix.Add(cells.Count - 1);
             }
             var corners = new List<(double, double)>();
-            if (bridge is { } on) corners.Add(on.End);
+            if (bridge is { } on) corners.AddRange(on.Way);
+            if (entry is { } e) corners.Add(e);
             for (int i = 0; i < cells.Count - 1;)
             {
                 int far = i + 1;

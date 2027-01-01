@@ -32,7 +32,11 @@ public sealed record FleetLandChartV1(double MinX, double MinY, double StepM, in
 }
 
 /// <summary>A charted bridge from bank head to bank head. Whether it still stands is not in the chart.</summary>
-public sealed record FleetBridgeV1(string Id, string Name, double AX, double AY, double BX, double BY, double HeadZ, double DeckZ);
+public sealed record FleetBridgeV1(string Id, string Name, double AX, double AY, double BX, double BY, double HeadZ, double DeckZ)
+{
+    /// <summary>From the middle line to the edge of the deck.</summary>
+    public double HalfWidthM { get; init; } = 3;
+}
 
 /// <summary>The ground under a wheeled or landed vehicle: its slope, and what a tyre finds on it.</summary>
 public sealed record FleetGroundV1(double SlopeEast, double SlopeNorth, double Friction, double Rolling);

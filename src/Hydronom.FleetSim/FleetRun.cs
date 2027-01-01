@@ -133,7 +133,7 @@ internal sealed class FleetRun : IAsyncDisposable
         {
             const double grid = 4;
             int across = (int)Math.Ceiling(2 * _scenario.AreaHalfM / grid);
-            static FleetBridgeV1 B(Hydronom.Simulation.Basin.BasinBridge b) => new(b.Id, b.Name, Math.Round(b.X - b.AlongX * b.HalfLengthM, 1), Math.Round(b.Y - b.AlongY * b.HalfLengthM, 1), Math.Round(b.X + b.AlongX * b.HalfLengthM, 1), Math.Round(b.Y + b.AlongY * b.HalfLengthM, 1), b.HeadZ, b.DeckZ);
+            static FleetBridgeV1 B(Hydronom.Simulation.Basin.BasinBridge b) => new(b.Id, b.Name, Math.Round(b.X - b.AlongX * b.HalfLengthM, 1), Math.Round(b.Y - b.AlongY * b.HalfLengthM, 1), Math.Round(b.X + b.AlongX * b.HalfLengthM, 1), Math.Round(b.Y + b.AlongY * b.HalfLengthM, 1), b.HeadZ, b.DeckZ) { HalfWidthM = b.HalfWidthM };
             // What is known to be broken when the operation begins. A bridge that falls later is on the chart like every other.
             bool Broken(string id) => _scenario.Events.Any(e => e is { Kind: "BridgeDown", Trigger: "time", DelayS: 0 } && e.Target == id);
             byte Cover(double x, double y)

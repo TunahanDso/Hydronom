@@ -44,6 +44,23 @@ public sealed class WayMapTests
     }
 
     [Fact]
+    public void Who_is_far_beside_the_middle_of_a_bridge_goes_back_to_it_first()
+    {
+        var way = River().To(100, 60).Path(-15, 62.5)!;
+        Assert.Equal((-5, 60), (Math.Round(way[0].X, 6), Math.Round(way[0].Y, 6)));
+        Assert.Equal((27, 60), (Math.Round(way[1].X, 6), Math.Round(way[1].Y, 6)));
+    }
+
+    [Fact]
+    public void Who_begins_his_way_beside_the_head_of_a_bridge_enters_it_in_line()
+    {
+        var way = River().To(100, 60).Path(-28, 61.9)!;
+        Assert.Equal((-17, 60), (Math.Round(way[0].X, 6), Math.Round(way[0].Y, 6)));
+        Assert.Equal((27, 60), (Math.Round(way[1].X, 6), Math.Round(way[1].Y, 6)));
+        Assert.Equal(27, River().To(100, 60).Path(-28, 60.4)![0].X, 6);
+    }
+
+    [Fact]
     public void Somebody_beside_the_bridge_in_the_water_is_not_on_it()
     {
         // Wide enough that neither bank is near.

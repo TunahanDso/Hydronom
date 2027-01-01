@@ -75,6 +75,27 @@ public sealed class ReliefStationTests
         Assert.Equal((260, 104), (shown.Position.X, shown.Position.Y));
     }
 
+    /// <summary>
+    /// In fifteen of the 24 pilot flights nobody found the boat: the caller's place was forty meters wrong and lay on the bank, where the chart has no current. The station let the
+    /// boat stand there, looked three times at the same meadow and closed the call, while the river carried it four hundred meters on.
+    /// </summary>
+    [Theory]
+    [InlineData(100)] // In the river.
+    [InlineData(160)] // On its bank.
+    public void A_boat_that_drifts_is_looked_for_along_the_river_also_when_the_caller_points_at_the_bank(double callY)
+    {
+        // The river is 50 m wide around y = 100 and runs east.
+        var r = new Radio(ReliefMode.Sharing, (_, y) => Math.Abs(y - 100) < 25 ? (0.8 * (1 - Math.Pow((y - 100) / 25, 2)), 0) : (0, 0));
+        r.Station.Take(new("ihbar-1", 200, callY, 40, "", 1, 1, Adrift: true), 1);
+        r.Run(200);
+        var c = r.Station.Candidates.Single(q => q.Id == "ihbar-1");
+        Assert.InRange(c.Position.Y, 85, 115);
+        Assert.InRange(c.Position.X, 300, 380);
+        var with = r.Calls.Last(q => q.Call.CallId == "bul-ihbar-1").Call.With!;
+        Assert.True(with.ContainsKey("way"));
+        Assert.InRange(double.Parse(with["mps"], System.Globalization.CultureInfo.InvariantCulture), 0.5, 0.81);
+    }
+
     /// <summary>A bank holds somebody whom the river carried. As long as they lie there nobody is told to look along the river, and a vehicle on wheels may help too.</summary>
     [Fact]
     public void Somebody_whom_the_bank_holds_is_no_longer_looked_for_along_the_river()
