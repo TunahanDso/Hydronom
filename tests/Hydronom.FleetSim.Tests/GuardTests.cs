@@ -453,9 +453,30 @@ public sealed class GuardTests
     [InlineData(0, -0.45)]
     public void A_boat_does_not_lie_where_the_current_sets_it_ashore(double east, double north)
     {
+        var (to, log) = ComesToTheIslet(new(-100 * east, -100 * north, 0), new(east, north, 0), 2);
+        Assert.True(to is { } place && (place.X * east + place.Y * north) / 0.45 > -3, log);
+    }
+
+    /// <summary>
+    /// The bank is so steep that there is little water before 11 m from the person, and a hand-over reaches 12 m. Whatever the current, the boat takes on the work and comes to a
+    /// berth within its reach. What went wrong in the flights (F-47) needed the real islet and is checked with flights, not here.
+    /// </summary>
+    [Theory]
+    [InlineData(2.9, 0.5)]
+    [InlineData(3.3, 0.8)]
+    [InlineData(3.7, 0.5)]
+    public void A_boat_looks_for_a_berth_to_the_very_end_of_its_reach(double bankM, double currentMps)
+    {
+        var (to, log) = ComesToTheIslet(new(-45, 10, 0), new(0, currentMps, 0), bankM, 2);
+        Assert.True(to is { } place && Math.Sqrt(place.X * place.X + place.Y * place.Y) is > 9 and < 11.6, log);
+    }
+
+    /// <summary>A person stands at the origin on ground that falls by 0.55 m per meter from a height of bankM. Where the boat creeps to, and what it did until then.</summary>
+    private static (Vec3? To, string Log) ComesToTheIslet(Vec3 from, Vec3 current, double bankM, double besideM = 0)
+    {
         const int across = 101;
-        FleetDepthChartV1 islet = new(-200, -200, 4, across, [.. from j in Enumerable.Range(0, across) from i in Enumerable.Range(0, across) select Math.Max(-8, 2 - 0.55 * Math.Sqrt(Math.Pow(-200 + 4 * i, 2) + Math.Pow(-200 + 4 * j, 2)))]);
-        var body = new Body { Position = new(-100 * east, -100 * north, 0), YawDeg = 0, DriftMps = new(east, north, 0) };
+        FleetDepthChartV1 islet = new(-200, -200, 4, across, [.. from j in Enumerable.Range(0, across) from i in Enumerable.Range(0, across) select Math.Max(-8, bankM - 0.55 * Math.Sqrt(Math.Pow(-200 + 4 * i + besideM, 2) + Math.Pow(-200 + 4 * j + besideM, 2)))]);
+        var body = new Body { Position = from, YawDeg = 0, DriftMps = current };
         var agent = Agent(body, "surface_water", 0.02, body.Position, 2.3, islet);
         long n = 0;
         List<string> log = [];
@@ -474,7 +495,7 @@ public sealed class GuardTests
             log.AddRange(agent.Drain().Log);
         }
         string legs = string.Join(' ', body.Legs.Select(l => $"{l.Name}({l.To.X:F0},{l.To.Y:F0})").Distinct());
-        Assert.True(body.Legs.LastOrDefault() is { Name: { } name, To: var to } && name.Contains("Creep", StringComparison.Ordinal) && (to.X * east + to.Y * north) / 0.45 > -3, $"{legs} | {string.Join('\n', log)}");
+        return (body.Legs.Where(l => l.Name.Contains("Creep", StringComparison.Ordinal)).Select(l => (Vec3?)l.To).LastOrDefault(), $"{legs} | {string.Join('\n', log)}");
     }
 
     /// <summary>

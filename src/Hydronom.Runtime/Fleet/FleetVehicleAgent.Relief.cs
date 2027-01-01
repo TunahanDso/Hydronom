@@ -496,7 +496,8 @@ public sealed partial class FleetVehicleAgent
         var shallow = _under.MinBy(k => k.Value.UnderM);
         double b = (_body.YawDeg + shallow.Key) * Math.PI / 180;
         Note($"only {least:F2} m of water below the keel{(least >= LeastWaterM ? $" and {then:F2} m before it stops" : "")} at ({p.X:F0},{p.Y:F0}): goes off to ({to.X:F0},{to.Y:F0})");
-        Notice("blocked", "surface", p.X + (_ability.RadiusM + 0.5) * Math.Cos(b), p.Y + (_ability.RadiusM + 0.5) * Math.Sin(b), 0.5);
+        // Too fast toward a bank says nothing about the place. Only water that is measured to be shallow closes it for the next try and for the others.
+        if (least < LeastWaterM + 0.25) Notice("blocked", "surface", p.X + (_ability.RadiusM + 0.5) * Math.Cos(b), p.Y + (_ability.RadiusM + 0.5) * Math.Sin(b), 0.5);
         PushesOff++;
         // The same bank once more: then the chart is wrong by more than one place, and the boat stays farther off.
         if (_banks.Exists(o => Flat(o - p) < 8)) { _shut.Add((p.X + (_ability.RadiusM + 0.5) * Math.Cos(b), p.Y + (_ability.RadiusM + 0.5) * Math.Sin(b), _ability.RadiusM + 2.5)); _mapVersion++; }
@@ -693,8 +694,8 @@ public sealed partial class FleetVehicleAgent
             if (Rolls && stream.Length >= 2) return No("CANNOT_FOLLOW_ON_WATER");
             var (share, nearest) = stream.Length >= 2 ? ReachLine(stream, from) : Reach(at, c.StdM);
             // The map asks for the middles of its cells. Below a steep bank the only place lies between them, and the boat finds it there when it arrives; so it counts here too.
-            if ((share < 0.25 || nearest is null) && !Rolls && stream.Length < 2 && c.StdM < 4 && Beside(at, 0) is { } berth && Ways().NearestFree(berth.X, berth.Y, 6) is { } cell) (share, nearest) = (Math.Max(share, 0.5), new(cell.X, cell.Y, 0));
-            if (nearest is not { } goal || share < 0.25 || stream.Length < 2 && c.StdM < 4 && Beside(at, 0) is null) return No("NO_WAY");
+            if ((share < 0.25 || nearest is null) && !Rolls && stream.Length < 2 && c.StdM < 4 && BerthBeside(at) is { } berth && Ways().NearestFree(berth.X, berth.Y, 6) is { } cell) (share, nearest) = (Math.Max(share, 0.5), new(cell.X, cell.Y, 0));
+            if (nearest is not { } goal || share < 0.25 || stream.Length < 2 && c.StdM < 4 && BerthBeside(at) is null) return No("NO_WAY");
             if (SecondsTo(goal, from) is not { } way || SecondsTo(goal, new(_config.Home.X, _config.Home.Y, 0)) is not { } home) return No("NO_WAY");
             (arrives, work, back, confidence) = (way * 1.15, 40 + Math.Max(0, c.StdM - 10) * 4, home * 1.15, share);
         }
@@ -1252,15 +1253,17 @@ public sealed partial class FleetVehicleAgent
                     }
                     return false;
                 case "Looking":
-                    if (seen && (relooks == 0 || Beside(aim, 0) is not null)) { Enter("Approach", "Approach"); return false; }
+                    if (seen && (relooks == 0 || BerthBeside(aim) is not null)) { Enter("Approach", "Approach"); return false; }
                     w.Absence ??= new(aim, std * 1.15, 110);
                     if (w.Absence.LogRatio(std) <= -Answer) return Fail("NOBODY_THERE", "nothing");
+                    // A slow boat lies with its bow in the current, and then its camera looks along the bank. Near a place that is well known it turns to it soon, not at the very end.
+                    if (!Rolls && !drifts && faced == 0 && std < 6 && Now - since > 20 && Flat(aim - p) < LookedAtM && BowOn(BerthBeside(aim))) return false;
                     // Before it gives up it comes up to the place itself with its bow at it.
-                    if (Now - since > 420 || spots > 40) return !BowOn(Beside(aim, 0)) && Fail("NOT_FOUND");
+                    if (Now - since > 420 || spots > 40) return !BowOn(BerthBeside(aim)) && Fail("NOT_FOUND");
                     if (spot is not { } look)
                     {
                         // The next place to look from: as near to the likeliest unseen spot as the vehicle can get.
-                        if (w.Absence.NextSpot(std, 8) is not { } unseen) return !BowOn(Beside(aim, 0)) && Fail("NOT_FOUND");
+                        if (w.Absence.NextSpot(std, 8) is not { } unseen) return !BowOn(BerthBeside(aim)) && Fail("NOT_FOUND");
                         spots++;
                         if (NearestStop(unseen.X, unseen.Y, 24) is not { } near || To(near.X, near.Y).Seconds(p.X, p.Y) is null) { w.Absence.Give(unseen, 8); return false; }
                         (spot, still) = (new(near.X, near.Y, 0), double.NaN);
@@ -1278,7 +1281,9 @@ public sealed partial class FleetVehicleAgent
                 case "Back" or "Face":
                     if (seen) { Enter("Approach", "Approach"); return false; }
                     bool facing = state == "Face";
-                    switch (Travel(facing ? "LookAshore" : "RunUp", facing ? stand!.Value : runUp!.Value, facing ? 1 : 4, facing ? 0.7 : 1.3))
+                    // It comes up to the bank with the bow at it. The last meters are as slow as in the approach itself; at 0.7 m/s the guard saw the bank too late to keep off it.
+                    bool closeIn = facing && Flat(stand!.Value - p) < 9;
+                    switch (Travel(closeIn ? "LookAshoreSlow" : facing ? "LookAshore" : "RunUp", facing ? stand!.Value : runUp!.Value, facing ? 1 : 4, closeIn ? 0.35 : facing ? 0.7 : 1.3))
                     {
                         case Going.NoWay: Enter("Looking", "LookForPerson"); break;
                         case Going.There: if (facing) Enter("Looking", "LookForPerson"); else Enter("Face", "LookForPerson"); break;
@@ -1311,7 +1316,7 @@ public sealed partial class FleetVehicleAgent
                         }
                     }
                     // Below a steep bank the only water that is deep enough can lie at the very end of the reach.
-                    if ((Beside(aim, tries) ?? Beside(aim, 0) ?? (Rolls ? null : Beside(aim, -3))) is not { } beside)
+                    if ((Beside(aim, tries) ?? BerthBeside(aim)) is not { } beside)
                     {
                         Note($"no place beside ({aim.X:F0},{aim.Y:F0})");
                         // The first look from far away can be some meters wrong, and then the place is on land. Another look comes before the answer that there is none.
@@ -1327,7 +1332,10 @@ public sealed partial class FleetVehicleAgent
                     if (!Rolls && !drifts && far <= FarthestHandOverM && Flat(_body.Velocity) < 0.8 && _under.Count > 0 && _under.Values.Min(k => k.UnderM + 1.5 * Math.Min(0, k.Mps)) < BankNearM) { stand = p with { Z = 0 }; Hand(); return false; }
                     // Before a bank a boat does not brake at the last moment: the last meters are slow all the way.
                     bool creeps = !Rolls && !drifts && Flat(beside - p) < 10;
-                    switch (Travel(creeps ? "Creep" : "Approach", beside, 1.5, Rolls ? 1.2 : creeps ? 0.5 : drifts ? 1.5 : 1.0))
+                    // Where the current sets toward them it does not stop within the last meters at that speed, and the guard takes it away from there. So it comes in slower still.
+                    double set = creeps ? Math.Max(0, ((aim.X - p.X) * _flow.X + (aim.Y - p.Y) * _flow.Y) / Math.Max(1, far)) : 0;
+                    bool gently = creeps && Flat(beside - p) < 5 && (set > 0.1 || Flat(_flow) > 0.25);
+                    switch (Travel(gently ? "CreepGently" : creeps ? "Creep" : "Approach", beside, gently ? 1 : 1.5, Rolls ? 1.2 : gently ? 0.25 : creeps ? 0.5 : drifts ? 1.5 : 1.0))
                     {
                         case Going.NoWay: return NoWay(beside);
                         case Going.OnTheWay: lost = double.NaN; break;
@@ -1357,7 +1365,9 @@ public sealed partial class FleetVehicleAgent
                         ahead = null;
                         still = double.NegativeInfinity;
                     }
-                    if (Flat(aim - p) > HandOverM + (Rolls ? 2 : 1) || Now - still > 40)
+                    // The way ends in the middle of a cell of the map, and that can be a few meters from the berth. Holding the berth closes them; only who comes no nearer has to begin again.
+                    bool closes = !Rolls && !drifts && stand is { } berth && Flat(berth - p) < 7 && Flat(berth - aim) <= FarthestHandOverM + 0.1;
+                    if (Flat(aim - p) > HandOverM + (Rolls ? 2 : 1) && !closes || Now - still > (closes ? 60 : 40))
                     {
                         _orders.Clear();
                         // Beside somebody who drifts a try can be over in a moment. That is no reason to leave them to the river.
@@ -1411,15 +1421,19 @@ public sealed partial class FleetVehicleAgent
             && _config.Chart.All(c => c.TopZ - _riseM <= -_ability.HalfHeightM - 0.8 || Off(c.X, c.Y, c.RadiusM + _ability.RadiusM + 1.5));
     }
 
+    /// <summary>The usual place beside somebody, or else the one at the very end of the reach. Who offers the work asks the same question as who does it.</summary>
+    private Vec3? BerthBeside(Vec3 person) => Beside(person, 0) ?? (Rolls ? null : Beside(person, -1));
+
     /// <summary>A place to stand at beside somebody: near enough to hand over, and not so near that it becomes a danger.</summary>
     private Vec3? Beside(Vec3 person, int tries)
     {
         var map = Ways();
         var here = To(_body.Position.X, _body.Position.Y);
-        double clear = Math.Max(HandOverNearM, _ability.RadiusM + 2) , least = double.PositiveInfinity, far = Math.Max(clear + 0.5, HandOverM - (Rolls ? 1.5 : 1) - 0.5 * tries);
+        double clear = Math.Max(HandOverNearM, _ability.RadiusM + 2) , least = double.PositiveInfinity, far = tries < 0 ? FarthestHandOverM : Math.Max(clear + 0.5, HandOverM - (Rolls ? 1.5 : 1) - 0.5 * tries);
         Vec3? best = null;
         bool ashore = !Rolls && !_ability.ControlsHeight && (_work?.Call is not { } call || WayOf(call).Length < 2); // Who drifts is set along just as the boat is.
-        for (double r = clear; r <= far + 1e-6; r += 1)
+        // The end of the reach is looked at too: below a steep bank half a meter more is the difference between water and ground.
+        for (double r = clear; r <= far + 1e-6; r = r < far - 1e-6 ? Math.Min(r + (r >= HandOverM - 1 ? 0.4 : 1), far) : far + 1)
             for (int k = 0; k < 24; k++)
             {
                 double x = person.X + r * Math.Cos(k * Math.PI / 12), y = person.Y + r * Math.Sin(k * Math.PI / 12);
@@ -1430,7 +1444,7 @@ public sealed partial class FleetVehicleAgent
                 // On the water it has to stay there against the current, so it wants room around it.
                 // A current that sets toward the bank carries it up there in the seconds of the hand-over. Another side of the same place is worth a way round.
                 if (ashore) s += SetAshoreS * Math.Max(0, (_flow.X * (person.X - x) + _flow.Y * (person.Y - y)) / r);
-                if (!Rolls) { s += 6 * (far - r); for (int q = 0; q < 8; q++) if (!map.Free(x + 7 * Math.Cos(q * Math.PI / 4), y + 7 * Math.Sin(q * Math.PI / 4))) s += 15; else if (ChartZ(x + 4 * Math.Cos(q * Math.PI / 4), y + 4 * Math.Sin(q * Math.PI / 4)) > -(_ability.HalfHeightM + ReliefKeelM + 0.6)) s += 8; }
+                if (!Rolls) { s += tries < 0 ? 6 * (r - clear) : 6 * (far - r); for (int q = 0; q < 8; q++) if (!map.Free(x + 7 * Math.Cos(q * Math.PI / 4), y + 7 * Math.Sin(q * Math.PI / 4))) s += 15; else if (ChartZ(x + 4 * Math.Cos(q * Math.PI / 4), y + 4 * Math.Sin(q * Math.PI / 4)) > -(_ability.HalfHeightM + ReliefKeelM + 0.6)) s += 8; }
                 if (s < least) (least, best) = (s, new(x, y, 0));
             }
         return best;

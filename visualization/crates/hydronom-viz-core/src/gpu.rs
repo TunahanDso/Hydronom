@@ -925,8 +925,8 @@ fn globals(world: &SceneWorld) -> Option<Globals> {
         basin = [1., sky.rain_mm_per_hour.max(0.) as f32, sky.cloud_share.clamp(0., 1.) as f32, silt as f32];
         // Kept from the mean flow of an ordinary day as the simulation does it.
         corner = [(l.near.min - o.x) as f32, (l.near.min - o.y) as f32, sky.rise_m as f32 + o.z as f32, sky.flow_factor.max(0.01).powf(0.4) as f32];
-        // The map looks through the haze that a picture from the side shows.
-        let haze = if v.camera == crate::view::ViewCamera::Top { 0.15 } else { 1. };
+        // The map looks through the haze that a picture from the side shows. Who looks at the whole valley from far off would else see only the haze between.
+        let haze = if v.camera == crate::view::ViewCamera::Top { 0.15 } else { (300. / v.distance_m.max(1.)).clamp(0.3, 1.) as f32 };
         air = [sky.wind_east as f32, sky.wind_north as f32, sky.soil_water as f32, haze];
         brightness *= 1. - 0.55 * ((sky.cloud_share as f32 - 0.45) / 0.55).clamp(0., 1.);
     }

@@ -56,7 +56,8 @@ public sealed class FleetChart : Control
     {
         context.FillRectangle(PlotInk.Surface, new Rect(Bounds.Size));
         var text = Localizer.Instance;
-        context.DrawText(PlotInk.Text($"{text["fleet.metric." + Metric]} ({FleetHistory.Unit(Metric)})", 12, PlotInk.Ink, strong: true), new Point(8, 5));
+        var title = PlotInk.Text($"{text["fleet.metric." + Metric]} ({FleetHistory.Unit(Metric)})", 12, PlotInk.Ink, strong: true);
+        context.DrawText(title, new Point(8, 5));
         var plot = Plot;
         if (Fleet is not { History: { T.Count: > 1 } h, Scene: { } scene } || plot.Width < 40 || plot.Height < 20) return;
         int columns = (int)plot.Width;
@@ -92,10 +93,12 @@ public sealed class FleetChart : Control
         // Values at the cursor beside the colour of the vehicle.
         int at = h.IndexAt(read);
         double x = Bounds.Width - 10;
+        // The names stand there only where all of them fit beside the title; the cards of the vehicles show which colour is whose.
+        bool named = title.Width + 24 + scene.Vehicles.Sum(v => PlotInk.Text(v.Name + " 88.8", 11, PlotInk.Ink).Width + 22) < Bounds.Width;
         for (int n = h.Tracks.Count - 1; n >= 0; n--)
         {
             double v = at < 0 ? double.NaN : FleetHistory.Column(h.Tracks[n], Metric)[at];
-            var t = PlotInk.Text((Bounds.Width > 330 ? scene.Vehicles[n].Name + " " : "") + (double.IsNaN(v) ? "—" : v.ToString(Math.Abs(v) >= 100 ? "0" : Math.Abs(v) >= 10 ? "0.0" : "0.00", CultureInfo.InvariantCulture)), 11, PlotInk.Ink);
+            var t = PlotInk.Text((named ? scene.Vehicles[n].Name + " " : "") + (double.IsNaN(v) ? "—" : v.ToString(Math.Abs(v) >= 100 ? "0" : Math.Abs(v) >= 10 ? "0.0" : "0.00", CultureInfo.InvariantCulture)), 11, PlotInk.Ink);
             x -= t.Width;
             context.DrawText(t, new Point(x, 6));
             context.DrawEllipse(PlotInk.Of(FleetSceneBuilder.ColorOf(n)), null, new Point(x - 7, 13), 3.5, 3.5);
