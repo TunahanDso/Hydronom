@@ -253,6 +253,7 @@ public sealed partial class FleetView
         var watch = Stopwatch.StartNew();
         foreach (var shot in job.Shots)
         {
+            if (shot.Card is not null) { await FilmCard(shot, job, film!, size, index, path!, stop); continue; }
             string folder = Path.GetFullPath(shot.Record ?? job.Record!);
             if (_fleet!.Recording?.Folder is not { } open || !string.Equals(Path.GetFullPath(open), folder, StringComparison.OrdinalIgnoreCase)) { await _fleet.OpenAsync(folder); await _fleet.Land; }
             if (_fleet.Recording is not { } record) throw new InvalidDataException($"{folder}: {_fleet.Message}");
@@ -286,6 +287,30 @@ public sealed partial class FleetView
         if (film is null) return;
         await film.FinishAsync();
         report($"{path} {film.Pictures}");
+    }
+
+    /// <summary>A card comes out of the dark and goes back into it.</summary>
+    private static async Task FilmCard(CaptureShot shot, CaptureJob job, Film film, PixelSize size, string index, string path, CancellationToken stop)
+    {
+        const double fade = 0.5;
+        using var picture = new Bitmap(shot.Card!);
+        var image = new Image { Source = picture, Stretch = Stretch.Uniform };
+        var card = new Border { Background = Brushes.Black, Child = image, Width = size.Width / job.Scale, Height = size.Height / job.Scale };
+        var room = new Size(card.Width, card.Height);
+        double begin = (double)film.Pictures / job.Fps, length = shot.To - shot.From;
+        int count = (int)Math.Round(length * job.Fps);
+        for (int i = 0; i < count; i++)
+        {
+            stop.ThrowIfCancellationRequested();
+            double t = (double)i / job.Fps;
+            image.Opacity = Math.Clamp(Math.Min(t, length - t) / fade, 0, 1);
+            card.Measure(room);
+            card.Arrange(new Rect(room));
+            film.Take(card, 1);
+            if (i % 30 == 0) await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        }
+        var line = new { File = Path.GetFileName(path), Card = Path.GetFileName(shot.Card), FilmSeconds = Math.Round(begin, 3), Seconds = length, shot.Title, job.Width, job.Height, CreatedUtc = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture), Method = "Prepared card, not a picture of a record" };
+        File.AppendAllText(index, JsonSerializer.Serialize(line, IndexText) + "\n", new UTF8Encoding(false));
     }
 
     /// <summary>Flies an operation and films the screen against the wall clock at the same time.</summary>

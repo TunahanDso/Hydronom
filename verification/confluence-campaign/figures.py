@@ -17,7 +17,7 @@ GROUP = {"A": "#2F659E", "B": "#4486C9", "C": "#73ABEA", "D": "#B4D5FB", "E": "#
 GROUP_NAME = {"A": "A bağımsız", "B": "B paylaşım", "C": "C yardımlaşma", "D": "D yardımlaşma ve enerji", "E": "E karma arıza"}
 CRAFT = {"cf-demirag": ("Demirağ", "#4C9BE8"), "cf-mavera": ("Mavera", "#1FA890"), "cf-derun": ("Derun", "#D08A2E"), "cf-arazi": ("Arazi", "#C46BC0")}
 VARIANT = {"normal": "Normal", "storm": "Fırtına", "torrent": "Sel"}
-ACCENT, GOOD, BAD = "#F28C28", "#1FA890", "#EB6263"
+ACCENT, GOOD, BAD = "#FE5D02", "#1FA890", "#EB6263"
 CAUSE = {"NEVER_DETECTED": "hiç görülmedi", "MISCLASSIFIED": "yanlış sınıflandı", "POSITION_ESTIMATE": "konumu yanlış", "DUPLICATE": "çift kayıt", "NOT_ASSIGNED": "iş verilmedi", "OWNER_LOST": "araç kayıp", "AID_REFUSED": "yardım reddedildi",
          "NO_REACHABLE_WAY": "yol yok", "ENERGY": "enerji", "COMMUNICATION": "haberleşme", "ARRIVED_NOT_DELIVERED": "vardı, veremedi", "REFEREE_REJECTED": "hakem saymadı", "OUT_OF_TIME": "süre bitti"}
 plt.rcParams.update({"figure.facecolor": SURFACE, "axes.facecolor": SURFACE, "savefig.facecolor": SURFACE, "text.color": INK, "axes.labelcolor": MUTED, "xtick.color": MUTED, "ytick.color": MUTED, "axes.edgecolor": GRID,
@@ -237,12 +237,12 @@ def ground(ax, scene, names=False):
 
 def work(b, s, run, sha):
     """Who owned which task and when, and who talked to whom."""
-    kinds = {"sweep": ("tarama", "#4C9BE8"), "search": ("arama", "#1FA890"), "deliver": ("ulaştırma", ACCENT), "relay": ("röle", "#C46BC0"), "sound": ("derinlik", "#D08A2E"), "charge": ("şarj", "#9887EF"), "land": ("iniş", "#9887EF")}; bars = []; moved = []
+    kinds = {"sweep": ("tarama", "#4C9BE8"), "search": ("arama", "#1FA890"), "deliver": ("ulaştırma", "#FE5D02"), "relay": ("röle", "#C46BC0"), "sound": ("derinlik", "#D08A2E"), "charge": ("şarj", "#9887EF"), "land": ("iniş", "#9887EF")}; bars = []; moved = []
     for x in s["Supports"]:
         k = x["Call"]["Kind"]; owner = None; t0 = 0
         if k not in kinds: continue
         for q in x["Steps"]:
-            if q["State"] == "Accepted":
+            if q["State"] == "Accepted" or (q["State"] in ("Assisting", "EnRoute") and q["By"] in CRAFT and owner != q["By"]):
                 if owner: bars.append((owner, k, t0, q["AtS"], x["Call"]["CallId"]))
                 if owner and owner != q["By"]: moved.append((q["AtS"], owner, q["By"]))
                 owner, t0 = q["By"], q["AtS"]

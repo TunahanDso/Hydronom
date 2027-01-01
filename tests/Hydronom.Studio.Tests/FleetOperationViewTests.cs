@@ -188,6 +188,7 @@ public sealed class FleetOperationViewTests : IDisposable
 
     [Theory]
     [InlineData("""{"Output":"o","Jobs":[{"Record":"r","Film":"a.mp4","Shots":[{"From":5,"To":5}]}]}""")]
+    [InlineData("""{"Output":"o","Jobs":[{"Record":"r","Film":"a.mp4","Shots":[{"From":0,"To":5,"Card":"c.png","File":"a.png"}]}]}""")]
     [InlineData("""{"Output":"o","Jobs":[{"Record":"r","Shots":[{"From":5,"To":9}]}]}""")]
     [InlineData("""{"Output":"o","Jobs":[{"Shots":[{"From":5,"File":"a.png"}]}]}""")]
     [InlineData("""{"Output":"o","Jobs":[{"Record":"r","Width":1921,"Shots":[{"From":5,"File":"a.png"}]}]}""")]

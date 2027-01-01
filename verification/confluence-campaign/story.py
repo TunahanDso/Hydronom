@@ -87,10 +87,10 @@ def chronicle(run, everything=False):
         c = x["Call"]; task = c["CallId"]; place = PLACE.get(task.split("-", 1)[-1], task.split("-", 1)[-1]); owner = None
         said = set()
         for q in x["Steps"]:
-            if q["State"] == "Accepted":
+            if q["By"] in NAME and q["By"] != "GROUND" and (q["State"] == "Accepted" or (q["State"] in ("Assisting", "EnRoute") and owner != q["By"])):
                 a, b = WORK.get(c["Kind"], (f"{c['Kind']} işini aldı", f"took {c['Kind']}")); taken = owner and owner != q["By"]; m = msg("SupportAward", task, q["AtS"]); txt = a.format(p=place, c=task.split("-", 1)[-1]), b.format(p=place, c=task.split("-", 1)[-1])
                 if c["Kind"] == "return": continue
-                add(q["AtS"], f"{NAME[q['By']]} {txt[0]}" + (f"; işi {NAME[owner]} bırakmıştı" if taken else ""), f"{NAME[q['By']]} {txt[1]}" + (f", taking over from {NAME[owner]}" if taken else ""), "summary.json, Supports", q["By"], task, m, f"durum Accepted, revizyon {c['Revision']}", 3 if taken or c["Kind"] in ("relay", "deliver") else 2); owner = q["By"]
+                add(q["AtS"], f"{NAME[q['By']]} {txt[0]}" + (f"; işi {NAME[owner]} bırakmıştı" if taken else ""), f"{NAME[q['By']]} {txt[1]}" + (f", taking over from {NAME[owner]}" if taken else ""), "summary.json, Supports", q["By"], task, m, f"durum {q['State']}, revizyon {c['Revision']}", 3 if taken or c["Kind"] in ("relay", "deliver") else 2); owner = q["By"]
             elif q["State"] == "Evaluating" and q["By"] in NAME and q["By"] != "GROUND" and c["Kind"] in ("deliver", "relay", "land", "charge") and q["Reason"] and (q["By"], re.sub(r"\d+", "", q["Reason"])) not in said and re.match(r"ENERGY|TOO_LATE|NO_WAY|SENSOR_LOST|BOGGED|LOCAL_ENERGY|NOT_HOME", q["Reason"]):
                 said.add((q["By"], re.sub(r"\d+", "", q["Reason"]))); m = msg("SupportCall", task, q["AtS"]); add(q["AtS"], f"{NAME[q['By']]} {task} işini reddetti: {q['Reason']}", f"{NAME[q['By']]} refused {task}: {q['Reason']}", "summary.json, Supports", q["By"], task, m, "aracın kendi hesabı", 1)
     served = sum(1 for p in s["Deliveries"] if not p["Again"]); end = s["SimSeconds"]

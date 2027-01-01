@@ -12,6 +12,8 @@ public sealed record CaptureShot
     /// <summary>Record folder, or null for the one of the job.</summary>
     public string? Record { get; init; }
     public string? File { get; init; }
+    /// <summary>A prepared picture (title, logo or chart) that stands in the film for <see cref="To"/> minus <see cref="From"/> seconds. It shows nothing of a record and the index says so.</summary>
+    public string? Card { get; init; }
     public double From { get; init; }
     public double To { get; init; }
     /// <summary>Simulated seconds in a second of the film.</summary>
@@ -77,7 +79,8 @@ public sealed record CapturePlan(string Output, CaptureJob[] Jobs, string Langua
             {
                 if (shot.File is null && job.Film is null) throw new InvalidDataException("A shot has neither a file nor a film");
                 if (shot.File is null && job.Live is null && !(shot.To > shot.From && shot.Speed > 0)) throw new InvalidDataException("A part of a film needs a time span and a speed");
-                if (shot.Record is null && job.Record is null && job.Live is null) throw new InvalidDataException("A shot has no record");
+                if (shot.Card is not null && (shot.File is not null || job.Live is not null)) throw new InvalidDataException("A card belongs into a film that is made from records");
+                if (shot.Record is null && job.Record is null && job.Live is null && shot.Card is null) throw new InvalidDataException("A shot has no record");
                 if (shot.LookAt is { Length: not 3 }) throw new InvalidDataException("LookAt needs three numbers");
                 try { _ = shot.ShownLayers; } catch (ArgumentException e) { throw new InvalidDataException(e.Message, e); }
             }
