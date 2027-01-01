@@ -57,6 +57,7 @@ I12 için not: gövde uzun adımı kendi içinde böler (0,04 s adımda 7 parça
 
 ## Bilinen basitleştirmeler
 
+- Sabit katı cisme temas, yaklaşma hızını 0,1 s zaman sabitiyle söndüren ve girişimi geri iten bir kuvvettir (F-51). Kırılma, ezilme ve sürtünme yoktur. İki aracın birbirine teması sayılır, itme hesaplanmaz.
 - Karaya oturma iki yerde farklı ölçülür. Hakem gövde ayak izini ve 0,45 m yarı yüksekliği kullanır; temas fiziği dört ayağı ve su çekimini (Mavera'da yaklaşık 0,10 m) kullanır. Hakem daha serttir: temas fiziği dokunma görmeden önce koşu A‑07'den kalır.
 - Eklenik su kütlesi yoktur (K‑02). Tahmin denklemleri gövdeyle aynı yapıyı paylaşır (K‑03).
 - Referanslarla uyum matematiksel doğrulamadır. Profil katsayıları ölçülmemiş tahmindir; fiziksel araç doğrulaması yoktur.

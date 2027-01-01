@@ -293,6 +293,8 @@ public sealed partial class FleetView
     {
         var fleet = _fleet!;
         (fleet.Seed, fleet.Speed) = (live.Seed, live.Speed);
+        if (live.Scenario is { } map) fleet.Scenario = fleet.Scenarios.First(c => c.Value == map);
+        if (live.Relief is { } together) fleet.Relief = fleet.ReliefModes.First(c => c.Value == together);
         fleet.Twin = fleet.TwinModes.First(c => c.Value == live.Twin);
         fleet.Learning = fleet.LearningModes.First(c => c.Value == live.Learning);
         fleet.Condition = fleet.Conditions.First(c => c.Value == live.Condition);

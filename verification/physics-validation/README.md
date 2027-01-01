@@ -31,7 +31,7 @@ dotnet run --project verification/physics-validation/tests/Hydronom.PhysicsValid
 ## Durum
 
 - `results/`, `plots/` ve `docs/` kökteki ilk ölçümü saklar: `44c66353` üzerinde 13 açık kusur.
-- `results/p12/` P12 düzeltmesinden sonraki ölçümdür: aynı referanslar ve aynı toleranslarla 13 kusurun 13'ü kapandı, 8 yeni deney eklendi. Kusur satırları artık eski yolu değil Runtime'ın gerçekten kullandığı gövdeyi sürer. Kök nedenler ve kalan varsayımlar: `docs/confluence/PHYSICS_CORRECTIONS.md`.
+- `results/p12/` P12 düzeltmesinden sonraki ölçümdür: aynı referanslar ve aynı toleranslarla 13 kusurun 13'ü kapandı, 8 yeni deney ve üretim kodunu çağırmayan 12 bağımsız deney (I01–I12) eklendi. Kusur satırları artık eski yolu değil Runtime'ın gerçekten kullandığı gövdeyi sürer. Kök nedenler ve kalan varsayımlar: `docs/confluence/PHYSICS_CORRECTIONS.md`.
 - Referanslarla uyum matematiksel doğrulamadır. Profil katsayıları ve zemin tutunması ölçülmemiş tahminlerdir; fiziksel araç doğrulaması yoktur.
 
 P04 / P06 (salt okunur worktree):

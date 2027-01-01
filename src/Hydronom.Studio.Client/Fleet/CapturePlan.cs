@@ -47,7 +47,9 @@ public sealed record CaptureShot
 }
 
 /// <summary>A run that is flown and filmed at the same time. The shots of the job begin at their simulated time.</summary>
-public sealed record CaptureLive(int Seed = 1, string Twin = "PredictiveAdvisory", string Learning = "Fixed", string Condition = "nominal", double Speed = 1, double? StopAt = null);
+/// <param name="Scenario">Id of a map, as "operation_confluence_storm". Null: the first map.</param>
+/// <param name="Relief">How the vehicles of a basin work together: Independent, Sharing, Support or Energy.</param>
+public sealed record CaptureLive(int Seed = 1, string Twin = "PredictiveAdvisory", string Learning = "Fixed", string Condition = "nominal", double Speed = 1, double? StopAt = null, string? Scenario = null, string? Relief = null);
 
 /// <param name="Film">MP4 file, or null when every shot is a picture.</param>
 /// <param name="Scale">Pixels in a unit of the layout. 1.25 makes text larger at the same number of pixels.</param>
