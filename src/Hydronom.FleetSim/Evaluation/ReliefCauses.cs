@@ -281,6 +281,8 @@ public static class ReliefCauses
                     int x = cx + dx, y = cy + dy;
                     if (x < 0 || y < 0 || x >= _n || y >= _n) continue;
                     int to = y * _n + x;
+                    // Not between two closed corners: a body has a width.
+                    if (dx != 0 && dy != 0 && !(Usable(cy * _n + x, t) && Usable(y * _n + cx, t))) continue;
                     float then = t + (float)(m * 0.5 * (slow[c] + slow[to]));
                     if (then < time[to] && Usable(to, then)) { time[to] = then; open.Enqueue(to, then); }
                 }

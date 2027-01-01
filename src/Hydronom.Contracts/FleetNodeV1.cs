@@ -140,6 +140,8 @@ public sealed record FleetEnergyV1(double InitialWh, double RemainingWh, double 
 {
     /// <summary>What a charger has put into the battery so far, or taken out of it for another vehicle (negative).</summary>
     public double ChargedWh { get; init; }
+    /// <summary>What the servos of the control surfaces used. Null in records of before it was written down.</summary>
+    public double? ServoWh { get; init; }
 }
 
 public sealed record FleetTwinStateV1(string Mode, Vector3SiV1? Forecast, double HorizonS, double? PositionStdM, double PredictedPowerW, double PredictedSpeedMps,
