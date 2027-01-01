@@ -128,6 +128,7 @@ partial class Program
 
         private RuntimeTaskSnapshot _loopTask = null!;
         private long _chainTaskRevision = -1, _chainWorldRevision = -1;
+        private readonly GuardHeight _guardHeight = new();
         private bool _externalPoseApplied, _needsPoweredLift, _autoIntentIsHover;
         private (double HeightM, DateTime SinceUtc)? _hover;
         private PlatformCapabilityReport? _platformCapability;
@@ -898,6 +899,11 @@ partial class Program
                                 Reason = $"{intent.Reason}|PLAN:{planningSnapshot.Trajectory.Summary}|REF:{reference.Reason}"
                             };
                         }
+
+                        // An aircraft under the orders of a guard: see GuardHeight.
+                        bool leavesSomething = geometrySnapshot.CollisionCandidate || geometryHardBlocked || intent.Reason?.StartsWith(EscapeReason, StringComparison.Ordinal) == true;
+                        if (_needsPoweredLift && decisionState.Position.Z >= MinAirborneHeightM && !StandsOnItsGear && (leavesSomething || routeBlocked is not null || hardBlocked))
+                            intent = intent with { HoldDepth = true, DesiredDepthMeters = _guardHeight.Keep((nowUtc - DateTime.UnixEpoch).TotalSeconds, decisionState.Position.Z, leavesSomething) };
 
                         intent = ApplySailGuidance(intent, decisionState, nowUtc);
                         intent = KeepToTheLine(intent, taskSnapshot, decisionState);

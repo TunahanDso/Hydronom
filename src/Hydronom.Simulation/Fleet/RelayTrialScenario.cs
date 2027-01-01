@@ -60,7 +60,7 @@ public static class RelayTrialScenario
             double heading = Math.Round(Math.Atan2(berth.Ty, berth.Tx) * 180 / Math.PI);
             return s with
             {
-                Vehicles = [Of(Boat) with { X = Math.Round(berth.X, 1), Y = Math.Round(berth.Y, 1), YawDeg = heading }, Of(Diver) with { X = Math.Round(below.X, 1), Y = Math.Round(below.Y, 1) }],
+                Vehicles = [Of(Boat) with { HomeIsStart = true, X = Math.Round(berth.X, 1), Y = Math.Round(berth.Y, 1), YawDeg = heading }, Of(Diver) with { HomeIsStart = true, X = Math.Round(below.X, 1), Y = Math.Round(below.Y, 1) }],
                 Supplies = [new(Boat, 6)], Chargers = [], Events = [.. events, .. c.Events]
             };
         }

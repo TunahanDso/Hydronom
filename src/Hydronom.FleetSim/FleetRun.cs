@@ -157,7 +157,7 @@ internal sealed class FleetRun : IAsyncDisposable
             if (Has("Camera")) sensors.Add(where == "air" ? "aerial-camera" : where == "surface" ? "surface-camera" : where == "ground" ? "ground-camera" : "underwater-camera");
             if (where == "surface" && spec.Links.Contains("acoustic")) sensors.Add("transponder");
             if (where == "surface" && Has("Altimeter")) sensors.Add("sounder");
-            var home = where == "air" ? P(_scenario.Pad) : where == "surface" ? P(_scenario.Dock) : where == "ground" ? new(spec.X, spec.Y, spec.Z) : P(_scenario.RecoveryPoint);
+            var home = spec.HomeIsStart ? new(spec.X, spec.Y, spec.Z) : where == "air" ? P(_scenario.Pad) : where == "surface" ? P(_scenario.Dock) : where == "ground" ? new(spec.X, spec.Y, spec.Z) : P(_scenario.RecoveryPoint);
             var chart = _scenario.Solids.Where(o => o.Charted).Select(o => new FleetChartObjectV1(o.Id, o.Kind, o.X, o.Y, o.RadiusM, o.BottomZ, o.TopZ)).ToArray();
             var config = new FleetNodeConfigV1(spec.Id, spec.Name, options.ProfilesRoot, spec.ProfileId, options.RunId, _scenario.Id, options.Seed * 101 + _members.Count, new(spec.X, spec.Y, spec.Z), spec.YawDeg,
                 spec.BatteryWh, spec.CruiseMps, spec.SurgeForceShare, spec.HalfHeightM, spec.Links, home, chart, _scenario.AreaHalfM, options.TwinMode, options.LearningMode, options.HydRustPath, session + (ulong)_members.Count, Ground)

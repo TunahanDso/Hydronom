@@ -63,7 +63,7 @@ public static class DeckTrialScenario
             Sea = s.Sea with { WindEastMps = Math.Round(c.WindMps * Math.Cos(angle), 2), WindNorthMps = Math.Round(c.WindMps * Math.Sin(angle), 2), SignificantWaveM = c.WaveM, WavePeriodS = c.WaveM > 0.2 ? 2.4 : s.Sea.WavePeriodS },
             Calls = [Call("ihbar-1", 10, near.X, near.Y, 25, 0.8), Call("ihbar-2", 60, far.X, far.Y, 60, 0.7)],
             Events = [.. s.Events.Where(e => e is { Kind: "BridgeDown", DelayS: 0 }), .. c.Events],
-            Vehicles = [.. s.Vehicles.Where(v => v.Id is Air or Boat).Select(v => v.Id == Air ? v with { StartWh = c.StartWh } : v with { StartWh = c.BoatWh, X = Math.Round(berth.X, 1), Y = Math.Round(berth.Y, 1), YawDeg = Math.Round(Math.Atan2(-berth.Ty, -berth.Tx) * 180 / Math.PI) })],
+            Vehicles = [.. s.Vehicles.Where(v => v.Id is Air or Boat).Select(v => v.Id == Air ? v with { StartWh = c.StartWh } : v with { HomeIsStart = true, StartWh = c.BoatWh, X = Math.Round(berth.X, 1), Y = Math.Round(berth.Y, 1), YawDeg = Math.Round(Math.Atan2(-berth.Ty, -berth.Tx) * 180 / Math.PI) })],
             Supplies = [new(Boat, 6)]
         };
     }

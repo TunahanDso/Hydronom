@@ -402,7 +402,8 @@ public sealed partial class FleetVehicleAgent
     private double? _rangedAt, _blindSince, _edgeSince;
     /// <summary>A vehicle that looks five times a second has come four meters without a look by then, and it stops within two.</summary>
     private const double UnseenS = 2, BlindWorkS = 120;
-    private bool Blind => Rolls && _relief is not null && _rangedAt is { } at && Now - at > UnseenS;
+    private bool IsBoat => !Rolls && !_ability.PoweredLift && !_ability.ControlsHeight;
+    private bool Blind => (Rolls || IsBoat) && _relief is not null && _rangedAt is { } at && Now - at > UnseenS;
 
     /// <summary>With the usual quality of its position a vehicle keeps to the middle of a road or a bridge. What is worse than this is worth a look at the edges.</summary>
     private const double UsualStdM = 1;
@@ -452,23 +453,33 @@ public sealed partial class FleetVehicleAgent
     }
 
     /// <summary>
-    /// Nothing but its own range sensor tells wheels what lies on the road since the map was drawn. Without it the vehicle stands still: it can, other than a boat in a current,
-    /// which also has its sonar. A work that waits too long goes back, so that somebody else may get it.
+    /// Nothing but its own range sensor tells a vehicle what lies on its way since the map was drawn. Without it wheels stand still, and a boat keeps its place against the
+    /// current: a boat that sailed on ran onto a drifting trunk. It still moves aside for what it knows of. A work that waits too long goes back, so that somebody else may get it.
     /// </summary>
     private bool WaitToSee()
     {
         if (!Blind)
         {
-            if (_blindSince is { } since) Note($"sees the road again after {Now - since:F0} s and goes on");
+            if (_blindSince is { } since)
+            {
+                Note($"sees {(Rolls ? "the road" : "the water")} again after {Now - since:F0} s and goes on");
+                if (IsBoat) _stepBegun = false; // Its way was given up for the place that it kept.
+            }
             _blindSince = null;
             return false;
         }
         if (_blindSince is null)
         {
             _blindSince = Now;
-            Note($"stops at ({_body.Position.X:F0},{_body.Position.Y:F0}): no range sensor has looked at the road for {Now - _rangedAt!.Value:F0} s");
+            Note($"stops at ({_body.Position.X:F0},{_body.Position.Y:F0}): no range sensor has looked at the {(Rolls ? "road" : "water")} for {Now - _rangedAt!.Value:F0} s");
         }
-        if (_body.HasLeg) _body.Clear();
+        if (IsBoat)
+        {
+            if (Evade()) return true;
+            // With an aircraft on its way to the deck or on it the boat keeps its place anyway, and the deck goes on with its work.
+            if (_carrying is not null && _body.HasLeg && _body.RemainingRoute.Count == 0) return false;
+        }
+        Stay("Blind");
         (_moved, _pulls) = (null, null);
         if (Now - _blindSince.Value > BlindWorkS && _work is { } w && w.Kind != "return" && w.Id != "local:return") EndWork("Failed", "SENSOR_LOST");
         return true;
@@ -550,6 +561,12 @@ public sealed partial class FleetVehicleAgent
     private bool KeepWater()
     {
         _waterNow = null;
+        // The chart counts for a vehicle without sounders too. A diver on its way home at the surface went around a wreck over the bank, because nobody told its planner.
+        if (_relief is not null && !_tellsWater && !Rolls && !_ability.PoweredLift && _ability.HalfHeightM > 0 && _config.Depths is not null)
+        {
+            _tellsWater = true;
+            _body.WaterBelowM = (x, y) => _waterNow?.Invoke(x, y) ?? -ChartZ(x, y) - _ability.HalfHeightM - Math.Max(0, -_body.Position.Z);
+        }
         if (_relief is null || _under.Count == 0 || !_body.HasEstimate || Submerged) return false;
         foreach (var k in _under.Where(k => Now - k.Value.At > 1.5).Select(k => k.Key).ToArray()) _under.Remove(k);
         double least = _under.Count == 0 ? double.PositiveInfinity : _under.Values.Min(k => k.UnderM);
@@ -569,11 +586,6 @@ public sealed partial class FleetVehicleAgent
             then = Math.Min(then, corner + nearer);
         }
         _waterNow = water;
-        if (!_tellsWater && _ability.HalfHeightM > 0 && _config.Depths is not null)
-        {
-            _tellsWater = true;
-            _body.WaterBelowM = (x, y) => _waterNow?.Invoke(x, y) ?? -ChartZ(x, y) - _ability.HalfHeightM - Math.Max(0, -_body.Position.Z);
-        }
         Drift();
         GiveRoom();
         if (_pushesOff is { } off)

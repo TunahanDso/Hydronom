@@ -58,6 +58,8 @@ public sealed record FleetVehicleSpec(string Id, string Name, string ProfileId, 
     public FleetDeckSpec? Deck { get; init; }
     /// <summary>What the battery holds at the start. Null: it is full.</summary>
     public double? StartWh { get; init; }
+    /// <summary>Its home is where it begins, not the dock of the station: it has its post there. The referee measures the way home from there too.</summary>
+    public bool HomeIsStart { get; init; }
 }
 
 public sealed record FleetSeaState(double WindEastMps, double WindNorthMps, double CurrentEastMps, double CurrentNorthMps, double SignificantWaveM, double WavePeriodS,

@@ -895,6 +895,36 @@ public sealed class GuardTests
         Assert.Equal(givesBack, log.Exists(l => l.Contains("ulastir-1 ended", StringComparison.Ordinal) && l.Contains("SENSOR_LOST", StringComparison.Ordinal)));
     }
 
+    /// <summary>With mixed faults, seed 24, the lidar of the boat failed and it sailed on at 1.9 m/s, onto a trunk that came down the river.</summary>
+    [Theory]
+    [InlineData(60, false)]
+    [InlineData(200, true)]
+    public void A_boat_without_its_range_sensor_keeps_its_place_until_it_looks_again(double lostS, bool givesBack)
+    {
+        var body = new Body { Position = new(-60, 0, 0), RemainingWh = 260 };
+        var agent = Agent(body, "surface_water", 0.02, new(-60, 0, 0));
+        double lostAt = 30;
+        bool Lost(double t) => t > lostAt && t < lostAt + lostS;
+        var log = Run(agent, body, 20, t => (0, Lost(t) ? null : []), null, "lidar").ToList();
+        body.NowS = Math.Round(body.NowS + 0.05, 2);
+        agent.Update(new((long)Math.Round(body.NowS * 20), 0, 0, new(0, 0, 0), 0)
+        {
+            Inbox = [new("rf", FleetWire.Encode(FleetWire.Envelope("GROUND", "x", new SupportAward(new("ulastir-1", 1, "GROUND", "deliver", -60, 120, 0, 3, 1, 0, 5000), "x", body.NowS + 900), Epoch, id: "s1")), false)], SensedAt = body.NowS
+        });
+        bool sailed = false;
+        double astray = 0;
+        log.AddRange(Run(agent, body, lostS + 30, t => (0, Lost(t) ? null : []), t =>
+        {
+            if (t < lostAt) sailed |= body.Legs.Count > 0;
+            else if (t > lostAt + 3 && Lost(t)) astray += !body.HasLeg || body.LegName != "FleetBlind" ? 0.05 : 0;
+        }, "lidar"));
+        string all = string.Join('\n', log);
+        Assert.True(sailed, all);
+        Assert.True(astray < 0.3, $"{astray:F2} s\n{all}"); // The moment in which it gives the work back.
+        Assert.True(log.Exists(l => l.Contains("sees the water again", StringComparison.Ordinal)), all);
+        Assert.Equal(givesBack, log.Exists(l => l.Contains("ulastir-1 ended", StringComparison.Ordinal) && l.Contains("SENSOR_LOST", StringComparison.Ordinal)));
+    }
+
     /// <summary>The world counted the contact and let the vehicle through.</summary>
     [Fact]
     public void What_stands_fast_lets_no_vehicle_through()

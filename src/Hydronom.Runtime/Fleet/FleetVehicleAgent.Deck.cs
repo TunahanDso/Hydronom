@@ -12,7 +12,9 @@ public sealed partial class FleetVehicleAgent
     // ---- Both sides ----
 
     /// <summary>The one that this vehicle meets on purpose. It is no obstacle.</summary>
-    private string? Partner => _docking?.Boat ?? _carrying?.Aircraft;
+    private string? Partner => _docking?.Boat ?? _carrying?.Aircraft ?? Left;
+    /// <summary>A meeting that ended in the air leaves the aircraft a few metres above the boat. Until it is well away the boat is no sudden obstacle under it, but what it just came from.</summary>
+    private string? Left => _lastDocking is { LeftInAir: true } d && Now - _lastDockingAt < 40 && _ability.PoweredLift && Up < SearchUpM - 2 ? d.Boat : null;
     private const double GearMarginM = 0.35, WordFreshS = 3, CurrentWordS = 10;
 
     public string? DockingState => _docking?.Process.State?.ToString();
@@ -56,8 +58,8 @@ public sealed partial class FleetVehicleAgent
         public DeckBeacon? Beacon;
         public double BeaconAt = double.NegativeInfinity, TargetWh, SentAt = -1, PhaseAt, GoodAt = -1, UpM, OffM, RelMps, FromUpM, YawDeg, NoCurrentAt = -1, LightAt = -1, BoatInS, ChargeFromWh;
         public int Tries;
-        public bool Seen, OnDeck;
-        public string? Leave;
+        public bool Seen, OnDeck, LeftInAir;
+        public string? Leave, GivesUp;
         public Vec3 Place;
         public EnergyOption[] Options = [];
         public bool Hears(double now) => now - BeaconAt < WordFreshS;
@@ -202,6 +204,7 @@ public sealed partial class FleetVehicleAgent
     private void CloseDocking()
     {
         if (_docking is null) return;
+        _docking.LeftInAir = _ability.PoweredLift && Up > 1.5 && !_body.GearLoaded;
         (_lastDocking, _lastDockingAt, _docking) = (_docking, Now, null);
         _deckZ = null;
     }
@@ -278,7 +281,8 @@ public sealed partial class FleetVehicleAgent
             Ask(d);
             var home = new Vec3(_config.Home.X, _config.Home.Y, 0);
             double needs = ReserveWh + (Flat(home - _body.Position) / _ability.CruiseMps + 60 + 75) * MovingW / 3600;
-            if (++d.Tries >= MostTries || _body.RemainingWh < needs) { EndWork("Failed", why == DockState.EnergyInsufficient ? "ENERGY" : $"DOCK_{why}_{reason}"); return false; }
+            if (++d.Tries >= MostTries || _body.RemainingWh < needs) d.GivesUp = why == DockState.EnergyInsufficient ? "ENERGY" : $"DOCK_{why}_{reason}";
+            // Also after the last attempt it goes up first. Given up at four metres above the boat, the aircraft had no order and the boat right under it.
             Enter("GoUp", "Rendezvous");
             return false;
         }
@@ -315,7 +319,8 @@ public sealed partial class FleetVehicleAgent
                 return false;
             }
             case "GoUp":
-                if (inPhase > 4 && (d.UpM > SearchUpM - 4 || inPhase > 20)) Enter("Localize", "Rendezvous");
+                if (d.GivesUp is { } lost && !d.Track.Known) EndWork("Failed", lost);
+                else if (inPhase > 4 && (d.UpM > SearchUpM - 4 || inPhase > 20)) { if (d.GivesUp is { } end) EndWork("Failed", end); else Enter("Localize", "Rendezvous"); }
                 return false;
             case "Localize":
                 d.Process.To(Now, DockState.RelativeLocalization, "", d.Tries > 0 ? new() { ["attempt"] = d.Tries + 1 } : null);

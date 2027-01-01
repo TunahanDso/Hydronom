@@ -20,6 +20,7 @@ public sealed class DeckTrialTests
             Assert.Equal([ConfluenceScenario.Demirag, ConfluenceScenario.Mavera], s.Vehicles.Select(v => v.Id));
             Assert.All(s.Vehicles, v => Assert.True(v.StartWh > 0 && v.StartWh <= v.BatteryWh));
             var boat = s.Vehicles[1];
+            Assert.True(boat.HomeIsStart); // The referee asks whether it ends where it began, so nobody may send it somewhere else.
             Assert.True(s.Land!.GroundZ(boat.X, boat.Y) < -1.6, $"the boat begins aground at ({boat.X}, {boat.Y})");
             Assert.All(s.Calls, c => { Assert.Null(c.SiteId); Assert.DoesNotContain("Mavera", c.Text); });
             Assert.Equal(JsonSerializer.Serialize(s), JsonSerializer.Serialize(DeckTrialScenario.Build(seed, name)));

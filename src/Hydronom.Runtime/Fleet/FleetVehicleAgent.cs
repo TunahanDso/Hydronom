@@ -936,7 +936,8 @@ public sealed partial class FleetVehicleAgent
         {
             // The first heights of an estimate may be meters wrong. Whoever stands on its feet does not circle.
             if (Up < 1.5 || _body.GearLoaded) { _body.Clear(); return; }
-            _body.Go("FleetLoiter", Ring(new(p.X, p.Y, p.Z), 25, 8, 0), 6, 4, true);
+            // Nobody circles a few metres above the ground or the water.
+            _body.Go("FleetLoiter", Ring(new(p.X, p.Y, Math.Max(p.Z, p.Z - Up + SearchUpM)), 25, 8, 0), 6, 4, true);
         }
         else _body.Hold("FleetHold", new(p.X, p.Y, _ability.ControlsHeight ? Math.Min(-0.15, p.Z) : 0));
     }
