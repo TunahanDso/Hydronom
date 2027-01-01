@@ -1,7 +1,7 @@
 # Hata tablosu
 
-Tested source commit: `5c62580a93af51a0319efcdfffa831ee6d09943b`  
-Lab head commit: `5c62580a93af51a0319efcdfffa831ee6d09943b`  
+Tested source commit: `402e452bec8ec5f8b78bbe5eebe3963bbfddf7be`  
+Lab head commit: `402e452bec8ec5f8b78bbe5eebe3963bbfddf7be`  
 Production base: `44c663533402305c7f611c56434aad2d34491bf5`  
 Production sources identical to base: `False`  
 Seed: `20261230`  
@@ -75,5 +75,17 @@ Tree: `repository-under-test`
 | E18-LIVE-SLIDE | LiveVehiclePlant | Pass | 0.930293705 | 0.928823501 | 0.00147020477 | 0.00158036625 | 0.0186058741 |
 | E24-LIVE-BRAKE | LiveVehiclePlant | Pass | 0.916388747 | 0.91075147 | 0.00563727744 | 0.00615162229 | 0.0274916624 |
 | E24-LIVE-CLIMB | LiveVehiclePlant | Pass | -1 | -1 | 0 | 0 | 0 |
+| I01-GM | LiveVehiclePlant | Pass | -28.646239 | -28.6309722 | 0.0152668486 | 0.00053294426 | 0.57292478 |
+| I02-DRAFT | LiveVehiclePlant | Pass | -0.00966141569 | -0.00966141569 | 2.58404409E-14 | 2.67460191E-12 | 0.0001 |
+| I03-BALLAST | LiveVehiclePlant | Pass | -21.2123256 | -21.2123256 | 1.29354305E-11 | 6.09807278E-13 | 0.005 |
+| I04-CARRIED-WATER | LiveVehiclePlant | Pass | -19.7005713 | -19.7005713 | 3.48165941E-13 | 1.76728855E-14 | 0.005 |
+| I05-LOAD | LiveVehiclePlant | Pass | -21.8673176 | -21.8673176 | 3.17221804E-11 | 1.45066629E-12 | 0.005 |
+| I06-VOLUME | LiveVehiclePlant | Pass | -18.986794 | -18.986794 | 9.78772619E-12 | 5.15501785E-13 | 0.005 |
+| I07-SHIPPED-BALLAST | LiveVehiclePlant | Pass | 0.0137 | 0.0137 | 0 | 0 | 1E-12 |
+| I08-ENERGY-PATH | LiveVehiclePlant | Pass | 5.65630437 | 5.65631248 | 8.10678281E-06 | 1.43322959E-06 | 0.0282815218 |
+| I09-MOMENTUM | LiveVehiclePlant | Pass | 44.6734237 | 44.6733916 | 3.2134483E-05 | 7.19319906E-07 | 0.223367119 |
+| I10-SURFACE | LiveVehiclePlant | Pass | -0.146509968 | -0.146509968 | 5.55111512E-17 | 3.78889928E-16 | 0.002 |
+| I11-SENSITIVITY | LiveVehiclePlant | Pass | -0.391534771 | -0.391531817 | 2.95408112E-06 | 7.54487554E-06 | 0.00391534771 |
+| I12-CONVERGENCE | LiveVehiclePlant | Pass | 4 | 4.05484289 | 0.0548428907 | 0.0137107227 | 0.6 |
 
 Ölçülmeyen değerler `unmeasured` yazılır. Beklenen değer 0 ise bağıl hata `n/a`dır.

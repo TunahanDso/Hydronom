@@ -79,3 +79,15 @@ Self-check laboratuvar referans matematiğidir. Plant/known-defect satırları �
 - [PlantValidation] PASS `E18-LIVE-SLIDE` — Pass: measured=0.928823501; reference=0.930293705
 - [PlantValidation] PASS `E24-LIVE-BRAKE` — Pass: measured=0.91075147; reference=0.916388747
 - [PlantValidation] PASS `E24-LIVE-CLIMB` — Pass: measured=-1; reference=-1
+- [PlantValidation] PASS `I01-GM` — Pass: measured=-28.6309722; reference=-28.646239
+- [PlantValidation] PASS `I02-DRAFT` — Pass: measured=-0.00966141569; reference=-0.00966141569
+- [PlantValidation] PASS `I03-BALLAST` — Pass: measured=-21.2123256; reference=-21.2123256
+- [PlantValidation] PASS `I04-CARRIED-WATER` — Pass: measured=-19.7005713; reference=-19.7005713
+- [PlantValidation] PASS `I05-LOAD` — Pass: measured=-21.8673176; reference=-21.8673176
+- [PlantValidation] PASS `I06-VOLUME` — Pass: measured=-18.986794; reference=-18.986794
+- [PlantValidation] PASS `I07-SHIPPED-BALLAST` — Pass: measured=0.0137; reference=0.0137
+- [PlantValidation] PASS `I08-ENERGY-PATH` — Pass: measured=5.65631248; reference=5.65630437
+- [PlantValidation] PASS `I09-MOMENTUM` — Pass: measured=44.6733916; reference=44.6734237
+- [PlantValidation] PASS `I10-SURFACE` — Pass: measured=-0.146509968; reference=-0.146509968
+- [PlantValidation] PASS `I11-SENSITIVITY` — Pass: measured=-0.391531817; reference=-0.391534771
+- [PlantValidation] PASS `I12-CONVERGENCE` — Pass: measured=4.05484289; reference=4

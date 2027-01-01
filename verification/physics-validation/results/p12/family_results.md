@@ -1,12 +1,12 @@
 # Araç ailesi doğrulama sonuçları
 
-Tested source `5c62580a93af51a0319efcdfffa831ee6d09943b`, lab head `5c62580a93af51a0319efcdfffa831ee6d09943b`, seed `20261230`.
+Tested source `402e452bec8ec5f8b78bbe5eebe3963bbfddf7be`, lab head `402e452bec8ec5f8b78bbe5eebe3963bbfddf7be`, seed `20261230`.
 Production sources identical to `44c663533402305c7f611c56434aad2d34491bf5`: `False`.
 
 
 ## Derun UUV
 
-Pass 24, Fail 0, Absent 0.
+Pass 33, Fail 0, Absent 0.
 
 - `E01-LIVE-V` [LiveCoreIntegrator] **Pass**: vx=1.33333333 m/s
 - `E01-LIVE-X` [LiveCoreIntegrator] **Pass**: x=0.68 m; surekli analitik=0.666666667 m; Euler kapali bicim=0.68 m; surekli sapma=0.0133333333 m
@@ -32,6 +32,15 @@ Pass 24, Fail 0, Absent 0.
 - `E21-LIVE-ENERGY` [LiveVehiclePlant] **Pass**: measured=0.625988798; reference=0.625988798
 - `E21-LIVE-ORDER` [LiveVehiclePlant] **Pass**: measured=4.01782181; reference=4
 - `E22-LIVE-BUDGET` [LiveVehiclePlant] **Pass**: measured=7.02174038; reference=7.02174036
+- `I03-BALLAST` [LiveVehiclePlant] **Pass**: measured=-21.2123256; reference=-21.2123256
+- `I04-CARRIED-WATER` [LiveVehiclePlant] **Pass**: measured=-19.7005713; reference=-19.7005713
+- `I05-LOAD` [LiveVehiclePlant] **Pass**: measured=-21.8673176; reference=-21.8673176
+- `I06-VOLUME` [LiveVehiclePlant] **Pass**: measured=-18.986794; reference=-18.986794
+- `I07-SHIPPED-BALLAST` [LiveVehiclePlant] **Pass**: measured=0.0137; reference=0.0137
+- `I08-ENERGY-PATH` [LiveVehiclePlant] **Pass**: measured=5.65631248; reference=5.65630437
+- `I10-SURFACE` [LiveVehiclePlant] **Pass**: measured=-0.146509968; reference=-0.146509968
+- `I11-SENSITIVITY` [LiveVehiclePlant] **Pass**: measured=-0.391531817; reference=-0.391534771
+- `I12-CONVERGENCE` [LiveVehiclePlant] **Pass**: measured=4.05484289; reference=4
 
 ## generic rigid body
 
@@ -63,13 +72,16 @@ Pass 4, Fail 0, Absent 0.
 
 ## Mavera USV
 
-Pass 5, Fail 0, Absent 0.
+Pass 8, Fail 0, Absent 0.
 
 - `E09-LIVE` [LiveVehiclePlant] **Pass**: drag Fx=0 N; ax=0 m/s^2; vx=0.4
 - `E09-LIVE-QUAD` [LiveVehiclePlant] **Pass**: F_live=4.368 N; F_relative=4.368 N
 - `E01-hydronom_usv_mavera_2026` [LiveCoreIntegrator] **Pass**: vx=0.303030303 m/s; m=16,5 kg
 - `E23-LIVE-ROLL` [LiveVehiclePlant] **Pass**: measured=0.35921235; reference=0.359195042
 - `E23-LIVE-DRAFT` [LiveVehiclePlant] **Pass**: measured=-0.00966141569; reference=-0.00966141569
+- `I01-GM` [LiveVehiclePlant] **Pass**: measured=-28.6309722; reference=-28.646239
+- `I02-DRAFT` [LiveVehiclePlant] **Pass**: measured=-0.00966141569; reference=-0.00966141569
+- `I09-MOMENTUM` [LiveVehiclePlant] **Pass**: measured=44.6733916; reference=44.6734237
 
 ## Orientation
 
