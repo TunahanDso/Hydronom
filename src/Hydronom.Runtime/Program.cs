@@ -830,13 +830,14 @@ partial class Program
                         var decisionInsights = unmappedObstacle ? insights : insights with { HasObstacleAhead = false };
                         var intent = advancedDecision.DecideIntent(decisionInsights, taskForDecision, decisionState, _currentDtSeconds, approach);
 
+                        if (IsSetOnto(decisionState, geometrySnapshot)) geometrySnapshot = geometrySnapshot with { CollisionCandidate = true };
                         if (EscapeFromMovingObstacle(decisionState, geometrySnapshot, nowUtc) is { } away)
                             intent = away;
                         else if (geometrySnapshot.CollisionCandidate)
                         {
                             intent = BuildGeometryEscapeIntent(
                                 decisionState, geometrySnapshot, finalRiskScore, planningRiskScore, planningSnapshot,
-                                _controlModule.CapabilityProfile, WaterBelowM, _activeVehicleContext.Profile?.Physical.CollisionRadiusM ?? 0.75);
+                                _controlModule.CapabilityProfile, WaterBelowM, _activeVehicleContext.Profile?.Physical.CollisionRadiusM ?? 0.75, DriftWorldMps);
                         }
                         else if (routeBlocked is not null)
                         {
@@ -857,7 +858,7 @@ partial class Program
                         {
                             intent = BuildGeometryEscapeIntent(
                                 decisionState, geometrySnapshot, finalRiskScore, planningRiskScore, planningSnapshot,
-                                _controlModule.CapabilityProfile, WaterBelowM, _activeVehicleContext.Profile?.Physical.CollisionRadiusM ?? 0.75);
+                                _controlModule.CapabilityProfile, WaterBelowM, _activeVehicleContext.Profile?.Physical.CollisionRadiusM ?? 0.75, DriftWorldMps);
                         }
                         else if (hardBlocked)
                         {

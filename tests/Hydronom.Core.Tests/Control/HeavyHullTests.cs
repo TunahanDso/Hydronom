@@ -186,6 +186,58 @@ public sealed class HeavyHullTests
         Assert.InRange(there, 1, 120);
     }
 
+    /// <summary>
+    /// A rock lies beside the boat and the water sets slowly onto it. The guard names the way out: away from the rock, with the end of the boat that already points there. The boat took
+    /// the water for the wrong side, kept its heading and was carried onto the rock in ten seconds (pilot of 6cc88866, C-normal-s23).
+    /// </summary>
+    [Theory]
+    [InlineData(102, 0.10, 197)]
+    [InlineData(102, 0.18, 236)]
+    [InlineData(60, 0.25, 180)]
+    [InlineData(-100, 0.25, 180)]
+    [InlineData(0, 0.25, 180)]
+    [InlineData(180, 0.25, 180)]
+    public void Whoever_backs_away_from_a_rock_counts_the_water_on_the_right_side(double yawDeg, double set, double towardsDeg)
+    {
+        double east = set * Math.Cos(towardsDeg * Math.PI / 180), north = set * Math.Sin(towardsDeg * Math.PI / 180);
+        var control = new PlatformControlModule { CompensatesDrift = true };
+        control.AssumeDrift(new Vec3(east, north, 0));
+        control.SetDynamicsModel(Heavy with { SurgeForceLimitN = 323 });
+        control.SetCapabilityProfile(VehicleCapabilityProfile.Unknown with
+        {
+            PositiveSurgeAuthority = 380, NegativeSurgeAuthority = 220, PositiveYawAuthority = 190, NegativeYawAuthority = 190, HasReverseAuthority = true, ReverseConfidence = 1, CanGenerateYawMoment = true
+        });
+        var hull = new PlanarHull(320, I, 22, 32, 130, 320, DragL, DragQ);
+        var s = new PlanarState(0, 0, yawDeg * Math.PI / 180, east, north, 0);
+        double rockX = -3.7, rockY = 1.0, began = Math.Sqrt(rockX * rockX + rockY * rockY), nearest = began, far = began, thrust = 0, moment = 0;
+        for (int k = 0; k < 40 * 20; k++)
+        {
+            double yaw = s.Yaw * 180 / Math.PI, awayX = s.X - rockX, awayY = s.Y - rockY;
+            far = Math.Sqrt(awayX * awayX + awayY * awayY);
+            nearest = Math.Min(nearest, far);
+            double along = (Math.Cos(s.Yaw) * awayX + Math.Sin(s.Yaw) * awayY) / far, heading = Math.Atan2(awayY, awayX) * 180 / Math.PI + (along < 0 ? 180 : 0);
+            double speed = WayOutRule.SpeedMps(along, 1, true, -(east * awayX + north * awayY) / far);
+            var intent = new ControlIntent(ControlIntentKind.AvoidObstacle, new(s.X + 1.75 * awayX / far, s.Y + 1.75 * awayY / far, 0), heading, speed, 0, 0, true, true, along < 0, 1, "GEOM_ESCAPE_RECOVERY:test");
+            var state = VehicleState.Zero with { Position = new Vec3(s.X, s.Y, 0), LinearVelocity = new Vec3(s.Vx, s.Vy, 0), Orientation = new Orientation(0, 0, yaw), AngularVelocity = new Vec3(0, 0, s.Rate * 180 / Math.PI) };
+            var order = control.Update(intent, state, 0.05).Command;
+            (thrust, moment) = (thrust + (Math.Clamp(order.Fx, -220, 380) - thrust) * 0.2, moment + (Math.Clamp(order.Tz, -190, 190) - moment) * 0.2);
+            var through = hull.Step(s with { Vx = s.Vx - east, Vy = s.Vy - north }, thrust, 0, moment, new(0, 0), 0.05);
+            s = through with { X = through.X + 0.05 * east, Y = through.Y + 0.05 * north, Vx = through.Vx + east, Vy = through.Vy + north };
+        }
+        // Side on, the turn comes first and the water has the boat meanwhile: that is the room with which the guard has to begin.
+        Assert.True(nearest > began - Math.Max(0.2, 6.3 * set), $"came {began - nearest:F2} m nearer");
+        Assert.True(far > began + 2, $"is {far - began:F2} m farther away after 40 s");
+    }
+
+    [Theory]
+    [InlineData(1.0, 0.25, 0.2, 0.2, true)]
+    [InlineData(1.0, 0.10, 0.2, 0.2, false)] // There is still time.
+    [InlineData(1.0, 0.25, -0.1, 0.2, false)] // It is leaving already.
+    [InlineData(1.0, 0.25, 0.2, 1.2, false)] // It passes by, and steering holds it off.
+    [InlineData(0.3, 0.0, 0.2, 0.2, false)] // Still water: the guard for posts is enough.
+    public void The_way_out_begins_while_there_is_room_for_the_turn(double clearance, double set, double closing, double speed, bool begins) =>
+        Assert.Equal(begins, WayOutRule.BeginsNow(clearance, set, closing, speed));
+
     /// <summary>The boat leaves the fast water in the middle of a river: over ground it slows down, and no drive is to blame.</summary>
     private static ActuatorHealthEstimator River(double flowChange, double share, int seed, out bool alarm)
     {

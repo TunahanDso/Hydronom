@@ -53,7 +53,10 @@ namespace Hydronom.Core.Modules.Control
             double brakingMps2 = BrakingMps2(capability);
             double groundSpeed = SpeedForCrab(intent.DesiredForwardSpeedMps, intent.DistanceToStopM, brakingMps2);
             bool beforePlace = HoldsAgainstTheWater(capability) && (intent.DistanceToStopM ?? double.PositiveInfinity) < BeforePlaceM;
-            var crab = Crab(targetHeadingDeg, groundSpeed, sternFirst && !OnWheels, beforePlace);
+            // An order with a negative speed names the heading of the bow and means the way of the stern, like an order that goes backwards. Reckoned as a way ahead, the water
+            // and the speed change sides: a boat that backed out from beside a rock took the heading across the current for the right one and was carried onto it.
+            bool backsOut = intent.AllowReverse && intent.DesiredForwardSpeedMps < 0.0 && capability.HasReverseAuthority;
+            var crab = Crab(targetHeadingDeg, groundSpeed, (sternFirst || backsOut) && !OnWheels, beforePlace);
             targetHeadingDeg = crab.HeadingDeg;
 
             var headingErrorDeg = NormalizeDeg(targetHeadingDeg - state.Orientation.YawDeg);

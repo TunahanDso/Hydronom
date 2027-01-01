@@ -228,7 +228,8 @@ partial class Program
         RuntimePlanningSnapshot? planningSnapshot,
         VehicleCapabilityProfile capability,
         Func<double, double, double>? waterBelowM = null,
-        double hullM = 0.75)
+        double hullM = 0.75,
+        Vec3 driftMps = default)
     {
         capability = capability.Sanitized();
 
@@ -315,9 +316,7 @@ partial class Program
             allowReverse = backwards;
             double awayHeadingDeg = Math.Atan2(awayY, awayX) * 180.0 / Math.PI;
             targetHeadingDeg = !hasYaw ? state.Orientation.YawDeg : NormalizeAngleDegLocal(backwards ? awayHeadingDeg + 180.0 : awayHeadingDeg);
-            // Across the way out there is nothing to gain before the vehicle has turned.
-            double share = Math.Abs(along) < 0.25 || (along < 0.0 && !hasReverse) ? 0.0 : Math.Abs(along);
-            desiredSpeed = (backwards ? -share : share) * Math.Clamp(0.12 + risk * 0.14, 0.14, 0.30);
+            desiredSpeed = WayOutRule.SpeedMps(along, risk, hasReverse, -(driftMps.X * awayX + driftMps.Y * awayY));
             if (stays) (targetPosition, targetHeadingDeg, desiredSpeed) = (state.Position, state.Orientation.YawDeg, 0.0);
             recoveryMode = (backwards ? "reverse" : "forward") + (hasLateral ? "_lateral" : "") + (hasYaw ? "_yaw" : "") + "_depth_hold";
         }
