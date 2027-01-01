@@ -203,6 +203,8 @@ public sealed partial class FleetView
         Localizer.Instance.Use(shot.Language ?? plan.Language);
         ShowPanels(shot.Panels);
         Bar.IsVisible = shot.Panels;
+        ShowPage(shot.Panels && Enum.TryParse(shot.Page, true, out OperationPage page) ? page : OperationPage.Live);
+        if (shot.Choice is { } choice) OpenPage?.Choose(choice);
         if ((_panes.Count > 1) != shot.Split) Split(shot.Split);
         _fleet!.Conversation = shot.Conversation;
         ShowLayers(shot.ShownLayers ?? FleetLayers.Default);
@@ -225,7 +227,7 @@ public sealed partial class FleetView
         {
             File = Path.GetRelativePath(Path.GetDirectoryName(index)!, file).Replace('\\', '/'), f.Scene!.RunId, f.Scene.ScenarioId, f.Scene.Seed, f.Scene.TwinMode, f.Scene.LearningMode, SourceCommit = f.Scene.Commit,
             SimSeconds = Math.Round(f.HeadSeconds, 2), From = shot.File is null ? shot.From : (double?)null, To = shot.File is null ? Math.Round(f.HeadSeconds, 2) : (double?)null, Speed = shot.File is null ? job.Live?.Speed ?? shot.Speed : (double?)null,
-            FilmSeconds = shot.File is null ? Math.Round(start, 3) : (double?)null, Camera = shot.Camera.ToString(), Vehicle = shot.Vehicle, Phase = f.Frame?.Phase, shot.Split, Language = Localizer.Instance.Language, shot.Title, job.Width, job.Height,
+            FilmSeconds = shot.File is null ? Math.Round(start, 3) : (double?)null, Camera = shot.Camera.ToString(), Vehicle = shot.Vehicle, Phase = f.Frame?.Phase, shot.Split, shot.Page, Language = Localizer.Instance.Language, shot.Title, job.Width, job.Height,
             RepeatedPictures = repeated, CreatedUtc = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture), Method = method
         };
         File.AppendAllText(index, JsonSerializer.Serialize(line, IndexText) + "\n", new UTF8Encoding(false));
@@ -233,6 +235,8 @@ public sealed partial class FleetView
 
     private async Task Draw(double seconds)
     {
+        BasinMini.InvalidateVisual();
+        ShowPageNow(true);
         foreach (var p in _panes) await p.View.DrawAsync(seconds);
         Map.InvalidateVisual();
         Timeline.InvalidateVisual();

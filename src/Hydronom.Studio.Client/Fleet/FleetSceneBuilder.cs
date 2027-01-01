@@ -225,7 +225,7 @@ public sealed class FleetSceneBuilder
                 past.AddRange([p.X, p.Y, 0]);
                 if (past.Count > 9) Draw(w, past, "#FFFFFF", 1, 1, wakeBeam: _profiles[i]?.WidthM ?? 0.7, wakeStrength: Math.Min(1, speed / 1.2));
             }
-            if (layers.HasFlag(FleetLayers.Beams) && i != focus) Draw(w, [p.X, p.Y, p.Z + 1.2, p.X, p.Y, p.Z + 26], color, 0.8f, 2.4f, through: true);
+            if (layers.HasFlag(FleetLayers.Beams) && i != focus && (focus < 0 || Math.Pow(frame.Vehicles[focus].Position.X - p.X, 2) + Math.Pow(frame.Vehicles[focus].Position.Y - p.Y, 2) > 225)) Draw(w, [p.X, p.Y, p.Z + 1.2, p.X, p.Y, p.Z + 26], color, 0.8f, 2.4f, through: true);
             if (d is null) continue;
             if (layers.HasFlag(FleetLayers.Plans))
             {

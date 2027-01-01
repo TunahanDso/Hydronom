@@ -261,6 +261,7 @@ public sealed partial class MainWindow : Window
             (KeyModifiers.Shift, Key.F5) when _studio.InFleet => () => _studio.Fleet.StopCommand.Execute(),
             (KeyModifiers.None, Key.F6) when _studio.InFleet => () => _studio.Fleet.PauseCommand.Execute(),
             (KeyModifiers.None, Key.F10) when _studio.InFleet => () => _studio.Fleet.StepCommand.Execute(),
+            (KeyModifiers.Control, >= Key.D0 and <= Key.D9) when _studio.InFleet => () => Fleet.ShowPage((Views.OperationPage)((e.Key - Key.D0 + 9) % 10)),
             (KeyModifiers.Control, Key.M) when _studio.InFleet => () => _studio.Fleet.Conversation = !_studio.Fleet.Conversation,
             (KeyModifiers.None, Key.F5) => () => _studio.StartCommand.Execute(),
             (KeyModifiers.Shift, Key.F5) => () => _studio.StopCommand.Execute(),

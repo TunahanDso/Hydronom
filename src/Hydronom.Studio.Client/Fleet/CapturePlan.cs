@@ -29,6 +29,10 @@ public sealed record CaptureShot
     public double[]? LookAt { get; init; }
     public bool Panels { get; init; } = true;
     public bool Split { get; init; }
+    /// <summary>The page beside the live picture: Live, Map, Talk, Network, Energy, Health, Decision, Timeline, Docking, World or Lab.</summary>
+    public string? Page { get; init; }
+    /// <summary>What is chosen on that page: a vehicle, GROUND, a request or a folder with runs.</summary>
+    public string? Choice { get; init; }
     /// <summary>Shows what the vehicles and the station say to each other in place of the charts.</summary>
     public bool Conversation { get; init; }
     public string? Layers { get; init; }

@@ -100,7 +100,38 @@ public sealed class FleetRecording : IDisposable
         var frame = Read(index);
         if (frame.Tasks is not null || _lastFull[index] < 0) return frame;
         var full = Read(_lastFull[index]);
-        return frame with { Tasks = full.Tasks, Candidates = full.Candidates, Performance = full.Performance, Sea = frame.Sea with { Waves = full.Sea.Waves } };
+        return frame with { Supports = frame.Supports ?? full.Supports, Tasks = full.Tasks, Candidates = full.Candidates, Performance = full.Performance, Sea = frame.Sea with { Waves = full.Sea.Waves } };
+    }
+
+    /// <summary>The last chain from the sensors to the drives that a vehicle had told at a time.</summary>
+    public (double T, FleetCausalTraceV1 Trace)? TraceAt(string vehicle, double t)
+    {
+        if (History.Tracks.FirstOrDefault(k => k.Id == vehicle) is not { } track) return null;
+        int i = track.Traces.FindLastIndex(x => x.T <= t);
+        return i >= 0 && Array.Find(Read(track.Traces[i].Frame).Vehicles, v => v.Id == vehicle)?.Detail?.Trace is { } trace ? (track.Traces[i].T, trace) : null;
+    }
+
+    /// <summary>The file with every packet that went on the air. Null when the run kept none.</summary>
+    public string? MessagesFile => new[] { "messages.jsonl", "messages.jsonl.gz" }.Select(f => Path.Combine(Folder, f)).FirstOrDefault(File.Exists);
+
+    /// <summary>All lines of the record about one message, as they were written: the packet itself and what became of it.</summary>
+    public IReadOnlyList<string> Packet(string messageId, double sentS, CancellationToken stop = default)
+    {
+        if (MessagesFile is not { } file || messageId.Length == 0) return [];
+        using var raw = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 16);
+        using Stream plain = file.EndsWith(".gz", StringComparison.OrdinalIgnoreCase) ? new GZipStream(raw, CompressionMode.Decompress) : raw;
+        using var reader = new StreamReader(plain, Encoding.UTF8);
+        var found = new List<string>();
+        string part = $"\"MessageId\":\"{messageId}\"";
+        for (string? line; (line = reader.ReadLine()) is not null;)
+        {
+            stop.ThrowIfCancellationRequested();
+            if (line.Contains(part, StringComparison.Ordinal)) found.Add(line);
+            // A packet is on the air for seconds. Long after it was sent nothing more comes about it.
+            if (found.Count > 0 && line.StartsWith("{\"t\":", StringComparison.Ordinal) && line.IndexOf(',') is > 5 and var end
+                && double.TryParse(line.AsSpan(5, end - 5), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double t) && t > sentS + 60) break;
+        }
+        return found;
     }
 
     private (int Index, FleetFrameV1 Frame)[] _recent = [];

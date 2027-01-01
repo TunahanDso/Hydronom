@@ -49,7 +49,7 @@ public sealed class FleetVehicleCard(string id, string name, string color, IRead
         var d = v?.Detail;
         string F(string key, params object?[] args) => text.Format(key, args);
         Activity = v is null ? "—" : !v.Online ? text["fleet.offline"] : d is null ? "—" : text.Find("fleet.activity." + d.Activity) ?? d.Activity;
-        Task = d?.TaskId is { } task ? FleetViewModel.TaskName(task, text) : text["fleet.noTask"];
+        Task = d?.TaskId is { } task ? FleetViewModel.TaskName(task, text, scene) : text["fleet.noTask"];
         if (v is not null)
         {
             double speed = Math.Sqrt(v.Velocity.X * v.Velocity.X + v.Velocity.Y * v.Velocity.Y + v.Velocity.Z * v.Velocity.Z), heading = ((90 - v.YawDeg) % 360 + 360) % 360;
@@ -126,6 +126,8 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
 
     public Action<LogLevel, string> Log { get; }
     /// <summary>Where pictures, films and tables of the operator go.</summary>
+    /// <summary>Finished runs are looked for here first.</summary>
+    public string ExperimentsFolder => _recordings;
     public string OutputsFolder => Path.GetDirectoryName(_recordings.TrimEnd('\\', '/'))!;
     /// <summary>Packages of the vehicles, for their pictures.</summary>
     public string? ProfilesRoot { get; }
@@ -153,6 +155,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
             if (!Set(ref _scenarioChoice, value)) return;
             Raise(nameof(Title));
             Raise(nameof(Brief));
+            Raise(nameof(IsBasinChosen));
             if (value is not null && value.Value != before && !_choosing) _ = PreviewAsync();
         }
     }
@@ -172,7 +175,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         int run = _run;
         try
         {
-            var line = await Task.Run(() => FleetSimLink.PreviewAsync(_program, file, stop.Token), stop.Token).ConfigureAwait(true);
+            var line = await Task.Run(() => FleetSimLink.PreviewAsync(_program, file, (int)(Seed ?? 1), stop.Token), stop.Token).ConfigureAwait(true);
             if (line?.Scene is not { } scene || run != _run || stop.IsCancellationRequested || !CanConfigure) return;
             CloseRecording();
             Show(scene, new FleetHistory(scene));
@@ -197,7 +200,13 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
     private FleetChoice? _conditionChoice;
     public FleetChoice? Condition { get => _conditionChoice; set => Set(ref _conditionChoice, value); }
     private decimal? _seed = 1;
-    public decimal? Seed { get => _seed; set => Set(ref _seed, value); }
+    public decimal? Seed { get => _seed; set { if (Set(ref _seed, value) && IsBasinChosen && !_choosing) _ = PreviewAsync(); } } // Another seed is another basin.
+    private FleetChoice? _relief;
+    /// <summary>How much the vehicles of a rescue work together.</summary>
+    public FleetChoice? Relief { get => _relief; set => Set(ref _relief, value); }
+    public IReadOnlyList<FleetChoice> ReliefModes { get; private set; } = [];
+    public bool IsBasinChosen => _scenarioChoice is { } map && _scenarioFiles.GetValueOrDefault(map.Value)?.StartsWith(FleetSimLink.Made, StringComparison.Ordinal) == true;
+    public bool IsBasin => Scene?.Basin is not null;
     public double RecordHz { get; set; } = 20;
 
     private void Choices()
@@ -208,9 +217,13 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         LearningModes = Named("fleet.learningMode.", "Fixed", "Passive", "Active");
         string campaign = _program is null ? "" : Path.Combine(Path.GetDirectoryName(_program)!, "Scenarios", "campaign");
         Conditions = Named("fleet.condition.", [.. new[] { "nominal", "hard-environment", "comms-degraded", "sensor-faults", "energy-actuator" }.Where(c => c == "nominal" || File.Exists(Path.Combine(campaign, c + ".json")))]);
-        string? scenario = Scenario?.Value;
+        string? scenario = Scenario?.Value, relief = Relief?.Value;
+        ReliefModes = Named("fleet.relief.mode.", "Independent", "Sharing", "Support", "Energy");
+        Raise(nameof(ReliefModes));
+        Relief = ReliefModes.FirstOrDefault(m => m.Value == relief) ?? ReliefModes[^1];
         if (_scenarioFiles.Count == 0 && _program is not null && Directory.Exists(Path.Combine(Path.GetDirectoryName(_program)!, "Scenarios")))
             foreach (string f in Directory.EnumerateFiles(Path.Combine(Path.GetDirectoryName(_program)!, "Scenarios"), "operation_*.json").Order(StringComparer.Ordinal)) _scenarioFiles[Path.GetFileNameWithoutExtension(f)] = f;
+        if (_program is not null) foreach (string weather in new[] { "normal", "storm", "torrent" }) _scenarioFiles["operation_confluence_" + weather] = FleetSimLink.Made + weather;
         Scenarios = [.. _scenarioFiles.Keys.Select(id => new FleetChoice(id, ScenarioTitle(id)))];
         Raise(nameof(Scenarios));
         _choosing = true;
@@ -334,6 +347,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         string folder = Path.Combine(_recordings, id);
         string? events = Condition is { Value: not "nominal" } c ? Path.Combine(Path.GetDirectoryName(_program)!, "Scenarios", "campaign", c.Value + ".json") : null;
         var request = new FleetRunRequest((int)(Seed ?? 1), Twin?.Value ?? "Shadow", Learning?.Value ?? "Fixed", _speed, folder, RecordHz, Scenario is { } map ? _scenarioFiles[map.Value] : null, events, id, AuthorizeNext) { Advanced = Advanced };
+        if (IsBasinChosen) request = request with { Events = null, Advanced = false, AuthorizeNext = false, Relief = Relief?.Value ?? "Energy" };
         bool begin = startAtOnce;
         _lastState = null;
         try
@@ -537,6 +551,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
 
     private void ReadResult()
     {
+        if (_recording?.Summary?.RootElement is { } whole && whole.TryGetProperty("Relieved", out var relieved) && relieved.ValueKind == System.Text.Json.JsonValueKind.Object) { ReadRelief(relieved); return; }
         if (_recording?.Summary?.RootElement is not { } summary || !summary.TryGetProperty("Evaluation", out var e) || e.ValueKind != System.Text.Json.JsonValueKind.Object) { Criteria = []; return; }
         string Word(string name) => e.GetProperty(name).GetString() ?? "?";
         string Outcome(string code) => _text.Find("fleet.outcome." + code) ?? code;
@@ -553,6 +568,19 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
             if (id.Length > 1) name += " · " + (Scene?.Vehicles.FirstOrDefault(v => v.Id == id[1])?.Name ?? id[1]);
             return new FleetCriterionRow(name, Readable(c.GetProperty("Required").GetString()!), Readable(c.GetProperty("Measured").GetString()!), c.GetProperty("Passed").GetBoolean());
         })];
+    }
+
+    private void ReadRelief(System.Text.Json.JsonElement r)
+    {
+        string Outcome(string name) => r.GetProperty(name).GetString() is { } code ? _text.Find("fleet.outcome." + code) ?? code : "?";
+        DeclaredText = _text.Format("fleet.declared", Outcome("Declared"));
+        ResultText = _text.Format("fleet.evaluated", Outcome("Result"));
+        var people = r.GetProperty("People").EnumerateArray().ToArray();
+        var criteria = r.GetProperty("Criteria").EnumerateArray().ToArray();
+        string Measured(string id) => criteria.FirstOrDefault(c => c.GetProperty("Id").GetString() == id) is { ValueKind: System.Text.Json.JsonValueKind.Object } c ? c.GetProperty("Measured").GetString() ?? "?" : "?";
+        int Number(string id) => int.TryParse(Measured(id), out int n) ? n : 0;
+        ResultDetail = _text.Format("fleet.relief.result", people.Count(p => p.GetProperty("Served").GetBoolean()), people.Length, Number("A-06") + Number("A-07"), Number("A-08"), r.GetProperty("Vehicles").EnumerateArray().Count(v => v.GetProperty("Safe").GetBoolean()));
+        Criteria = [.. criteria.Select(c => new FleetCriterionRow(_text.Find("fleet.criterion." + c.GetProperty("Id").GetString()) ?? c.GetProperty("Id").GetString()!, _text.Find("fleet.required." + c.GetProperty("Id").GetString()) ?? c.GetProperty("Required").GetString()!, Readable(Measured(c.GetProperty("Id").GetString()!)), c.GetProperty("Passed").GetBoolean()))];
     }
 
     public bool IsPlaying => _playing;
@@ -627,6 +655,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         Raise(nameof(Routes));
         Talks = [];
         Raise(nameof(Scene));
+        Raise(nameof(IsBasin));
         Raise(nameof(Title));
         SceneChanged?.Invoke();
     }
@@ -681,8 +710,8 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
     public FleetChoice? ReceiverFilter { get => _receiverFilter; set { if (Set(ref _receiverFilter, value)) ShowTalks(); } }
     public FleetChoice? TypeFilter { get => _typeFilter; set { if (Set(ref _typeFilter, value)) ShowTalks(); } }
     public IReadOnlyList<FleetChoice> TalkTypes => [new("", _text["fleet.talk.all"]),
-        .. new[] { "AidRequest", "AidAnswer", "TrackQuery", "TrackAnswer", "NavigationFix", "SharedObservation",
-            "HazardNotice", "FleetCommand", "FleetCommandResult", "TaskReceipt", "FleetTaskReport" }
+        .. (Scene?.Basin is null ? ["AidRequest", "AidAnswer", "TrackQuery", "TrackAnswer", "NavigationFix", "SharedObservation",
+            "HazardNotice", "FleetCommand", "FleetCommandResult", "TaskReceipt", "FleetTaskReport"] : (string[])[.. ReliefText.Types, "NavigationFix", "HazardNotice"])
             .Select(id => new FleetChoice(id, _text.Find("fleet.talk.type." + id) ?? id))];
     public bool ThreadOnly
     {
@@ -754,6 +783,13 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         SeaText = _text.Format("fleet.sea", Math.Sqrt(f.Sea.WindEast * f.Sea.WindEast + f.Sea.WindNorth * f.Sea.WindNorth), Math.Sqrt(f.Sea.CurrentEast * f.Sea.CurrentEast + f.Sea.CurrentNorth * f.Sea.CurrentNorth), f.Sea.SignificantWaveM, f.Sea.VisibilityM / 1000);
         LinkText = _text.Format("fleet.links", f.Links.RfLatencyMs, f.Links.AcousticLatencyMs, f.Links.Sent > 0 ? 100.0 * f.Links.Lost / (f.Links.Lost + f.Links.Delivered + 1e-9) : 0) + (f.Links.RfOutage ? " · " + _text["fleet.rfOutage"] : "") + (f.Links.AcousticNoise ? " · " + _text["fleet.acousticNoise"] : "");
         ActiveText = f.ActiveEvents is { Length: > 0 } active ? string.Join(" · ", active.Select(a => _text.Find("fleet.world." + a) ?? a)) : "";
+        if (f.Basin is { } b)
+        {
+            int supplied = b.People.Count(q => q.SuppliedS is not null);
+            ScoreText = _text.Format("fleet.relief.score", supplied, b.People.Length, f.Candidates?.Count(c => c.Status is not ("Served" or "NothingThere" or "Unreached")) ?? 0, f.Score.Collisions, f.Score.NearMisses, Metres(f.Score.MinVehicleSeparationM), Metres(f.Score.MinObstacleSeparationM));
+            SeaText = _text.Format("fleet.relief.air", Math.Sqrt(f.Sea.WindEast * f.Sea.WindEast + f.Sea.WindNorth * f.Sea.WindNorth), b.RainMmPerHour, b.RiseM, b.FlowFactor, f.Sea.VisibilityM / 1000);
+            ActiveText = f.ActiveEvents is { Length: > 0 } now ? string.Join(" · ", now.Select(a => ReliefText.World(a, scene, _text))) : "";
+        }
         if (f.Performance is { } p) PaceText = _text.Format("fleet.pace", p.RealTimeFactor, p.StepWallMs, p.StepWallP95Ms, p.CpuPercent);
         if (f.Tasks is not null && (other || !ReferenceEquals(_tasksShown, f.Tasks)))
         {
@@ -781,8 +817,8 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
     private FleetTaskRow Row(FleetTaskV1 t)
     {
         int owner = t.Owner is null ? -1 : Array.FindIndex(Scene!.Vehicles, v => v.Id == t.Owner);
-        return new(TaskName(t.Id, _text), owner >= 0 ? Scene!.Vehicles[owner].Name : "—", _text.Find("fleet.task." + t.State) ?? t.State, t.State is "Active" or "Completed" ? (100 * t.Progress).ToString("0", CultureInfo.InvariantCulture) + " %" : "",
-            t.Reason, owner >= 0 ? FleetSceneBuilder.ColorOf(owner) : "#5B6B7C", t.State == "Active");
+        return new(TaskName(t.Id, _text, Scene), owner >= 0 ? Scene!.Vehicles[owner].Name : "—", _text.Find("fleet.task." + t.State) ?? t.State, t.State is "Active" or "Completed" ? (100 * t.Progress).ToString("0", CultureInfo.InvariantCulture) + " %" : "",
+            Scene!.Basin is null ? t.Reason : ReliefText.Reason(t.Reason, Scene, _text), owner >= 0 ? FleetSceneBuilder.ColorOf(owner) : "#5B6B7C", t.State == "Active");
     }
 
     private IEnumerable<FleetEventRow> RecentEvents(int until)
@@ -792,7 +828,7 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         for (int i = until - 1; i >= 0 && remaining > 0; --i)
         {
             var e = events[i];
-            if (FleetEventText.IsRoutine(e)) continue;
+            if (FleetEventText.IsRoutine(e, Scene)) continue;
             yield return EventRow(e);
             remaining--;
         }
@@ -803,12 +839,14 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         int vehicle = Array.FindIndex(Scene!.Vehicles, v => v.Id == e.Source);
         string subject = vehicle >= 0 ? Scene.Vehicles[vehicle].Name : _text.Find("fleet.source." + e.Source) ?? e.Source;
         string said = FleetEventText.Of(e.Text, Scene, _text), text = _text.Find("fleet.event." + e.Kind) is { } named && e.Kind != "vehicle" ? $"{named}: {said}" : said;
+        text = ReliefText.Event(e, Scene, _text) ?? text;
         return new(e.T, Clock(e.T), subject, text, e.Kind is "Collision" or "HardLanding" or "NearMiss" or "lost" or "no-answer", vehicle >= 0 ? FleetSceneBuilder.ColorOf(vehicle) : "#93A1B1");
     }
 
-    public static string TaskName(string id, Localizer text)
+    public static string TaskName(string id, Localizer text, FleetSceneV1? scene = null)
     {
-        if (text.Find("fleet.kind." + id) is { } own) return own; // What a vehicle gives itself to do: local:return.
+        if (scene?.Basin is not null && ReliefText.Call(id, scene, text) is { } asked) return asked;
+        if (text.Find("fleet.kind." + id.Replace(' ', ':')) is { } own) return own; // What a vehicle gives itself to do: local:return.
         string[] parts = id.Split(':');
         string kind = text.Find("fleet.kind." + parts[0]) ?? parts[0];
         return parts.Length < 2 ? kind : parts[0] == "return" ? kind : $"{kind} {parts[1]}";
