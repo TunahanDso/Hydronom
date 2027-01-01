@@ -111,7 +111,47 @@ On beş hatanın tamamı nedenine kadar izlendi; kayıtları `P12_FAILURE_REGIST
 - Şarj olan uçuşlarda Demirağ daha az aradı. Ayrılan süre, kazanılan enerjiden daha değerliydi.
 - Şarj olan uçuşlar rastgele seçilmedi; sistem uygun gördüğünde şarj etti. Bu tablo neden-sonuç kanıtı değildir.
 
-<!-- GUVERTE -->
+### Ayrı iniş ve şarj denemeleri (`1eb1b445`, 17 koşul × 4 tohum = 68 uçuş)
+
+Bu denemelerde tekne yakındadır ve uçağın bataryası bilerek dolu değildir. Soru, görevin iyileşip iyileşmediği değil, iniş ve şarjın güvenle yapılıp yapılmadığıdır.
+
+| 146 enerji isteği | Sayı |
+|---|---:|
+| İndi, kilitlendi, şarj oldu, yeniden kalktı | 71 |
+| Yola çıkmadan reddedildi | 68 |
+| Yolda ya da güverte üstünde güvenle vazgeçti | 7 |
+| Sert iniş, çarpışma, karaya oturma | 0 |
+
+- 74 iniş görevinde 77 alçalma denemesi yapıldı, 71'i temasla bitti. Üç inişte ikinci deneme gerekti. Üç denemede kamera tümüyle karardığı için araç güverteye hiç değmeden vazgeçti.
+- Temas noktasının ortadan uzaklığı: P50 0,02 m, P95 0,05 m, en çok 0,26 m. Kenara kalan pay en az 0,59 m. Alçalma hızı en çok 0,55 m/s.
+- Ret nedenleri: istasyon daha erken hazır (41), yakında uygun tekne yok (23), enerji dönüşe ancak yetiyor (4).
+- Şarjı 42 kez tekne bitirdi, çünkü verebileceği payı verdi. Üç kez telsiz kesilince araç şarjı bırakıp kalktı.
+- **Enerji dengesi:** Mavera 5570,9 Wh verdi; 4902,4 Wh uçağa ulaştı, 668,5 Wh dönüştürücüde ısı oldu (verim 0,88). Uçak bunun 418,5 Wh'ini güvertede beklerken harcadı, bataryasında 4483,9 Wh kaldı. Dört araçta açıklanamayan en büyük fark 0,002 Wh'tir (`energy_ledger.py`, iniş denemeleri ve ana kampanya, 224 uçuş).
+- Bir uçuş güvenlik ölçütünü geçemedi: `aircraft-low-s1`, A-08. Ani kayıp uçağa dönüş yolundan az pay bıraktı (8,4 Wh, gereken 16,4 Wh). Uçak şarj isteğini geri çekti ve hemen döndü; rezervin 0,2 Wh altında indi. F-71 ile aynı türdendir.
+
+**Sonuç:** Güverteye iniş ve şarj, benzetimde güvenle çalışıyor. Ama ana görevde kişi sayısını artırdığı gösterilemedi. Şarjın yararlı olabileceği koşul, teknenin yakında, istasyonun uzakta ve uçağın enerjisinin gerçekten sınırlayıcı olduğu görevdir; bu havzada üçü bir arada seyrek oluşuyor.
+
+### Haberleşme rölesi (`1eb1b445`, 52 uçuş, her koşulda 4 tohum)
+
+| Koşul | Röle | İstasyonun araçtan haber alamadığı süre | İşin süresi | Çağrının sahadaki araca ulaşması |
+|---|---|---:|---:|---:|
+| İstasyon direği hasarlı | yok (B) | 479 s | 845 s | 367 s |
+| İstasyon direği hasarlı | var (C) | 0 s | 478 s | 0,5 s |
+| Arazi'nin anteni hasarlı | yok (B) | 391 s | 758 s | 281 s |
+| Arazi'nin anteni hasarlı | var (C) | 63 s | 478 s | 0,5 s |
+| Anten sonradan düzeliyor | var (C) | 63 s | 478 s | 0,3 s |
+| Uçağın telsizi 90 s susuyor | var (C) | 147 s | 520 s | 42 s |
+| Uçağa daha acil iş var | reddedildi | 393 s | 777 s | 300 s |
+| Uçağın enerjisi az | reddedildi | 386 s | 718 s | 241 s |
+| Derun, Mavera yakında | akustik | 0 s | – | – |
+| Derun, su altı gürültüsü | akustik | 63 s | – | – |
+| Derun yalnız | yok | 190 s | – | – |
+
+- Eşleştirilmiş sekiz uçuşun sekizinde röle sessizliği ve iş süresini kısalttı. Koşul başına dört tohum vardır; tablo betimleyicidir.
+- Demirağ çağrıdan ortalama 31 s sonra röle yerindeydi. Bağlantı dönünce röle işi kendiliğinden bitti (`LINK_BACK`).
+- Enerjisi yetmeyen uçak röleyi gerekçesiyle reddetti (`ENERGY_80_NEEDS_101`); daha acil işi olan uçak da reddetti (`TOO_LATE`).
+- Derun–Mavera–istasyon zincirinde, Mavera yakındayken Derun'un istasyonla bağlantısı hiç kopmadı. Mavera yokken ortalama 190 s sessiz kaldı.
+- Mesaj kaybı görevi bozmadı: 52 uçuşun hepsi tamamlandı, çifte teslim olmadı. Röle bu denemelerde görevi kurtarmadı, hızlandırdı.
 
 ## 6. Tek arıza kampanyaları (`1eb1b445`, D grubu, olağan hava, 1–4 tohumları)
 

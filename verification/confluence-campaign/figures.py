@@ -39,7 +39,10 @@ def rows(path):
 REFUSAL = {"BUSY": "başka işte", "RECALLED": "eve çağrıldı", "NO_WAY": "yol bulamadı", "CHARGING": "şarj oluyor", "TOO_LATE": "yetişemez", "ENERGY": "enerjisi yetmez", "LOCAL_ENERGY_RETURN": "enerji için dönüyor", "NOT_ABLE": "bu işi yapamaz", "OWN_TASK": "kendi işi var", "POSITION_UNCERTAIN": "konumundan emin değil", "SENSOR_LOST": "algılayıcısı susmuş", "BOGGED_DOWN": "çamura saplanmış", "NO_POSITION": "konumu yok", "BATTERY_FAILING": "bataryası eriyor"}
 CONDITION = {"all-good": "her şey sağlam", "mast": "istasyon direği hasarlı", "vehicle-antenna": "Arazi'nin anteni hasarlı", "antenna-repaired": "anten sonradan düzeliyor", "aircraft-busy": "uçağa daha acil iş var", "aircraft-silent": "uçağın telsizi 90 s susuyor", "diver-near-boat": "Derun, Mavera yakında", "diver-alone": "Derun yalnız", "diver-noise": "su altı gürültüsü",
              "calm": "sakin nehir", "river": "olağan nehir", "fast-river": "iki kat akıntı", "wind-6": "6 m/s rüzgâr", "wind-9": "9 m/s rüzgâr", "gust": "inişte 5 m/s sağanak", "waves": "0,28 m dalga", "gnss-aircraft": "uçağın konumu bozuk", "gnss-both": "teknede uydu yok, uçakta zayıf", "radio-approach": "yaklaşırken telsiz yok", "radio-charging": "şarjda telsiz yok", "camera-descent": "inişte kamera 5 s karanlık", "camera-gone": "kamera tümüyle karanlık",
-             "aircraft-low": "uçağın enerjisi az", "boat-low": "teknenin enerjisi az", "boat-thruster": "tekne iticisi zayıf", "battery-drop": "yolda 20 Wh kayıp"}
+             "aircraft-low": "uçağın enerjisi az", "boat-low": "teknenin enerjisi az", "boat-thruster": "tekne iticisi zayıf", "battery-drop": "yolda 20 Wh kayıp",
+             "aircraft-satellites-poor": "Demirağ'ın uydu konumu zayıf", "aircraft-late": "Demirağ'ın verisi gecikiyor", "boat-satellites-lost": "Mavera'da uydu konumu yok", "diver-sonar-lost": "Derun'un sonarı susuyor", "boat-camera-lost": "Mavera'nın kamerası susuyor", "rover-satellites-lost": "Arazi'de uydu konumu yok", "boat-lidar-lost": "Mavera'nın lidarı susuyor", "aerial-camera-lost": "Demirağ'ın kamerası susuyor", "rover-lidar-lost": "Arazi'nin lidarı susuyor",
+             "diver-loses-90wh": "Derun 90 Wh yitiriyor", "rover-loses-150wh": "Arazi 150 Wh yitiriyor", "aircraft-loses-60wh": "Demirağ 60 Wh yitiriyor", "boat-loses-1200wh": "Mavera 1200 Wh yitiriyor", "aircraft-loses-30wh": "Demirağ 30 Wh yitiriyor", "rover-loses-300wh": "Arazi 300 Wh yitiriyor"}
+CLASS = {"Charged": "indi, şarj oldu, kalktı", "Refused": "yola çıkmadan reddedildi", "BrokenOff": "güvenle vazgeçti"}
 name = lambda k: CONDITION.get(k, k)
 
 
@@ -185,22 +188,23 @@ def decks(b):
     r0 = rows(next(pathlib.Path(b.src["decks"]).glob("*.csv"))); sha = r0[0]["Commit"]; by = collections.defaultdict(list)
     for r in r0: by[r["Condition"]].append(r)
     ks = list(by); ends = collections.Counter(r["Class"] for r in r0).most_common(); colour = dict(zip([e for e, _ in ends], ["#1FA890", "#4C9BE8", "#D08A2E", "#C46BC0", "#9887EF", "#EB6263"]))
-    fig, ax = b.begin("Güverteye iniş denemeleri", "Koşul başına sonuç. Güvenli vazgeçme başarısız iniş değildir, başarılı iniş de değildir.", h=max(6, 2 + 0.42 * len(ks)))
+    fig, ax = b.begin("Güverteye iniş denemeleri", "Her enerji isteğinin sonucu, koşula göre. Güvenle vazgeçmek başarılı iniş sayılmaz. Sert iniş ya da çarpışma olmadı." if not any((num(r.get("HardLandings")) or 0) + (num(r.get("Collisions")) or 0) for r in r0) else "Her enerji isteğinin sonucu, koşula göre. Güvenle vazgeçmek başarılı iniş sayılmaz.", h=max(6, 2 + 0.42 * len(ks)))
     for i, k in enumerate(ks):
         left = 0
         for e, _ in ends:
             n = sum(1 for r in by[k] if r["Class"] == e)
             if n: ax.barh(i, n, left=left, color=colour[e], height=0.7, edgecolor=SURFACE, linewidth=2); ax.text(left + n / 2, i, n, ha="center", va="center", color=SURFACE, fontsize=10.5); left += n
-    for e, n in ends: ax.plot([], [], "s", color=colour[e], ms=10, label=f"{e} ({n})")
-    ax.set_yticks(range(len(ks)), [name(k) for k in ks]); ax.invert_yaxis(); ax.grid(axis="y", visible=False); ax.set_xlabel("deneme"); ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.09), ncol=min(3, len(ends))); b.end(fig, "inis_sonuclari", "Güverteye iniş sonuçları", "deneme", len(r0), "decks.csv", sha)
+    for e, n in ends: ax.plot([], [], "s", color=colour[e], ms=10, label=f"{CLASS.get(e, e)} ({n})")
+    ax.set_yticks(range(len(ks)), [name(k) for k in ks]); ax.invert_yaxis(); ax.grid(axis="y", visible=False); ax.set_xlabel("enerji isteği"); ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.09), ncol=min(3, len(ends))); b.end(fig, "inis_sonuclari", "Güverteye iniş sonuçları", "istek", len(r0), "decks.csv", sha)
     off = sorted(v for r in r0 if (v := num(r.get("OffM"))) is not None); 
     if off:
         fig, ax = b.begin("İniş hassasiyeti", "Temas noktasının işaretin ortasına uzaklığı, birikimli"); ax.step([0, *off], [0, *[100 * (i + 1) / len(off) for i in range(len(off))]], where="post", color=CRAFT["cf-demirag"][1])
         for q in (50, 95): v = np.percentile(off, q); ax.plot(v, q, "o", color=ACCENT, ms=9, mec=SURFACE, mew=2); ax.annotate(f"P{q}: {v:.2f} m", (v, q), xytext=(10, -14), textcoords="offset points")
         ax.set_xlabel("metre"); ax.set_ylabel("inişlerin yüzdesi"); ax.set_ylim(0, 102); b.end(fig, "inis_hassasiyeti", "İniş hassasiyeti", "m", len(off), "decks.csv", sha)
-    e = [(num(r["GivenWh"]), num(r["TakenWh"])) for r in r0 if (num(r.get("GivenWh")) or 0) > 0]
+    # A whole flight is a point: the rows of the meetings hold the net gain of the battery, which the aircraft's own use on the deck has made smaller.
+    e = [(q["FromWh"], q["ToWh"]) for p in sorted(pathlib.Path(b.src["decks"]).glob("*/summary.json")) for q in (json.load(open(p, encoding="utf-8-sig")).get("Decks") or []) if q["FromWh"] > 0]
     if e:
-        g, t = np.array(e).T; fig, ax = b.begin("Güvertede enerji aktarımı", "Mavera'nın verdiği, Demirağ'ın aldığı. Aradaki fark dönüştürücü kaybıdır."); m = g.max() * 1.05; ax.plot([0, m], [0, m], color=MUTED, lw=1, ls="--"); ax.text(m * 0.8, m * 0.84, "kayıpsız", color=MUTED); ax.plot(g, t, "o", ms=8, color=ACCENT, mec=SURFACE, mew=1); ax.set_xlabel("Mavera'nın verdiği, Wh"); ax.set_ylabel("Demirağ'ın aldığı, Wh"); ax.text(0.02, 0.94, f"toplam {t.sum():.0f} / {g.sum():.0f} Wh, verim {t.sum() / g.sum():.3f}", transform=ax.transAxes); b.end(fig, "enerji_aktarimi", "Enerji aktarımı", "Wh", len(e), "decks.csv", sha)
+        g, t = np.array(e).T; fig, ax = b.begin("Güvertede enerji aktarımı", "Bir nokta bir uçuş. Mavera'nın verdiği ve Demirağ'a ulaşan enerji; aradaki fark dönüştürücüde ısı olur."); m = g.max() * 1.05; ax.plot([0, m], [0, m], color=MUTED, lw=1, ls="--"); ax.text(m * 0.8, m * 0.84, "kayıpsız", color=MUTED); ax.plot(g, t, "o", ms=8, color=ACCENT, mec=SURFACE, mew=1); ax.set_xlabel("Mavera'nın verdiği, Wh"); ax.set_ylabel("Demirağ'a ulaşan, Wh"); ax.text(0.02, 0.94, f"toplam {t.sum():.0f} / {g.sum():.0f} Wh, verim {t.sum() / g.sum():.3f}".replace(".", ","), transform=ax.transAxes); b.end(fig, "enerji_aktarimi", "Enerji aktarımı", "Wh", len(e), "decks/*/summary.json", sha)
 
 
 def relays(b):
