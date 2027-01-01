@@ -1802,13 +1802,14 @@ public sealed partial class FleetVehicleAgent
             looked.Add(p.Id);
             legs = _body.CompletedLegs;
             _legSpeed = 3;
-            // Who drifts is not where the picture was taken, and goes on while the aircraft comes back. The last look goes a little farther down.
+            // Who drifts is not where the picture was taken, and goes on while the aircraft comes back. The chart knows the mean current, and in the middle of a river that rises it is
+            // faster by half and more. So the look begins where the mean has them and goes on down to where the fastest water would.
             double pace = stream.Length >= 2 && c.With is { } said ? Math.Clamp(Number(said, "mps", 0), 0, 3) : 0;
             Vec3 Later(double s) => StreamLine.Carry(stream, new(p.X, p.Y, 0), pace * (Now - p.AtS + s));
             var there = Later(Flat(Later(0) - _body.Position) / 3);
-            var on = pace > 0 ? Later(Flat(there - _body.Position) / 3 + 40) : there;
+            double soon = Now - p.AtS + Flat(there - _body.Position) / 3 + 30;
             double z = ChartZ(there.X, there.Y) + Math.Max(20, up * 0.55);
-            _body.Go("FleetLookCloser", [.. Ring(there with { Z = z }, 9, 4, 45), on with { Z = z }], 4, 3, false);
+            _body.Go("FleetLookCloser", [.. Ring(there with { Z = z }, 9, 4, 45), .. pace > 0 ? ((double[])[1.0, 1.4, 1.8]).Select(f => StreamLine.Carry(stream, new(p.X, p.Y, 0), f * pace * soon) with { Z = z }) : [there with { Z = z }]], 4, 3, false);
             return false;
         }, 300, false));
         _steps.Add(new("Judge", () =>
