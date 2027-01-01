@@ -590,6 +590,22 @@ fn fs_land(in: LandOut) -> @location(0) vec4<f32> {
         let bump = vec2<f32>(fbm((p + vec2<f32>(e, 0.0)) * 0.9) - small, fbm((p + vec2<f32>(0.0, e)) * 0.9) - small) / e;
         n = normalize(n - vec3<f32>(bump * 0.42 * near * (1.0 - gloss), 0.0));
         albedo = albedo * (0.86 + 0.28 * noise(p * 11.0) * near + 0.14 * (1.0 - near));
+        // Blades, clods and small stones: three sizes, each as long as a pixel can still show it. Without them the ground beside a vehicle looks out of focus.
+        let close = 1.0 - smoothstep(18.0, 70.0, d);
+        if (close > 0.0) {
+            let very = 1.0 - smoothstep(5.0, 22.0, d);
+            let lean = vec2<f32>(noise(p * 0.7), noise(p * 0.7 + 17.0)) * 1.6;
+            let tuft = noise(p * 4.3 + lean);
+            let blade = noise(vec2<f32>(p.x * 23.0 + lean.x * 6.0, p.y * 9.0 + lean.y * 6.0));
+            let grain = noise(p * 52.0);
+            let grown = (1.0 - bare) * (1.0 - smoothstep(0.0, 0.5, gloss));
+            let detail = (tuft - 0.5) * 0.55 + (blade - 0.5) * 0.60 * grown + (grain - 0.5) * 0.45 * very;
+            albedo = albedo * clamp(1.0 + detail * close * (1.0 - gloss), 0.45, 1.7);
+            albedo = mix(albedo, albedo * vec3<f32>(1.22, 1.10, 0.70), smoothstep(0.62, 0.85, blade) * close * grown * 0.6);
+            let w = 0.05;
+            let tilt = vec2<f32>(noise((p + vec2<f32>(w, 0.0)) * 4.3 + lean) - tuft, noise((p + vec2<f32>(0.0, w)) * 4.3 + lean) - tuft) / w;
+            n = normalize(n - vec3<f32>(tilt * 0.10 * close * (1.0 - gloss), 0.0));
+        }
     }
     // Wet by the river that reaches it and by the rain.
     let damp = clamp(max(1.0 - smoothstep(0.05, 0.7, in.world.z), smoothstep(0.35, 0.9, g.air.z) * 0.6), 0.0, 1.0);

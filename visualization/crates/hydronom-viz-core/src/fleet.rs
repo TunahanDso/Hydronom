@@ -145,6 +145,7 @@ pub enum Scenery {
     Person,
     /// One metre long, wide and high.
     Kit,
+    Raft,
     /// Boats are 1 m long, 1 m wide and 1 m high from the waterline, so that the declared sizes scale them.
     Boat(BoatKind),
 }
@@ -186,6 +187,7 @@ impl Scenery {
             "landslide" => Self::Slide(pick % 4),
             "person" => Self::Person,
             "kit" => Self::Kit,
+            "raft" => Self::Raft,
             "boat_log" => Self::Boat(BoatKind::Log),
             "boat_ferry" => Self::Boat(BoatKind::Ferry),
             "boat_trawler" => Self::Boat(BoatKind::Trawler),
@@ -328,10 +330,10 @@ impl Scenery {
                 let s = seed as f32 * 5.3;
                 for i in 0..7 {
                     let q = i as f32 + s;
-                    let (a, r) = (hash(q) * 6.28, 0.55 * hash(q + 3.).sqrt());
+                    let (a, r) = (hash(q) * std::f32::consts::TAU, 0.55 * hash(q + 3.).sqrt());
                     let z = 0.12 + 0.72 * i as f32 / 6.;
                     let c = 0.44 + 0.12 * hash(q + 1.);
-                    let turn = hash(q + 7.) * 6.28;
+                    let turn = hash(q + 7.) * std::f32::consts::TAU;
                     slab(&mut b, [r * a.cos(), r * a.sin(), z], [0.62 - 0.05 * i as f32, 0.30, 0.09], turn, (hash(q + 9.) - 0.5) * 1.1, [c, c * 0.98, c * 0.93, 0.08]);
                     for k in 0..3 {
                         let (sn, cs) = turn.sin_cos();
@@ -346,13 +348,13 @@ impl Scenery {
                 mound(&mut b, s, earth);
                 for i in 0..16 {
                     let q = i as f32 * 1.7 + s;
-                    let (a, r) = (hash(q) * 6.28, 0.85 * hash(q + 3.).sqrt());
+                    let (a, r) = (hash(q) * std::f32::consts::TAU, 0.85 * hash(q + 3.).sqrt());
                     let size = 0.07 + 0.11 * hash(q + 5.);
                     let c = 0.34 + 0.14 * hash(q + 2.);
                     stone(&mut b, [r * a.cos(), r * a.sin(), (1. - r * r) * 0.72 + 0.05], [size, size * 0.8, size * 0.5], q, [c, c * 0.95, c * 0.86, 0.05]);
                 }
                 for i in 0..2 {
-                    let a = hash(s + i as f32) * 6.28;
+                    let a = hash(s + i as f32) * std::f32::consts::TAU;
                     let (sn, cs) = a.sin_cos();
                     b.cone([-0.7 * cs, -0.7 * sn, 0.38], [0.8 * cs, 0.8 * sn, 0.66], 0.06, 0.03, [0.33, 0.24, 0.16, 0.05]);
                 }
@@ -370,6 +372,19 @@ impl Scenery {
                 b.cone([0., -0.42, 0.75], [0.12, -0.56, 0.48], 0.12, 0.09, vest);
                 b.sphere([0., 0., 0.91], [0.24, 0.24, 0.085], skin);
                 b.sphere([-0.04, 0., 0.94], [0.26, 0.26, 0.07], [0.12, 0.08, 0.05, 0.1]);
+            }
+            Self::Raft => {
+                // What is left of a wooden boat: planks of the side, two ribs and a fuel can that keeps it up.
+                let wood = [0.40, 0.27, 0.15, 0.1];
+                for i in 0..6 {
+                    let (y, l) = ((i as f32 - 2.5) * 0.165, 0.86 + 0.14 * hash(i as f32 + 3.));
+                    let c = 0.8 + 0.35 * hash(i as f32);
+                    b.cuboid([0.06 * (hash(i as f32 + 9.) - 0.5), y, 0.45], [l, 0.15, 0.3], [wood[0] * c, wood[1] * c, wood[2] * c, 0.1]);
+                }
+                for x in [-0.28, 0.3] {
+                    b.cuboid([x, 0., 0.72], [0.07, 1., 0.3], [0.27, 0.18, 0.1, 0.1]);
+                }
+                b.cylinder([-0.44, -0.3, 0.55], [-0.44, 0.3, 0.55], 0.2, [0.15, 0.30, 0.52, 0.3]);
             }
             Self::Kit => {
                 b.cuboid([0., 0., 0.5], [1., 1., 1.], [0.86, 0.33, 0.08, 0.2]);

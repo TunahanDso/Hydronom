@@ -1002,6 +1002,7 @@ pub fn render(world: &mut SceneWorld, out: &mut [u8]) -> Result<(), VizError> {
         }
     }
     gpu.ensure_scenery(Scenery::Kit);
+    gpu.ensure_scenery(Scenery::Raft);
     if let Some(l) = &world.land {
         gpu.ensure_land(l);
         gpu.ensure_works(l, &world.weather.bridges_down);

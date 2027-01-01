@@ -34,6 +34,7 @@ public sealed class FleetSceneBuilder
     private readonly HashSet<string> _houses;
     private readonly byte[] _zones;
     private readonly Dictionary<string, List<(double T, double X, double Y)>> _boatWakes = [];
+    private const double RecentTrailS = 150;
     private byte[] _trails = NoPaths;
     private (int From, int To) _trailRange = (-1, -1);
     private long _sequence;
@@ -103,6 +104,8 @@ public sealed class FleetSceneBuilder
         foreach (var p in frame.Basin?.People ?? [])
         {
             nodes.Add(new("person-" + p.Id, p.X, p.Y, p.Z, 0.42, 1.75, "person") { YawDeg = Math.Abs(p.Id.Sum(c => c * 37)) % 360 });
+            // Whoever drifts holds on to what is left of their boat.
+            if (p.Drifts) nodes.Add(new("raft-" + p.Id, p.X, p.Y, p.Z - 0.2, 1.25, 0.42, "raft") { WidthM = 1.5, YawDeg = Math.Abs(p.Id.Sum(c => c * 37)) % 360 });
             // The kit stays with them.
             if (p.SuppliedS is { } at && at <= frame.T) nodes.Add(new("kit-" + p.Id, p.X + 0.9, p.Y + 0.3, p.Z, 0.35, 0.4, "kit"));
         }
@@ -118,7 +121,7 @@ public sealed class FleetSceneBuilder
             WaterVisibilityM = frame.Basin?.WaterVisibilityM ?? waterVisibilityM
         };
         return new(scene.ToCanonicalUtf8(),
-            [layers.HasFlag(FleetLayers.Zones) ? _zones : NoPaths, layers.HasFlag(FleetLayers.Trails) ? Trails(history, index) : NoPaths, Moving(frame, history, index, layers, focus)],
+            [layers.HasFlag(FleetLayers.Zones) ? _zones : NoPaths, layers.HasFlag(FleetLayers.Trails) ? Trails(history, index, focus >= 0) : NoPaths, Moving(frame, history, index, layers, focus)],
             layers.HasFlag(FleetLayers.Labels) ? LabelsOf(frame, layers, focus) : [], WeatherOf(frame));
     }
 
@@ -153,13 +156,16 @@ public sealed class FleetSceneBuilder
 
     // ---- Paths ----------------------------------------------------------------------------------------------------
 
-    private byte[] Trails(FleetHistory history, int index)
+    /// <param name="recent">Close to a vehicle only the last minutes are drawn: the lines of an hour would hide the picture.</param>
+    private byte[] Trails(FleetHistory history, int index, bool recent)
     {
         if (index < 0) return NoPaths;
         // A long trail is sent again only when it grew by a visible piece.
         int shown = index - index % Math.Max(1, history.T.Count > 20_000 ? 10 : history.T.Count > 4000 ? 4 : 1);
-        if (_trailRange == (0, shown)) return _trails;
-        _trailRange = (0, shown);
+        int first = recent ? Math.Max(0, history.T.FindIndex(t => t >= history.T[index] - RecentTrailS)) : 0;
+        first -= first % 20;
+        if (_trailRange == (first, shown)) return _trails;
+        _trailRange = (first, shown);
         return _trails = Encode(w =>
         {
             for (int k = 0; k < history.Tracks.Count; k++)
@@ -167,7 +173,7 @@ public sealed class FleetSceneBuilder
                 var t = history.Tracks[k];
                 var points = new List<double>();
                 double lx = double.NaN, ly = 0, lz = 0;
-                for (int i = 0; i <= shown; i++)
+                for (int i = first; i <= shown; i++)
                 {
                     if (double.IsNaN(t.X[i])) continue;
                     if (!double.IsNaN(lx) && Math.Abs(t.X[i] - lx) + Math.Abs(t.Y[i] - ly) + Math.Abs(t.Z[i] - lz) < 0.8) continue;
