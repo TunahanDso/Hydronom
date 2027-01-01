@@ -5,7 +5,7 @@
 sources.json names the folders: campaign, faults, sensors, energy, decks, relays, example (one run), statistics (statistics.json), live (performance csv), fast (the same seed, accelerated), p09 (json).
 A figure whose source is missing is skipped and named at the end. Every figure carries its unit, its number of samples, its source and the commit.
 """
-import collections, csv, gzip, json, math, pathlib, sys
+import locale, re, collections, csv, gzip, json, math, pathlib, sys
 import numpy as np
 import matplotlib
 matplotlib.use("Agg")
@@ -20,7 +20,7 @@ VARIANT = {"normal": "Normal", "storm": "Fırtına", "torrent": "Sel"}
 ACCENT, GOOD, BAD = "#FE5D02", "#1FA890", "#EB6263"
 CAUSE = {"NEVER_DETECTED": "hiç görülmedi", "MISCLASSIFIED": "yanlış sınıflandı", "POSITION_ESTIMATE": "konumu yanlış", "DUPLICATE": "çift kayıt", "NOT_ASSIGNED": "iş verilmedi", "OWNER_LOST": "araç kayıp", "AID_REFUSED": "yardım reddedildi",
          "NO_REACHABLE_WAY": "yol yok", "ENERGY": "enerji", "COMMUNICATION": "haberleşme", "ARRIVED_NOT_DELIVERED": "vardı, veremedi", "REFEREE_REJECTED": "hakem saymadı", "OUT_OF_TIME": "süre bitti"}
-plt.rcParams.update({"figure.facecolor": SURFACE, "axes.facecolor": SURFACE, "savefig.facecolor": SURFACE, "text.color": INK, "axes.labelcolor": MUTED, "xtick.color": MUTED, "ytick.color": MUTED, "axes.edgecolor": GRID,
+locale.setlocale(locale.LC_NUMERIC, "tr_TR.UTF-8"); plt.rcParams.update({"axes.formatter.use_locale": True, "figure.facecolor": SURFACE, "axes.facecolor": SURFACE, "savefig.facecolor": SURFACE, "text.color": INK, "axes.labelcolor": MUTED, "xtick.color": MUTED, "ytick.color": MUTED, "axes.edgecolor": GRID,
     "grid.color": GRID, "grid.linewidth": 0.8, "axes.grid": True, "axes.axisbelow": True, "axes.spines.top": False, "axes.spines.right": False, "font.family": "Segoe UI", "font.size": 12, "axes.titlesize": 12, "axes.titlecolor": MUTED, "svg.fonttype": "path", "lines.linewidth": 2, "legend.frameon": False})
 
 
@@ -34,6 +34,9 @@ def num(x):
 
 def rows(path):
     return list(csv.DictReader(open(path, encoding="utf-8-sig")))
+
+
+REFUSAL = {"BUSY": "başka işte", "RECALLED": "eve çağrıldı", "NO_WAY": "yol bulamadı", "CHARGING": "şarj oluyor", "TOO_LATE": "yetişemez", "ENERGY": "enerjisi yetmez", "LOCAL_ENERGY_RETURN": "enerji için dönüyor", "NOT_ABLE": "bu işi yapamaz", "OWN_TASK": "kendi işi var"}
 
 
 class Book:
@@ -52,6 +55,7 @@ class Book:
 
     def end(self, fig, name, title, unit, n, source, commit):
         fig.text(0.012, 0.012, f"n = {n} · birim: {unit} · kaynak: {source} · sürüm {commit[:8]} · yalnız benzetim", fontsize=9, color=MUTED)
+        for t in fig.findobj(matplotlib.text.Text): t.set_text(re.sub(r"(?<=\d)\.(?=\d)", ",", t.get_text()))  # decimal comma in the labels; the axes follow the locale below
         h = fig.get_figheight(); fig.tight_layout(rect=(0, 0.25 / h, 1, 1 - 0.78 / h))
         i = len(self.index) + 1
         stem = f"{i:02d}_{name}"
@@ -83,7 +87,7 @@ def campaign(b):
     for i, p in enumerate(ps):
         c = p["ci95Seeds"] or p["ci95"]; y = len(ps) - i; sure = p["pHolm"] is not None and p["pHolm"] < 0.05
         ax.plot(c, [y, y], color=ACCENT if sure else MUTED, lw=3, solid_capstyle="round"); ax.plot(p["difference"], y, "o", ms=10, color=ACCENT if sure else MUTED, mec=SURFACE, mew=2)
-        ax.text(1.01, y, f"{p['difference']:+.2f}   p = {p['pHolm']:.3f}" if p["pHolm"] is not None else f"{p['difference']:+.2f}", transform=ax.get_yaxis_transform(), va="center", fontsize=10.5)
+        ax.text(1.01, y, f"{p['difference']:+.2f}   p {'< 0.001' if p['pHolm'] < 0.001 else f"= {p['pHolm']:.3f}"}" if p["pHolm"] is not None else f"{p['difference']:+.2f}", transform=ax.get_yaxis_transform(), va="center", fontsize=10.5)
     ax.axvline(0, color=INK, lw=1); ax.set_yticks(range(len(ps), 0, -1), [f"{p['from']} → {p['to']}, {'hepsi' if p['variant'] == 'all' else VARIANT[p['variant']].lower()} ({p['n']})" for p in ps]); ax.set_xlabel("fark, kişi / görev (p: Holm düzeltmeli Wilcoxon; turuncu p < 0,05)")
     b.end(fig, "eslestirilmis_fark", "Eşleştirilmiş fark", "kişi / görev", st["pairsComplete"], "statistics.json", sha)
     # 3 distribution
@@ -124,7 +128,7 @@ def campaign(b):
         for i, g in enumerate(here):
             v = sorted(x * scale for r in data if r["Group"] == g and (x := num(r[key])) is not None)
             if not v: continue
-            order = np.random.default_rng(i).permutation(len(v)); ax.plot(i + jitter(len(v), 0.24)[order], v, "o", ms=6, color=GROUP[g], alpha=0.85, mec=SURFACE, mew=0.6); m = float(np.median(v)); ax.plot([i - 0.32, i + 0.32], [m, m], color=INK, lw=2); ax.text(i + 0.35, m, f"{m:.3g}", va="center", fontsize=10.5)
+            order = np.random.default_rng(i).permutation(len(v)); ax.plot(i + jitter(len(v), 0.24)[order], v, "o", ms=6, color=GROUP[g], alpha=0.85, mec=SURFACE, mew=0.6); m = float(np.median(v)); ax.plot([i - 0.32, i + 0.32], [m, m], color=INK, lw=2); ax.text(i + 0.35, m, f"{m:.0f}" if abs(m) >= 100 else f"{m:.3g}", va="center", fontsize=10.5)
         if limit is not None: ax.axhline(limit, color=BAD, lw=1.5, ls="--")
         if log: ax.set_yscale("log")
         ax.set_xticks(range(len(here)), [GROUP_NAME[g] for g in here]); ax.set_xlim(-0.5, len(here) - 0.3); ax.grid(axis="x", visible=False); ax.set_ylabel(unit); b.end(fig, name, title, unit, len(data), "operations.csv", sha)
@@ -157,7 +161,7 @@ def campaign(b):
                 if ":" in part and "x" in part: c[part.split(":", 1)[1].rsplit("x", 1)[0]] += int(part.rsplit("x", 1)[1])
         top = c.most_common(12)
         if top:
-            fig, ax = b.begin("Araçlar yardım çağrısını neden reddediyor", "D grubu, kişilere ait çağrılar. Aynı çağrı 29 s'de bir yinelenir, her yanıt sayılır."); ax.barh(range(len(top)), [n for _, n in top], color=GROUP["C"], height=0.72); ax.set_yticks(range(len(top)), [k for k, _ in top]); ax.invert_yaxis(); ax.grid(axis="y", visible=False); ax.set_xlabel("yanıt")
+            fig, ax = b.begin("Araçlar yardım çağrısını neden reddediyor", "D grubu, kişilere ait çağrılar. Aynı çağrı 29 s'de bir yinelenir, her yanıt sayılır."); ax.barh(range(len(top)), [n for _, n in top], color=GROUP["C"], height=0.72); ax.set_yticks(range(len(top)), [REFUSAL.get(k, k) for k, _ in top]); ax.invert_yaxis(); ax.grid(axis="y", visible=False); ax.set_xlabel("yanıt")
             for i, (_, n) in enumerate(top): ax.text(n, i, f" {n}", va="center")
             b.end(fig, "retler", "Ret nedenleri", "yanıt", sum(c.values()), "causes.csv", sha)
 
@@ -317,6 +321,15 @@ def live(b):
     axs[0].axhline(50, color=BAD, ls="--", lw=1.5); axs[1].set_xlabel("görev dakikası"); b.end(fig, "gercek_zaman", "Gerçek zamanlı hesap yükü", "ms; katsayı", int(keep.sum()), pathlib.Path(b.src["live"]).name, b.src.get("commit", ""))
 
 
+def load(b):
+    r = rows(b.src["load"]); t = np.array([num(x["wall_s"]) or 0 for x in r]) / 60; of = lambda k: np.array([np.nan if num(x[k]) is None else num(x[k]) for x in r]); fig, axs = b.begin("Gerçek zamanlı görevde bilgisayarın yükü", "Studio (3B çizim ve film kaydı), benzetim, Runtime ve HydRust süreçleri, Gateway aynı bilgisayarda", nrows=3, sharex=True, h=8.6)
+    for ax, ks, n in ((axs[0], (("cpu_percent", "bütün bilgisayar", MUTED), ("studio_cpu_percent", "Studio", CRAFT["cf-demirag"][1]), ("fleet_cpu_percent", "filo", CRAFT["cf-mavera"][1])), "işlemci, %"), (axs[1], (("studio_mb", "Studio", CRAFT["cf-demirag"][1]), ("fleet_mb", "filo", CRAFT["cf-mavera"][1]), ("gateway_mb", "Gateway", CRAFT["cf-derun"][1])), "bellek, MB"), (axs[2], (("gpu_percent", "ekran kartı", CRAFT["cf-arazi"][1]),), "ekran kartı, %")):
+        for k, l, c in ks: ax.plot(t, of(k), color=c, lw=1.5, label=l)
+        ax.set_title(n, loc="left"); ax.set_ylim(0, None)
+        if len(ks) > 1: ax.legend(ncol=3, loc="upper right")
+    axs[2].set_xlabel("dakika"); b.end(fig, "bilgisayar_yuku", "Gerçek zamanlı görevde bilgisayarın yükü", "%; MB", len(r), pathlib.Path(b.src["load"]).name, b.src.get("commit", ""))
+
+
 def physics(b):
     r = rows(b.src["physics"]); print(list(r[0]))
 
@@ -330,7 +343,7 @@ def p09(b):
 def main():
     src = json.load(open(sys.argv[1], encoding="utf-8")); b = Book(src, sys.argv[2])
     for names, draw in ((("campaign", "statistics"), campaign), (("decks",), decks), (("relays",), relays), (("sensors",), lambda b: conditions(b, "sensors", "Sensör arızaları", "D grubunun görevleri, her biri tek bir arızayla. Her nokta bir görev.", "sensor_arizalari")),
-                        (("energy",), lambda b: conditions(b, "energy", "Sınırlı enerji", "D grubunun görevleri, başlangıçta eksik ya da görevde azalan enerjiyle. Her nokta bir görev.", "sinirli_enerji")), (("example",), example), (("live",), live), (("p09",), p09)):
+                        (("energy",), lambda b: conditions(b, "energy", "Sınırlı enerji", "D grubunun görevleri, başlangıçta eksik ya da görevde azalan enerjiyle. Her nokta bir görev.", "sinirli_enerji")), (("example",), example), (("live",), live), (("load",), load), (("p09",), p09)):
         if b.has(*names): draw(b)
         else: b.skipped.append("/".join(names))
     json.dump(b.index, open(b.out / "index.json", "w", encoding="utf-8"), indent=1, ensure_ascii=False)
