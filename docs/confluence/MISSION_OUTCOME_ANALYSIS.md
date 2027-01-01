@@ -113,3 +113,37 @@ On beş hatanın tamamı nedenine kadar izlendi; kayıtları `P12_FAILURE_REGIST
 
 <!-- GUVERTE -->
 
+## 6. Tek arıza kampanyaları (`1eb1b445`, D grubu, olağan hava, 1–4 tohumları)
+
+Her uçuşta yalnız bir arıza var. Her arıza dört tohumda uçtu; bu sayı küçük farkları göstermeye yetmez, tablo betimleyicidir.
+
+| Sensör arızası | Ulaşılan kişi (1, 2, 3, 4) | Ortalama | Güvenlik |
+|---|---|---:|---|
+| Demirağ'ın verisi gecikiyor | 6, 4, 4, 6 | 5,00 | – |
+| Demirağ'ın uydu konumu zayıf | 5, 5, 5, 5 | 5,00 | – |
+| Mavera uydu konumunu yitiriyor | 5, 6, 4, 5 | 5,00 | – |
+| Derun'un sonarı susuyor | 6, 5, 4, 5 | 5,00 | 1 temas (F-80) |
+| Mavera'nın kamerası susuyor | 5, 5, 4, 5 | 4,75 | – |
+| Arazi uydu konumunu yitiriyor | 5, 5, 4, 5 | 4,75 | – |
+| Mavera'nın lidarı susuyor | 5, 4, 5, 4 | 4,50 | – |
+| Demirağ'ın kamerası susuyor | 4, 4, 4, 5 | 4,25 | – |
+| Arazi'nin lidarı susuyor | 5, 4, 4, 3 | 4,00 | – |
+
+| Enerji sınırı | Ulaşılan kişi (1, 2, 3, 4) | Ortalama | Güvenlik |
+|---|---|---:|---|
+| Derun 90 Wh yitiriyor | 6, 5, 5, 5 | 5,25 | 4 rezerv ihlali (F-82) |
+| Arazi 150 Wh yitiriyor | 6, 4, 5, 5 | 5,00 | – |
+| Demirağ 60 Wh yitiriyor | 6, 5, 4, 4 | 4,75 | – |
+| Mavera 1200 Wh yitiriyor | 5, 4, 5, 5 | 4,75 | – |
+| Demirağ 30 Wh yitiriyor | 4, 5, 4, 5 | 4,50 | – |
+| Arazi 300 Wh yitiriyor | 2, 3, 2, 3 | 2,50 | – |
+
+- Arazi'nin enerjisini yitirmesi en pahalı arızadır. Araç rezervi koruyup döndü; bundan sonra karadaki kişilere gidecek başka araç kalmadı. Filonun en zayıf noktası budur.
+- En tehlikeli bulgu sonuç tablosunda görünmüyor: Derun, sonarı susmuşken yıkık köprünün altını "açık" bildirdi (F-80, 4 uçuşun 4'ü). Kimse o geçidi kullanmadığı için kaza olmadı.
+- Derun, yerinde beklerken rezervin altına indi (F-82, 4 uçuşun 4'ü).
+
+### Karma arızalar (E grubu, 15 uçuş)
+
+Bir uçuş tam görev (`E-normal-s27`, 6/6), 12 uçuş kısmi, iki uçuş güvenlik hatasıdır (`E-normal-s28` F-70, `E-torrent-s30` F-71). Ortalama 3,2 kişidir. E grubu A–D ile eşleştirilmez ve karşılaştırılmaz.
+
+
