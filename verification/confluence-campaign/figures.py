@@ -19,7 +19,7 @@ CRAFT = {"cf-demirag": ("Demirağ", "#4C9BE8"), "cf-mavera": ("Mavera", "#1FA890
 VARIANT = {"normal": "Normal", "storm": "Fırtına", "torrent": "Sel"}
 ACCENT, GOOD, BAD = "#FE5D02", "#1FA890", "#EB6263"
 CAUSE = {"NEVER_DETECTED": "hiç görülmedi", "MISCLASSIFIED": "yanlış sınıflandı", "POSITION_ESTIMATE": "konumu yanlış", "DUPLICATE": "çift kayıt", "NOT_ASSIGNED": "iş verilmedi", "OWNER_LOST": "araç kayıp", "AID_REFUSED": "yardım reddedildi",
-         "NO_REACHABLE_WAY": "yol yok", "ENERGY": "enerji", "COMMUNICATION": "haberleşme", "ARRIVED_NOT_DELIVERED": "vardı, veremedi", "REFEREE_REJECTED": "hakem saymadı", "OUT_OF_TIME": "süre bitti"}
+         "NO_REACHABLE_WAY": "yol yok", "ENERGY": "enerji", "COMMUNICATION": "haberleşme", "ARRIVED_NOT_DELIVERED": "vardı, veremedi", "REJECTED_BY_REFEREE": "hakem saymadı", "OUT_OF_TIME": "süre bitti"}
 locale.setlocale(locale.LC_NUMERIC, "tr_TR.UTF-8"); plt.rcParams.update({"axes.formatter.use_locale": True, "figure.facecolor": SURFACE, "axes.facecolor": SURFACE, "savefig.facecolor": SURFACE, "text.color": INK, "axes.labelcolor": MUTED, "xtick.color": MUTED, "ytick.color": MUTED, "axes.edgecolor": GRID,
     "grid.color": GRID, "grid.linewidth": 0.8, "axes.grid": True, "axes.axisbelow": True, "axes.spines.top": False, "axes.spines.right": False, "font.family": "Segoe UI", "font.size": 12, "axes.titlesize": 12, "axes.titlecolor": MUTED, "svg.fonttype": "path", "lines.linewidth": 2, "legend.frameon": False})
 

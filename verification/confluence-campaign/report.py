@@ -12,7 +12,7 @@ E = lambda s: html.escape(str(s), quote=True)
 VAR = {"normal": ("Normal", "Normal"), "storm": ("Fırtına", "Storm"), "torrent": ("Sel", "Torrent")}
 GROUP = {"A": ("Bağımsız", "Independent"), "B": ("Bilgi paylaşımı", "Sharing"), "C": ("Yardımlaşma", "Cooperation"), "D": ("Yardımlaşma ve güvertede enerji", "Cooperation and deck energy"), "E": ("D, karma arızayla", "D with mixed faults")}
 CAUSE = {"NEVER_DETECTED": ("hiç görülmedi", "never seen"), "MISCLASSIFIED": ("yanlış sınıflandı", "misjudged"), "POSITION_ESTIMATE": ("konumu yanlış kestirildi", "position estimate wrong"), "DUPLICATE": ("çift kayıt", "double record"), "NOT_ASSIGNED": ("iş kimseye verilmedi", "never assigned"), "OWNER_LOST": ("işi alan araç kayboldu", "owner lost"),
-         "AID_REFUSED": ("yardım reddedildi", "help refused"), "NO_REACHABLE_WAY": ("ulaşılabilir yol yoktu", "no way to reach"), "ENERGY": ("enerji yetmedi", "energy"), "COMMUNICATION": ("haberleşme", "communication"), "ARRIVED_NOT_DELIVERED": ("vardı, veremedi", "arrived, could not hand over"), "REFEREE_REJECTED": ("hakem saymadı", "referee rejected"), "OUT_OF_TIME": ("süre bitti", "out of time")}
+         "AID_REFUSED": ("yardım reddedildi", "help refused"), "NO_REACHABLE_WAY": ("ulaşılabilir yol yoktu", "no way to reach"), "ENERGY": ("enerji yetmedi", "energy"), "COMMUNICATION": ("haberleşme", "communication"), "ARRIVED_NOT_DELIVERED": ("vardı, veremedi", "arrived, could not hand over"), "REJECTED_BY_REFEREE": ("hakem saymadı", "referee rejected"), "OUT_OF_TIME": ("süre bitti", "out of time")}
 
 
 def rows(p):

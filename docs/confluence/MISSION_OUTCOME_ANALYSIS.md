@@ -51,4 +51,65 @@ Aynı tohumlarda beş uçuşun karşılaştırması: 30 kişiden 16'sı yerine 2
 
 Bu beş uçuş düzeltmeler için seçildi; genel başarı oranı değildir. `6cc88866` kaydının açıklamasındaki "düzeltmelerden önce 24" sayısı yanlıştır: yedi uçuşun ikisi eski sürümle hiç uçulmamıştı. Doğru karşılaştırma bu tablodur.
 
-<!-- SONUC -->
+## 4. Ana kampanyanın sonucu (`1eb1b445`, 156 uçuş, 27–39 tohumları)
+
+Her grup aynı 39 koşulda uçtu: 13 tohum, üç hava. Her uçuşta altı kişi vardı.
+
+| Grup | Kurtarılan kişi | Ortalama (%95 aralık) | Tam görev | Güvenlik hatası |
+|---|---:|---:|---:|---:|
+| A bağımsız | 67 / 234 | 1,72 (1,44–2,00) | 0 | 2 |
+| B bilgi paylaşımı | 135 / 234 | 3,46 (3,08–3,85) | 1 | 6 |
+| C yardımlaşma | 142 / 234 | 3,64 (3,26–4,03) | 2 | 3 |
+| D yardımlaşma ve güvertede enerji | 140 / 234 | 3,59 (3,18–4,03) | 1 | 4 |
+
+- **Bilgi paylaşımı işe yaradı.** A'dan B'ye fark uçuş başına 1,74 kişi (tohum bazlı %95 aralık 1,23–2,26; Holm düzeltmeli p < 0,001). 39 koşulun 31'inde B daha iyi, 1'inde daha kötüydü.
+- **Gelişmiş yardımlaşmanın ek katkısı kanıtlanmadı.** B'den C'ye fark 0,18 kişi; düzeltilmiş p = 0,25.
+- **Güvertede enerjinin ek katkısı kanıtlanmadı.** C'den D'ye fark -0,05 kişi (-0,18 … 0,08); düzeltilmiş p = 0,48.
+- **Hava sırası artık beklenen yönde:** normal 206, fırtına 170, sel 108 kişi (her biri 312 kişi). Eski kayıttaki "normal, fırtınadan kötü" sonucu bu sürümde yok.
+- **Görevlerin çoğu tamamlanmadı.** 156 uçuşun 4'ü tam, 134'ü kısmi, 3'ü başarısız, 15'i güvenlik hatasıdır.
+
+### Ulaşılamayan kişiler neden ulaşılamadı?
+
+936 kişinin 484'üne ulaşıldı. Kalan 452 kişinin her biri için `causes.csv` dosyasında neden ve kanıt satırı vardır.
+
+| Neden | A | B | C | D | Toplam |
+|---|---:|---:|---:|---:|---:|
+| Hiç görülmedi | 34 | 36 | 37 | 39 | 146 |
+| Yanlış sınıflandı | 79 | 10 | 8 | 12 | 109 |
+| Ulaşılabilir yol yoktu | 0 | 20 | 20 | 18 | 58 |
+| Konumu yanlış kestirildi | 22 | 13 | 9 | 10 | 54 |
+| İş kimseye verilmedi | 30 | 0 | 0 | 0 | 30 |
+| Süre bitti | 0 | 11 | 8 | 7 | 26 |
+| Vardı, teslim edemedi | 0 | 5 | 6 | 6 | 17 |
+| Yardım reddedildi | 0 | 2 | 3 | 2 | 7 |
+| İhbar kapandı, kit başka kişiye gitti | 2 | 0 | 0 | 0 | 2 |
+| Enerji | 0 | 1 | 1 | 0 | 2 |
+| İşi yapan araç kayboldu | 0 | 1 | 0 | 0 | 1 |
+
+- "Hiç görülmedi", kişinin hiçbir zaman doğrulanacak kadar görülmediği anlamına gelir; bir kısmı tek bir karede göründü, ikinci bakış yapılamadı.
+- Sessiz Kıyı'daki kişi en zor olanıdır: 156 uçuşun 16'sında ulaşıldı, 95'inde hiç görülmedi. Bu 95 uçuşun 91'inde tarama daha acil bir iş için yarıda bırakıldı.
+- Yol yokluğunun 47'si sel koşulundadır. Taşkın Ovası'na giden yol bu havada ilk dakikalarda kapanıyor.
+- Enerji yalnız 2 kişide belirleyiciydi. Güvertede şarjın kişi sayısını artırmamasının ana nedeni budur.
+
+### Güvenlik hataları
+
+On beş hatanın tamamı nedenine kadar izlendi; kayıtları `P12_FAILURE_REGISTER.md` içinde F-70 ile F-75 arasındadır. Yedisinde ani batarya kaybı Demirağ'ı rezervin altına indirdi, araç yine de güvenle indi. Beşinde Arazi yamaçtan ya da çamurdan suya kaydı, üçünde Mavera kayaya ya da dibe değdi. Bu kusurlar donmuş sürümde açık durumdadır.
+
+## 5. Mavera'nın Demirağ'a enerji vermesi görevi ne zaman iyileştiriyor?
+
+**Bu kampanyada iyileştirmedi.** 39 uçuşta 132 istek yapıldı, 28'i kabul edildi, 12 uçuşta 22 şarj gerçekleşti.
+
+| | Şarj olan 12 çift | Şarj olmayan 27 çift |
+|---|---:|---:|
+| D ile C arasındaki kişi farkı | +0,08 | -0,11 |
+| Demirağ'ın arama süresi, C | 1460 s | 1452 s |
+| Demirağ'ın arama süresi, D | 1165 s | 1479 s |
+| Demirağ'ın net kazancı | 112 Wh | 0 |
+| Mavera'nın bu işe ayırdığı süre | 1104 s | 1 s |
+
+- Ret nedenleri: 69 kez yakında uygun tekne yoktu, 35 kez istasyon daha erken hazırdı.
+- Şarj olan uçuşlarda Demirağ daha az aradı. Ayrılan süre, kazanılan enerjiden daha değerliydi.
+- Şarj olan uçuşlar rastgele seçilmedi; sistem uygun gördüğünde şarj etti. Bu tablo neden-sonuç kanıtı değildir.
+
+<!-- GUVERTE -->
+
