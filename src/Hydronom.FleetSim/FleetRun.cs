@@ -343,11 +343,15 @@ internal sealed class FleetRun : IAsyncDisposable
                 victim.GoneOnPurpose = true;
                 victim.Process.Process.Kill();
             }
-        await Task.WhenAll(_members.Where(m => m.Gone is null).Select(async m =>
+        // The orders read the last reports of the others (the load on a deck). They are all made before the first one is sent: on a busy computer an early
+        // answer would otherwise reach the order of the next vehicle, and the same seed would fly another way.
+        var steps = _members.Where(m => m.Gone is null).Select(m => (Member: m, Step: StepFor(m, t))).ToArray();
+        await Task.WhenAll(steps.Select(async q =>
         {
+            var m = q.Member;
             try
             {
-                m.Process.Send(StepFor(m, t));
+                m.Process.Send(q.Step);
                 var r = await m.Process.ReadAsync(TimeSpan.FromSeconds(60));
                 if (r.Tick != _tick) throw new InvalidDataException($"{m.Spec.Id} answered step {r.Tick} instead of {_tick}");
                 m.Report = r;
