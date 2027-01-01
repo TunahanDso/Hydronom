@@ -52,7 +52,7 @@ def main():
     if C.get("p09"):
         for f in sorted((pathlib.Path(C["p09"]) / "09_Reports").iterdir()): put(f, R / "18_P09_HISTORICAL" / f.name)
         write("18_P09_HISTORICAL/BENI_OKU.md", f"# P09 (önceki paket)\n\nRaporlar buradadır. Kayıtlar, filmler ve Studio kopyası ayrı teslim klasöründedir: `..\\..\\{pathlib.Path(C['p09']).name}`. İki sürümün sonuçları birbirine karıştırılmaz.\n\nReports of the earlier package. Records and films stay in their own folder, named above.")
-    write("02_SCENARIOS/BENI_OKU.md", "# Senaryolar\n\nHer dosya bir koşunun tam senaryosudur: havza, kişiler, olaylar, araçlar. Aynı senaryo tohumdan yeniden üretilir; `00_START_HERE\\Run-Confluence.ps1 -Weather storm -Seed 24` bir koşuyu baştan uçurur.\n\nEach file is the full scenario of one run. The seed makes it again.")
+    write("02_SCENARIOS/BENI_OKU.md", "# Senaryolar\n\nHer dosya bir koşunun tam senaryosudur: havza, kişiler, olaylar, araçlar. Aynı senaryo tohumdan yeniden üretilir; `00_START_HERE\\Run-Confluence.ps1 -Weather storm -Seed 28` bir koşuyu baştan uçurur.\n\nEach file is the full scenario of one run. The seed makes it again.")
     write("03_WORLD/BENI_OKU.md", "# Dünya\n\nHavza 1,6 km'dir ve tohumdan üretilir. Gerçek bir yer değildir; akıntı ve arazi değerleri hiçbir yerde ölçülmemiştir. Her dosya bir koşunun sahnesidir: arazi, nehir ağı, yerler, köprüler, yollar. Studio bu dosyayı okuyarak çizer.\n\nThe basin is made from a seed. It is not a real place and nothing in it was measured.")
     write("07_TELEMETRY/BENI_OKU.md", "# Kayıtlar\n\nBuradaki koşular Studio'da açılır: `00_START_HERE\\Start-Confluence.ps1 -Replay <klasör>`.\n\n| Dosya | İçinde |\n|---|---|\n| `frames.jsonl.gz` | 0,5 s arayla bütün dünya ve araçlar |\n| `events.jsonl` | Olaylar, kararlar |\n| `messages.jsonl.gz` | Her mesajın gönderilişi ve alınışı |\n| `summary.json`, `evaluation.json` | Özet ve bağımsız hakem |\n| `node-*.json` | Her aracın kendi sonucu |\n\n" + f"Bütün kampanyaların ham kayıtları laboratuvar arşivindedir: `..\\..\\{LAB.name}`. Tabloları `09_EXPERIMENTS` içindedir.\n\n" + "\n".join(f"- **{k}**: `{pathlib.Path(v).name}`" for k, v in C["showcase"].items()))
     write("14_REPRODUCTION/BENI_OKU.md", f"""# Yeniden üretme / Reproduction
@@ -67,10 +67,10 @@ cargo build --release --manifest-path hydrust/Cargo.toml
 
 | Kampanya | Komut |
 |---|---|
-| Ana | `Hydronom.FleetSim campaign confluence --seeds 24,...,36 --variants normal,storm,torrent --groups A,B,C,D --out main` |
-| Karma arıza | `Hydronom.FleetSim campaign mixed-faults --seeds 24,25,26,27,28 --out faults` |
-| Sensör | `Hydronom.FleetSim campaign basin-sensors --out sensors` |
-| Enerji | `Hydronom.FleetSim campaign basin-energy --out energy` |
+| Ana | `Hydronom.FleetSim campaign confluence --seeds 27,28,29,30,31,32,33,34,35,36,37,38,39 --variants normal,storm,torrent --groups A,B,C,D --out main` |
+| Karma arıza | `Hydronom.FleetSim campaign mixed-faults --seeds 27,28,29,30,31 --out faults` |
+| Sensör | `Hydronom.FleetSim campaign basin-sensors --seeds 1,2,3,4 --out sensors` |
+| Enerji | `Hydronom.FleetSim campaign basin-energy --seeds 1,2,3,4 --out energy` |
 | Güverte | `Hydronom.FleetSim campaign decks --seeds 1,2,3,4 --out decks` |
 | Röle | `Hydronom.FleetSim campaign relays --seeds 1,2,3,4 --out relays` |
 | Nedenler | `Hydronom.FleetSim causes main` |
@@ -82,7 +82,7 @@ Dört otonom araç, bir sel vadisinde altı kişiye yardım ulaştırmaya çalı
 
 1. **Studio'yu açın:** `BASLAT.cmd` dosyasına çift tıklayın. Kurulum gerekmez.
 2. **Bir kaydı izleyin:** `Start-Confluence.ps1 -Replay ..\\07_TELEMETRY\\{pathlib.Path(next(iter(C['showcase'].values()))).name}`
-3. **Yeni bir görev uçurun:** `Run-Confluence.ps1 -Weather storm -Seed 24`
+3. **Yeni bir görev uçurun:** `Run-Confluence.ps1 -Weather storm -Seed 28`
 4. **Raporu okuyun:** `..\\10_TECHNICAL_REPORT\\RAPOR.html`
 5. **Filmler:** `..\\06_FILMS`
 

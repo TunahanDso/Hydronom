@@ -99,7 +99,7 @@ def chronicle(run, everything=False):
 
 
 def main():
-    sys.stdout.reconfigure(encoding="utf-8"); p = argparse.ArgumentParser(); p.add_argument("run"); p.add_argument("out"); p.add_argument("--media"); p.add_argument("--why-tr", default=""); p.add_argument("--why-en", default=""); p.add_argument("--all", action="store_true"); a = p.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8"); p = argparse.ArgumentParser(); p.add_argument("run"); p.add_argument("out"); p.add_argument("--media"); p.add_argument("--why-tr", default=""); p.add_argument("--why-en", default=""); p.add_argument("--title-tr", default=""); p.add_argument("--title-en", default=""); p.add_argument("--all", action="store_true"); a = p.parse_args()
     s, items = chronicle(a.run, a.all); media = json.load(open(a.media, encoding="utf-8")) if a.media else []; out = pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
     for e in items:
         for m in media:
@@ -107,7 +107,7 @@ def main():
             if "at" in m and "film" not in e and m["from"] <= e["atS"] <= m["to"]: e["film"] = m["file"]; e["filmAt"] = hms(m["at"] + (e["atS"] - m["from"]) / (m.get("speed") or 1))
             if "at" not in m and "picture" not in e and abs(m["from"] - e["atS"]) < 20 and (not m.get("vehicle") or m["vehicle"] == e["vehicle"]): e["picture"] = m["file"]
     ev = json.load(open(pathlib.Path(a.run) / "evaluation.json", encoding="utf-8")) if (pathlib.Path(a.run) / "evaluation.json").exists() else {}
-    head = dict(run=s["RunId"], commit=s["GitCommit"], scenario=s["ScenarioId"], seed=s["Seed"], group=s["ReliefMode"], seconds=s["SimSeconds"], result=ev.get("Result", s["TerminalStatus"]), served=ev.get("Served"), persons=ev.get("Persons"), whyTr=a.why_tr, whyEn=a.why_en)
+    head = dict(run=s["RunId"], commit=s["GitCommit"], scenario=s["ScenarioId"], seed=s["Seed"], group=s["ReliefMode"], seconds=s["SimSeconds"], result=ev.get("Result", s["TerminalStatus"]), served=ev.get("Served"), persons=ev.get("Persons"), titleTr=a.title_tr or s["RunId"], titleEn=a.title_en or s["RunId"], whyTr=a.why_tr, whyEn=a.why_en)
     json.dump(dict(head, items=items), open(out / "story.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     for lang, name in (("tr", "HIKAYE.md"), ("en", "STORY.md")):
         L = lambda x, y: x if lang == "tr" else y

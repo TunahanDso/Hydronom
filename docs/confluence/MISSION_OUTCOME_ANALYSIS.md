@@ -178,6 +178,21 @@ Her uçuşta yalnız bir arıza var. Her arıza dört tohumda uçtu; bu sayı k�
 | Demirağ 30 Wh yitiriyor | 4, 5, 4, 5 | 4,50 | – |
 | Arazi 300 Wh yitiriyor | 2, 3, 2, 3 | 2,50 | – |
 
+Aynı dört tohumun arızasız uçuşları 6, 5, 5 ve 5 kişiye ulaştı (ortalama 5,25; `baseline`). Her arızanın aynı tohumdaki arızasız eşine göre ortalama farkı:
+
+| Arıza | Fark, kişi | Arıza | Fark, kişi |
+|---|---:|---|---:|
+| Arazi 300 Wh yitiriyor | −2,75 | Mavera'nın kamerası susuyor | −0,50 |
+| Arazi'nin lidarı susuyor | −1,25 | Arazi uydu konumunu yitiriyor | −0,50 |
+| Demirağ'ın kamerası susuyor | −1,00 | Arazi 150 Wh yitiriyor | −0,25 |
+| Mavera'nın lidarı susuyor | −0,75 | Demirağ'ın verisi gecikiyor | −0,25 |
+| Demirağ 30 Wh yitiriyor | −0,75 | Demirağ'ın uydu konumu zayıf | −0,25 |
+| Demirağ 60 Wh yitiriyor | −0,50 | Mavera uydu konumunu yitiriyor | −0,25 |
+| Mavera 1200 Wh yitiriyor | −0,50 | Derun'un sonarı susuyor | −0,25 |
+| | | Derun 90 Wh yitiriyor | 0,00 |
+
+Dört tohumun hepsinde kötüleşen yalnız ikisidir: Arazi'nin 300 Wh yitirmesi ve lidarının susması.
+
 - Arazi'nin enerjisini yitirmesi en pahalı arızadır. Araç rezervi koruyup döndü; bundan sonra karadaki kişilere gidecek başka araç kalmadı. Filonun en zayıf noktası budur.
 - En tehlikeli bulgu sonuç tablosunda görünmüyor: Derun, sonarı susmuşken yıkık köprünün altını "açık" bildirdi (F-80, 4 uçuşun 4'ü). Kimse o geçidi kullanmadığı için kaza olmadı.
 - Derun, yerinde beklerken rezervin altına indi (F-82, 4 uçuşun 4'ü).
@@ -186,4 +201,24 @@ Her uçuşta yalnız bir arıza var. Her arıza dört tohumda uçtu; bu sayı k�
 
 Bir uçuş tam görev (`E-normal-s27`, 6/6), 12 uçuş kısmi, iki uçuş güvenlik hatasıdır (`E-normal-s28` F-70, `E-torrent-s30` F-71). Ortalama 3,2 kişidir. E grubu A–D ile eşleştirilmez ve karşılaştırılmaz.
 
+## 7. Eski deniz görevleri yeni sürümde (`1eb1b445`; P09 sonuçlarıyla karıştırılmaz)
 
+Blue Horizon görevleri yeni sürümle kısa bir grup olarak yeniden uçuruldu. Aynı tohumların P09 sonuçları (`9fa08718`) yanındadır.
+
+| | P09 | P12 |
+|---|---|---|
+| 10 görev: tam | 8 | 7 |
+| Doğrulanan hedef | 98 / 100 | 83 / 100 |
+| Çarpışma | 0 | 0 |
+| Rezervin altına inen görev | 0 | 1 |
+| 24 itici arızası: sağlam iticinin suçlandığı deneme | 0 | 22 |
+| 24 itici arızası: çarpışma / yakın geçiş | 0 / 0 | 0 / 3 |
+| 9 piste iniş: çarpışma | 0 | 0 |
+| 9 piste iniş: merkeze en büyük uzaklık | 4,56 m | 1,67 m |
+
+**Deniz görevleri geriledi.** İki neden var:
+
+1. P12-02 denizin fiziğini düzeltti: suyla sürüklenen tekne artık yanlışlıkla frenlenmiyor, dalga tekneyi beş kat fazla sallıyor. İtici sağlığı kestirimi buna ayarlanmadı (F-83). P09'un deniz sonuçları, gerçekte olandan daha sakin bir denizde alınmıştır.
+2. Batarya kaybında hemen dönme kuralı denizde fazla temkinli (F-84).
+
+İki kusur da donmuş sürümde açıktır. Havza kampanyasının sonuçları bunlardan belirgin biçimde etkilenmedi; itici şüphesi orada gerçek arızayla başlıyor. Yeni sürüm, deniz görevlerinde P09'un yerine geçmeye hazır değildir.
