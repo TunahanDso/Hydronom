@@ -22,6 +22,8 @@ class Run:
         self.ev = [json.loads(l) for l in open(self.folder / "events.jsonl", encoding="utf-8-sig") if '"message"' not in l[:160]]; self.s = json.load(open(self.folder / "summary.json", encoding="utf-8")); self.scene = json.load(open(self.folder / "scene.json", encoding="utf-8-sig"))
         self.place = {p["Id"]: (p["X"], p["Y"]) for p in [*self.scene["Basin"]["Places"], *self.scene["Basin"]["Bridges"]]}; self.end = self.f[-1][0]
 
+    def where(self, v, at): return [round(c, 1) for c in min(self.f, key=lambda q: abs(q[0] - at))[1][v][:3]]
+
     def doing(self, v, *what, nth=0, into=0.5, least=3):
         """A moment inside the nth stretch in which the vehicle did this; "into" is the share of the stretch."""
         runs, start = [], None
@@ -60,6 +62,7 @@ def shots(r):
     """(category, run, time, camera, vehicle, options, Turkish, English)"""
     g, k, s, t, e, y = (r[n] for n in ("good", "deck", "storm", "torrent", "fault", "relay")); L = []
     def add(cat, run, at, cam, v, tr, en, **o):
+        if cam == "Top" and v and run is not None and at is not None: x, y, z = run.where(v, at); cam = "Free"; o = dict(LookAt=[x, y, z], Yaw=0, Pitch=80, **o)
         if run is not None: L.append((cat, run, at, cam, v, o, tr, en))
     P = dict(Panels=True); look = lambda run, p, z=0: [*run.place[p], z]
     # world 13
@@ -72,7 +75,7 @@ def shots(r):
     add("world", g, 300, "Free", None, "Çınar Köprüsü", "Çınar Bridge", LookAt=look(g, "cinar-koprusu", 3), Distance=95, Yaw=20, Pitch=14)
     add("world", g, 300, "Free", None, "Karaçam Vadisi'nin dağ yolu", "The mountain road of Karaçam", LookAt=look(g, "karacam-vadisi", 20), Distance=330, Yaw=300, Pitch=24)
     add("world", s, s and s.most("RainMmPerHour"), "Free", None, "Sağanak altında birleşim", "Heavy rain where the rivers meet", LookAt=s and look(s, "birlesim"), Distance=330, Yaw=150, Pitch=18)
-    add("world", s, s and s.world("Fog", 200), "Free", None, "Sis, Sisli Geçit", "Fog in the pass", LookAt=s and look(s, "sisli-gecit"), Distance=240, Yaw=70, Pitch=16)
+    add("world", s, s and s.world("Fog", 200), "Free", None, "Sis, Umut İstasyonu", "Fog at Hope Station", LookAt=s and look(s, "umut-istasyonu", 2), Distance=90, Yaw=300, Pitch=14)
     add("world", t, t and t.most("RiseM"), "Free", None, "Taşkın Ovası su altında", "The plain under water", LookAt=t and look(t, "taskin-ovasi"), Distance=300, Yaw=200, Pitch=24)
     add("world", t, t and t.most("RiseM"), "Top", None, "Sel doruktayken havza", "The basin at the height of the flood", Distance=1500)
     add("world", t, t and t.world("Landslide", 30), "Free", None, "Heyelandan sonra yamaç", "The slope after the landslide", LookAt=t and look(t, "yamac-koyu", 4), Distance=260, Yaw=80, Pitch=24)
@@ -83,11 +86,11 @@ def shots(r):
     # mavera 11
     for at, run, cam, tr, en, o in [(g.doing(M, "Patrol", into=0.15), g, "Follow", "Mavera iskeleden ayrılıyor", "Mavera leaves the jetty", dict(Distance=16)), (g.doing(M, "Deliver", nth=0, into=0.4), g, "Side", "Malzemeyle akıntıda", "With supplies in the current", dict(Distance=13)), (g.near(M, "darbogaz", 140), g, "Follow", "Darboğaz", "The narrows", dict(Distance=24)), (g.near(M, "cinar-adasi", 160), g, "Cinematic", "Adanın çevresinde", "Around the island", {}),
             (g.doing(M, "HandOver", nth=0, least=2), g, "Orbit", "Kıyıdaki kişiye malzeme veriyor", "Handing supplies to a person on the shore", dict(Distance=17, Yaw=110)), (g.doing(M, "Patrol", nth=1), g, "Onboard", "Dümenden görünüş", "View from the bow", {}), (g.doing(M, "Deliver", nth=1), g, "Orbit", "Kayığa doğru", "Towards the drifting boat", dict(Distance=19, Yaw=220)), (s and s.doing(M, "Deliver", nth=0), s, "Side", "Fırtınada seyir", "In the storm", dict(Distance=14)),
-            (t and t.doing(M, "Deliver", nth=0, into=0.7), t, "Follow", "Taşkın suyunda", "On the flood", dict(Distance=18)), (g.best(M, lambda x, y_, z, v, gz: v), g, "Side", "En yüksek sürat", "At its fastest", dict(Distance=12)), (g.near(M, "kayalik-gecit", 200), g, "Top", "Kayaların arasından", "Between the rocks", dict(Distance=90))]: add("mavera", run, at, cam, M, tr, en, **o)
+            (t and t.doing(M, "Deliver", nth=0, into=0.7), t, "Follow", "Taşkın suyunda", "On the flood", dict(Distance=18)), (g.best(M, lambda x, y_, z, v, gz: v), g, "Side", "En yüksek sürat", "At its fastest", dict(Distance=12)), (g.near(M, "kayalik-gecit", 200), g, "Top", "Kıyının dibinde, yukarıdan", "Close to the shore, from above", dict(Distance=45))]: add("mavera", run, at, cam, M, tr, en, **o)
     # derun 10
     deep = lambda q: q and q.best(U, lambda x, y_, z, v, gz: -z)
-    for at, run, cam, tr, en, o in [(g.doing(U, "WayToPassage"), g, "Follow", "Derun yıkık köprüye gidiyor", "Derun goes to the fallen bridge", dict(Distance=5)), (g.doing(U, "Submerge", into=0.5), g, "Side", "Dalış", "Diving", dict(Distance=4)), (g.doing(U, "Sound", nth=0), g, "Underwater", "Nehir tabanı", "The bed of the river", dict(Distance=5)), (g.doing(U, "Sound", nth=1), g, "Follow", "Köprünün altını ölçüyor", "Sounding below the bridge", dict(Distance=5)),
-            (deep(g), g, "Underwater", "En derin nokta", "The deepest point", dict(Distance=6)), (g.doing(U, "Sound", nth=2), g, "Orbit", "Dipten yukarı", "Up from the bed", dict(Distance=6, Yaw=150)), (g.doing(U, "Report", nth=0, least=1), g, "Follow", "Yüzeyde raporunu veriyor", "Reporting at the surface", dict(Distance=5)), (s and s.doing(U, "Sound", nth=0), s, "Underwater", "Bulanık suda", "In muddy water", dict(Distance=4)), (t and t.doing(U, "Sound", nth=0), t, "Side", "Taşkında sualtı", "Under the flood", dict(Distance=5)), (g.doing(U, "WayHome"), g, "Side", "Dönüş", "The way home", dict(Distance=5))]: add("derun", run, at, cam, U, tr, en, **o)
+    for at, run, cam, tr, en, o in [(g.doing(U, "WayToPassage"), g, "Underwater", "Derun yıkık köprüye gidiyor", "Derun goes to the fallen bridge", dict(Distance=3)), (g.doing(U, "Submerge", into=0.5), g, "Side", "Dalış", "Diving", dict(Distance=2.6)), (g.doing(U, "Sound", nth=0), g, "Underwater", "Nehir tabanı", "The bed of the river", dict(Distance=2.6)), (g.doing(U, "Sound", nth=1), g, "Side", "Köprünün altını ölçüyor", "Sounding below the bridge", dict(Distance=2.4)),
+            (deep(g), g, "Underwater", "En derin nokta", "The deepest point", dict(Distance=2.2)), (g.doing(U, "Sound", nth=2), g, "Underwater", "Aşağıdan bakış", "Seen from below", dict(Distance=2.4, Yaw=150)), (g.doing(U, "Report", nth=0, least=1), g, "Underwater", "Yüzeyde raporunu veriyor", "Reporting at the surface", dict(Distance=2.6)), (s and s.doing(U, "Sound", nth=0), s, "Underwater", "Bulanık suda", "In muddy water", dict(Distance=2)), (t and t.doing(U, "Sound", nth=0), t, "Side", "Taşkında sualtı", "Under the flood", dict(Distance=1.8)), (g.doing(U, "WayHome"), g, "Underwater", "Dönüş", "The way home", dict(Distance=2.6))]: add("derun", run, at, cam, U, tr, en, **o)
     # arazi 11
     for at, run, cam, tr, en, o in [(g.doing(A, "Patrol", into=0.1), g, "Follow", "Arazi yola çıkıyor", "Arazi sets out", dict(Distance=6)), (g.near(A, "cinar-koprusu", 30), g, "Side", "Çınar Köprüsü'nden geçiş", "Across Çınar Bridge", dict(Distance=9)), (g.doing(A, "Deliver", nth=0, into=0.5), g, "Follow", "Malzemeyle yolda", "On the road with supplies", dict(Distance=6)), (g.doing(A, "HandOver", nth=0, least=2), g, "Orbit", "Malzemeyi veriyor", "Handing the supplies over", dict(Distance=8, Yaw=140)),
             (g.best(A, lambda x, y_, z, v, gz: gz), g, "Cinematic", "Yolun en yüksek yeri", "The highest point of the road", {}), (g.doing(A, "Deliver", nth=1, into=0.35), g, "Side", "Nehir kıyısındaki yol", "The road along the river", dict(Distance=7)), (g.near(A, "guney-koprusu", 30), g, "Follow", "Güney Köprüsü", "The southern bridge", dict(Distance=8)), (g.near(A, "karacam-koyu", 130), g, "Follow", "Karaçam Köyü'ne varış", "Arriving at Karaçam", dict(Distance=9)),
