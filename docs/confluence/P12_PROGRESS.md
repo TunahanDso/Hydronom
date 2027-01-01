@@ -1,6 +1,6 @@
 # P12 ilerleme
 
-Donmuş sürüm `74237e49`, 1 Ocak 2027. `6cc88866` pilotta bir çarpışma gösterdi (F-59). Önceki donmuş sürüm `402e452b` pilotta üç güvenlik olayı gösterdi; nedenleri F-54 ve F-55, ayrıntı [MISSION_OUTCOME_ANALYSIS.md](MISSION_OUTCOME_ANALYSIS.md).
+Donmuş sürüm `1eb1b445`, 1 Ocak 2027. Ondan önce `402e452b` (F-54, F-55), `6cc88866` (F-59) ve `74237e49` (F-60) birer güvenlik kusuru gösterdi; ayrıntı [MISSION_OUTCOME_ANALYSIS.md](MISSION_OUTCOME_ANALYSIS.md). 1406 .NET testi, 43 Rust testi ve 77 fizik deneyi bu sürümde geçti. Pilot ve ana kampanya uçuyor.
 
 | Paket | Durum | Not |
 |---|---|---|

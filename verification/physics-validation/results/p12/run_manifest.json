@@ -1,7 +1,7 @@
 {
-  "commitUnderTest": "74237e493e6ee7151f273af3542fc867c031e9e3",
-  "testedSourceCommit": "74237e493e6ee7151f273af3542fc867c031e9e3",
-  "labHeadCommit": "74237e493e6ee7151f273af3542fc867c031e9e3",
+  "commitUnderTest": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
+  "testedSourceCommit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
+  "labHeadCommit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
   "productionBaseCommit": "44c663533402305c7f611c56434aad2d34491bf5",
   "productionSourcesIdenticalToBase": false,
   "tree": "repository-under-test",

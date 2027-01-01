@@ -1,17 +1,17 @@
 {
-  "updated": "2027-01-01T14:30:00+03:00",
+  "updated": "2027-01-01T23:00:00+03:00",
   "branch": "development/operation-confluence-p12",
   "base": "e924d6307e1c3d9530d61dfc8e211b3c8fb18ab9",
-  "frozen": "74237e493e6ee7151f273af3542fc867c031e9e3",
+  "frozen": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
   "phase": "P12-15",
   "tests": {
-    "commit": "74237e49",
+    "commit": "1eb1b445",
     "configuration": "Release, -warnaserror",
-    "passed": 1399,
+    "passed": 1406,
     "failed": 0,
     "skipped": 3,
     "suites": {
-      "Core": 396,
+      "Core": 398,
       "Architecture": 32,
       "Data": 7,
       "Discovery": 36,
@@ -19,8 +19,10 @@
       "Simulation": 128,
       "Runtime": 112,
       "Studio": 194,
-      "FleetSim": 359,
-      "Acceptance": 116
+      "FleetSim": 364,
+      "Acceptance": 116,
+      "HydRust": 43,
+      "PhysicsValidation": "77/77"
     },
     "note": "smoke, laboratories and gateway suites still to run on this commit"
   },
@@ -30,16 +32,12 @@
   },
   "superseded": {
     "402e452b": "28 pilot flights, three safety failures (F-54, F-55); records kept in the lab folder historical-402e452b",
-    "6cc88866": "28 pilot flights, one collision (F-59); records kept in the lab folder historical-6cc88866"
+    "6cc88866": "28 pilot flights, one collision (F-59); records kept in the lab folder historical-6cc88866",
+    "74237e49": "28 pilot flights without a safety failure, 12 main flights, one aircraft in the water (F-60); records kept in the lab folder historical-74237e49"
   },
   "pilot": {
-    "commit": "74237e49",
-    "flights": 28,
-    "missionCompleted": 3,
-    "partialMission": 25,
-    "safetyFailure": 0,
-    "collisions": 0,
-    "groundings": 0
+    "commit": "1eb1b445",
+    "state": "to be flown"
   },
-  "running": "lab.sh main faults sensors energy decks relays sea; finished flights are kept, the same call resumes"
+  "running": "lab.sh pilot lessons main faults sensors energy decks relays sea; finished flights are kept, the same call resumes"
 }
