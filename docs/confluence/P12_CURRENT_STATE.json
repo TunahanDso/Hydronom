@@ -44,13 +44,13 @@
     "collisions": 0,
     "groundings": 0
   },
-  "running": "paused on 2027-01-01 at the wish of the user: thermal throttling of the processor (99 °C at 32 W). 24 of 156 main flights are done and kept, 6 interrupted ones set aside. Goes on with one flight at a time after the word of the user: P=1 lab.sh main faults sensors energy decks relays sea",
+  "running": "goes on since 2027-01-01 21:52 after the cooling was repaired, seven flights at a time: P=7 lab.sh main faults sensors energy decks relays sea; finished flights are kept, the same call resumes",
   "main": {
     "commit": "1eb1b445",
     "done": 24,
     "of": 156,
     "partialMission": 21,
     "safetyFailure": 3,
-    "note": "the three are B, C and D of seed 28, normal; cause still to be found"
+    "note": "the three are B, C and D of seed 28, normal: one cause, F-70"
   }
 }
