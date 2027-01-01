@@ -1,0 +1,154 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Hydronom.Studio.Client.ViewModels" xmlns:c="using:Hydronom.Studio.Controls"
+             xmlns:eng="using:Hydronom.Studio.Client.VehicleEngineering"
+             x:Class="Hydronom.Studio.Views.VehicleEngineeringPanel" x:DataType="vm:VehicleEngineeringWorkspaceViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="10,6" Spacing="10">
+      <!-- Header & Runtime Validation Badge -->
+      <Border Classes="panel" Padding="8" BorderBrush="{StaticResource HsBorder}" BorderThickness="1" CornerRadius="4">
+        <StackPanel Spacing="4">
+          <TextBlock Text="{Binding ProjectHeader}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+          <TextBlock Text="{Binding ValidationBadgeText}" FontWeight="Bold" Foreground="{StaticResource HsWarning}" TextWrapping="Wrap"/>
+          <TextBlock Classes="muted" Text="{Binding VisualPhysicalNotice}" TextWrapping="Wrap" FontSize="11"/>
+          <TextBlock Classes="muted" Text="{Binding StatusMessage}" TextWrapping="Wrap" FontSize="11"/>
+        </StackPanel>
+      </Border>
+
+      <!-- 1. Blank Vehicle Creation & Draft/Package I/O -->
+      <TextBlock Classes="section" Text="{c:Tr eng.section.blank}"/>
+      <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="4">
+        <TextBox Grid.Row="0" Grid.Column="0" Text="{Binding NewBlankName}" Watermark="{c:Tr eng.field.name}" AutomationProperties.Name="{c:Tr eng.field.name}"/>
+        <ComboBox Grid.Row="0" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding AvailableFamilies}" SelectedItem="{Binding NewBlankFamily}" AutomationProperties.Name="{c:Tr eng.field.family}"/>
+        <UniformGrid Grid.Row="1" Grid.ColumnSpan="2" Columns="3">
+          <TextBox Margin="0,0,4,0" Text="{Binding NewBlankLengthText}" Watermark="{c:Tr eng.field.length}" AutomationProperties.Name="{c:Tr eng.field.length}"/>
+          <TextBox Margin="0,0,4,0" Text="{Binding NewBlankWidthText}" Watermark="{c:Tr eng.field.width}" AutomationProperties.Name="{c:Tr eng.field.width}"/>
+          <TextBox Text="{Binding NewBlankHeightText}" Watermark="{c:Tr eng.field.height}" AutomationProperties.Name="{c:Tr eng.field.height}"/>
+        </UniformGrid>
+        <WrapPanel Grid.Row="2" Grid.ColumnSpan="2">
+          <Button Margin="0,2,4,2" Command="{Binding CreateBlankCommand}" Content="{c:Tr eng.btn.createBlank}"/>
+          <Button Margin="0,2,4,2" Click="OnOpenDraft" Content="{c:Tr eng.btn.openDraft}"/>
+          <Button Margin="0,2,4,2" Click="OnSaveDraft" Content="{c:Tr eng.btn.saveDraft}"/>
+          <Button Margin="0,2,4,2" Command="{Binding ExportPackageCommand}" Content="{c:Tr eng.btn.exportPkg}"/>
+          <Button Margin="0,2,4,2" Click="OnValidateRuntime" Content="{c:Tr eng.btn.validateRuntime}"/>
+          <Button Margin="0,2,4,2" Command="{Binding UndoCommand}" Content="{c:Tr menu.undo}"/>
+          <Button Margin="0,2,4,2" Command="{Binding RedoCommand}" Content="{c:Tr menu.redo}"/>
+        </WrapPanel>
+      </Grid>
+
+      <!-- Scaled Interactive Top (X-Y) & Side (X-Z) 2D Canvas -->
+      <TextBlock Classes="section" Text="{c:Tr eng.section.blueprint}"/>
+      <c:VehicleBlueprintCanvas Height="280" Workspace="{Binding}" AutomationProperties.Name="{c:Tr eng.section.blueprint}"/>
+
+      <!-- 2. Component Catalog & Placed Parts -->
+      <TextBlock Classes="section" Text="{c:Tr eng.section.catalog}"/>
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+        <ComboBox ItemsSource="{Binding CatalogItems}" SelectedItem="{Binding SelectedCatalogItem}" HorizontalAlignment="Stretch" AutomationProperties.Name="{c:Tr eng.section.catalog}">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:CatalogDisplayRow">
+              <StackPanel><TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"/><TextBlock Classes="muted" FontSize="10" Text="{Binding ProvenanceText}"/></StackPanel>
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <Button Grid.Column="1" Command="{Binding AddFromCatalogCommand}" Content="{c:Tr eng.btn.addPart}"/>
+      </Grid>
+
+      <ListBox ItemsSource="{Binding Components}" SelectedItem="{Binding SelectedComponentRow}" MaxHeight="160" Background="Transparent" AutomationProperties.Name="{c:Tr eng.section.catalog}">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:ComponentListRow">
+            <StackPanel Margin="0,1">
+              <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Classes="muted" FontSize="11" Text="{Binding Detail}" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <WrapPanel>
+        <Button Margin="0,0,4,4" Command="{Binding DuplicateComponentCommand}" Content="{c:Tr eng.btn.duplicate}"/>
+        <Button Margin="0,0,4,4" Command="{Binding MirrorComponentCommand}" Content="{c:Tr eng.btn.mirror}"/>
+        <Button Margin="0,0,4,4" Command="{Binding ToggleLockComponentCommand}" Content="{c:Tr eng.btn.lock}"/>
+        <Button Margin="0,0,4,4" Command="{Binding RemoveComponentCommand}" Content="{c:Tr eng.btn.remove}"/>
+      </WrapPanel>
+
+      <!-- 3. Selected Component Numeric Editor (TR comma & EN dot decimal support) -->
+      <StackPanel Spacing="6" IsVisible="{Binding HasSelectedComponent}" IsEnabled="{Binding CanEditSelectedComponent}">
+        <TextBlock Classes="section" Text="{c:Tr eng.section.selected}"/>
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+          <TextBlock Classes="muted" Text="{c:Tr eng.field.name}" VerticalAlignment="Center"/>
+          <TextBox Grid.Column="1" Text="{Binding CompNameText}" AutomationProperties.Name="{c:Tr eng.field.name}"/>
+        </Grid>
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+          <TextBox Grid.Column="0" Text="{Binding CompMassText}" Watermark="{c:Tr eng.field.mass}" AutomationProperties.Name="{c:Tr eng.field.mass}"/>
+          <TextBox Grid.Column="1" Text="{Binding CompPowerText}" Watermark="{c:Tr eng.field.power}" AutomationProperties.Name="{c:Tr eng.field.power}"/>
+        </Grid>
+        <TextBlock Classes="muted" FontSize="11" Text="{c:Tr eng.field.pos}"/>
+        <UniformGrid Columns="3">
+          <TextBox Margin="0,0,4,0" Text="{Binding CompPosXText}" Watermark="X (m)" AutomationProperties.Name="X"/>
+          <TextBox Margin="0,0,4,0" Text="{Binding CompPosYText}" Watermark="Y (m)" AutomationProperties.Name="Y"/>
+          <TextBox Text="{Binding CompPosZText}" Watermark="Z (m)" AutomationProperties.Name="Z"/>
+        </UniformGrid>
+        <TextBlock Classes="muted" FontSize="11" Text="{c:Tr eng.field.rot}"/>
+        <UniformGrid Columns="3">
+          <TextBox Margin="0,0,4,0" Text="{Binding CompRotXText}" Watermark="R (°)" AutomationProperties.Name="Roll"/>
+          <TextBox Margin="0,0,4,0" Text="{Binding CompRotYText}" Watermark="P (°)" AutomationProperties.Name="Pitch"/>
+          <TextBox Text="{Binding CompRotZText}" Watermark="Y (°)" AutomationProperties.Name="Yaw"/>
+        </UniformGrid>
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="6" IsVisible="{Binding IsSelectedThruster}">
+          <TextBox Grid.Column="0" Text="{Binding CompThrustFwdText}" Watermark="{c:Tr eng.field.thrustFwd}" AutomationProperties.Name="{c:Tr eng.field.thrustFwd}"/>
+          <TextBox Grid.Column="1" Text="{Binding CompThrustRevText}" Watermark="{c:Tr eng.field.thrustRev}" AutomationProperties.Name="{c:Tr eng.field.thrustRev}"/>
+        </Grid>
+      </StackPanel>
+
+      <!-- 4. Live Engineering Calculations -->
+      <TextBlock Classes="section" Text="{c:Tr eng.section.metrics}"/>
+      <ItemsControl ItemsSource="{Binding SummaryMetrics}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:EngineeringMetricDisplayRow">
+            <Grid ColumnDefinitions="2*,2*,Auto" ColumnSpacing="6" Margin="0,2">
+              <TextBlock Classes="muted" Text="{Binding Label}" TextWrapping="Wrap"/>
+              <TextBlock Grid.Column="1" Classes="value" Text="{Binding Value}" TextWrapping="Wrap"/>
+              <TextBlock Grid.Column="2" Classes="muted" FontSize="11" Text="{Binding Unit}"/>
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <!-- 5. Structured Diagnostics -->
+      <TextBlock Classes="section" Text="{c:Tr eng.section.findings}"/>
+      <ItemsControl ItemsSource="{Binding Findings}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:FindingDisplayRow">
+            <Border Padding="6" Margin="0,2" BorderBrush="{StaticResource HsBorder}" BorderThickness="1" CornerRadius="3">
+              <StackPanel Spacing="2">
+                <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding Code}"/>
+                <TextBlock FontSize="12" Text="{Binding Message}" TextWrapping="Wrap"/>
+                <TextBlock Classes="muted" FontSize="11" Text="{Binding Recommendation}" TextWrapping="Wrap"/>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <!-- 6. A/B Comparison & Offline Report -->
+      <TextBlock Classes="section" Text="{c:Tr eng.section.compare}"/>
+      <TextBlock Classes="muted" Text="{Binding BaselineStatusText}" TextWrapping="Wrap" FontSize="11"/>
+      <TextBox Text="{Binding CloneVariantName}" Watermark="Tasarım B" AutomationProperties.Name="Design B Name"/>
+      <WrapPanel>
+        <Button Margin="0,2,4,2" Command="{Binding CaptureBaselineACommand}" Content="{c:Tr eng.btn.setBaselineA}"/>
+        <Button Margin="0,2,4,2" Command="{Binding CloneForVariantBCommand}" Content="{c:Tr eng.btn.cloneB}"/>
+        <Button Margin="0,2,4,2" Command="{Binding CompareAnalyticalCommand}" Content="{c:Tr eng.btn.compareCalc}"/>
+        <Button Margin="0,2,4,2" Click="OnExportComparisonReport" Content="{c:Tr eng.btn.exportReport}"/>
+      </WrapPanel>
+      <ItemsControl ItemsSource="{Binding ComparisonRows}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="eng:ComparisonMetricRow">
+            <Grid ColumnDefinitions="2*,Auto,Auto" ColumnSpacing="6" Margin="0,1">
+              <TextBlock Classes="muted" FontSize="11" Text="{Binding LabelTr}" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Grid.Column="1" FontSize="11" Text="{Binding EvidenceSource}"/>
+              <TextBlock Grid.Column="2" FontSize="11" Text="{Binding DeltaBMinusA, StringFormat={}{0:+0.###;-0.###;0}}"/>
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

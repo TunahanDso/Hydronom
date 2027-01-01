@@ -191,6 +191,9 @@
               </StackPanel>
             </ScrollViewer>
           </TabItem>
+          <TabItem Header="{c:Tr eng.tabTitle}">
+            <v:VehicleEngineeringPanel DataContext="{Binding Designer.Engineering}"/>
+          </TabItem>
         </TabControl>
       </Grid>
     </Border>
