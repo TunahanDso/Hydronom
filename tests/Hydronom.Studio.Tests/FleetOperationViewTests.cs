@@ -28,6 +28,16 @@ public sealed class FleetOperationViewTests : IDisposable
         return _folder;
     }
 
+    /// <summary>The relay trials have no zones: the map of such a record closed Studio.</summary>
+    [Fact]
+    public void MapShowsTheWholeAreaWhenARecordHasNoZones()
+    {
+        Assert.Equal((0.0, 0.0, 160.0), FleetViewModel.WorkArea(Scene with { Zones = [] }));
+        var (x, _, half) = FleetViewModel.WorkArea(Scene);
+        Assert.Equal(0.0, x);
+        Assert.InRange(half, 55, 160);
+    }
+
     [Fact]
     public void A_time_that_stands_twice_in_a_record_does_not_shift_the_frames_after_it()
     {

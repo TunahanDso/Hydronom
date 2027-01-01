@@ -860,6 +860,16 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         return code.Length > 60 ? code[..60] + "…" : code;
     }
 
+    /// <summary>The square of the map that is shown: the zones and the piers with a margin, or the whole area for a trial without zones.</summary>
+    public static (double X, double Y, double HalfM) WorkArea(FleetSceneV1 s)
+    {
+        double all = s.AreaHalfM + 60;
+        if (s.Zones.Length == 0) return (0, 0, all);
+        double west = s.Zones.Min(z => z.X - z.WidthM / 2), east = s.Zones.Max(z => z.X + z.WidthM / 2), north = s.Zones.Max(z => z.Y + z.HeightM / 2);
+        double south = Math.Min(s.Zones.Min(z => z.Y - z.HeightM / 2), Math.Min(s.Pad.Y, s.Dock.Y));
+        return ((east + west) / 2, (north + south) / 2, Math.Min(all, Math.Max(east - west, north - south) / 2 + 45));
+    }
+
     public static string Clock(double t) => $"{(int)t / 60:00}:{(int)t % 60:00}";
     private static string Metres(double? m) => m is { } v and >= 0 ? v.ToString("0.0", CultureInfo.InvariantCulture) + " m" : "—";
 

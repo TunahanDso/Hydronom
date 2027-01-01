@@ -212,9 +212,7 @@ public sealed class FleetMap : Control
         context.FillRectangle(PlotInk.Surface, new Rect(Bounds.Size));
         if (Fleet is not { Scene: { } s, History: { } h } f) return;
         if (!ReferenceEquals(s, _of)) { _ground?.Dispose(); _ground = Shade(s); _of = s; }
-        // The part of the area in which the operation works, with a margin.
-        double west = s.Zones.Min(z => z.X - z.WidthM / 2), east = s.Zones.Max(z => z.X + z.WidthM / 2), north = s.Zones.Max(z => z.Y + z.HeightM / 2), south = Math.Min(s.Zones.Min(z => z.Y - z.HeightM / 2), Math.Min(s.Pad.Y, s.Dock.Y));
-        double all = s.AreaHalfM + 60, half = Math.Min(all, Math.Max(east - west, north - south) / 2 + 45), cx = (east + west) / 2, cy = (north + south) / 2;
+        var (cx, cy, half) = FleetViewModel.WorkArea(s); double all = s.AreaHalfM + 60;
         double size = Math.Min(Bounds.Width, Bounds.Height), k = size / (2 * half);
         var o = new Point((Bounds.Width - size) / 2, (Bounds.Height - size) / 2);
         Point At(double x, double y) => new(o.X + (x - cx + half) * k, o.Y + (half - y + cy) * k);

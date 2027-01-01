@@ -108,7 +108,7 @@ def films(r, folder, cards, logo, facts):
     b.card(media.title(cards / "b_bitis.png", "İnsan için teknoloji", "Yalnız benzetim. Kaynak, tohum ve kayıtlar teslim klasöründedir.", logo, "Hydronom · YTÜ CORE"), 6, "İnsan için teknoloji. Yalnız benzetim.", "Technology for people. Simulation only.")
     c = Cut("C_ogrenme", "Başarısızlıktan öğrenmek", "Learning from failure", folder)
     for i, q in enumerate(facts["lesson"]):
-        if "card" in q: c.card(getattr(media, q["card"])(cards / f"c{i:02d}.png", *q["args"], logo=logo) if q["card"] != "figure" else media.figure(cards / f"c{i:02d}.png", sorted(fig.glob(f"*_{q['args'][0]}.png"))[0], q["args"][1]), q["seconds"], q["tr"], q["en"])
+        if "card" in q: c.card(getattr(media, q["card"])(cards / f"c{i:02d}.png", *q["args"][:2], logo=logo, small=(q["args"] + [""])[2] if len(q["args"]) > 2 else "") if q["card"] != "figure" else media.figure(cards / f"c{i:02d}.png", sorted(fig.glob(f"*_{q['args'][0]}.png"))[0], q["args"][1]), q["seconds"], q["tr"], q["en"])
         else: c.add(r["lesson"][q["run"]], q["at"], q.get("seconds", 10), q.get("camera", "Follow"), q.get("vehicle"), q["tr"], q["en"], q.get("speed", 1), q.get("lead", 0.6), **q.get("options", {}))
     return [a, b, c]
 
