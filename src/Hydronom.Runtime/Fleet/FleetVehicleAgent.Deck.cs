@@ -17,6 +17,9 @@ public sealed partial class FleetVehicleAgent
 
     public string? DockingState => _docking?.Process.State?.ToString();
 
+    /// <summary>It is about to land on a boat, or an aircraft is about to land on it.</summary>
+    public bool Docks => _docking is not null || _carrying is not null;
+
     public FleetDockingV1? DescribeDocking()
     {
         static double R(double v, int d = 2) => Math.Round(v, d);

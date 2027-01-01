@@ -333,6 +333,35 @@ public sealed class GuardTests
     }
 
     /// <summary>
+    /// Below a steep bank the only water that is deep enough lies between the cells of the map. A boat finds it when it is there, but it answered for 35 minutes that
+    /// it had no way, until a second look moved the person by half a metre.
+    /// </summary>
+    [Theory]
+    [InlineData(0.35, 0.5, 2.5, true)]
+    [InlineData(0.41, 0.5, 3.0, true)]
+    [InlineData(0.35, 3.5, 4.5, false)]
+    [InlineData(0.41, 4.0, 4.5, false)]
+    public void A_boat_offers_to_go_wherever_it_can_lie_beside_somebody(double slope, double from, double to, bool can)
+    {
+        for (double x = from; x <= to; x += 0.5)
+        {
+            var body = new Body { Position = new(-60, 0, 0), YawDeg = 0 };
+            var agent = Agent(body, "surface_water", slope, new(-60, 0, 0), 2.3);
+            SupportOffer? said = null;
+            for (int i = 0; i < 300 && said is null; i++)
+            {
+                body.NowS = Math.Round(body.NowS + 0.05, 2);
+                agent.Update(new((long)Math.Round(body.NowS * 20), 0, 0, new(0, 0, 0), 0)
+                {
+                    Inbox = i == 100 ? [new("rf", FleetWire.Encode(FleetWire.Envelope("GROUND", "BROADCAST", new SupportCall("ulastir-1", 1, "GROUND", "deliver", x, 0.7, 0, 1, 1, 0, 5000), Epoch.AddSeconds(body.NowS), id: "c1")), false)] : null
+                });
+                said = agent.Drain().Outbox.Select(m => FleetWire.Decode(m.Text)?.Payload).OfType<SupportOffer>().FirstOrDefault();
+            }
+            Assert.Equal((x, can ? "" : "NO_WAY"), (x, said?.Reason));
+        }
+    }
+
+    /// <summary>
     /// The bank is flatter than on the chart. Twice a boat had somebody within reach and went on toward the place that it had chosen, until its own guard took it away from there.
     /// Then that place was closed on its map, and nobody got anything.
     /// </summary>
@@ -342,6 +371,16 @@ public sealed class GuardTests
     [InlineData(2.5, 2.6)]
     [InlineData(3.0, 2.2)]
     [InlineData(3.0, 2.6)]
+    [InlineData(3.5, 1.4)]
+    [InlineData(3.5, 1.8)]
+    [InlineData(3.5, 2.2)]
+    [InlineData(3.5, 2.6)]
+    [InlineData(3.5, 3.0)]
+    [InlineData(4.0, 1.4)]
+    [InlineData(4.0, 1.8)]
+    [InlineData(4.0, 2.2)]
+    [InlineData(4.0, 2.6)]
+    [InlineData(4.0, 3.0)]
     public void Within_reach_a_boat_stops_before_the_bank_sends_it_away(double personX, double flatterM)
     {
         const double slope = 0.5;
