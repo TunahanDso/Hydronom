@@ -226,11 +226,14 @@ public sealed partial class FleetVehicleAgent
     private bool _sounds;
     /// <summary>How much faster than 0.6 m/s the water runs around the hull, at most 1 m/s more. In a flood a boat does not lie still beside a bank, so it stays farther off.</summary>
     private double _setsMps, _flowMps = double.NaN;
+    /// <summary>The current here as the boat feels it, without its short swings.</summary>
+    private Vec3 _flow;
 
     private void Drift()
     {
         if (!Every("drift", 1)) return;
         double now = Flat(_body.DriftMps);
+        _flow = double.IsNaN(_flowMps) ? _body.DriftMps with { Z = 0 } : _flow + (_body.DriftMps with { Z = 0 } - _flow) * 0.1;
         _flowMps = double.IsNaN(_flowMps) ? now : _flowMps + 0.05 * (now - _flowMps);
         double sets = Math.Clamp(_flowMps - 0.6, 0, 1);
         if (Math.Abs(sets - _setsMps) > 0.25 || sets == 0 && _setsMps > 0 && _flowMps < 0.5) (_setsMps, _mapVersion) = (Math.Round(sets, 2), _mapVersion + 1);
@@ -811,10 +814,10 @@ public sealed partial class FleetVehicleAgent
             Answer("");
             return;
         }
-        if (c.Kind == "return" && _recallAfter is null && AtThePerson() && TimeToFinish(c) is > 20 and var spare)
+        if (c.Kind == "return" && _recallAfter is null && (AtThePerson() && TimeToFinish(c) is > 20 and var spare ? Math.Min(MostFinishS, spare) : TimeForBoth(c)) is { } time)
         {
-            // Somebody is a few metres away, and the kit is on board. The hand-over takes seconds, and the way home still has its time.
-            (_recallAfter, _recallBy, _recalled) = ((c, a.UntilS), Now + Math.Min(MostFinishS, spare), true);
+            // The kit is on board, and somebody waits for it. When the hand-over and the way home from there both have their time, they get it first.
+            (_recallAfter, _recallBy, _recalled) = ((c, a.UntilS), Now + time, true);
             if (_queued is { } later) Give(later.Call, "RECALLED");
             _queued = null;
             Note($"finishes {_work!.Id} before it goes home, for {N(_recallBy - Now, "0")} s at most");
@@ -858,11 +861,23 @@ public sealed partial class FleetVehicleAgent
     }
 
     private const double MostDetourS = 180, MostFinishS = 120;
+    /// <summary>Seconds of way that one m/s of current toward the bank is worth.</summary>
+    private const double SetAshoreS = 120;
     private double _recallBy;
 
     /// <summary>It carries a kit to somebody who is seen, or stands so near to a well known place that it is there within a minute and a half.</summary>
     private bool AtThePerson() => _kits > 0 && _work is { Kind: "deliver" } w && (Activity is "Approach" or "HandOver" ||
         w.TargetStdM < 12 && Flat(w.Target - _body.Position) < 60 && SecondsTo(w.Target, _body.Position) is < 90);
+
+    /// <summary>Seconds until the present delivery has to be over so that the vehicle is still home in time from there. Null when the way there, the hand-over and the way home do not fit.</summary>
+    private double? TimeForBoth(SupportCall home)
+    {
+        if (_kits == 0 || _work is not { Kind: "deliver" } w || w.TargetStdM >= 12 || !Rolls && WayOf(w.Call!).Length >= 2) return null;
+        if (To(_config.Home.X, _config.Home.Y) is not { } back || back.Nearest(w.Target.X, w.Target.Y, HandOverM) is not { } stop || back.Seconds(stop.X, stop.Y) is not { } on
+            || SecondsTo(new(stop.X, stop.Y, 0), _body.Position) is not { } there) return null;
+        double until = home.DeadlineS - Now - 1.1 * on - 30;
+        return 1.15 * there + 45 <= until ? until : null;
+    }
 
     /// <summary>Seconds that are left after the way home, with a tenth more for the way and half a minute for the end of it.</summary>
     private double TimeToFinish(SupportCall home) => home.DeadlineS - Now - 1.1 * (To(_config.Home.X, _config.Home.Y).Seconds(_body.Position.X, _body.Position.Y) ?? double.PositiveInfinity) - 30;
@@ -941,7 +956,7 @@ public sealed partial class FleetVehicleAgent
         if (_ability.PoweredLift && _docking is not { Phase: not ("Ask" or "Go") }) _body.GroundZ = Up < 25 && Flat(_body.Position - new Vec3(_config.Home.X, _config.Home.Y, 0)) < 12 ? Floor : ChartZ(_body.Position.X, _body.Position.Y);
         if (_relief is null) return;
         if (_work is { } w && !w.Id.StartsWith("local:", StringComparison.Ordinal) && w.Kind != "return" && Now > w.UntilS) EndWork("Cancelled", "LEASE_ENDED");
-        if (_recallAfter is { } home && _work is not { Id: "local:charge" } && _docking is not { OnDeck: true } && (!Busy || !AtThePerson() || Now > _recallBy)) { _recallAfter = null; Drop("RECALLED"); Start(home.Call, home.UntilS); return; }
+        if (_recallAfter is { } home && _work is not { Id: "local:charge" } && _docking is not { OnDeck: true } && (_work is not { Kind: "deliver" } || Now > _recallBy)) { _recallAfter = null; Drop("RECALLED"); Start(home.Call, home.UntilS); return; }
         // A call for energy belongs to one meeting. When that is over nobody may take the call again: a boat left its search five times for a guest that was long gone.
         if (_desk is not null)
             foreach (var over in _desk.Cases.Where(c => c.IsOpen && c.Call.Kind == "charge" && (c.Call.CallId != _docking?.Process.CallId ? !c.IsHeld || Now - _lastDockingAt > 10 : _docking.Phase != "Ask" && !c.IsHeld)).ToArray())
@@ -1403,6 +1418,7 @@ public sealed partial class FleetVehicleAgent
         var here = To(_body.Position.X, _body.Position.Y);
         double clear = Math.Max(HandOverNearM, _ability.RadiusM + 2) , least = double.PositiveInfinity, far = Math.Max(clear + 0.5, HandOverM - (Rolls ? 1.5 : 1) - 0.5 * tries);
         Vec3? best = null;
+        bool ashore = !Rolls && !_ability.ControlsHeight && (_work?.Call is not { } call || WayOf(call).Length < 2); // Who drifts is set along just as the boat is.
         for (double r = clear; r <= far + 1e-6; r += 1)
             for (int k = 0; k < 24; k++)
             {
@@ -1412,6 +1428,8 @@ public sealed partial class FleetVehicleAgent
                 else if (!Rolls && !_ability.ControlsHeight && Floats(x, y) && map.NearestFree(x, y, 6) is { } by) way = here.Seconds(by.X, by.Y) + 5;
                 if (way is not { } s) continue;
                 // On the water it has to stay there against the current, so it wants room around it.
+                // A current that sets toward the bank carries it up there in the seconds of the hand-over. Another side of the same place is worth a way round.
+                if (ashore) s += SetAshoreS * Math.Max(0, (_flow.X * (person.X - x) + _flow.Y * (person.Y - y)) / r);
                 if (!Rolls) { s += 6 * (far - r); for (int q = 0; q < 8; q++) if (!map.Free(x + 7 * Math.Cos(q * Math.PI / 4), y + 7 * Math.Sin(q * Math.PI / 4))) s += 15; else if (ChartZ(x + 4 * Math.Cos(q * Math.PI / 4), y + 4 * Math.Sin(q * Math.PI / 4)) > -(_ability.HalfHeightM + ReliefKeelM + 0.6)) s += 8; }
                 if (s < least) (least, best) = (s, new(x, y, 0));
             }

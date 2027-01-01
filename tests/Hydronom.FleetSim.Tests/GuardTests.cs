@@ -72,13 +72,13 @@ public sealed class GuardTests
         return new(-200, -200, 4, n, [.. from j in Enumerable.Range(0, n) from i in Enumerable.Range(0, n) select (-200 + 4 * i) * perM]);
     }
 
-    private static FleetVehicleAgent Agent(Body body, string domain, double perM, Vec3 home, double radiusM = 1.2)
+    private static FleetVehicleAgent Agent(Body body, string domain, double perM, Vec3 home, double radiusM = 1.2, FleetDepthChartV1? depths = null)
     {
         bool air = domain == "air", boat = domain == "surface_water";
         var ability = new FleetVehicleAbility("x", "X", "p", domain, [domain], air ? ["aerial-survey"] : boat ? ["cargo", "surface-verification"] : ["cargo"], radiusM, domain == "surface_water" ? 0.45 : 0.3, 6, 1.5, 0, 4000, 0.22, air, air, ["rf"]);
         return new(body, ability, new("x", "X", "", "p", "run", "s", 1, new(body.Position.X, body.Position.Y, body.Position.Z), 0, 266, 6, 0.5, 0.3, ["rf"], new(home.X, home.Y, home.Z), [], 200, "Shadow", "Fixed", "", 1, "GROUND")
         {
-            Depths = Ramp(perM), Land = new(-200, -200, 4, 101, [.. Enumerable.Repeat(LandTravel.Meadow, 101 * 101)]), Settings = new() { ["Fleet:Relief"] = "Energy" }, Kits = 2, HomeChargerW = air ? 400 : 0
+            Depths = depths ?? Ramp(perM), Land = new(-200, -200, 4, 101, [.. Enumerable.Repeat(LandTravel.Meadow, 101 * 101)]), Settings = new() { ["Fleet:Relief"] = "Energy" }, Kits = 2, HomeChargerW = air ? 400 : 0
         });
     }
 
@@ -410,6 +410,71 @@ public sealed class GuardTests
         }
         string legs = string.Join(' ', body.Legs.Select(l => $"{l.Name}({l.To.X:F0},{l.To.Y:F0})").Distinct());
         Assert.True(longest >= 200, $"open {longest} at {body.Position} {body.YawDeg:F0}: {string.Join('\n', log)} | {legs}");
+    }
+
+    /// <summary>
+    /// 120 m before somebody in need, with the kit on board and half an hour to go, wheels were called home and turned round. Who is on the way knows best whether both fit.
+    /// </summary>
+    [Theory]
+    [InlineData(1000, true)]
+    [InlineData(300, true)]
+    [InlineData(200, false)]
+    public void A_recall_waits_for_a_delivery_when_it_and_the_way_home_both_fit(double leftS, bool finishes)
+    {
+        var body = new Body { Position = new(100, 0, 2) };
+        var agent = Agent(body, "ground", 0.02, new(60, 0, 1.2));
+        long n = 0;
+        string[] Hear(object payload)
+        {
+            body.NowS = Math.Round(body.NowS + 0.05, 2);
+            agent.Update(new((long)Math.Round(body.NowS * 20), 0, 0, new(0, 0, 0), 0) { Inbox = [new("rf", FleetWire.Encode(FleetWire.Envelope("GROUND", "x", payload, Epoch, id: "s" + ++n)), false)], SensedAt = body.NowS });
+            return agent.Drain().Log;
+        }
+        Run(agent, body, 20, _ => (0, null));
+        Hear(new SupportAward(new("ulastir-1", 1, "GROUND", "deliver", 190, 0, 0, 3, 1, 0, 5000), "x", body.NowS + 600));
+        Run(agent, body, 5, _ => (0, null));
+        double end = body.NowS + leftS;
+        List<string> log = [.. Hear(new SupportAward(new("don-x", 1, "GROUND", "return", 60, 0, 1.2, 1, 1, 0, end), "x", body.NowS + 600)), .. Run(agent, body, 5, _ => (0, null))];
+        Assert.Equal((finishes, !finishes), (log.Exists(l => l.Contains("finishes ulastir-1", StringComparison.Ordinal)), log.Exists(l => l.Contains("ulastir-1 ended", StringComparison.Ordinal))));
+        if (!finishes) return;
+        // Nobody is found there. The way home begins while there is time for it: 87 s from the place.
+        for (; body.NowS < end && !log.Exists(l => l.Contains("ulastir-1 ended", StringComparison.Ordinal));) log.AddRange(Run(agent, body, 1, _ => (0, null)));
+        Assert.True(end - body.NowS > 87, $"{end - body.NowS:F0} s are left: {string.Join('\n', log)}");
+    }
+
+    /// <summary>
+    /// Somebody stands on an islet, and the river sets toward it at 0.45 m/s. On that side the current carried a boat up to the bank in the seconds of the hand-over, twice, and then
+    /// there was no place left. Beside or behind the islet it does not.
+    /// </summary>
+    [Theory]
+    [InlineData(0.45, 0)]
+    [InlineData(-0.45, 0)]
+    [InlineData(0, 0.45)]
+    [InlineData(0, -0.45)]
+    public void A_boat_does_not_lie_where_the_current_sets_it_ashore(double east, double north)
+    {
+        const int across = 101;
+        FleetDepthChartV1 islet = new(-200, -200, 4, across, [.. from j in Enumerable.Range(0, across) from i in Enumerable.Range(0, across) select Math.Max(-8, 2 - 0.55 * Math.Sqrt(Math.Pow(-200 + 4 * i, 2) + Math.Pow(-200 + 4 * j, 2)))]);
+        var body = new Body { Position = new(-100 * east, -100 * north, 0), YawDeg = 0, DriftMps = new(east, north, 0) };
+        var agent = Agent(body, "surface_water", 0.02, body.Position, 2.3, islet);
+        long n = 0;
+        List<string> log = [];
+        for (int i = 0; i < 5000 && !body.Legs.Exists(l => l.Name.Contains("Creep", StringComparison.Ordinal)); i++)
+        {
+            body.NowS = Math.Round(body.NowS + 0.05, 2);
+            body.Move();
+            double d = Math.Sqrt(body.Position.X * body.Position.X + body.Position.Y * body.Position.Y), bearing = Math.IEEERemainder(Math.Atan2(-body.Position.Y, -body.Position.X) * 180 / Math.PI - body.YawDeg, 360);
+            FleetReturnV1[] sees = [.. from b in new[] { 0.0, 90, 180, -90 } select new FleetReturnV1("sounder", "bottom", 6, b, -90, 1, 1, null), .. Math.Abs(bearing) < 45 && d < 40 ? new[] { new FleetReturnV1("surface-camera", "mark", d, bearing, 0, 0.6, 1.5, null) } : []];
+            agent.Update(new((long)Math.Round(body.NowS * 20), 0, 0, new(0, 0, 0), 0)
+            {
+                Inbox = i % 200 == 0 ? [new("rf", FleetWire.Encode(FleetWire.Envelope("GROUND", "BROADCAST", new BasinBulletin(body.NowS, 0, 0, 0, 0), Epoch.AddSeconds(body.NowS), id: "s" + ++n)), false)]
+                    : i == 401 ? [new("rf", FleetWire.Encode(FleetWire.Envelope("GROUND", "x", new SupportAward(new("ulastir-1", 1, "GROUND", "deliver", 0, 0, 0, 3, 1, 0, 5000), "x", body.NowS + 900), Epoch.AddSeconds(body.NowS), id: "s" + ++n)), false)] : null,
+                Returns = i % 2 == 0 ? sees : null, Swept = i % 2 == 0 ? ["surface-camera", "sounder"] : null, SensedAt = body.NowS
+            });
+            log.AddRange(agent.Drain().Log);
+        }
+        string legs = string.Join(' ', body.Legs.Select(l => $"{l.Name}({l.To.X:F0},{l.To.Y:F0})").Distinct());
+        Assert.True(body.Legs.LastOrDefault() is { Name: { } name, To: var to } && name.Contains("Creep", StringComparison.Ordinal) && (to.X * east + to.Y * north) / 0.45 > -3, $"{legs} | {string.Join('\n', log)}");
     }
 
     /// <summary>
