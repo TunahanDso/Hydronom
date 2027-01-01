@@ -38,6 +38,23 @@ Yeni tohumlarla 150 görevin 119'u tam, 31'i kısmen bitti; 1458/1500 hedef doğ
 | Kırık Boğaz, hep en yakın hedef | 0/5 tam, her birinde 1 hedef eksik |
 | Öğrenme, edilgen ve etkin | 10/10 tam; başarıda fark ölçülmedi |
 
+## Gerçek zamanlı görev
+
+Studio, Gateway, üç Runtime ve üç HydRust aynı bilgisayarda 41 dakika çalıştı (tohum 4, enerji ve itici arızası).
+
+| Ölçüm | Değer |
+|---|---|
+| Görev süresi / duvar saati | 2468 s / 2479 s |
+| Sonuç | Kısmen tamamlandı: on hedefin dokuzu doğru, biri sonuçsuz |
+| Çarpışma, yakın geçiş, rezerv ihlali | 0 |
+| 50 ms'lik adımın hesap süresi | ortalama 2,2 ms, P95 3,2 ms, P99 4,6 ms, en uzun 493 ms |
+| İşlemci | filo %1, Studio %11,5 (3B çizim ve film) |
+| Bellek | filo 373 MB, Studio 916 MB, Gateway 282 MB (ortalama) |
+| Aynı görevin 21 kat hızlı koşusuyla fark | Yok: 4.937 ortak karede konum farkı 0, olaylar aynı |
+| Film | 74.763 kare, hepsi çözülüyor; saniyede ortalama 18 yeni görüntü, aradaki 19.655 kare yineleme |
+
+Kayıt, film ve ölçümler `Hydronom-Operasyon-P09` teslim klasöründedir.
+
 ## Ne değişti
 
 - **Çarpışma kaçınılabilirdi.** P08'deki çarpışmada gerçek durumdan başlayan bir arama, temastan 30 s önce 6,1 m, 10 s önce 1,3 m açıklığın hâlâ mümkün olduğunu gösterdi; son 4 saniyede değil. Tekne ötekini 19 s önceden görüyordu. Denetim artık arızalı iticinin sınırı içinde kaçış arıyor.
