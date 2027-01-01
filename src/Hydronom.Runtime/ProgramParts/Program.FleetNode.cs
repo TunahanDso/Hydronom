@@ -489,7 +489,7 @@ partial class Program
                 LocalObservations = Agent.Knowledge.LocalCount, SharedObservations = Agent.Knowledge.SharedCount, RejectedObservations = Agent.Knowledge.DuplicateCount + Agent.Knowledge.ExpiredCount + Agent.Knowledge.RejectedCount,
                 DecisionTruthReads = _host.LastDecisionStateProvenance?.DecisionTruthReadCount ?? 0, PhysicalOutputs = _host.PhysicalOutputCount, CSharpAllocations = _host.CSharpAllocatorCallCount,
                 HydRustCommands = _host.ExternalHydRustCommandCount, HydRustFailed = _host.ExternalHydRustFailedCount, HydRustPid = _host.ExternalHydRustHostPid, RuntimePid = Environment.ProcessId, PowerW = R(Agent.PowerW, 1),
-                Relief = NowS - _reliefTold >= 5 && Agent.DescribeRelief() is { } relief && (_reliefTold = NowS) >= 0 ? relief : null,
+                Relief = NowS - _reliefTold >= (Agent.Docks ? 1 : 5) && Agent.DescribeRelief() is { } relief && (_reliefTold = NowS) >= 0 ? relief : null,
                 GcCollections = GC.CollectionCount(0), WorkingSetMb = R(_workingSet, 1)
             };
         }

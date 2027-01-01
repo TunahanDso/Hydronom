@@ -68,7 +68,7 @@ internal sealed class FleetRun : IAsyncDisposable
         public required VehicleProfile Profile;
         public required VehicleProcess Process;
         public required string[] Sensors;
-        public bool TraceWritten;
+        public bool TraceWritten, ReliefWritten;
         public required string Medium;
         /// <summary>What a charger gives or takes in the step to come.</summary>
         public double ChargeWh;
@@ -538,8 +538,10 @@ internal sealed class FleetRun : IAsyncDisposable
         double span = StepS * m.Process.Config.DetailEvery;
         if (d.SensorHealth is { } sensors) _recovery.Observe(m.Spec.Id, t, sensors);
         // A chain comes once a second. The record takes fewer reports than there are, so the chain waits for the next frame that is written.
-        m.Detail = d.Trace is null && m.Detail?.Trace is { } waiting && !m.TraceWritten ? d with { Trace = waiting } : d;
+        // What a vehicle knows and asked for in a rescue comes every few seconds and waits in the same way.
+        m.Detail = d with { Trace = d.Trace ?? (m.TraceWritten ? null : m.Detail?.Trace), Relief = d.Relief ?? (m.ReliefWritten ? null : m.Detail?.Relief) };
         if (d.Trace is not null) m.TraceWritten = false;
+        if (d.Relief is not null) m.ReliefWritten = false;
         m.DetailCount++;
         m.ActivityS[d.Activity] = m.ActivityS.GetValueOrDefault(d.Activity) + span;
         if (d.TaskId is not null) m.TaskS += span;
@@ -609,7 +611,7 @@ internal sealed class FleetRun : IAsyncDisposable
         if (_tick % every == 0)
         {
             _frames.WriteLine(JsonSerializer.Serialize(Frame(full: _tick % 20 == 0, takeEvents: false)));
-            foreach (var m in _members) { m.TraceWritten = true; m.Looks.Clear(); }
+            foreach (var m in _members) { m.TraceWritten = m.ReliefWritten = true; m.Looks.Clear(); }
         }
     }
 
