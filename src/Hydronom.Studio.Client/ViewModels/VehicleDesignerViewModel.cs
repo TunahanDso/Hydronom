@@ -483,6 +483,7 @@ public sealed partial class VehicleDesignerViewModel : ObservableObject, ISceneS
     /// <summary>Rebuilds texts after a language change.</summary>
     public void Relabel()
     {
+        _engineering?.Relabel();
         if (_package is null) return;
         BodySections.Clear();
         MountSections.Clear();
