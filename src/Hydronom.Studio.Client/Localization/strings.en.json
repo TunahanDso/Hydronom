@@ -2104,5 +2104,6 @@
   "fleet.figure.x": "x {0}",
   "fleet.figure.y": "y {0}",
   "fleet.case.mark": "Mark {0}",
+  "fleet.why.POSITION_UNCERTAIN": "position not known well enough",
   "fleet.why.SENSOR_LOST": "obstacle sensor does not work"
 }
