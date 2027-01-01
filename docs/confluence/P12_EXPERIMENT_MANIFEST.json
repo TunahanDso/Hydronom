@@ -1,1 +1,227 @@
-{ "experiments": [] }
+{
+ "frozen": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
+ "experiments": [
+  {
+   "id": "main",
+   "purpose": "Dört iş birliği düzeyi, üç hava, 13 tohum",
+   "commit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
+   "flights": 156,
+   "results": {
+    "PartialMission": 134,
+    "SafetyFailure": 15,
+    "MissionFailed": 3,
+    "MissionCompleted": 4
+   },
+   "records": "Hydronom-Confluence-Lab/main",
+   "tables": "09_EXPERIMENTS/main"
+  },
+  {
+   "id": "faults",
+   "purpose": "Karma arıza (E), D ile eşli",
+   "commit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
+   "flights": 15,
+   "results": {
+    "MissionCompleted": 1,
+    "SafetyFailure": 2,
+    "PartialMission": 12
+   },
+   "records": "Hydronom-Confluence-Lab/faults",
+   "tables": "09_EXPERIMENTS/faults"
+  },
+  {
+   "id": "sensors",
+   "purpose": "Tek sensör arızası",
+   "commit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
+   "flights": 36,
+   "results": {
+    "PartialMission": 31,
+    "MissionCompleted": 4,
+    "SafetyFailure": 1
+   },
+   "records": "Hydronom-Confluence-Lab/sensors",
+   "tables": "09_EXPERIMENTS/sensors"
+  },
+  {
+   "id": "energy",
+   "purpose": "Sınırlı enerji",
+   "commit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
+   "flights": 24,
+   "results": {
+    "PartialMission": 18,
+    "MissionCompleted": 2,
+    "SafetyFailure": 4
+   },
+   "records": "Hydronom-Confluence-Lab/energy",
+   "tables": "09_EXPERIMENTS/energy"
+  },
+  {
+   "id": "decks",
+   "purpose": "Güverteye iniş ve şarj, 17 koşul",
+   "commit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
+   "flights": 68,
+   "results": {
+    "SafetyFailure": 1,
+    "MissionCompleted": 67
+   },
+   "records": "Hydronom-Confluence-Lab/decks",
+   "tables": "09_EXPERIMENTS/decks"
+  },
+  {
+   "id": "relays",
+   "purpose": "Haberleşme rölesi, 13 koşul",
+   "commit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
+   "flights": 52,
+   "results": {
+    "MissionCompleted": 52
+   },
+   "records": "Hydronom-Confluence-Lab/relays",
+   "tables": "09_EXPERIMENTS/relays"
+  },
+  {
+   "id": "baseline",
+   "purpose": "Arızasız eşler, tohum 1-4",
+   "commit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
+   "flights": 4,
+   "results": {
+    "MissionCompleted": 1,
+    "PartialMission": 3
+   },
+   "records": "Hydronom-Confluence-Lab/baseline",
+   "tables": "09_EXPERIMENTS/baseline"
+  },
+  {
+   "id": "sea-missions",
+   "purpose": "P09 deniz görevlerinin gerilemesi",
+   "commit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
+   "flights": 10,
+   "results": {
+    "MissionCompleted": 7,
+    "MissionPartiallyCompleted": 2,
+    "TimedOut": 1
+   },
+   "records": "Hydronom-Confluence-Lab/sea-missions",
+   "tables": "09_EXPERIMENTS/sea-missions"
+  },
+  {
+   "id": "sea-drives",
+   "purpose": "Tek itici arızası, denizde",
+   "commit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
+   "flights": 24,
+   "results": {
+    "Stopped": 24
+   },
+   "records": "Hydronom-Confluence-Lab/sea-drives",
+   "tables": "09_EXPERIMENTS/sea-drives"
+  },
+  {
+   "id": "sea-landings",
+   "purpose": "Piste iniş, denizde",
+   "commit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
+   "flights": 9,
+   "results": {
+    "Stopped": 9
+   },
+   "records": "Hydronom-Confluence-Lab/sea-landings",
+   "tables": "09_EXPERIMENTS/sea-landings"
+  },
+  {
+   "id": "live/accelerated",
+   "purpose": "Gerçek zamanlı görevin hızlandırılmış eşi",
+   "commit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
+   "flights": 1,
+   "records": "Hydronom-Confluence-Lab/live/accelerated"
+  },
+  {
+   "id": "live/det-load",
+   "purpose": "F-85: sekiz görev yük altında yeniden",
+   "commit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
+   "flights": 8,
+   "records": "Hydronom-Confluence-Lab/live/det-load"
+  },
+  {
+   "id": "live/det-tc0-a",
+   "purpose": "F-85: derleyici ayarıyla, 1",
+   "commit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
+   "flights": 4,
+   "records": "Hydronom-Confluence-Lab/live/det-tc0-a"
+  },
+  {
+   "id": "live/det-tc0-b",
+   "purpose": "F-85: derleyici ayarıyla, 2",
+   "commit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
+   "flights": 4,
+   "records": "Hydronom-Confluence-Lab/live/det-tc0-b"
+  },
+  {
+   "id": "live/det-pgo0-a",
+   "purpose": "F-85: derleyici ayarıyla, 3",
+   "commit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
+   "flights": 4,
+   "records": "Hydronom-Confluence-Lab/live/det-pgo0-a"
+  },
+  {
+   "id": "live/det-pgo0-b",
+   "purpose": "F-85: derleyici ayarıyla, 4",
+   "commit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
+   "flights": 4,
+   "records": "Hydronom-Confluence-Lab/live/det-pgo0-b"
+  },
+  {
+   "id": "live/det-fix-a",
+   "purpose": "F-85 düzeltmesiyle, 1",
+   "commit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e + F-85",
+   "flights": 4,
+   "records": "Hydronom-Confluence-Lab/live/det-fix-a"
+  },
+  {
+   "id": "live/det-fix-b",
+   "purpose": "F-85 düzeltmesiyle, 2",
+   "commit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e + F-85",
+   "flights": 4,
+   "records": "Hydronom-Confluence-Lab/live/det-fix-b"
+  }
+ ],
+ "superseded": [
+  {
+   "id": "historical-402e452b",
+   "state": "kept: pilot or superseded version, not part of the results",
+   "flights": 29
+  },
+  {
+   "id": "historical-6cc88866",
+   "state": "kept: pilot or superseded version, not part of the results",
+   "flights": 29
+  },
+  {
+   "id": "historical-74237e49",
+   "state": "kept: pilot or superseded version, not part of the results",
+   "flights": 41
+  },
+  {
+   "id": "interrupted-thermal-20270101",
+   "state": "kept: pilot or superseded version, not part of the results",
+   "flights": 0
+  },
+  {
+   "id": "lessons",
+   "state": "kept: pilot or superseded version, not part of the results",
+   "flights": 1
+  },
+  {
+   "id": "lessons-after",
+   "state": "kept: pilot or superseded version, not part of the results",
+   "flights": 1
+  },
+  {
+   "id": "pilot",
+   "state": "kept: pilot or superseded version, not part of the results",
+   "flights": 24
+  },
+  {
+   "id": "pilot-23",
+   "state": "kept: pilot or superseded version, not part of the results",
+   "flights": 4
+  }
+ ],
+ "realTime": null
+}

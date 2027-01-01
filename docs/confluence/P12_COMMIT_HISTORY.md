@@ -1,6 +1,6 @@
 # Kayıt geçmişi
 
-Taban `e924d630`. Liste `git log` çıktısından üretilir.
+Taban `e924d630`. Kampanyaların uçtuğu donmuş sürüm `1eb1b445`; sonrasında belge, araç, Studio görüntüsü ve F-85 düzeltmesi (benzetim döngüsü) vardır. Liste `git log` çıktısından üretilir.
 
 | Kayıt | Konu |
 |---|---|
@@ -53,3 +53,47 @@ Taban `e924d630`. Liste `git log` çıktısından üretilir.
 | `ece4f231` | P12-15: campaigns with faults, and wheels that stop when they cannot see |
 | `2623a4f3` | P12-14: ground with blades and stones close by, a raft for who drifts, short trails near a vehicle |
 | `1b3cb6c0` | P12-06: wheels that dig themselves out never go toward the river |
+| `402e452b` | P12-15: frozen version for the campaigns |
+| `2cd240db` | P12-17: state at the freeze |
+| `c8905f60` | P12-15: figures of the campaign |
+| `b66faa79` | P12-17: mission story, hardware readiness and relief maps |
+| `8993e16c` | P12-17: offline report, film cards and film checks |
+| `e7841cf0` | P12-17: start, run and check scripts of the delivery |
+| `6f6f74df` | P12-17: plans for pictures, clips and films |
+| `a0e29994` | P12-17: why normal weather was worse than the storm |
+| `ec70f225` | P12-16: comparison of one operation at two speeds |
+| `b26e8451` | P12-17: builder of the delivery folder |
+| `8f117d34` | P12-17: publication package and print layout |
+| `a77a1b2e` | P12-15: figures of refusals and computer load, decimal commas |
+| `27013bf9` | P12-01: P09 closed with its real-time mission |
+| `a2fbc254` | P12-02: physics results of the frozen version, 77 of 77 |
+| `edf9957a` | P12-11: five defects that the pilot of the frozen version showed |
+| `6cc88866` | P12-11: the second look at a drifting boat follows the river |
+| `d410853b` | P12-15: frozen again at 6cc88866, with the reason and the corrected comparison |
+| `4d6e3a17` | P12-17: licence source of Tmds.DBus.Protocol 0.21.3 |
+| `bffeb8b7` | P12-02: physics results of 6cc88866, 77 of 77 |
+| `74237e49` | P12-11: a boat that backs away from a rock counts the current on the right side |
+| `4b33859d` | P12-13: text for an uncertain position in both languages |
+| `8f1a5814` | P12-15: frozen at 74237e49, pilot paused part way |
+| `7fb6b4ba` | P12-02: physics results of 74237e49, 77 of 77; analysis names the third freeze |
+| `34dfbb81` | P12-15: pilot of 74237e49 done, 28 flights without a safety failure |
+| `065f7c7f` | P12-10: aircraft climbs before it gives up a landing, boats without range sensor hold their place |
+| `1eb1b445` | P12-10: an old place is no known place, one order hands over one kit, late word is judged by where the person is |
+| `d8858b2a` | P12-15: 1eb1b445 frozen, tests and physics laboratory passed, rule of the main campaign written before it flies |
+| `1dbc9e0d` | P12-15: pilot of 1eb1b445, 28 flights without a safety failure |
+| `5ce6cdc9` | P12-15: main campaign paused after 24 flights, processor too hot |
+| `55834459` | P12-15: main campaign goes on, cause of the safety failures of seed 28 (F-70) |
+| `a84c9eb4` | P12-15: causes of the safety failures of the main campaign (F-70 to F-77) |
+| `22fe7316` | P12-15: what the charging deck gives the fleet, pair by pair |
+| `1cbfe259` | P12-15: result of the main campaign, causes of the people not reached, value of the charging deck |
+| `bfdaf358` | P12-12: the map of a record without zones no longer closes Studio (F-78) |
+| `03345aac` | P12-14: cameras above a vehicle look at it, Derun is filmed from where it can be seen |
+| `13c02ca0` | P12-15: state after the main campaign and the mixed faults |
+| `5e0708c5` | P12-14: the start shows the three vehicles at the station; Derun begins by the broken bridge |
+| `1e557657` | P12-16: figures name conditions in Turkish; F-79 a complete report with one person unknown |
+| `36f1c0e1` | P12-16: F-79 corrected: the station knew the shore was not searched when it reported a completed mission |
+| `d7b55b1c` | P12-12: Studio shows the visibility of the basin, a dash for what was not measured, and a sonar as a sonar; F-80 a silent sonar reads as a clear passage |
+| `89300de9` | P12-15: single faults of sensors and batteries, F-82 Derun spends its reserve while it waits |
+| `dca49f88` | P12-15: deck and relay campaigns, energy ledger of every flight, figures of all campaigns |
+| `f13ff0dc` | P12-15: single faults against fault-free partners, the sea regression with its two causes (F-83, F-84), story times and delivery assembly |
+| `1362d819` | P12-15: orders of a step are made before the first is sent, so a busy computer flies the same seed the same way (F-85) |

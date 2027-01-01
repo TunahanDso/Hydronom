@@ -1,19 +1,16 @@
 # Sıradaki işler
 
-Donmuş sürüm: `1eb1b445`. Bütün kampanyalar bu kayıttan uçar; sonrasında yalnız belge, rapor ve Studio görüntüsü değişir.
+Donmuş sürüm `1eb1b445`. Kampanyalar bitti; aşağıdakiler sonraki sürümün işidir. Hiçbiri bu sürümde yapılmış sayılmaz.
 
-1. P09: bitti (rapor, gerçek zamanlı görev, kanıt listesi, PR 50 metni)
-2. Pilot (28 uçuş): tohum 21, 22, 23; A–D; üç hava
-3. Ana kampanya: 13 tohum (27–39) × 3 hava × 4 grup = 156 görev
-4. Karma arıza (E): tohum 27–31 × 3 hava; D ile eşleştirilir
-5. Tek sensör arızası 36, sınırlı enerji 24, güverte 68, röle 52 deneme
-6. Deniz görevlerinin gerilemesi: P09 ile aynı tohumlar, ayrı tablo
-7. İstatistik, şekiller, [MISSION_OUTCOME_ANALYSIS.md](MISSION_OUTCOME_ANALYSIS.md)
-8. Gerçek zamanlı dört araçlı görev ve aynı tohumun hızlandırılmış hâli
-9. Film, görseller, rapor, teslim klasörü, taslak PR
+1. F-80: Derun'un geçit kararı gerçek tarama sayısına dayanmalı; tarama yoksa sonuç "ölçülemedi" olmalı
+2. F-83: itici sağlığı kestirimi dalgalı denize göre; deniz görevleri P09 düzeyine dönmeli. F-84: kayıp durunca işe dönüş
+3. F-74: güvertede ağırlık varken ortaklık sürmeli; sığlık koruması kaçınmadan üstün olmalı
+4. F-70, F-71: kötü uydu konumundan sonra kara yolu; ani batarya kaybında uçağın payı
+5. F-79, F-82: istasyonun "tamamlandı" ölçütü; Derun'un beklerken enerjisi
+6. Kıyı taramasının yarıda kalmaması; ikinci arama aracının denenmesi
+7. P13 sensör modellerinin filo görevine bağlanması; filo mesajlarında imza
+8. Donanım: [HARDWARE_READINESS.md](HARDWARE_READINESS.md)
 
-Ana kampanya güvenlik olayı çıksa da durdurulmaz; olay sonuç olarak sayılır.
+## Yeniden uçurmak
 
-## Yarıda kalırsa
-
-Kampanya araçları bitmiş koşuyu yeniden uçurmaz; aynı komut kaldığı yerden sürer. Kayıtlar `%USERPROFILE%\Hydronom-Confluence-Lab` altındadır.
+Kampanya araçları bitmiş koşuyu yeniden uçurmaz; aynı komut kaldığı yerden sürer. Kayıtlar laboratuvar arşivindedir (`Hydronom-Confluence-Lab`), komutlar teslim klasöründe `14_REPRODUCTION` altındadır.

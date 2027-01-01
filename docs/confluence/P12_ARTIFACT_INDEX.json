@@ -1,1 +1,37 @@
-{ "artifacts": [] }
+{
+ "delivery": "Hydronom-Confluence",
+ "list": "17_MANIFEST/SHA256SUMS",
+ "note": "Big files stay outside git. Every file of the delivery stands in the list with its SHA-256.",
+ "artifacts": [
+  {
+   "folder": "04_SCREENSHOTS",
+   "files": 109,
+   "megabytes": 175.8
+  },
+  {
+   "folder": "05_VIDEOS",
+   "files": 77,
+   "megabytes": 506.0
+  },
+  {
+   "folder": "06_FILMS",
+   "files": 1,
+   "megabytes": 0.0
+  },
+  {
+   "folder": "08_GRAPHS",
+   "files": 65,
+   "megabytes": 10.3
+  },
+  {
+   "folder": "10_TECHNICAL_REPORT",
+   "files": 1,
+   "megabytes": 3.5
+  },
+  {
+   "folder": "11_MISSION_STORY",
+   "files": 9,
+   "megabytes": 0.2
+  }
+ ]
+}

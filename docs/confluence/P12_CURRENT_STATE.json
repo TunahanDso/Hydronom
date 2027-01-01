@@ -1,75 +1,30 @@
 {
-  "updated": "2027-01-01T23:00:00+03:00",
-  "branch": "development/operation-confluence-p12",
-  "base": "e924d6307e1c3d9530d61dfc8e211b3c8fb18ab9",
-  "frozen": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
-  "phase": "P12-15",
-  "tests": {
-    "commit": "1eb1b445",
-    "configuration": "Release, -warnaserror",
-    "passed": 1406,
-    "failed": 0,
-    "skipped": 3,
-    "suites": {
-      "Core": 398,
-      "Architecture": 32,
-      "Data": 7,
-      "Discovery": 36,
-      "Security": 19,
-      "Simulation": 128,
-      "Runtime": 112,
-      "Studio": 194,
-      "FleetSim": 364,
-      "Acceptance": 116,
-      "HydRust": 43,
-      "PhysicsValidation": "77/77"
-    },
-    "note": "smoke, laboratories and gateway suites still to run on this commit"
+ "updated": "2027-01-02T02:30:04+03:00",
+ "branch": "development/operation-confluence-p12",
+ "base": "e924d6307e1c3d9530d61dfc8e211b3c8fb18ab9",
+ "frozen": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
+ "studio": "d7b55b1c (display only), with sil and fleet of 1eb1b445",
+ "afterFreeze": [
+  "F-78, F-81: Studio display",
+  "F-85: order of work in the simulator step"
+ ],
+ "phase": "P12-17",
+ "tests": [],
+ "main": {
+  "id": "main",
+  "purpose": "Dört iş birliği düzeyi, üç hava, 13 tohum",
+  "commit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
+  "flights": 156,
+  "results": {
+   "PartialMission": 134,
+   "SafetyFailure": 15,
+   "MissionFailed": 3,
+   "MissionCompleted": 4
   },
-  "p09": {
-    "commit": "9fa087186b49df89475be9c43ab03793a1653787",
-    "state": "closed: flights, real-time mission, report, delivery and evidence manifest done"
-  },
-  "superseded": {
-    "402e452b": "28 pilot flights, three safety failures (F-54, F-55); records kept in the lab folder historical-402e452b",
-    "6cc88866": "28 pilot flights, one collision (F-59); records kept in the lab folder historical-6cc88866",
-    "74237e49": "28 pilot flights without a safety failure, 12 main flights, one aircraft in the water (F-60); records kept in the lab folder historical-74237e49"
-  },
-  "pilot": {
-    "commit": "1eb1b445",
-    "flights": 28,
-    "missionCompleted": 3,
-    "partialMission": 25,
-    "safetyFailure": 0,
-    "collisions": 0,
-    "groundings": 0
-  },
-  "running": "since 2027-01-01 21:52, seven flights at a time: sensors, energy, decks, relays (13 flown), sea; the same lab.sh call resumes",
-  "main": {
-    "flights": 156,
-    "results": {
-      "MissionCompleted": 4,
-      "PartialMission": 134,
-      "MissionFailed": 3,
-      "SafetyFailure": 15
-    },
-    "servedOf234": {
-      "A": 67,
-      "B": 135,
-      "C": 142,
-      "D": 140
-    },
-    "causes": "F-70 to F-77, causes.csv, MISSION_OUTCOME_ANALYSIS.md sections 4 and 5"
-  },
-  "faults": {
-    "flights": 15,
-    "results": {
-      "MissionCompleted": 1,
-      "PartialMission": 12,
-      "SafetyFailure": 2
-    },
-    "causes": "E-normal-s28 F-70, E-torrent-s30 F-71"
-  },
-  "studio": "studio-bfdaf358 in the lab archive: Studio with F-78 fixed, sil and fleet of 1eb1b445",
-  "media": "lab archive, media/: shots (108 pictures, looked at), clips (in the making), films.json by report/films_facts.py; stories/ three chronicles"
+  "records": "Hydronom-Confluence-Lab/main",
+  "tables": "09_EXPERIMENTS/main"
+ },
+ "realTime": null,
+ "pullRequest": null,
+ "openDefects": "P12_FAILURE_REGISTER.md, entries marked AÇIK"
 }
