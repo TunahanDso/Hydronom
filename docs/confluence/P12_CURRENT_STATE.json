@@ -1,22 +1,31 @@
 {
-  "updated": "2026-12-31T17:50:00+03:00",
+  "updated": "2027-01-01T05:40:00+03:00",
   "branch": "development/operation-confluence-p12",
   "base": "e924d6307e1c3d9530d61dfc8e211b3c8fb18ab9",
-  "phase": "P12-07",
-  "physicsLab": {
-    "commit": "5c62580a",
-    "selfCheck": "12/0",
-    "plant": "65/0",
-    "baseline": "44/13"
-  },
+  "frozen": "402e452bec8ec5f8b78bbe5eebe3963bbfddf7be",
+  "phase": "P12-15",
   "tests": {
-    "Core": "338/338",
-    "ReliefStation+ReliefEvaluator": "20/20",
-    "HiddenTruth": "1/1",
-    "note": "Debug, only these after the latest changes; the full set has not been run on this commit"
+    "commit": "402e452b",
+    "configuration": "Release, -warnaserror",
+    "passed": 1365,
+    "failed": 0,
+    "skipped": 3,
+    "suites": {
+      "Core": 373,
+      "Architecture": 32,
+      "Data": 7,
+      "Discovery": 36,
+      "Security": 19,
+      "Simulation": 128,
+      "Runtime": 112,
+      "Studio": 193,
+      "FleetSim": 349,
+      "Acceptance": 116
+    },
+    "note": "smoke, laboratories and gateway suites still to run on this commit"
   },
   "p09": {
-    "commit": "9fa08718",
-    "state": "all flights finished; real-time mission, report and delivery documents open"
+    "commit": "9fa087186b49df89475be9c43ab03793a1653787",
+    "state": "flights finished; real-time mission, report and delivery documents open"
   }
 }

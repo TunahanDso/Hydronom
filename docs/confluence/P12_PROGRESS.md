@@ -1,16 +1,23 @@
 # P12 ilerleme
 
+Donmuş sürüm `402e452b`, 1 Ocak 2027.
+
 | Paket | Durum | Not |
 |---|---|---|
-| P12-01 Denetim ve belgeler | tamam | 31.12.2026 |
-| P12-02 Fizik | tamam | 13/13 kusur kapandı |
+| P12-01 Denetim ve belgeler | tamam | |
+| P12-02 Fizik | tamam | 13/13 kusur kapandı, 12 bağımsız deney |
 | P12-03 Nehir havzası | tamam | |
 | P12-04 Dinamik afet ortamı | tamam | |
 | P12-05 Dört araç profili | tamam | |
-| P12-06 İş birliği | çalışıyor, açık kusurlar var | F-08, F-10 |
-| P12-07 Röle | yazıldı, istasyon testi geçti | Görevde henüz uçurulmadı |
-| P12-10 Güverteye iniş ve şarj | çalışıyor | 17 koşul birer kez uçtu; 60+ deney yapılmadı |
-| P12-08, 09, 11 … 17 | bitmedi | [P12_NEXT_ACTIONS.md](P12_NEXT_ACTIONS.md) |
+| P12-06 İş birliği | tamam | Açık negatif örnekler F-42, F-45, F-48, F-53 |
+| P12-07 Röle | uçuyor | 13 deneme uçtu, 52'lik kampanya sırada |
+| P12-08 Ortak algı | tamam | |
+| P12-09, 10 Buluşma, güverte, şarj | uçuyor | 17 koşul birer kez uçtu, 68'lik kampanya sırada |
+| P12-11 İkmal ve kurtarma | tamam | |
+| P12-12, 13 Studio sayfaları | tamam | Canlı uçuşta denenmesi gerçek zamanlı göreve kaldı |
+| P12-14 Arazi ve görüntü | tamam | |
+| P12-15 Kampanya | sürüyor | |
+| P12-16, 17 Kanıt, teslimat | bitmedi | [P12_NEXT_ACTIONS.md](P12_NEXT_ACTIONS.md) |
 
 ## Ara uçuş `ops-2` (31.12.2026, D grubu, pilot öncesi)
 

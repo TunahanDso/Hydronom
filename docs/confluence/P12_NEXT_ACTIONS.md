@@ -1,11 +1,17 @@
 # Sıradaki işler
 
-1. `torrent` kusurları: A-08 (−1,7 Wh, seed 1), karaya oturma ve dayanaksız teslimat (seed 2)
-2. `normal` seed 1 neden 4/6'dan 3/6'ya düştü; bulunamayan kişiler
-3. Röle çağrısıyla yeni uçuş: `campaign confluence --seeds 1,2 --groups C,D`
-4. Güverte kampanyası: 17 koşul × 4 seed = 68 deney
-5. Çalıştırılmamış denetimler: Acceptance, Studio, smoke, laboratuvarlar, cargo, eski deniz senaryoları, `-warnaserror` Release
-6. Studio panelleri ve arazi görünümü (P12-12, 13, 14)
-7. Sürüm dondurma, pilot, A–D kampanyası, E grubu, gerçek zamanlı görev (P12-15, 16)
-8. Rapor, film, görseller, teslimat, taslak PR (P12-17)
-9. P09: gerçek zamanlı görev, `9fa08718` üzerinde tam test, HTML rapor, P09-RESULTS.md, PR 50 metni, teslim belgeleri
+Donmuş sürüm: `402e452b`. Bütün kampanyalar bu kayıttan uçar; sonrasında yalnız belge, rapor ve Studio görüntüsü değişir.
+
+1. P09: gerçek zamanlı görev, HTML rapor, teslim belgeleri, PR 50 metni
+2. Pilot: tohum 21, 22, 23; A–D; üç hava
+3. Ana kampanya: 13 tohum (24–36) × 3 hava × 4 grup = 156 görev
+4. Karma arıza (E): tohum 24–28 × 3 hava; D ile eşleştirilir
+5. Tek sensör arızası 36, sınırlı enerji 24, güverte 68, röle 52 deneme
+6. Deniz görevlerinin gerilemesi: P09 ile aynı tohumlar, ayrı tablo
+7. İstatistik, şekiller, [MISSION_OUTCOME_ANALYSIS.md](MISSION_OUTCOME_ANALYSIS.md)
+8. Gerçek zamanlı dört araçlı görev ve aynı tohumun hızlandırılmış hâli
+9. Film, görseller, rapor, teslim klasörü, taslak PR
+
+## Yarıda kalırsa
+
+Kampanya araçları bitmiş koşuyu yeniden uçurmaz; aynı komut kaldığı yerden sürer. Kayıtlar `%USERPROFILE%\Hydronom-Confluence-Lab` altındadır.
