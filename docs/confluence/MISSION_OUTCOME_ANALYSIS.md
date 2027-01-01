@@ -1,6 +1,6 @@
 # Kime ulaşılamadı ve neden?
 
-Bu belge iki soruya cevap verir: ilk sürümde normal hava neden fırtınadan kötüydü, ve donmuş sürümde (`6cc88866`) ulaşılamayan her kişinin nedeni nedir?
+Bu belge iki soruya cevap verir: ilk sürümde normal hava neden fırtınadan kötüydü, ve donmuş sürümde (`74237e49`) ulaşılamayan her kişinin nedeni nedir?
 
 Nedenler elle yazılmaz. `Hydronom.FleetSim causes <klasör>` her kişi için kayıttan on üç nedenden birini seçer, kanıtını yazar, aracın kararını ve hakemin kararını ayrı sütunlarda tutar. Dünyada gerçekten yol olup olmadığını da araçtan bağımsız hesaplar.
 
@@ -33,7 +33,7 @@ Taşkın Ovası'ndaki kişi ise sel koşulunda fiziksel olarak ulaşılamaz duru
 
 ## 3. İlk donmuş sürüm ve neden yeniden donduruldu?
 
-`402e452b` ilk donmuş sürümdü. 28 pilot uçuşunda üç güvenlik olayı çıktı; üçünde de Arazi Güney Köprüsü'nden nehre düştü (F-54, F-55). Aynı pilot, sürüklenen kayığın hiç aranmadığını (F-57) ve iki çamur kusurunu (F-56, F-58) gösterdi. Hata görülmüş bir sürümle ana kampanya uçulmadı: düzeltmeler önce aynı tohumlarda, sonra yeni tohumlarda (24 ve 25) doğrulandı, sürüm `6cc88866` olarak yeniden donduruldu ve pilot baştan uçuldu. Ana kampanya 26–38 tohumlarını kullanır; geliştirme sırasında uçulmuş hiçbir tohum ana sonuçlara girmez.
+`402e452b` ilk donmuş sürümdü. 28 pilot uçuşunda üç güvenlik olayı çıktı; üçünde de Arazi Güney Köprüsü'nden nehre düştü (F-54, F-55). Aynı pilot, sürüklenen kayığın hiç aranmadığını (F-57) ve iki çamur kusurunu (F-56, F-58) gösterdi. Hata görülmüş bir sürümle ana kampanya uçulmadı: düzeltmeler önce aynı tohumlarda, sonra yeni tohumlarda (24 ve 25) doğrulandı, sürüm `6cc88866` olarak yeniden donduruldu ve pilot baştan uçuldu. O pilotta da bir çarpışma çıktı: Mavera, geri çekilirken akıntıyla bir kayaya yaslandı (F-59). Kusur düzeltildi, sürüm `74237e49` olarak donduruldu ve pilot üçüncü kez baştan uçuldu. Ana kampanya 26–38 tohumlarını kullanır; geliştirme sırasında uçulmuş hiçbir tohum ana sonuçlara girmez.
 
 Aynı tohumlarda beş uçuşun karşılaştırması: 30 kişiden 16'sı yerine 21'i.
 
