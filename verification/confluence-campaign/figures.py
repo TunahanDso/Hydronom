@@ -10,6 +10,7 @@ import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import matplotlib.patheffects
 
 SURFACE, INK, MUTED, GRID = "#171D25", "#E8EDF3", "#9AA7B5", "#2B3440"
 GROUP = {"A": "#2F659E", "B": "#4486C9", "C": "#73ABEA", "D": "#B4D5FB", "E": "#8C95A1"}
@@ -45,13 +46,13 @@ class Book:
 
     def begin(self, title, sub, w=11, h=6.2, **kw):
         fig, ax = plt.subplots(figsize=(w, h), **kw)
-        fig.text(0.012, 0.975, title, fontsize=17, fontweight="semibold", va="top")
-        fig.text(0.012, 0.915, sub, fontsize=11.5, color=MUTED, va="top")
+        fig.text(0.012, 1 - 0.15 / h, title, fontsize=17, fontweight="semibold", va="top")
+        fig.text(0.012, 1 - 0.53 / h, sub, fontsize=11.5, color=MUTED, va="top")
         return fig, ax
 
     def end(self, fig, name, title, unit, n, source, commit):
         fig.text(0.012, 0.012, f"n = {n} · birim: {unit} · kaynak: {source} · sürüm {commit[:8]} · yalnız benzetim", fontsize=9, color=MUTED)
-        fig.tight_layout(rect=(0, 0.035, 1, 0.885))
+        h = fig.get_figheight(); fig.tight_layout(rect=(0, 0.25 / h, 1, 1 - 0.78 / h))
         i = len(self.index) + 1
         stem = f"{i:02d}_{name}"
         fig.savefig(self.out / f"{stem}.png", dpi=170); fig.savefig(self.out / f"{stem}.svg"); plt.close(fig)
@@ -217,6 +218,54 @@ def series(folder, hz=0.5):
     return out
 
 
+def ground(ax, scene, names=False):
+    """The land as the basin made it, seen from above."""
+    n, m = scene["GridRows"], scene["GridColumns"]; z = np.array(scene["GroundZ"]).reshape(n, m); x0, y0, d = scene["GridMinX"], scene["GridMinY"], scene["GridStepM"]; box = (x0, x0 + d * (m - 1), y0, y0 + d * (n - 1))
+    land = matplotlib.colors.LinearSegmentedColormap.from_list("land", ["#2E3A33", "#46523F", "#6B6A52", "#8C8576"]); light = matplotlib.colors.LightSource(315, 45); rgb = light.shade(np.clip(z, 0, None), cmap=land, blend_mode="soft", vert_exag=2.2, dx=d, dy=d, vmin=0, vmax=max(40, z.max()))
+    wet = z < 0; deep = np.clip(-z / 6, 0, 1)[..., None]; rgb[..., :3] = np.where(wet[..., None], (1 - deep) * np.array([0.17, 0.38, 0.47]) + deep * np.array([0.07, 0.19, 0.28]), rgb[..., :3]); ax.imshow(rgb, origin="lower", extent=box, interpolation="bilinear"); ax.grid(False); ax.set_xlim(-800, 800); ax.set_ylim(-800, 800)
+    edge = [matplotlib.patheffects.withStroke(linewidth=3, foreground="#0C1117")]
+    for r in scene["Basin"]["Roads"]: q = np.array(r["Line"]); ax.plot(q[:, 0], q[:, 1], color="#B9B2A1", lw=1.4 if r["Kind"] == "asphalt" else 0.9, alpha=0.8)
+    if names:
+        for h in scene["Basin"]["Buildings"]: ax.plot(h["X"], h["Y"], "s", ms=3, color="#E8EDF3")
+        put = []
+        for p in scene["Basin"]["Places"]:
+            y = p["Y"] + 22
+            while any(abs(y - b_) < 42 and abs(p["X"] - a_) < 230 for a_, b_ in put): y -= 44
+            put.append((p["X"], y)); ax.text(p["X"], y, p["Name"], ha="center", fontsize=10.5, path_effects=edge)
+        for p in scene["Basin"]["Bridges"]: ax.plot(p["X"], p["Y"], "D", ms=8, color=ACCENT, mec="#0C1117"); ax.annotate(p["Name"], (p["X"], p["Y"]), xytext=(9, -13), textcoords="offset points", fontsize=9.5, color=ACCENT, path_effects=edge)
+
+
+def work(b, s, run, sha):
+    """Who owned which task and when, and who talked to whom."""
+    kinds = {"sweep": ("tarama", "#4C9BE8"), "search": ("arama", "#1FA890"), "deliver": ("ulaştırma", ACCENT), "relay": ("röle", "#C46BC0"), "sound": ("derinlik", "#D08A2E"), "charge": ("şarj", "#9887EF"), "land": ("iniş", "#9887EF")}; bars = []; moved = []
+    for x in s["Supports"]:
+        k = x["Call"]["Kind"]; owner = None; t0 = 0
+        if k not in kinds: continue
+        for q in x["Steps"]:
+            if q["State"] == "Accepted":
+                if owner: bars.append((owner, k, t0, q["AtS"], x["Call"]["CallId"]))
+                if owner and owner != q["By"]: moved.append((q["AtS"], owner, q["By"]))
+                owner, t0 = q["By"], q["AtS"]
+            elif q["State"] in ("Completed", "Failed", "Cancelled", "Reassigned", "Released", "Negotiating") and owner: bars.append((owner, k, t0, q["AtS"], x["Call"]["CallId"])); last = owner; owner = None if q["State"] != "Negotiating" else owner
+        if owner: bars.append((owner, k, t0, x["EndedS"] or s["SimSeconds"], x["Call"]["CallId"]))
+    fig, ax = b.begin("Hangi işi, ne zaman, kim üstlendi", f"Her çubuk bir aracın üstlendiği iş. Koşu {run}.", h=6.4); names = list(CRAFT)
+    for o, k, a, z, i in bars:
+        if o in names and z > a: ax.barh(names.index(o), (z - a) / 60, left=a / 60, height=0.62, color=kinds[k][1], edgecolor=SURFACE, linewidth=1.5)
+    for k in dict.fromkeys(k for _, k, *_ in bars): ax.plot([], [], "s", ms=10, color=kinds[k][1], label=kinds[k][0])
+    ax.set_yticks(range(4), [CRAFT[n][0] for n in names]); ax.invert_yaxis(); ax.grid(axis="y", visible=False); ax.set_xlabel("görev dakikası"); ax.legend(ncol=6, loc="upper center", bbox_to_anchor=(0.5, 1.1)); b.end(fig, "is_sahipligi", "İş sahipliği", "dakika", len(bars), "summary.json, Supports", sha)
+    who = ["GROUND", *CRAFT]; m = np.zeros((5, 5)); f = pathlib.Path(b.src["example"]) / "messages.jsonl.gz"
+    for l in gzip.open(f, "rt", encoding="utf-8"):
+        if '"what":"delivered"' not in l: continue
+        o = json.loads(l); a, z = o.get("From"), o.get("at")
+        if a in who and z in who: m[who.index(a), who.index(z)] += 1
+    if m.sum():
+        fig, ax = b.begin("Kim kime ulaştı", f"Yerine varan mesaj sayısı, benzetilmiş telsiz ve akustik hat. Koşu {run}.", w=9, h=7); ax.imshow(m, cmap=matplotlib.colors.LinearSegmentedColormap.from_list("s", [SURFACE, "#2F659E", "#B4D5FB"])); ax.grid(False); lab = ["İstasyon", *(c[0] for c in CRAFT.values())]
+        for i in range(5):
+            for j in range(5):
+                if m[i, j]: ax.text(j, i, f"{int(m[i, j])}", ha="center", va="center", color=SURFACE if m[i, j] > m.max() * 0.6 else INK)
+        ax.set_xticks(range(5), lab); ax.set_yticks(range(5), lab); ax.set_xlabel("alan"); ax.set_ylabel("gönderen"); b.end(fig, "mesaj_akisi", "Mesaj akışı", "mesaj", int(m.sum()), "messages.jsonl", sha)
+
+
 def example(b):
     R = b.src["example"]; fr = series(R); man = json.load(open(pathlib.Path(R) / "manifest.json", encoding="utf-8")); sha, run = man.get("GitCommit", ""), man.get("RunId", pathlib.Path(R).name); T = np.array([f["T"] for f in fr]) / 60
     def of(k, get):
@@ -234,17 +283,30 @@ def example(b):
         ax.set_xlabel("görev dakikası"); ax.set_ylabel(unit); ax.legend(ncol=4, loc="upper center", bbox_to_anchor=(0.5, 1.08)) if not only or len(only) > 1 else None; return fig, ax
     fig, ax = lines("x", "Enerji, görev boyunca", "Bataryada kalan enerjinin başlangıca oranı.", "yüzde", lambda v: 100 * v["Detail"]["Energy"]["RemainingWh"] / v["Detail"]["Energy"]["InitialWh"]); ax.set_ylim(0, 105); b.end(fig, "enerji_zaman", "Enerji, görev boyunca", "%", len(fr), run, sha)
     fig, ax = lines("x", "Demirağ'ın yüksekliği", "Nehir düzeyine göre. Sıfıra yakın yerler iniş ve kalkıştır.", "m", lambda v: v["Position"]["Z"], ["cf-demirag"]); b.end(fig, "yukseklik", "Demirağ'ın yüksekliği", "m", len(fr), run, sha)
-    fig, ax = lines("x", "Konum kestirim hatası", "Gerçek konumla aracın inandığı konum arasındaki uzaklık. Yalnız hakem bilir.", "m", lambda v: v["EstimateErrorM"]); ax.set_yscale("log"); b.end(fig, "konum_hatasi", "Konum kestirim hatası", "m", len(fr), run, sha)
-    fig, ax = lines("x", "Derun'un derinliği ve Mavera'nın sürati", "", "", lambda v: None); plt.close(fig)
+    def four(name, title, sub, unit, get, second=None, h=7.6):
+        """One panel for each vehicle; the same scale for all."""
+        fig, axs = b.begin(title, f"{sub} Koşu {run}.", nrows=2, ncols=2, sharex=True, sharey=True, h=h)
+        for ax, (k, (n, c)) in zip(axs.flat, CRAFT.items()):
+            if second: ax.plot(T, of(k, second[1]), color=MUTED, lw=1.2, label=second[0])
+            ax.plot(T, of(k, get), color=c, lw=1.2); ax.set_title(n, loc="left")
+        for ax in axs[-1]: ax.set_xlabel("görev dakikası")
+        for ax in axs[:, 0]: ax.set_ylabel(unit)
+        return fig, axs
+    fig, axs = four("x", "Konum kestirim hatası ve aracın kendi belirsizliği", "Renkli: gerçek hata, yalnız hakem bilir. Gri: aracın bildirdiği bir standart sapma.", "m", lambda v: v["EstimateErrorM"], ("kendi belirsizliği", lambda v: v["Detail"]["PositionStdM"])); b.end(fig, "konum_hatasi", "Konum kestirim hatası", "m", len(fr), run, sha)
+    fig, axs = four("x", "Sürat", "Yere göre gerçek sürat.", "m/s", lambda v: v["SpeedMps"] if "SpeedMps" in v else math.hypot(v["Velocity"]["X"], v["Velocity"]["Y"])); b.end(fig, "surat", "Sürat", "m/s", len(fr), run, sha)
+    fig, axs = four("x", "Çekilen güç", "Bataryadan çekilen elektrik gücü.", "W", lambda v: v["Detail"]["PowerW"]); b.end(fig, "guc", "Çekilen güç", "W", len(fr), run, sha)
+    s = json.load(open(pathlib.Path(R) / "summary.json", encoding="utf-8")); work(b, s, run, sha)
     keys = [("RainMmPerHour", "yağmur, mm/saat", CRAFT["cf-demirag"][1]), ("RiseM", "nehir yükselmesi, m", CRAFT["cf-mavera"][1]), ("FlowFactor", "akış katsayısı", CRAFT["cf-derun"][1]), ("VisibilityM", "görüş, m", CRAFT["cf-arazi"][1])]
     fig, axs = b.begin("Havzanın değişen koşulları", f"Araçlar bu değerleri bilmez, yalnız ölçtüklerini bilir. Koşu {run}.", nrows=4, sharex=True, h=8.2)
     for ax, (k, n, c) in zip(axs, keys): ax.plot(T, [f["Basin"][k] for f in fr], color=c); ax.set_title(n, loc="left")
     axs[-1].set_xlabel("görev dakikası"); b.end(fig, "ortam", "Havzanın koşulları", "çeşitli, başlıklarda", len(fr), run, sha)
     # map
-    fig, ax = b.begin("Araçların izlediği yol", f"Dört aracın gerçek yörüngesi. Koşu {run}.", h=9.4)
-    for k, (n, c) in CRAFT.items(): ax.plot(of(k, lambda v: v["Position"]["X"]), of(k, lambda v: v["Position"]["Y"]), color=c, lw=1.5, label=n)
-    for p in fr[-1]["Basin"]["People"]: done = p["SuppliedS"] is not None; ax.plot(p["X"], p["Y"], "o" if done else "X", ms=11, color=GOOD if done else BAD, mec=INK); ax.annotate(p["Id"], (p["X"], p["Y"]), xytext=(8, 6), textcoords="offset points", fontsize=10)
-    ax.set_aspect("equal"); ax.set_xlabel("doğu, m (daire: yardım ulaştı, çarpı: ulaşmadı)"); ax.set_ylabel("kuzey, m"); ax.legend(ncol=4, loc="upper center", bbox_to_anchor=(0.5, 1.06)); b.end(fig, "yollar", "Araçların yolu", "m", len(fr), run, sha)
+    scene = json.load(open(pathlib.Path(R) / "scene.json", encoding="utf-8-sig"))
+    fig, ax = b.begin("Görev alanı: Birleşen Nehirler", f"Tohumdan üretilen arazi, köyler, yollar ve köprüler. Koşu {run}.", w=10.4, h=10.6); ground(ax, scene, names=True); ax.set_xlabel("doğu, m"); ax.set_ylabel("kuzey, m"); b.end(fig, "gorev_alani", "Görev alanı", "m", scene["GridColumns"] * scene["GridRows"], "scene.json", sha)
+    fig, ax = b.begin("Araçların izlediği yol", f"Dört aracın gerçek yörüngesi. Daire: yardım ulaştı, çarpı: ulaşmadı. Koşu {run}.", w=10.4, h=10.6); ground(ax, scene)
+    for k, (n, c) in CRAFT.items(): ax.plot(of(k, lambda v: v["Position"]["X"]), of(k, lambda v: v["Position"]["Y"]), color=c, lw=2, label=n, path_effects=[matplotlib.patheffects.withStroke(linewidth=3.6, foreground="#0C1117")])
+    for p in fr[-1]["Basin"]["People"]: done = p["SuppliedS"] is not None; ax.plot(p["X"], p["Y"], "o" if done else "X", ms=11, color=GOOD if done else BAD, mec=INK); ax.annotate(p["Id"], (p["X"], p["Y"]), xytext=(8, 6), textcoords="offset points", fontsize=10, path_effects=[matplotlib.patheffects.withStroke(linewidth=3, foreground="#0C1117")])
+    ax.set_aspect("equal"); ax.set_xlabel("doğu, m"); ax.set_ylabel("kuzey, m"); ax.legend(ncol=4, loc="upper center", bbox_to_anchor=(0.5, 1.05)); b.end(fig, "yollar", "Araçların yolu", "m", len(fr), run, sha)
 
 
 def live(b):
