@@ -67,7 +67,7 @@ public sealed class FleetVehicleCard(string id, string name, string color, IRead
             Twin = twin.Mode is "Disabled" or "Off" ? text["fleet.twinOff"] : F("fleet.twin", twin.HorizonS, twin.LastErrorM is { } miss ? miss.ToString("0.00", CultureInfo.InvariantCulture) : "—", twin.PredictedPowerW, twin.Interventions)
                 + (twin.RiskWith is { } with ? "\n" + F("fleet.twinRisk", with.Replace("contact:ais-", "").Replace("contact:", ""), twin.RiskInS, twin.RiskDistanceM) : "");
             Decision = FleetViewModel.Reason(d.DecisionReason, text);
-            Sensors = d.SensorHealth is { } h ? string.Join("   ", h.Select(s => s.Split(':')).Select(s => $"{s[0]} {(s[^1] is "Simulated" or "Healthy" ? "✓" : text.Find("fleet.health." + s[^1]) ?? s[^1])}")) : "—";
+            Sensors = d.SensorHealth is { } h ? string.Join("   ", h.Select(s => s.Split(':')).Select(s => $"{FleetViewModel.SensorKind(scene, Id, s[0])} {(s[^1] is "Simulated" or "Healthy" ? "✓" : text.Find("fleet.health." + s[^1]) ?? s[^1])}")) : "—";
             Alarm = !v!.Online || d.ThrustersHealthy.Contains(false) || d.Energy.RemainingWh < d.Energy.ReserveWh || twin.RiskWith is not null || d.SensorHealth?.Any(s => s.EndsWith(":Failed", StringComparison.Ordinal)) == true;
         }
         else
@@ -781,16 +781,16 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
         Progress = 100 * f.Score.Progress;
         ScoreText = _text.Format("fleet.score", f.Score.Inspected, f.Score.Candidates, f.Score.FalsePositives, f.Score.Collisions, f.Score.NearMisses, Metres(f.Score.MinVehicleSeparationM), Metres(f.Score.MinObstacleSeparationM), f.Score.Reassignments);
         SeaText = _text.Format("fleet.sea", Math.Sqrt(f.Sea.WindEast * f.Sea.WindEast + f.Sea.WindNorth * f.Sea.WindNorth), Math.Sqrt(f.Sea.CurrentEast * f.Sea.CurrentEast + f.Sea.CurrentNorth * f.Sea.CurrentNorth), f.Sea.SignificantWaveM, f.Sea.VisibilityM / 1000);
-        LinkText = _text.Format("fleet.links", f.Links.RfLatencyMs, f.Links.AcousticLatencyMs, f.Links.Sent > 0 ? 100.0 * f.Links.Lost / (f.Links.Lost + f.Links.Delivered + 1e-9) : 0) + (f.Links.RfOutage ? " · " + _text["fleet.rfOutage"] : "") + (f.Links.AcousticNoise ? " · " + _text["fleet.acousticNoise"] : "");
+        LinkText = _text.Format("fleet.links", Measured(f.Links.RfLatencyMs), Measured(f.Links.AcousticLatencyMs), f.Links.Sent > 0 ? 100.0 * f.Links.Lost / (f.Links.Lost + f.Links.Delivered + 1e-9) : 0) + (f.Links.RfOutage ? " · " + _text["fleet.rfOutage"] : "") + (f.Links.AcousticNoise ? " · " + _text["fleet.acousticNoise"] : "");
         ActiveText = f.ActiveEvents is { Length: > 0 } active ? string.Join(" · ", active.Select(a => _text.Find("fleet.world." + a) ?? a)) : "";
         if (f.Basin is { } b)
         {
             int supplied = b.People.Count(q => q.SuppliedS is not null);
             ScoreText = _text.Format("fleet.relief.score", supplied, b.People.Length, f.Candidates?.Count(c => c.Status is not ("Served" or "NothingThere" or "Unreached")) ?? 0, f.Score.Collisions, f.Score.NearMisses, Metres(f.Score.MinVehicleSeparationM), Metres(f.Score.MinObstacleSeparationM));
-            SeaText = _text.Format("fleet.relief.air", Math.Sqrt(f.Sea.WindEast * f.Sea.WindEast + f.Sea.WindNorth * f.Sea.WindNorth), b.RainMmPerHour, b.RiseM, b.FlowFactor, f.Sea.VisibilityM / 1000);
+            SeaText = _text.Format("fleet.relief.air", Math.Sqrt(f.Sea.WindEast * f.Sea.WindEast + f.Sea.WindNorth * f.Sea.WindNorth), b.RainMmPerHour, b.RiseM, b.FlowFactor, b.VisibilityM / 1000);
             ActiveText = f.ActiveEvents is { Length: > 0 } now ? string.Join(" · ", now.Select(a => ReliefText.World(a, scene, _text))) : "";
         }
-        if (f.Performance is { } p) PaceText = _text.Format("fleet.pace", p.RealTimeFactor, p.StepWallMs, p.StepWallP95Ms, p.CpuPercent);
+        if (f.Performance is { } p) PaceText = _text.Format("fleet.pace", p.RealTimeFactor, p.StepWallMs, p.StepWallP95Ms, Measured(p.CpuPercent));
         if (f.Tasks is not null && (other || !ReferenceEquals(_tasksShown, f.Tasks)))
         {
             _tasksShown = f.Tasks;
@@ -859,6 +859,13 @@ public sealed class FleetViewModel : ObservableObject, IAsyncDisposable
             if (code.Contains(part, StringComparison.Ordinal)) return text["fleet.reason." + part];
         return code.Length > 60 ? code[..60] + "…" : code;
     }
+
+    /// <summary>The Runtime calls every range sensor "Lidar". A vehicle whose scene lists a sonar and no lidar has a sonar there.</summary>
+    public static string SensorKind(FleetSceneV1 scene, string vehicle, string kind) =>
+        kind == "Lidar" && Array.Find(scene.Vehicles, v => v.Id == vehicle)?.Sensors is { } own && own.Contains("sonar") && !own.Contains("lidar") ? "Sonar" : kind;
+
+    /// <summary>A delay or a load of exactly zero was never measured: no message has arrived, or the first sample has nothing to compare with.</summary>
+    private static object Measured(double value) => value > 0 ? value : "–";
 
     /// <summary>The square of the map that is shown: the zones and the piers with a margin, or the whole area for a trial without zones.</summary>
     public static (double X, double Y, double HalfM) WorkArea(FleetSceneV1 s)

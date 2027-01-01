@@ -101,7 +101,7 @@ public sealed class FleetHistory(FleetSceneV1 scene)
         World.RiseM.Add(frame.Basin?.RiseM ?? double.NaN);
         World.RainMmPerHour.Add(frame.Basin?.RainMmPerHour ?? double.NaN);
         World.Flow.Add(frame.Basin?.FlowFactor ?? double.NaN);
-        World.VisibilityM.Add(frame.Sea.VisibilityM);
+        World.VisibilityM.Add(frame.Basin?.VisibilityM ?? frame.Sea.VisibilityM);
         World.WindMps.Add(Math.Sqrt(frame.Sea.WindEast * frame.Sea.WindEast + frame.Sea.WindNorth * frame.Sea.WindNorth));
         World.FromWh.Add(frame.Docks?.Sum(d => d.FromWh) ?? double.NaN);
         World.ToWh.Add(frame.Docks?.Sum(d => d.ToWh) ?? double.NaN);

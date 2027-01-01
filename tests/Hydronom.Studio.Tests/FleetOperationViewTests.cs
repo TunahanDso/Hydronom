@@ -39,6 +39,29 @@ public sealed class FleetOperationViewTests : IDisposable
     }
 
     [Fact]
+    public async Task TheAirOfABasinIsShownAndWhatWasNotMeasuredIsNotZero()
+    {
+        var frame = Frame(0, 1) with { Basin = new(0, 2.5, 0.4, 4008, 3, 40, 115, 46000, 0.5, [], [], []) { FlowFactor = 1.1 }, Performance = new(4, 7, 11, 0, 500, 100) };
+        var folder = Record(frame, frame with { T = 1, Links = new(4, 3, 0, 0, 0, 0, 122, 1211, false, false) });
+        using (var record = FleetRecording.Load(folder)) Assert.Equal(4008, record.History.World.VisibilityM[0]);
+        var text = new Localizer(); text.Use("tr");
+        await using var fleet = new FleetViewModel(text, _folder, a => a(), null);
+        await fleet.OpenAsync(folder);
+        Assert.Contains("görüş 4.0 km", fleet.SeaText);
+        Assert.Contains("akustik – ms", fleet.LinkText);
+        Assert.EndsWith("CPU %–", fleet.PaceText);
+    }
+
+    [Fact]
+    public void ARangeSensorIsNamedAfterWhatTheVehicleCarries()
+    {
+        var scene = Scene with { Vehicles = [new("a", "A", "underwater", "p", 0.3, ["sonar", "underwater-camera"]), new("b", "B", "surface", "p", 2, ["lidar", "sounder"])] };
+        Assert.Equal("Sonar", FleetViewModel.SensorKind(scene, "a", "Lidar"));
+        Assert.Equal("Lidar", FleetViewModel.SensorKind(scene, "b", "Lidar"));
+        Assert.Equal("Dvl", FleetViewModel.SensorKind(scene, "a", "Dvl"));
+    }
+
+    [Fact]
     public void A_time_that_stands_twice_in_a_record_does_not_shift_the_frames_after_it()
     {
         using var record = FleetRecording.Load(Record(Frame(0, 1), Frame(0, 2), Frame(1, 3), Frame(2, 4), Frame(2, 5)));

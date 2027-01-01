@@ -109,9 +109,10 @@ internal sealed class HealthPage : FleetPage
     {
         if (_shown == Fleet.Index) return;
         _shown = Fleet.Index;
+        string Kind(string vehicle, string sensor) => FleetViewModel.SensorKind(scene, vehicle, sensor);
         var sensors = scene.Vehicles.SelectMany(v => FleetInsight.Health(history, v.Id, frame.T).Select(h => (v.Id, h))).ToArray();
         _sensors.Show([Tr("fleet.vehicle"), Tr("fleet.healthPage.sensor"), Tr("fleet.col.state"), Tr("fleet.healthPage.since")],
-            [.. sensors.Select(s => new InsightCell[] { NameOf(s.Id), T.Find("fleet.word." + s.h.Sensor) ?? T.Find("fleet.healthPage.part." + s.h.Sensor) ?? s.h.Sensor, s.h.State is "Simulated" or "Healthy" ? Cell(Tr("fleet.healthPage.works"), InsightTone.Good) : Cell(T.Find("fleet.health." + s.h.State) ?? s.h.State, s.h.State == "Stale" ? InsightTone.Warn : InsightTone.Bad), Clock(s.h.SinceS) })],
+            [.. sensors.Select(s => new InsightCell[] { NameOf(s.Id), Kind(s.Id, s.h.Sensor) is var kind && T.Find("fleet.word." + kind) is { } word ? word : T.Find("fleet.healthPage.part." + kind) ?? kind, s.h.State is "Simulated" or "Healthy" ? Cell(Tr("fleet.healthPage.works"), InsightTone.Good) : Cell(T.Find("fleet.health." + s.h.State) ?? s.h.State, s.h.State == "Stale" ? InsightTone.Warn : InsightTone.Bad), Clock(s.h.SinceS) })],
             -1, [.. sensors.Select(s => (string?)ColorOf(s.Id))]);
         var with = frame.Vehicles.Where(v => v.Detail is not null).ToArray();
         string?[] colors = [.. with.Select(v => (string?)ColorOf(v.Id))];
