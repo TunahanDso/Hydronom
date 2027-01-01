@@ -37,7 +37,12 @@
   },
   "pilot": {
     "commit": "1eb1b445",
-    "state": "to be flown"
+    "flights": 28,
+    "missionCompleted": 3,
+    "partialMission": 25,
+    "safetyFailure": 0,
+    "collisions": 0,
+    "groundings": 0
   },
   "running": "lab.sh pilot lessons main faults sensors energy decks relays sea; finished flights are kept, the same call resumes"
 }
