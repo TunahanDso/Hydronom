@@ -53,7 +53,7 @@ def chronicle(run, everything=False):
 
     def add(t, tr, en, source, vehicle=None, task=None, message=None, note="", weight=1):
         out.append(dict(atS=round(t, 2), clock=hms(t), tr=tr, en=en, vehicle=vehicle, task=task, message=message, source=source, note=note, weight=weight))
-    add(0, "Operasyon başladı. Dört araç Umut İstasyonu'nda", "The operation begins. Four vehicles wait at Hope Station", "scenario.json", weight=3)
+    add(0, "Operasyon başladı. Üç araç Umut İstasyonu'nda, Derun Kırık Köprü'nün yanında", "The operation begins. Three vehicles at Hope Station, Derun by the broken bridge", "scenario.json", weight=3)
     kinds = {w["Id"]: w for w in s["WorldEvents"]}
     for line in open(run / "events.jsonl", encoding="utf-8-sig"):
         e = json.loads(line); k, t, sub, text = e["Kind"], e["T"], e["Subject"], e["Text"]; src = "events.jsonl"

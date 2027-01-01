@@ -24,6 +24,10 @@ class Run:
 
     def where(self, v, at): return [round(c, 1) for c in min(self.f, key=lambda q: abs(q[0] - at))[1][v][:3]]
 
+    def gate(self):
+        """Between the pier and the road: three of the four start here, Derun waits by the broken bridge."""
+        (a, b, _), (c, d, _) = self.where(M, 0), self.where(A, 0); return [(a + c) / 2, (b + d) / 2, 2]
+
     def doing(self, v, *what, nth=0, into=0.5, least=3):
         """A moment inside the nth stretch in which the vehicle did this; "into" is the share of the stretch."""
         runs, start = [], None
@@ -96,7 +100,7 @@ def shots(r):
             (g.best(A, lambda x, y_, z, v, gz: gz), g, "Cinematic", "Yolun en yüksek yeri", "The highest point of the road", {}), (g.doing(A, "Deliver", nth=1, into=0.35), g, "Side", "Nehir kıyısındaki yol", "The road along the river", dict(Distance=7)), (g.near(A, "guney-koprusu", 30), g, "Follow", "Güney Köprüsü", "The southern bridge", dict(Distance=8)), (g.near(A, "karacam-koyu", 130), g, "Follow", "Karaçam Köyü'ne varış", "Arriving at Karaçam", dict(Distance=9)),
             (s and s.doing(A, "Deliver", nth=0, into=0.5), s, "Follow", "Yağmurda çamurlu yol", "A muddy road in the rain", dict(Distance=6)), (t and t.doing(A, "Deliver", "WayHome", nth=0, into=0.8), t, "Side", "Yükselen suyun yanında", "Beside the rising water", dict(Distance=8)), (g.doing(A, "Deliver", nth=0, into=0.8), g, "Onboard", "Araçtan görünüş", "View from the vehicle", {})]: add("arazi", run, at, cam, A, tr, en, **o)
     # joint 13
-    add("joint", g, 4, "Free", None, "Dört araç aynı anda yola çıkıyor", "Four vehicles set out together", LookAt=look(g, "umut-istasyonu", 2), Distance=85, Yaw=300, Pitch=20); add("joint", g, 30, "Fleet", None, "İlk dakika", "The first minute")
+    add("joint", g, 4, "Free", None, "Üç araç istasyondan yola çıkıyor, Derun yıkık köprüde", "Three set out from the station, Derun is at the broken bridge", LookAt=g.gate(), Distance=55, Yaw=345, Pitch=20); add("joint", g, 30, "Fleet", None, "İlk dakika", "The first minute")
     for n, (run, at, tr, en) in enumerate([(g, g.both(F, A, 70, True), "Demirağ, Arazi'nin üstünden geçiyor", "Demirağ passes above Arazi"), (g, g.both(F, M, 70, True), "Demirağ ve Mavera", "Demirağ and Mavera"), (g, g.both(M, U, 80), "Mavera ve Derun aynı suda", "Mavera and Derun in the same water")]): add("joint", run, at, "Follow", (A, M, M)[n], tr, en, Distance=26)
     for i, tr, en in ((0, "Yardım ulaştı: ilk kişi", "Help arrived: the first person"), (1, "Yardım ulaştı: ikinci kişi", "Help arrived: the second person"), (2, "Yardım ulaştı: üçüncü kişi", "Help arrived: the third person")):
         d = [x for x in g.s["Deliveries"] if not x["Again"]]; add("joint", g, d[i]["AtS"] - 3 if len(d) > i else None, "Follow", d[i]["VehicleId"] if len(d) > i else A, tr, en, Distance=15)
