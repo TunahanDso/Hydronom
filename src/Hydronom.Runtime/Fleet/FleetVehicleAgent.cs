@@ -227,7 +227,12 @@ public sealed partial class FleetVehicleAgent
         if (_advanced && Now >= _executionEnd && _work is not null)
             EndWork("Cancelled", "EXECUTION_WINDOW_ENDED");
         foreach (var m in step.Inbox ?? []) Receive(m);
-        if (step.KitsLeft is { } kits) _kits = kits;
+        // The order is for one kit. A vehicle that waited beside an edge for its place left it standing, and the same person got four.
+        if (step.KitsLeft is { } kits)
+        {
+            if (kits < _kits) _orders.RemoveWhere(o => o.StartsWith("supply:", StringComparison.Ordinal));
+            _kits = kits;
+        }
         if (step.VisibilityM is { } sight and > 0) _visibilityM = _visibilityM is { } known ? known + 0.1 * (sight - known) : sight;
         if (_advanced && step.Swept is not null && step.SensedAt <= Now)
             foreach (string sensor in step.Swept)

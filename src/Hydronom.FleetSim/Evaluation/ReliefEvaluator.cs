@@ -28,7 +28,7 @@ public sealed record ReliefEvaluation(int EvaluatorVersion, string RunId, string
 public static class ReliefEvaluator
 {
     /// <summary>2: a carrier that leaves right after the kit changed hands has still stood by. Version 1 missed that when it was gone before the next frame.</summary>
-    public const int Version = 2;
+    public const int Version = 3;
     private const double VerifyM = 25, StandM = 12, StandMps = 0.5, StandS = 10, HomeM = 15;
 
     private sealed class Watch { public double? Served, Distance; public string? By; public Dictionary<string, double> SeenBy = []; public double LastX, LastY, ServedX, ServedY; public double? Located; }
@@ -47,6 +47,7 @@ public static class ReliefEvaluator
         var least = new Dictionary<string, double>();
         FleetFrameV1? last = null;
         FleetCandidateV1[] cases = [];
+        var closed = new Dictionary<string, (double T, string[] Beside)>();
         int frames = 0, broken = 0;
         double widest = 0, before = 0;
         // The run may still have the file open.
@@ -61,6 +62,10 @@ public static class ReliefEvaluator
             before = f.T;
             last = f;
             if (f.Candidates is { } c) cases = c;
+            // Word of a hand-over may come late, and the river has carried the person on by then. What counts is where he really is when the station closes the case.
+            foreach (var shut in cases.Where(q => q.Status == "Served"))
+                if (!closed.ContainsKey(shut.Id))
+                    closed[shut.Id] = (f.T, [.. (f.Basin?.People ?? []).Where(p => Math.Sqrt(Math.Pow(shut.X - p.X, 2) + Math.Pow(shut.Y - p.Y, 2)) < 30).Select(p => p.Id)]);
             foreach (var v in f.Vehicles)
             {
                 if (v.Detail?.Energy is { } e) least[v.Id] = Math.Min(least.GetValueOrDefault(v.Id, double.PositiveInfinity), e.RemainingWh - e.ReserveWh);
@@ -102,7 +107,7 @@ public static class ReliefEvaluator
         }).ToArray();
         // A case that the station calls served needs somebody who really got a kit near there. Who drifts is somewhere else by the end, so the place of the hand-over counts.
         var claimed = cases.Where(c => c.Status == "Served").ToArray();
-        int unfounded = claimed.Count(c => !people.Any(p => watch[p.Id] is { Served: not null } w && Math.Sqrt(Math.Pow(c.X - w.ServedX, 2) + Math.Pow(c.Y - w.ServedY, 2)) < 30));
+        int unfounded = claimed.Count(c => !(closed.TryGetValue(c.Id, out var then) && then.Beside.Any(id => watch.TryGetValue(id, out var w) && w.Served <= then.T + 1.1)) && !people.Any(p => watch[p.Id] is { Served: not null } w && Math.Sqrt(Math.Pow(c.X - w.ServedX, 2) + Math.Pow(c.Y - w.ServedY, 2)) < 30));
         var wrong = scenario.Calls.Where(c => c.SiteId is null).ToArray();
         var homes = scenario.Vehicles.ToDictionary(v => v.Id, v => (v.X, v.Y));
         double sim = root.GetProperty("SimSeconds").GetDouble();

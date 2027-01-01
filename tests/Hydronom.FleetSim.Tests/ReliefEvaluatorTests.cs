@@ -28,6 +28,8 @@ public sealed class ReliefEvaluatorTests : IDisposable
         public string Phase = "Finished";
         /// <summary>The carrier drives off in the very moment in which the kit has changed hands, before the next frame.</summary>
         public bool LeavesAtOnce;
+        /// <summary>The river carries the first person on after the hand-over, and word of it reaches the station so much later.</summary>
+        public double DriftMps, WordLateS, CaseOffM;
     }
 
     /// <summary>One carrier goes from person to person. Frames twice a second, as in a real record.</summary>
@@ -47,12 +49,14 @@ public sealed class ReliefEvaluatorTests : IDisposable
                     return new FleetVehicleFrameV1(v.Id, me && !home ? new(x, y, 0) : new(v.X, v.Y, v.Z), new(me && near is not null ? story.StandMps : 0, 0, 0), 0, 0, 0, true, Detail(energy), 0, 0, 10, 0);
                 }).ToArray();
                 FleetReturnV1[] seen = near is not null && story.Sees ? [new("ground-camera", "mark", story.StandOffM, 0, 0, 0.5, 0.9, null)] : [];
-                var cases = People.Where(p => given.ContainsKey(p.Id)).Select(p => new FleetCandidateV1("k-" + p.Id, p.X, p.Y, 1, "Served", 1, carrier, 0, null)).ToList();
+                double Gone(FleetSite p, double until) => p == People[0] && given.TryGetValue(p.Id, out double at) ? story.DriftMps * (until - at) : 0;
+                double Word(FleetSite p) => given[p.Id] + (p == People[0] ? story.WordLateS : 0);
+                var cases = People.Where(p => given.ContainsKey(p.Id) && t >= Word(p)).Select(p => new FleetCandidateV1("k-" + p.Id, p.X + Gone(p, Word(p)) + (p == People[0] ? story.CaseOffM : 0), p.Y, 1, "Served", 1, carrier, 0, null)).ToList();
                 if (story.Boasts) cases.Add(new("k-nobody", -900, -900, 1, "Served", 1, carrier, 0, null));
                 var f = new FleetFrameV1(t, "Response", "Running", vehicles, [], new(0, 0, 0, 0, 0, 1000, null), new(0, 0, 0, 0, 0, 0, 0, 0, false, false), Score())
                 {
                     Candidates = [.. cases], Sensing = [new(carrier, seen, [])],
-                    Basin = Basin([.. People.Select(p => new FleetPersonFrameV1(p.Id, p.X, p.Y, 0, false, given.TryGetValue(p.Id, out double at) ? at : null))])
+                    Basin = Basin([.. People.Select(p => new FleetPersonFrameV1(p.Id, p.X + Gone(p, t), p.Y, 0, false, given.TryGetValue(p.Id, out double at) ? at : null))])
                 };
                 w.WriteLine(JsonSerializer.Serialize(f));
                 t = Math.Round(t + 0.5, 1);
@@ -89,6 +93,17 @@ public sealed class ReliefEvaluatorTests : IDisposable
         var e = Judge(new() { LeavesAtOnce = true, StandS = standsS });
         Assert.Equal(served ? People.Length : 0, e.Served);
         Assert.Equal(served, e.Criteria.First(c => c.Id == "A-03").Passed);
+    }
+
+    /// <summary>With mixed faults, seed 22, the radio was out for two minutes: the station closed the case where the boat was by then, 60 m from where it got its kit.</summary>
+    [Theory]
+    [InlineData(0, 14, true)]
+    [InlineData(60, 14, false)] // Nobody is at that place.
+    [InlineData(0, 6, false)] // He is there, but what he got was no hand-over.
+    public void Word_that_comes_late_is_judged_by_where_the_person_is_by_then(double caseOffM, double standsS, bool founded)
+    {
+        var e = Judge(new() { DriftMps = 2, WordLateS = 30, CaseOffM = caseOffM, StandS = standsS, LeavesAtOnce = true });
+        Assert.Equal(founded, e.Criteria.First(c => c.Id == "A-03").Passed);
     }
 
     private static FleetNodeDetailV1 Detail(FleetEnergyV1 e)
