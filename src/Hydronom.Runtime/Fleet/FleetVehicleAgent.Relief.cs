@@ -1145,7 +1145,7 @@ public sealed partial class FleetVehicleAgent
         var w = _work!;
         string state = "Going";
         double since = Now, still = double.NaN;
-        int spots = 0, tries = 0, kits = _kits, rounds = 0;
+        int spots = 0, tries = 0, kits = _kits, rounds = 0, relooks = 0;
         // Places on the line of the river that were looked at. The line itself changes with every word of the station.
         var passed = new List<(Vec3 P, double At)>();
         double lost = double.NaN;
@@ -1163,9 +1163,10 @@ public sealed partial class FleetVehicleAgent
             if (!_body.KnowsPlace) return false;
             var p = _body.Position;
             var person = Sought(w);
-            bool seen = person is not null && person.OddsOf(NearCamera) >= 2.2;
+            // What a camera shows from far away is worth going to. Somebody gets a kit whom the own camera has shown from close by.
+            bool spotted = person is not null && person.OddsOf(NearCamera) >= 2.2, seen = spotted && _shownNear.Contains(person!.Id);
             // From close by it shows what is there. A thing that only looked like somebody from the air is nobody.
-            if (person is not null && !seen && person.OddsOf(NearCamera) < -2.2 && person.LogOdds < PersonTracker.Likely) return Fail("NOBODY_THERE", "nothing");
+            if (person is not null && !spotted && person.OddsOf(NearCamera) < -2.2 && person.LogOdds < PersonTracker.Likely) return Fail("NOBODY_THERE", "nothing");
             var aim = person is { } q && (seen || q.LogOdds >= PersonTracker.Likely) ? new Vec3(q.At(Now).X, q.At(Now).Y, 0) : w.Target with { Z = 0 };
             double std = person is not null && aim != w.Target ? Math.Max(1, person.StdAt(Now)) : w.TargetStdM;
             // A kit goes only to somebody whom the own camera has shown. It looks ahead, so a boat that lies along the bank comes up once more with its bow at them.
@@ -1217,7 +1218,7 @@ public sealed partial class FleetVehicleAgent
                     if (Travel("Along", new(next.X, next.Y, 0), 8, began ? 1.6 : null) != Going.OnTheWay) { passed.Add((nearest, Now)); began = true; }
                     return false;
                 case "Going":
-                    if (seen && Flat(aim - p) < 45) { Enter("Approach", "Approach"); return false; }
+                    if (spotted && Flat(aim - p) < 45) { Enter("Approach", "Approach"); return false; }
                     // The line of the river can be reached somewhere else than just where they are thought to be now.
                     if (drifts && !sees) { w.AtPlaceS ??= Now; passed.Clear(); Enter("Along", "LookForPerson"); return false; }
                     var (share, first) = Entry(aim, std);
@@ -1230,7 +1231,7 @@ public sealed partial class FleetVehicleAgent
                     }
                     return false;
                 case "Looking":
-                    if (seen) { Enter("Approach", "Approach"); return false; }
+                    if (seen && (relooks == 0 || Beside(aim, 0) is not null)) { Enter("Approach", "Approach"); return false; }
                     w.Absence ??= new(aim, std * 1.15, 110);
                     if (w.Absence.LogRatio(std) <= -Answer) return Fail("NOBODY_THERE", "nothing");
                     // Before it gives up it comes up to the place itself with its bow at it.
@@ -1289,11 +1290,20 @@ public sealed partial class FleetVehicleAgent
                         }
                     }
                     // Below a steep bank the only water that is deep enough can lie at the very end of the reach.
-                    if ((Beside(aim, tries) ?? Beside(aim, 0) ?? (Rolls ? null : Beside(aim, -3))) is not { } beside) { Note($"no place beside ({aim.X:F0},{aim.Y:F0})"); return Fail("NO_WAY"); }
+                    if ((Beside(aim, tries) ?? Beside(aim, 0) ?? (Rolls ? null : Beside(aim, -3))) is not { } beside)
+                    {
+                        Note($"no place beside ({aim.X:F0},{aim.Y:F0})");
+                        // The first look from far away can be some meters wrong, and then the place is on land. Another look comes before the answer that there is none.
+                        if (++relooks > 2) return Fail("NO_WAY");
+                        Enter("Looking", "LookForPerson");
+                        return false;
+                    }
                     stand = beside;
                     if (drifts && far <= HandOverM - 0.5) { Meet(); return false; }
                     // Near enough and nearly at rest: there is no reason to go still closer to the bank.
                     if (!Rolls && !drifts && far <= Math.Max(HandOverM - 1.5, Flat(aim - beside) + 0.3) && Flat(_body.Velocity) < 0.5) { stand = p with { Z = 0 }; Hand(); return false; }
+                    // Within reach, and the sounders say that the bank comes up: it stops here. Going on ends with the guard that takes it away from them again.
+                    if (!Rolls && !drifts && far <= HandOverM && Flat(_body.Velocity) < 0.8 && _under.Count > 0 && _under.Values.Min(k => k.UnderM) < BankNearM) { stand = p with { Z = 0 }; Hand(); return false; }
                     // Before a bank a boat does not brake at the last moment: the last meters are slow all the way.
                     bool creeps = !Rolls && !drifts && Flat(beside - p) < 10;
                     switch (Travel(creeps ? "Creep" : "Approach", beside, 1.5, Rolls ? 1.2 : creeps ? 0.5 : drifts ? 1.5 : 1.0))
@@ -1827,12 +1837,17 @@ public sealed partial class FleetVehicleAgent
     // ---- What the own sensors say ----
 
     /// <summary>The picture of a look at somebody becomes one report. Others get it once; what they told is never told again as an own look.</summary>
+    /// <summary>Who stood before the own near camera at a distance from which there is no doubt that it is them.</summary>
+    private readonly HashSet<string> _shownNear = new(StringComparer.Ordinal);
+    private const double LookedAtM = 23, BankNearM = 2.6;
+
     private void Saw(Look l)
     {
         double n = l.Count, range = l.RangeM / n, std = Math.Sqrt(Math.Pow(_body.PositionStdM, 2) + Math.Pow(0.4 + 0.02 * range, 2));
         double ratio = LogRatio(l.Sensor == "ground-camera" ? "surface-camera" : l.Sensor, l.Score / n, range, l.HeightM / n) / (CommonErrorShare + (1 - CommonErrorShare) / n);
         var report = new PersonReport($"{_config.VehicleId}-gor-{++_personNumber}", _config.VehicleId, l.Sensor, Math.Round(l.From + LookS / 2, 2), Math.Round(l.At.X, 1), Math.Round(l.At.Y, 1), Math.Round(std, 2), Math.Round(ratio, 3));
         var p = _persons.Add(report, _config.VehicleId);
+        if (p is not null && ratio > 0 && l.Sensor == NearCamera && range <= LookedAtM) _shownNear.Add(p.Id);
         if (p is { Looks: 1 }) Note($"sees somebody or something at ({report.X:F0},{report.Y:F0}) with {l.Sensor}");
         if (Shares && p is not null && Every($"person:{p.Id}:{l.Sensor}", 2)) Send("BROADCAST", report, MessagePriority.High);
     }

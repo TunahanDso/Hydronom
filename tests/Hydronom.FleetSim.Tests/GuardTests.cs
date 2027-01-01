@@ -290,10 +290,12 @@ public sealed class GuardTests
     /// Somebody waits on the bank, and an aircraft says again and again where. The boat lies along the bank with its camera on the water. It has to look at them itself
     /// before the rack opens, also when the station took them for drifting: a kit was once handed over on the word of the aircraft alone, and nobody could confirm it.
     /// </summary>
-    [Fact]
-    public void A_kit_goes_only_to_somebody_whom_the_own_camera_has_shown()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // It had seen them from the middle of the river before, which is too far to say who it is.
+    public void A_kit_goes_only_to_somebody_whom_the_own_camera_has_shown(bool fromAfar)
     {
-        var body = new Body { Position = new(-8, -60, 0), YawDeg = 90 };
+        var body = new Body { Position = new(-8, fromAfar ? -24 : -60, 0), YawDeg = 90 };
         var agent = Agent(body, "surface_water", 0.4, new(-60, -80, 0));
         var person = new Vec3(3, 0, 0);
         long n = 0;
@@ -313,6 +315,7 @@ public sealed class GuardTests
         for (int i = 0; i < 400; i++) Tick(i % 200 == 0 ? new BasinBulletin(body.NowS, 0, 0, 0, 0) : null, null);
         PersonReport Told() => new("p" + n, "air-1", "aerial-camera", body.NowS, person.X, person.Y, 1.5, 2.5);
         for (int i = 0; i < 6; i++) Tick(Told(), null);
+        for (int i = 0; fromAfar && i < 400; i++) Tick(null, [new FleetReturnV1("surface-camera", "mark", Math.Sqrt(Math.Pow(body.Position.X - 3, 2) + Math.Pow(body.Position.Y, 2)), Math.IEEERemainder(Math.Atan2(-body.Position.Y, 3 - body.Position.X) * 180 / Math.PI - body.YawDeg, 360), 0, 0.6, 3, null)]);
         Tick(new SupportAward(new("ulastir-1", 1, "GROUND", "deliver", person.X, person.Y, 0, 3, 1, 0, 5000) { With = new() { ["way"] = "3,-40;3,0;3,40" } }, "x", body.NowS + 900), null);
         for (int i = 0; i < 6000 && !open; i++)
         {
@@ -327,6 +330,47 @@ public sealed class GuardTests
         string legs = string.Join(' ', body.Legs.Select(l => $"{l.Name}({l.To.X:F0},{l.To.Y:F0})").Distinct());
         Assert.False(early, $"{body.Position} {body.YawDeg:F0} {string.Join('\n', log)} | {legs}");
         Assert.True(open, $"{body.Position} {body.YawDeg:F0} {string.Join('\n', log)} | {legs}");
+    }
+
+    /// <summary>
+    /// The bank is flatter than on the chart. Twice a boat had somebody within reach and went on toward the place that it had chosen, until its own guard took it away from there.
+    /// Then that place was closed on its map, and nobody got anything.
+    /// </summary>
+    [Theory]
+    [InlineData(2.0, 1.8)]
+    [InlineData(2.5, 2.2)]
+    [InlineData(2.5, 2.6)]
+    [InlineData(3.0, 2.2)]
+    [InlineData(3.0, 2.6)]
+    public void Within_reach_a_boat_stops_before_the_bank_sends_it_away(double personX, double flatterM)
+    {
+        const double slope = 0.5;
+        var body = new Body { Position = new(-30, 0, 0), YawDeg = 0 };
+        var agent = Agent(body, "surface_water", slope, new(-30, 0, 0), 2.3);
+        var person = new Vec3(personX, 0, 0);
+        long n = 0;
+        int open = 0, longest = 0;
+        var log = new List<string>();
+        for (int i = 0; i < 4000 && longest < 230; i++)
+        {
+            body.NowS = Math.Round(body.NowS + 0.05, 2);
+            body.Move();
+            var to = person - body.Position;
+            double d = Math.Sqrt(to.X * to.X + to.Y * to.Y), bearing = Math.IEEERemainder(Math.Atan2(to.Y, to.X) * 180 / Math.PI - body.YawDeg, 360);
+            FleetReturnV1[] sees = [.. from b in new[] { 0.0, 90, 180, -90 } let x = body.Position.X + 2.1 * Math.Cos((body.YawDeg + b) * Math.PI / 180) select new FleetReturnV1("sounder", "bottom", Math.Max(0.1, -slope * x - flatterM - 0.35), b, -90, 1, 1, null),
+                .. Math.Abs(bearing) < 45 && d < 40 ? new[] { new FleetReturnV1("surface-camera", "mark", d, bearing, 0, 0.6, 1.5, null) } : []];
+            agent.Update(new((long)Math.Round(body.NowS * 20), 0, 0, new(0, 0, 0), 0)
+            {
+                Inbox = i % 200 == 0 ? [new("rf", FleetWire.Encode(FleetWire.Envelope("GROUND", "BROADCAST", new BasinBulletin(body.NowS, 0, 0, 0, 0), Epoch.AddSeconds(body.NowS), id: "s" + ++n)), false)]
+                    : i == 401 ? [new("rf", FleetWire.Encode(FleetWire.Envelope("GROUND", "x", new SupportAward(new("ulastir-1", 1, "GROUND", "deliver", person.X, person.Y, 0, 3, 1, 0, 5000), "x", body.NowS + 900), Epoch.AddSeconds(body.NowS), id: "s" + ++n)), false)] : null,
+                Returns = i % 2 == 0 ? sees : null, Swept = i % 2 == 0 ? ["surface-camera", "sounder"] : null, SensedAt = body.NowS
+            });
+            log.AddRange(agent.Drain().Log);
+            open = agent.EquipmentOrders?.Any(o => o.StartsWith("supply:", StringComparison.Ordinal)) == true && Math.Sqrt(body.Velocity.X * body.Velocity.X + body.Velocity.Y * body.Velocity.Y) <= 0.5 && d <= 12 ? open + 1 : 0;
+            longest = Math.Max(longest, open);
+        }
+        string legs = string.Join(' ', body.Legs.Select(l => $"{l.Name}({l.To.X:F0},{l.To.Y:F0})").Distinct());
+        Assert.True(longest >= 200, $"open {longest} at {body.Position} {body.YawDeg:F0}: {string.Join('\n', log)} | {legs}");
     }
 
     /// <summary>
