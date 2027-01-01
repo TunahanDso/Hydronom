@@ -22,6 +22,7 @@ if (args.Length == 0 || args[0] is not ("run" or "serve" or "evaluate" or "compa
         Hydronom.FleetSim campaign drive-faults --out <folder> [--seeds 3,5]   one drive of the boat fails in each way; writes drive-faults.csv
         Hydronom.FleetSim campaign landings --out <folder> [--seeds 1,2,3,4,5]   the aircraft lands in wind, without satellites, radio or energy; writes landings.csv
         Hydronom.FleetSim campaign confluence --out <folder> [--seeds 1,2,3] [--variants normal,storm,torrent] [--groups A,B,C,D]   the rescue in the basin; writes operations.csv
+        Hydronom.FleetSim campaign mixed-faults|basin-sensors|basin-energy --out <folder> [--seeds 1,2,3]   the rescue with five to seven more faults, one failed sensor, or one weak battery; writes operations.csv
         Hydronom.FleetSim campaign decks --out <folder> [--seeds 1,2,3,4] [--conditions calm,wind-9]   the aircraft takes energy from the boat; writes decks.csv
         Hydronom.FleetSim campaign relays --out <folder> [--seeds 1,2,3,4] [--conditions mast] [--groups B,C]   somebody has to pass a word on; writes relays.csv
         Hydronom.FleetSim campaign energy|sensors --out <folder> [--seeds 3,5]   whole missions with one battery loss, or with one failed sensor
@@ -99,13 +100,16 @@ try
             "energy" => Campaign.Energy(seeds.Length > 0 ? seeds : [3, 5]),
             "sensors" => Campaign.Sensors(seeds.Length > 0 ? seeds : [3, 5]),
             "confluence" => ConfluenceCampaigns.Operations(seeds.Length > 0 ? seeds : [1, 2, 3], Names("--variants"), Names("--groups")),
+            "mixed-faults" => ConfluenceCampaigns.Mixed(seeds.Length > 0 ? seeds : [1, 2, 3, 4, 5], Names("--variants")),
+            "basin-sensors" => ConfluenceCampaigns.Sensors(seeds.Length > 0 ? seeds : [1, 2, 3, 4]),
+            "basin-energy" => ConfluenceCampaigns.Scarce(seeds.Length > 0 ? seeds : [1, 2, 3, 4]),
             "decks" => ConfluenceCampaigns.Decks(seeds.Length > 0 ? seeds : [1, 2, 3, 4], Names("--conditions")),
             "relays" => ConfluenceCampaigns.Relays(seeds.Length > 0 ? seeds : [1, 2, 3, 4], Names("--conditions"), Names("--groups")),
-            _ => throw new ArgumentException("campaign needs a plan: missions, drive-faults, landings, energy, sensors, confluence, decks or relays")
+            _ => throw new ArgumentException("campaign needs a plan: missions, drive-faults, landings, energy, sensors, confluence, mixed-faults, basin-sensors, basin-energy, decks or relays")
         };
         string[] passOn = [.. ((string[])["--runtime", "--hydrust", "--profiles", "--record-hz", "--scenario", "--order"]).Where(o => Opt(o) is not null).SelectMany(o => new[] { o, Opt(o)! })];
         int bad = await Campaign.FlyAsync(runs, goal, (int)Num("--parallel", 4), passOn, Console.Out);
-        if (plan is not ("drive-faults" or "landings" or "confluence" or "decks" or "relays")) RecordedRuns.Evaluate(goal, Path.Combine(home, "Scenarios"), Opt("--scenario"), null);
+        if (plan is not ("drive-faults" or "landings" or "confluence" or "mixed-faults" or "basin-sensors" or "basin-energy" or "decks" or "relays")) RecordedRuns.Evaluate(goal, Path.Combine(home, "Scenarios"), Opt("--scenario"), null);
         return bad > 0 ? 1 : 0;
     }
     bool Order() => (Opt("--order") ?? "tour") switch { "tour" => false, "nearest" => true, var o => throw new ArgumentException($"--order is tour or nearest, not {o}") };

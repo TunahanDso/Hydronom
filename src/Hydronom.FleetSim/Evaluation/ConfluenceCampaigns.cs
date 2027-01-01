@@ -20,6 +20,56 @@ public static partial class ConfluenceCampaigns
            select new CampaignRun($"{g.Group}-{variant}-s{seed}", seed, "Disabled", "Fixed", []) { Options = ["--variant", variant, "--relief", g.Relief] }
     ];
 
+    private const string Aircraft = ConfluenceScenario.Demirag, Boat = ConfluenceScenario.Mavera, Diver = ConfluenceScenario.Derun, Rover = ConfluenceScenario.Arazi;
+
+    /// <summary>Group E: everything the vehicles can do for each other, and five to seven faults more than the events of the variant. The seed draws them, so they are known before the flight.</summary>
+    public static CampaignRun[] Mixed(IEnumerable<int> seeds, string[]? variants) =>
+    [
+        .. from seed in seeds from variant in variants ?? ConfluenceScenario.Variants
+           select new CampaignRun($"E-{variant}-s{seed}", seed, "Disabled", "Fixed", Faults(seed, variant)) { Options = ["--variant", variant, "--relief", "Energy"] }
+    ];
+
+    private static FleetEvent[] Faults(int seed, string variant)
+    {
+        var dice = new Random(7919 * seed + Array.IndexOf(ConfluenceScenario.Variants, variant));
+        double In(double a, double b) => Math.Round(a + (b - a) * dice.NextDouble(), 1);
+        FleetEvent[] pool =
+        [
+            new("e-uydu-mavera", "GnssLost", "time", In(400, 2200), In(60, 150), Boat), new("e-uydu-demirag", "GnssDegraded", "time", In(400, 2200), In(90, 240), Aircraft, In(2, 4)),
+            new("e-uydu-arazi", "GnssLost", "time", In(400, 2200), In(60, 150), Rover), new("e-kamera-demirag", "SensorLost", "time", In(400, 2200), In(120, 360), Aircraft + "/aerial-camera"),
+            new("e-lidar-mavera", "SensorLost", "time", In(400, 2200), In(120, 360), Boat + "/lidar"), new("e-gec-arazi", "DelayedSensor", "time", In(400, 2200), In(120, 300), Rover, In(0.6, 1.4)),
+            new("e-itici-mavera", "ActuatorWeak", "time", In(400, 2200), In(200, 900), Boat, dice.Next(2), In(0.45, 0.75)), new("e-telsiz", "RfOutage", "time", In(400, 2200), In(90, 240), null, In(0.8, 0.97)),
+            new("e-batarya-arazi", "EnergyDrop", "time", In(400, 2200), 120, Rover, In(40, 120)), new("e-batarya-demirag", "EnergyDrop", "time", In(400, 2200), 120, Aircraft, In(10, 25))
+        ];
+        dice.Shuffle(pool);
+        return [.. pool.Take(5 + dice.Next(3)).OrderBy(e => e.DelayS)];
+    }
+
+    /// <summary>Whole operations in which one sensor fails or tells late. The first of them begins while the search is at its busiest.</summary>
+    public static CampaignRun[] Sensors(IEnumerable<int> seeds)
+    {
+        (string Name, FleetEvent Event)[] cases =
+        [
+            ("aerial-camera-lost", new("s", "SensorLost", "time", 500, 600, Aircraft + "/aerial-camera")), ("aircraft-satellites-poor", new("s", "GnssDegraded", "time", 400, 900, Aircraft, 3.5)),
+            ("aircraft-late", new("s", "DelayedSensor", "time", 500, 600, Aircraft, 1)), ("boat-satellites-lost", new("s", "GnssLost", "time", 600, 180, Boat)),
+            ("boat-lidar-lost", new("s", "SensorLost", "time", 500, 900, Boat + "/lidar")), ("boat-camera-lost", new("s", "SensorLost", "time", 500, 900, Boat + "/surface-camera")),
+            ("rover-lidar-lost", new("s", "SensorLost", "time", 300, 600, Rover + "/lidar")), ("rover-satellites-lost", new("s", "GnssLost", "time", 400, 240, Rover)),
+            ("diver-sonar-lost", new("s", "SensorLost", "time", 60, 600, Diver + "/sonar"))
+        ];
+        return Single("S", cases, seeds);
+    }
+
+    /// <summary>Whole operations in which one battery holds less than everybody planned with.</summary>
+    public static CampaignRun[] Scarce(IEnumerable<int> seeds) => Single("L",
+    [
+        ("aircraft-loses-30wh", new("e", "EnergyDrop", "time", 600, 300, Aircraft, 30)), ("aircraft-loses-60wh", new("e", "EnergyDrop", "time", 600, 600, Aircraft, 60)),
+        ("rover-loses-150wh", new("e", "EnergyDrop", "time", 600, 600, Rover, 150)), ("rover-loses-300wh", new("e", "EnergyDrop", "time", 600, 600, Rover, 300)),
+        ("boat-loses-1200wh", new("e", "EnergyDrop", "time", 600, 600, Boat, 1200)), ("diver-loses-90wh", new("e", "EnergyDrop", "time", 200, 600, Diver, 90))
+    ], seeds);
+
+    private static CampaignRun[] Single(string letter, (string Name, FleetEvent Event)[] cases, IEnumerable<int> seeds) =>
+        [.. from c in cases from seed in seeds select new CampaignRun($"{letter}-{c.Name}-s{seed}", seed, "Disabled", "Fixed", [c.Event]) { Options = ["--variant", "normal", "--relief", "Energy"] }];
+
     public static CampaignRun[] Decks(IEnumerable<int> seeds, string[]? conditions) =>
     [
         .. from c in DeckTrialScenario.Conditions where conditions is null || conditions.Contains(c.Name) from seed in seeds

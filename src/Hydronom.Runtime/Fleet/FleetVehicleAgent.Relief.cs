@@ -377,6 +377,34 @@ public sealed partial class FleetVehicleAgent
 
     public int BoggedDown { get; private set; }
 
+    private double? _rangedAt, _blindSince;
+    /// <summary>A vehicle that looks five times a second has come four meters without a look by then, and it stops within two.</summary>
+    private const double UnseenS = 2, BlindWorkS = 120;
+    private bool Blind => Rolls && _relief is not null && _rangedAt is { } at && Now - at > UnseenS;
+
+    /// <summary>
+    /// Nothing but its own range sensor tells wheels what lies on the road since the map was drawn. Without it the vehicle stands still: it can, other than a boat in a current,
+    /// which also has its sonar. A work that waits too long goes back, so that somebody else may get it.
+    /// </summary>
+    private bool WaitToSee()
+    {
+        if (!Blind)
+        {
+            if (_blindSince is { } since) Note($"sees the road again after {Now - since:F0} s and goes on");
+            _blindSince = null;
+            return false;
+        }
+        if (_blindSince is null)
+        {
+            _blindSince = Now;
+            Note($"stops at ({_body.Position.X:F0},{_body.Position.Y:F0}): no range sensor has looked at the road for {Now - _rangedAt!.Value:F0} s");
+        }
+        if (_body.HasLeg) _body.Clear();
+        (_moved, _pulls) = (null, null);
+        if (Now - _blindSince.Value > BlindWorkS && _work is { } w && w.Kind != "return") EndWork("Failed", "SENSOR_LOST");
+        return true;
+    }
+
     /// <summary>
     /// Drives that take the power of a climb while the vehicle stays where it is dig it in deeper and empty the battery. It stops at once, backs out by its own
     /// track, and keeps the place closed on its map. When that does not help either it rests between the tries, and tries only what the reserve allows.
@@ -646,6 +674,7 @@ public sealed partial class FleetVehicleAgent
         if (!_body.HasEstimate || !_body.KnowsPlace) return No("NO_POSITION");
         if (_recalled) return No("RECALLED");
         if (_bogged is not null) return No("BOGGED_DOWN");
+        if (Blind) return No("SENSOR_LOST");
         if (!double.IsFinite(c.X + c.Y + c.StdM + c.DeadlineS) || Math.Abs(c.X) > _config.AreaHalfM || Math.Abs(c.Y) > _config.AreaHalfM) return No("OUTSIDE_AREA");
         if (c.Kind switch { "sweep" => !Can("aerial-survey") && !Patrols, "search" or "scout" or "track" or "relay" => !Can("aerial-survey"), "deliver" => !Can("cargo"), "sound" => !Can("underwater-inspection"), "charge" => !CanCharge(), _ => true }) return No("CANNOT_" + c.Kind.ToUpperInvariant());
         // What can wait waits until the battery is worth a flight.

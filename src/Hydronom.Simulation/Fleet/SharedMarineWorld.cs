@@ -17,6 +17,8 @@ public readonly record struct VehicleTruth(Vec3 Position, Vec3 Velocity, double 
     /// <summary>Half the length and half the beam of a floating hull. Zero: only its middle is looked at when it comes near the bottom.</summary>
     public double HalfLengthM { get; init; }
     public double HalfBeamM { get; init; }
+    /// <summary>Needed for the push of something solid. Zero: not known, and then nothing is pushed.</summary>
+    public double MassKg { get; init; }
 }
 
 /// <summary>
@@ -301,6 +303,7 @@ public sealed class SharedMarineWorld
         double? sight = swept.Any(s => s is "aerial-camera" or "surface-camera" or "ground-camera") ? Sight * Math.Exp(0.1 * Gauss(Dice($"{id}/contrast"))) : null;
         var around = new VehicleSurroundings(flow.X, flow.Y, force, ground, returns, swept) { VisibilityM = sight };
         if (_land is null) return around;
+        around = around with { ForceWorldN = force + Pressed(me) };
         if (me.Wheels || me.Rotors)
         {
             var (grip, rolling) = Simulation.Basin.BasinWeather.Tyre(cover, _state.SoilWater, _state.RainMmPerHour);
@@ -328,6 +331,27 @@ public sealed class SharedMarineWorld
             rate += a * omega * Math.Sin(phase);
         }
         return (z, sx, sy, rate);
+    }
+
+    /// <summary>
+    /// What stands fast does not let a vehicle through. The contact takes the speed toward it with a time constant of 0.1 s and pushes the overlap out again, damped
+    /// so well that a wall is no spring board. Two vehicles that touch are counted as a collision but do not push each other.
+    /// </summary>
+    private Vec3 Pressed(VehicleTruth me)
+    {
+        var sum = Vec3.Zero;
+        if (me.MassKg <= 0 || me.OnDeckOf is not null) return sum;
+        foreach (var o in _s.Solids)
+        {
+            double dx = me.Position.X - o.X, dy = me.Position.Y - o.Y, reach = o.RadiusM + me.RadiusM;
+            if (Math.Abs(dx) > reach || Math.Abs(dy) > reach || !Present(o)) continue;
+            double d = Math.Sqrt(dx * dx + dy * dy), deep = reach - d;
+            // Whatever passes above or below, or stands on top, is not beside it.
+            if (deep <= 0 || d < 1e-3 || Math.Min(me.Position.Z + me.HalfHeightM, o.TopZ - _state.RiseM) - Math.Max(me.Position.Z - me.HalfHeightM, o.BottomZ - _state.RiseM) < 0.1) continue;
+            double inward = -(me.Velocity.X * dx + me.Velocity.Y * dy) / d;
+            sum += new Vec3(dx / d, dy / d, 0) * (me.MassKg * Math.Max(0, 10 * inward + 25 * Math.Min(deep, 1)));
+        }
+        return sum;
     }
 
     /// <summary>Push of the wake of a boat, and of the rotors of an aircraft low above the water.</summary>

@@ -2103,5 +2103,6 @@
   "fleet.figure.wantWh": "wanted {0} Wh",
   "fleet.figure.x": "x {0}",
   "fleet.figure.y": "y {0}",
-  "fleet.case.mark": "Mark {0}"
+  "fleet.case.mark": "Mark {0}",
+  "fleet.why.SENSOR_LOST": "obstacle sensor does not work"
 }

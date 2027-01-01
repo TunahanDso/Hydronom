@@ -330,7 +330,7 @@ internal sealed class FleetRun : IAsyncDisposable
         double t = Time;
         Energise(t);
         _world.Advance(t, _members.ToDictionary(m => m.Spec.Id, m => new VehicleTruth(V3(m.Report.TruePosition), V3(m.Report.TrueVelocity), m.Report.YawDeg, m.Profile.Physical.CollisionRadiusM, m.Spec.HalfHeightM, m.Medium == "air")
-        { Wheels = m.Medium == "ground", TiltDeg = Math.Acos(Math.Clamp(Math.Cos(m.Report.RollDeg * Math.PI / 180) * Math.Cos(m.Report.PitchDeg * Math.PI / 180), -1, 1)) * 180 / Math.PI,
+        { Wheels = m.Medium == "ground", MassKg = m.Profile.Physical.Mass.MassKg, TiltDeg = Math.Acos(Math.Clamp(Math.Cos(m.Report.RollDeg * Math.PI / 180) * Math.Cos(m.Report.PitchDeg * Math.PI / 180), -1, 1)) * 180 / Math.PI,
             OnDeckOf = _docks.Find(q => q.Guest == m && q.Dock.Stands).Dock?.Boat, DeckOpen = m.Orders.Contains("deck-open"),
             // The older sea missions are judged by the middle of the hull, and their records have to stay comparable.
             HalfLengthM = _scenario.Land is not null && m.Medium == "surface" ? m.Profile.Physical.LengthM / 2 : 0, HalfBeamM = _scenario.Land is not null && m.Medium == "surface" ? m.Profile.Physical.WidthM / 2 : 0 }));

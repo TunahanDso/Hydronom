@@ -335,12 +335,15 @@ public sealed class GuardTests
     /// <summary>
     /// Below a steep bank the only water that is deep enough lies between the cells of the map. A boat finds it when it is there, but it answered for 35 minutes that
     /// it had no way, until a second look moved the person by half a metre.
+    /// The limit follows from the ground: the hull needs 0.95 m of water 3.3 m nearer to the bank than its middle, so on a slope of 0.35 it lies 6.0 m off the water line and on
+    /// 0.41 it lies 5.6 m off. With a reach of 11.3 m it gets to somebody up to 5.3 m and 5.7 m from the water. Until F-47 the offer counted with 9.5 m, and the limits here
+    /// were 3.5 m and 3.9 m; the world has always handed over at up to 12 m.
     /// </summary>
     [Theory]
-    [InlineData(0.35, 0.5, 2.5, true)]
-    [InlineData(0.41, 0.5, 3.0, true)]
-    [InlineData(0.35, 3.5, 4.5, false)]
-    [InlineData(0.41, 4.0, 4.5, false)]
+    [InlineData(0.35, 0.5, 4.5, true)]
+    [InlineData(0.41, 0.5, 5.0, true)]
+    [InlineData(0.35, 5.5, 6.5, false)]
+    [InlineData(0.41, 6.0, 7.0, false)]
     public void A_boat_offers_to_go_wherever_it_can_lie_beside_somebody(double slope, double from, double to, bool can)
     {
         for (double x = from; x <= to; x += 0.5)
@@ -781,6 +784,63 @@ public sealed class GuardTests
         Assert.True(body.Backs[0].X < -51, $"{body.Backs[0]}");
         // Spinning all the time would have taken 300 Wh.
         Assert.True(before - body.RemainingWh < 40, $"{before - body.RemainingWh:F0} Wh");
+    }
+
+    /// <summary>In storm, seed 16, the lidar failed and the vehicle went on at 2 m/s, through nine heaps of a landslide that it had not seen.</summary>
+    [Theory]
+    [InlineData(60, false)]
+    [InlineData(200, true)]
+    public void Wheels_without_their_range_sensor_stand_still_until_it_looks_again(double lostS, bool givesBack)
+    {
+        var body = new Body { Position = new(60, 0, 1.2), RemainingWh = 400 };
+        var agent = Agent(body, "ground", 0.02, new(60, 0, 1.2));
+        double lostAt = 30, moved = 0;
+        bool Lost(double t) => t > lostAt && t < lostAt + lostS;
+        void Drive(double t)
+        {
+            if (!body.HasLeg) return;
+            body.Position += new Vec3(0.05, 0, 0);
+            if (Lost(t) && t > lostAt + 3) moved += 0.05;
+        }
+        var log = Run(agent, body, 20, t => (0, Lost(t) ? null : []), Drive, "lidar").ToList();
+        body.NowS = Math.Round(body.NowS + 0.05, 2);
+        agent.Update(new((long)Math.Round(body.NowS * 20), 0, 0, new(0, 0, 0), 0)
+        {
+            Inbox = [new("rf", FleetWire.Encode(FleetWire.Envelope("GROUND", "x", new SupportAward(new("ulastir-1", 1, "GROUND", "deliver", 180, 0, 0, 3, 1, 0, 5000), "x", body.NowS + 900), Epoch, id: "s1")), false)], SensedAt = body.NowS, Swept = ["lidar"]
+        });
+        log.AddRange(Run(agent, body, lostS + 30, t => (0, Lost(t) ? null : []), Drive, "lidar"));
+        string all = string.Join('\n', log);
+        Assert.True(log.Exists(l => l.Contains("no range sensor", StringComparison.Ordinal)), all);
+        Assert.Equal(0, moved);
+        Assert.True(log.Exists(l => l.Contains("sees the road again", StringComparison.Ordinal)), all);
+        Assert.True(body.HasLeg, all);
+        Assert.Equal(givesBack, log.Exists(l => l.Contains("ulastir-1 ended", StringComparison.Ordinal) && l.Contains("SENSOR_LOST", StringComparison.Ordinal)));
+    }
+
+    /// <summary>The world counted the contact and let the vehicle through.</summary>
+    [Fact]
+    public void What_stands_fast_lets_no_vehicle_through()
+    {
+        var s = ConfluenceScenario.Build(1, "normal");
+        string rover = s.Vehicles.First(v => v.Id.Contains("arazi", StringComparison.Ordinal)).Id;
+        var wall = s.Solids.First(o => o.AppearsWith is null && o.RadiusM > 2 && s.GroundZ(o.X - o.RadiusM - 8, o.Y) > 0.5);
+        var w = new SharedMarineWorld(s, 1);
+        double x = wall.X - wall.RadiusM - 6, v = 2, z = (wall.BottomZ + wall.TopZ) / 2, deepest = double.NegativeInfinity;
+        const double mass = 60, radius = 0.8, step = 0.05;
+        for (int i = 1; i < 400; i++)
+        {
+            var all = s.Vehicles.ToDictionary(q => q.Id, q => new VehicleTruth(new(q.X, q.Y, q.Z), Vec3.Zero, q.YawDeg, 1, q.HalfHeightM, q.Id.Contains("demirag", StringComparison.Ordinal)));
+            all[rover] = new VehicleTruth(new(x, wall.Y, z), new(v, 0, 0), 0, radius, 0.4, false) { Wheels = true, MassKg = mass };
+            w.Advance(i * step, all);
+            double push = w.Surroundings(rover, []).ForceWorldN.X;
+            // Its drives go on pushing with 100 N all the time, and nothing else takes its speed.
+            v += (100 + push) / mass * step;
+            x += v * step;
+            deepest = Math.Max(deepest, x + radius - (wall.X - wall.RadiusM));
+        }
+        Assert.InRange(deepest, 0.01, 0.6);
+        Assert.InRange(v, -0.3, 0.1);
+        Assert.Contains(w.Contacts, c => c.VehicleId == rover && c.Kind == "Collision");
     }
 
     [Theory]

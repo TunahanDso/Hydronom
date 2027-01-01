@@ -2103,5 +2103,6 @@
   "fleet.figure.wantWh": "istenen {0} Wh",
   "fleet.figure.x": "x {0}",
   "fleet.figure.y": "y {0}",
-  "fleet.case.mark": "Kayıt {0}"
+  "fleet.case.mark": "Kayıt {0}",
+  "fleet.why.SENSOR_LOST": "engel sensörü çalışmıyor"
 }

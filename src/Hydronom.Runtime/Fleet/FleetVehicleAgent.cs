@@ -234,6 +234,7 @@ public sealed partial class FleetVehicleAgent
                 if (!_sensors.TryGetValue(sensor, out var oldSensor) || oldSensor.LastSweepS is null || oldSensor.LastSweepS < step.SensedAt)
                     _sensors[sensor] = new(sensor, SensorEvidence.Sweep(step.SensedAt, Now), step.SensedAt);
         KeepOdometer(0.05);
+        if (step.Swept?.Any(s => s is "lidar" or "sonar") == true) _rangedAt = Math.Max(_rangedAt ?? 0, step.SensedAt);
         if (step.Swept is { Length: > 0 } swept) Sense(step.Returns ?? [], swept, step.SensedAt);
         SteerOverDeck();
         if (Math.Round(Now * 20) % 4 != 0) return; // The rest runs at 5 Hz.
@@ -242,7 +243,7 @@ public sealed partial class FleetVehicleAgent
         RefreshObstacles();
         Guard();
         if (_work is null && _next is not null) BeginNext();
-        if (KeepWater() || FreeWheels() || KeepDry() || Evade()) SetPace(1);
+        if (KeepWater() || WaitToSee() || FreeWheels() || KeepDry() || Evade()) SetPace(1);
         else
         {
             RunSteps();
