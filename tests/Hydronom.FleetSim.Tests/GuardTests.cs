@@ -843,6 +843,30 @@ public sealed class GuardTests
         Assert.Contains(w.Contacts, c => c.VehicleId == rover && c.Kind == "Collision");
     }
 
+    /// <summary>In normal, seed 2 of the mixed faults, the fourth try went straight ahead, down a bank of 0.4, and the vehicle ended in five metres of water.</summary>
+    [Theory]
+    [InlineData(180)]
+    [InlineData(135)]
+    [InlineData(90)]
+    [InlineData(0)]
+    public void Wheels_that_dig_themselves_out_do_not_go_toward_the_river(double yaw)
+    {
+        // The river lies to the west, and the ground rises by 0.2 to the east.
+        var body = new Body { Position = new(5, 0, 1), RemainingWh = 300, YawDeg = yaw };
+        var agent = Agent(body, "ground", 0.2, new(60, 0, 12));
+        var log = Run(agent, body, 900, _ => (0, null), _ =>
+        {
+            if (!body.HasLeg) return;
+            body.DrawnWh += 1300 * 0.05 / 3600;
+            body.RemainingWh -= 1300 * 0.05 / 3600;
+        });
+        Assert.True(agent.BoggedDown == 1, string.Join('\n', log));
+        var pulls = body.Legs.Where(l => l.Name == "FleetPullOut").ToArray();
+        Assert.True(pulls.Length + body.Backs.Count > 1, string.Join('\n', log));
+        Assert.All(pulls, l => Assert.True(l.To.X >= 4.4, $"to {l.To}"));
+        Assert.All(body.Backs, q => Assert.True(q.X >= 2.5, $"back to {q}"));
+    }
+
     [Theory]
     [InlineData(LandTravel.Field, 0.45, 0.25, true)]
     [InlineData(LandTravel.Field, 0.75, 0.25, false)]

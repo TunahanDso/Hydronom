@@ -435,13 +435,26 @@ public sealed partial class FleetVehicleAgent
             }
             double tryWh = _pulls is { Wh: > 0 } last ? Math.Max(3, _body.DrawnWh - last.Wh) : 4;
             if (_body.RemainingWh - tryWh - WaitAtHomeWh < ReserveWh) { _bogged = b with { RestsUntilS = Now + 60 }; return true; }
+            // Back by the track at first. When that fails, ahead, and so on: which way is easier only the ground knows. But wheels that hold badly slide on down a bank, so no
+            // try leads toward the river, and the next direction that stays dry takes its place.
+            double yaw = _body.YawDeg * Math.PI / 180, here = ChartZ(p.X, p.Y), safe = DryM + RisesM(FloodAheadS) + 0.6;
+            Vec3 Off(double turn, double m) => p + new Vec3(m * Math.Cos(yaw + turn), m * Math.Sin(yaw + turn), 0);
+            // Where it has just driven the ground did hold, so its own track may lead down a little farther than a new way.
+            bool Dry(Vec3 q, double down = 0.1) => ChartZ(q.X, q.Y) >= Math.Min(here - down, safe);
+            var back = _track.AsEnumerable().Reverse().Where(q => Flat(q - p) > 1.5).Take(8).ToArray();
+            if (back.Length == 0) back = [Off(Math.PI, 4), Off(Math.PI, 8)];
+            double? way = ((double[])[0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4, Math.PI]).Where(a => Dry(Off(a, 3)) && Dry(Off(a, 5.5)) && Dry(Off(a, 8))).Select(a => (double?)a).FirstOrDefault();
+            bool backs = Array.TrueForAll(back, q => Dry(q, 0.5)) && (b.Tries % 2 == 0 || way is null);
+            if (!backs && way is null)
+            {
+                _bogged = b with { RestsUntilS = Now + 60 };
+                if (Every("no-dry-way-out", 300)) Note($"every way out at ({p.X:F0},{p.Y:F0}) leads toward the water: stays and waits");
+                return true;
+            }
             _pulls = (Now, p, _body.DrawnWh);
             _bogged = b with { Tries = b.Tries + 1 };
-            // Back by the track at first. When that fails, ahead, and so on: which way is easier only the ground knows.
-            double yaw = _body.YawDeg * Math.PI / 180;
-            var back = _track.AsEnumerable().Reverse().Where(q => Flat(q - p) > 1.5).Take(8).ToArray();
-            if (b.Tries % 2 == 0) _body.Back("FleetBackOut", back.Length > 0 ? back : [p - new Vec3(8 * Math.Cos(yaw), 8 * Math.Sin(yaw), 0)], 0.8);
-            else _body.Go("FleetPullOut", [p + new Vec3(8 * Math.Cos(yaw), 8 * Math.Sin(yaw), 0)], 1.2, 0.8, false);
+            if (backs) _body.Back("FleetBackOut", back, 0.8);
+            else _body.Go("FleetPullOut", [Off(way!.Value, 8)], 1.2, 0.8, false);
             return true;
         }
         if (_track.Count == 0 || Flat(_track[^1] - p) > 1) { _track.Add(p); if (_track.Count > 40) _track.RemoveAt(0); }
