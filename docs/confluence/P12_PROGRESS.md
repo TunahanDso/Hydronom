@@ -1,6 +1,6 @@
 # P12 ilerleme
 
-Donmuş sürüm `402e452b`, 1 Ocak 2027.
+Donmuş sürüm `6cc88866`, 1 Ocak 2027. Önceki donmuş sürüm `402e452b` pilotta üç güvenlik olayı gösterdi; nedenleri F-54 ve F-55, ayrıntı [MISSION_OUTCOME_ANALYSIS.md](MISSION_OUTCOME_ANALYSIS.md).
 
 | Paket | Durum | Not |
 |---|---|---|

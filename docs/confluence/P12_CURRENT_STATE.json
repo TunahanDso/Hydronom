@@ -1,31 +1,34 @@
 {
-  "updated": "2027-01-01T05:40:00+03:00",
+  "updated": "2027-01-01T07:55:00+03:00",
   "branch": "development/operation-confluence-p12",
   "base": "e924d6307e1c3d9530d61dfc8e211b3c8fb18ab9",
-  "frozen": "402e452bec8ec5f8b78bbe5eebe3963bbfddf7be",
+  "frozen": "6cc88866d4b16b39db541dd86ed86c5d2d83286c",
   "phase": "P12-15",
   "tests": {
-    "commit": "402e452b",
+    "commit": "6cc88866",
     "configuration": "Release, -warnaserror",
-    "passed": 1365,
+    "passed": 1388,
     "failed": 0,
     "skipped": 3,
     "suites": {
-      "Core": 373,
+      "Core": 385,
       "Architecture": 32,
       "Data": 7,
       "Discovery": 36,
       "Security": 19,
       "Simulation": 128,
       "Runtime": 112,
-      "Studio": 193,
-      "FleetSim": 349,
+      "Studio": 194,
+      "FleetSim": 359,
       "Acceptance": 116
     },
     "note": "smoke, laboratories and gateway suites still to run on this commit"
   },
   "p09": {
     "commit": "9fa087186b49df89475be9c43ab03793a1653787",
-    "state": "flights finished; real-time mission, report and delivery documents open"
+    "state": "closed: flights, real-time mission, report, delivery and evidence manifest done"
+  },
+  "superseded": {
+    "402e452b": "28 pilot flights, three safety failures (F-54, F-55); records kept in the lab folder historical-402e452b"
   }
 }
