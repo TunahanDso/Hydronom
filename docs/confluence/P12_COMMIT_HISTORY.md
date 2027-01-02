@@ -100,3 +100,4 @@ Taban `e924d630`. Kampanyaların uçtuğu donmuş sürüm `1eb1b445`; sonrasınd
 | `26e5f041` | P12-16: state documents from the archive; the report compares the mission at two speeds |
 | `01a10fde` | P12-16: the mission at real time against its accelerated twin, Studio load (F-86), all reproduction commands |
 | `d9ad14a0` | P12-17: Arazi swings on slippery ground (F-87), the race of F-85 also without load, state at the end of P12, no Python outside research, no home folder in packages |
+| `ff153782` | P12-17: state after the delivery was built and started in a clean environment |

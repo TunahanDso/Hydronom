@@ -18,7 +18,7 @@ Donmuş sürüm `1eb1b445`, 1 Ocak 2027. Bütün kampanyalar bu kayıttan uçtu.
 | P12-14 Arazi ve görüntü | tamam | |
 | P12-15 Kampanya | tamam | 156 ana görev, 15 karma arıza, 36 sensör, 24 enerji, 47 deniz uçuşu |
 | P12-16 Kanıt | tamam | Gerçek zamanlı görev ve hızlandırılmış eşi karşılaştırıldı |
-| P12-17 Teslimat | sürüyor | Taslak PR açılmadı |
+| P12-17 Teslimat | tamam | https://github.com/TunahanDso/Hydronom/pull/59 |
 
 Testler: 1823 geçti, 2 hata, 3 atlandı. Hatalar: Resilience Lab içindeki `arazi_ground_slip` (F-87) ve Twin Validation içinde main dalında da eskimiş olan `blue horizon absent`.
 

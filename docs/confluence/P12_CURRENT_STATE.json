@@ -1,5 +1,5 @@
 {
- "updated": "2027-01-02T09:13:52+03:00",
+ "updated": "2027-01-02T09:14:37+03:00",
  "branch": "development/operation-confluence-p12",
  "base": "e924d6307e1c3d9530d61dfc8e211b3c8fb18ab9",
  "frozen": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
@@ -213,6 +213,6 @@
  "realTime": {
   "run": "20270102-022632-s36-disabled"
  },
- "pullRequest": null,
+ "pullRequest": "https://github.com/TunahanDso/Hydronom/pull/59",
  "openDefects": "P12_FAILURE_REGISTER.md, entries marked AÇIK"
 }
