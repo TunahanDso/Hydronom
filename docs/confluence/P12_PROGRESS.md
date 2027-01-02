@@ -17,10 +17,10 @@ Donmuş sürüm `1eb1b445`, 1 Ocak 2027. Bütün kampanyalar bu kayıttan uçtu.
 | P12-12, 13 Studio sayfaları | tamam | |
 | P12-14 Arazi ve görüntü | tamam | |
 | P12-15 Kampanya | tamam | 156 ana görev, 15 karma arıza, 36 sensör, 24 enerji, 47 deniz uçuşu |
-| P12-16 Kanıt | sürüyor | Gerçek zamanlı görev uçuyor |
+| P12-16 Kanıt | tamam | Gerçek zamanlı görev ve hızlandırılmış eşi karşılaştırıldı |
 | P12-17 Teslimat | sürüyor | Taslak PR açılmadı |
 
-Testler: son tur henüz koşmadı.
+Testler: 1823 geçti, 2 hata, 3 atlandı. Hatalar: Resilience Lab içindeki `arazi_ground_slip` (F-87) ve Twin Validation içinde main dalında da eskimiş olan `blue horizon absent`.
 
 ## Geliştirme hedefleri
 
@@ -28,6 +28,6 @@ Testler: son tur henüz koşmadı.
 |---|---|
 | Normal havada görevin en az %80'i eksiksiz | **Sağlanmadı** (3/52) |
 | Mobil inişte güvenli sonuç en az %95 | Sağlandı: 146 isteğin hiçbirinde sert iniş ya da çarpışma yok (71 şarj, 68 ret, 7 yarıda bırakma). Ayrı olarak bir uçuşta Demirağ rezervin 0,2 Wh altında indi (A-08, `aircraft-low-s1`) |
-| E-01 Aynı tohum aynı kaydı verir | Kısmen: boş bilgisayarda evet. Yüklü bilgisayarda güverte temasında ayrılıyordu (F-85); donmuş sürümden sonra düzeltildi |
+| E-01 Aynı tohum aynı kaydı verir | Kısmen: güverte teması olmayan görevlerde evet. Güverte temasında bir yarış uçuşları ayırabiliyor (F-85; yüklü bilgisayarda sık, boş bilgisayarda seyrek); donmuş sürümden sonra düzeltildi |
 
 P09 kendi dondurulmuş sürümünde (`9fa08718`) kaldı; sonuçları bu sürümle karıştırılmaz.

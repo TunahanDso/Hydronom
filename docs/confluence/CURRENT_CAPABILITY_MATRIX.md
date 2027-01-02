@@ -51,3 +51,26 @@ Bu tablo "sınıf var" ile "kabiliyet çalışıyor" arasındaki farkı gösteri
 ## Ulaşılmayan kod
 
 188 643 satırın 47 623'üne (yaklaşık dörtte biri; Studio görünüm dosyaları hariç) hiçbir program ulaşmıyor. En büyük parçalar: haberleşme boru hattı, ikili kodlayıcılar ve taşıma katmanı (yaklaşık 7 000 satır), P13 algı modelleri (3 526), veri arşivi ve tekrar (yaklaşık 2 200), görev değerlendiriciler (1 806), `Core/Simulation/World` (yaklaşık 2 900). Bunlar silinmedi; başka ekiplerin alanlarıdır. P12 yeni bir paralel katman eklemek yerine çalışan yolu genişletir.
+
+## P12 sonundaki durum
+
+Sürüm: kampanyalar `1eb1b445`, 2 Ocak 2027. Üstteki tablo başlangıç kaydı olarak değiştirilmedi. "SIMULATION_VERIFIED" yalnız benzetimde ölçüldüğünü söyler; hiçbir satır fiziksel araçta denenmedi.
+
+| Yetenek (üstteki satır) | P12 sonunda | Durum | Kanıt | Kalan açık |
+|---|---|---|---|---|
+| Dört araç, tek görev (6, 8, 9, 31) | Kara aracı filoda; her araç ayrı Runtime ve HydRust süreci | SIMULATION_VERIFIED | 351 havza uçuşu, 64 dakikalık gerçek zamanlı görev | F-70, F-74, F-79, F-80, F-87 |
+| Havza: dağ, nehir ağı, yol, köprü, taşkın, heyelan, yağmur, sis (7, 13) | Tohumdan üretiliyor, fiziğe bağlı | SIMULATION_VERIFIED | `statistics/`, P12-03, P12-04 | Gerçek havzada ölçüm yok |
+| Gövde fiziği (2, 33) | Tek model, 13 kusur kapandı | PARTIALLY_VERIFIED | 77 fizik sınaması | Katsayılar araçta ölçülmedi; temas kuvveti yok |
+| Yardım protokolü: çağrı, teklif, atama, ret, devir (10, 11) | Sekiz tür çağrı (arama, tarama, ulaştırma, yol keşfi, derinlik ölçümü, şarj, röle, dönüş); araç adına bağlı değil | SIMULATION_VERIFIED | C ve D grupları | Ek yararı gösterilemedi |
+| Haberleşme rölesi (20, 21) | Arazi gölgeli filo kanalında hava ve su üstü rölesi | SIMULATION_VERIFIED | 52 deneme | Kanal modeldir |
+| Güverteye iniş, kilit, şarj, kalkış | Yeni | EXPERIMENTAL | 68 deneme uçuşu, 71 şarj | Donanımı yok; göreve yararı gösterilemedi |
+| Yardım malzemesi ve kişi doğrulama (12) | Hakem v3, A-01…A-10 | SIMULATION_VERIFIED | 156 ana görev | Kişi algılama geometrik modeldir |
+| Denizde arama görevleri (P09) | Eski ölçütlerle yeniden koşuldu | PARTIALLY_VERIFIED | 10 görevin 7'si tam (P09'da 8) | Gerileme: F-83, F-84 |
+| Sensör arızasına dayanma | 9 arıza, 36 uçuş | PARTIALLY_VERIFIED | `sensors/` | F-80: susan sonarla "açık" bildirimi |
+| Dijital ikiz, çevrimiçi öğrenme (3, 4) | Değişmedi, ana kampanyada kapalı | EXPERIMENTAL | P09 kampanyaları | Yarar gösterilemedi |
+| P13 sensör modelleri, GNSS'siz süzgeç, nesne izleyici (16, 17, 18, 19) | Değişmedi, filo görevine bağlanmadı | NOT_VERIFIED | Yalnız birim sınamaları | Bağlanmalı |
+| Filo mesajlarında imza (22) | Değişmedi | NOT_VERIFIED | — | Mesajlar imzasız |
+| Gateway (24) | Dört araçlı canlı görevi aldı | SIMULATION_VERIFIED | 15 884 satır, 0 ret | Tek araçlık eski bağlantı yoksa 5 saniyede bir hata yazıyor |
+| Studio ve 3B dünya (25, 26) | Havza, dört araç, on bir operasyon sayfası, film kaydı | INTEGRATED | 108 görüntü, 21 klip, 3 film | F-86: bellek ve film akıcılığı |
+| Aynı tohum, aynı kayıt | Gerçek zaman ve 34 kat hız birebir aynı çıktı; güverte temasında her zaman değil | PARTIALLY_VERIFIED | `live/compare/speeds.json`, 40 tekrar uçuşu | F-85 donmuş sürümden sonra düzeltildi |
+| Fiziksel araçta çalışma (23) | Yapılmadı | BLOCKED | [HARDWARE_READINESS.md](HARDWARE_READINESS.md) | Sürücü, kalibrasyon, acil durdurma |

@@ -97,3 +97,5 @@ Taban `e924d630`. Kampanyaların uçtuğu donmuş sürüm `1eb1b445`; sonrasınd
 | `dca49f88` | P12-15: deck and relay campaigns, energy ledger of every flight, figures of all campaigns |
 | `f13ff0dc` | P12-15: single faults against fault-free partners, the sea regression with its two causes (F-83, F-84), story times and delivery assembly |
 | `1362d819` | P12-15: orders of a step are made before the first is sent, so a busy computer flies the same seed the same way (F-85) |
+| `26e5f041` | P12-16: state documents from the archive; the report compares the mission at two speeds |
+| `01a10fde` | P12-16: the mission at real time against its accelerated twin, Studio load (F-86), all reproduction commands |

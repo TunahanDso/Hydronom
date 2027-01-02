@@ -1,5 +1,5 @@
 {
- "updated": "2027-01-02T02:30:04+03:00",
+ "updated": "2027-01-02T09:08:45+03:00",
  "branch": "development/operation-confluence-p12",
  "base": "e924d6307e1c3d9530d61dfc8e211b3c8fb18ab9",
  "frozen": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
@@ -9,7 +9,193 @@
   "F-85: order of work in the simulator step"
  ],
  "phase": "P12-17",
- "tests": [],
+ "tests": [
+  {
+   "name": "Release derlemesi, uyarı = hata",
+   "passed": 1,
+   "failed": 0,
+   "skipped": 0,
+   "commit": "01a10fde"
+  },
+  {
+   "name": "Core",
+   "passed": 398,
+   "failed": 0,
+   "skipped": 0,
+   "commit": "01a10fde"
+  },
+  {
+   "name": "Architecture",
+   "passed": 32,
+   "failed": 0,
+   "skipped": 0,
+   "commit": "01a10fde"
+  },
+  {
+   "name": "Runtime",
+   "passed": 112,
+   "failed": 0,
+   "skipped": 0,
+   "commit": "01a10fde"
+  },
+  {
+   "name": "Simulation",
+   "passed": 128,
+   "failed": 0,
+   "skipped": 0,
+   "commit": "01a10fde"
+  },
+  {
+   "name": "FleetSim",
+   "passed": 364,
+   "failed": 0,
+   "skipped": 0,
+   "commit": "01a10fde"
+  },
+  {
+   "name": "Studio",
+   "passed": 197,
+   "failed": 0,
+   "skipped": 0,
+   "commit": "01a10fde"
+  },
+  {
+   "name": "Discovery",
+   "passed": 36,
+   "failed": 0,
+   "skipped": 0,
+   "commit": "01a10fde"
+  },
+  {
+   "name": "Security",
+   "passed": 19,
+   "failed": 0,
+   "skipped": 0,
+   "commit": "01a10fde"
+  },
+  {
+   "name": "Data",
+   "passed": 7,
+   "failed": 0,
+   "skipped": 0,
+   "commit": "01a10fde"
+  },
+  {
+   "name": "Autonomy Acceptance",
+   "passed": 116,
+   "failed": 0,
+   "skipped": 3,
+   "commit": "01a10fde"
+  },
+  {
+   "name": "HydRust",
+   "passed": 43,
+   "failed": 0,
+   "skipped": 0,
+   "commit": "01a10fde"
+  },
+  {
+   "name": "Görselleştirme (Rust)",
+   "passed": 33,
+   "failed": 0,
+   "skipped": 0,
+   "commit": "01a10fde"
+  },
+  {
+   "name": "Duman takımı",
+   "passed": 32,
+   "failed": 0,
+   "skipped": 0,
+   "commit": "01a10fde"
+  },
+  {
+   "name": "Runtime kip denetimi",
+   "passed": 1,
+   "failed": 0,
+   "skipped": 0,
+   "commit": "01a10fde"
+  },
+  {
+   "name": "Runtime biliş denetimi",
+   "passed": 1,
+   "failed": 0,
+   "skipped": 0,
+   "commit": "01a10fde"
+  },
+  {
+   "name": "Studio–Gateway sözleşmesi",
+   "passed": 1,
+   "failed": 0,
+   "skipped": 0,
+   "commit": "01a10fde"
+  },
+  {
+   "name": "Physics Validation",
+   "passed": 77,
+   "failed": 0,
+   "skipped": 0,
+   "commit": "01a10fde"
+  },
+  {
+   "name": "Autonomy Benchmark",
+   "passed": 14,
+   "failed": 0,
+   "skipped": 0,
+   "commit": "01a10fde"
+  },
+  {
+   "name": "Fleet Acceptance",
+   "passed": 28,
+   "failed": 0,
+   "skipped": 0,
+   "commit": "01a10fde"
+  },
+  {
+   "name": "Resilience Lab",
+   "passed": 97,
+   "failed": 1,
+   "skipped": 0,
+   "commit": "01a10fde",
+   "note": "arazi_ground_slip, F-87"
+  },
+  {
+   "name": "Twin Validation",
+   "passed": 18,
+   "failed": 1,
+   "skipped": 0,
+   "commit": "01a10fde",
+   "note": "\"blue horizon absent\": main dalında docs/blue-horizon eklendiğinden beri eski kalan sınama"
+  },
+  {
+   "name": "Intelligence Lab",
+   "passed": 53,
+   "failed": 0,
+   "skipped": 0,
+   "commit": "01a10fde",
+   "note": "satır sonları LF olan kopyada"
+  },
+  {
+   "name": "Self-Modeling",
+   "passed": 12,
+   "failed": 0,
+   "skipped": 0,
+   "commit": "01a10fde"
+  },
+  {
+   "name": "Web Ops",
+   "passed": 2,
+   "failed": 0,
+   "skipped": 0,
+   "commit": "01a10fde"
+  },
+  {
+   "name": "Kalan süreç yok",
+   "passed": 1,
+   "failed": 0,
+   "skipped": 0,
+   "commit": "01a10fde"
+  }
+ ],
  "main": {
   "id": "main",
   "purpose": "Dört iş birliği düzeyi, üç hava, 13 tohum",
@@ -24,7 +210,9 @@
   "records": "Hydronom-Confluence-Lab/main",
   "tables": "09_EXPERIMENTS/main"
  },
- "realTime": null,
+ "realTime": {
+  "run": "20270102-022632-s36-disabled"
+ },
  "pullRequest": null,
  "openDefects": "P12_FAILURE_REGISTER.md, entries marked AÇIK"
 }

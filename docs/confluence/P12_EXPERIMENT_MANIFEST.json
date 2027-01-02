@@ -179,6 +179,34 @@
    "commit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e + F-85",
    "flights": 4,
    "records": "Hydronom-Confluence-Lab/live/det-fix-b"
+  },
+  {
+   "id": "live/det-final",
+   "purpose": "F-85: teslim paketiyle, boş bilgisayarda",
+   "commit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
+   "flights": 1,
+   "records": "Hydronom-Confluence-Lab/live/det-final"
+  },
+  {
+   "id": "live/det-final-old",
+   "purpose": "F-85: eski Rust derlemesiyle, boş bilgisayarda",
+   "commit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e",
+   "flights": 1,
+   "records": "Hydronom-Confluence-Lab/live/det-final-old"
+  },
+  {
+   "id": "live/det-final-fix1",
+   "purpose": "F-85 düzeltmesiyle, boş bilgisayarda, 1",
+   "commit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e + F-85",
+   "flights": 1,
+   "records": "Hydronom-Confluence-Lab/live/det-final-fix1"
+  },
+  {
+   "id": "live/det-final-fix2",
+   "purpose": "F-85 düzeltmesiyle, boş bilgisayarda, 2",
+   "commit": "1eb1b445bc9fcfd50129cd393ce187cbd120290e + F-85",
+   "flights": 1,
+   "records": "Hydronom-Confluence-Lab/live/det-final-fix2"
   }
  ],
  "superseded": [
@@ -223,5 +251,75 @@
    "flights": 4
   }
  ],
- "realTime": null
+ "realTime": {
+  "run": "20270102-022632-s36-disabled",
+  "rows": [
+   {
+    "tr": "Benzetim süresi, s",
+    "en": "Simulated time, s",
+    "live": "3842,05",
+    "fast": "3842,05"
+   },
+   {
+    "tr": "Duvar saati, s",
+    "en": "Wall clock, s",
+    "live": "3864,1",
+    "fast": "111,6"
+   },
+   {
+    "tr": "Hız katsayısı",
+    "en": "Speed factor",
+    "live": "0,99",
+    "fast": "34,4"
+   },
+   {
+    "tr": "Hakem sonucu",
+    "en": "Result of the referee",
+    "live": "MissionCompleted",
+    "fast": "MissionCompleted"
+   },
+   {
+    "tr": "Ulaşılan kişi",
+    "en": "People reached",
+    "live": "6/6",
+    "fast": "6/6"
+   },
+   {
+    "tr": "Çarpışma ve karaya oturma",
+    "en": "Collisions and groundings",
+    "live": 0,
+    "fast": 0
+   },
+   {
+    "tr": "Olay sayısı (sıra ve içerik aynı)",
+    "en": "Events (same order and content)",
+    "live": "9.035",
+    "fast": "9.035"
+   },
+   {
+    "tr": "Araçlar arası en büyük konum farkı, m",
+    "en": "Largest difference of position, m",
+    "live": "0",
+    "fast": "0"
+   },
+   {
+    "tr": "Gönderilen / ulaşan / kaybolan mesaj",
+    "en": "Messages sent / delivered / lost",
+    "live": "21.286 / 80.003 / 2.012",
+    "fast": "21.286 / 80.003 / 2.012"
+   },
+   {
+    "tr": "Kalan enerji, Demirağ / Mavera / Derun / Arazi, Wh",
+    "en": "Energy left, Demirağ / Mavera / Derun / Arazi, Wh",
+    "live": "249,7 / 1695,9 / 117,9 / 295,3",
+    "fast": "249,7 / 1695,9 / 117,9 / 295,3"
+   },
+   {
+    "tr": "50 ms adımın hesabı, P95 / P99 / en çok, ms",
+    "en": "Time of a 50 ms step, P95 / P99 / max, ms",
+    "live": "3,9 / 6,0 / 324,9",
+    "fast": "2,1 / 3,8 / 229,4"
+   }
+  ]
+ }
 }
