@@ -20,10 +20,11 @@ public sealed class AbsenceEvidence
     private readonly int[] _frames;
 
     /// <param name="stdM">Largest spread of the error to expect: that of the place and that of the observer's own position together, per axis.</param>
-    public AbsenceEvidence(Vec3 place, double stdM)
+    /// <param name="mostM">Half the width of the largest place that is worth a grid of its own.</param>
+    public AbsenceEvidence(Vec3 place, double stdM, double mostM = 40)
     {
         _place = place;
-        _halfM = Math.Clamp(ReachSigma * Math.Max(1.5, stdM) + 4, 10, 40);
+        _halfM = Math.Clamp(ReachSigma * Math.Max(1.5, stdM) + 4, 10, mostM);
         _side = 2 * (int)Math.Ceiling(_halfM / SpacingM) + 1;
         _missed = new double[_side * _side];
         _frames = new int[_side * _side];
@@ -52,6 +53,14 @@ public sealed class AbsenceEvidence
         }
     }
 
+    /// <summary>Nobody can look at a spot from here. It is no longer worth the way, but it does not count as seen.</summary>
+    public void Give(Vec3 spot, double radiusM)
+    {
+        for (int i = 0; i < _frames.Length; i++) if (Spot(i) - spot is var d && d.X * d.X + d.Y * d.Y <= radiusM * radiusM) (_given ??= new bool[_frames.Length])[i] = true;
+    }
+
+    private bool[]? _given;
+
     /// <summary>Natural logarithm of how much less likely the object has become. Zero before any look; it ends at the share of the spots that nobody saw.</summary>
     public double LogRatio(double stdM) => Math.Log(Math.Max(1e-9, Left(stdM, out _)));
 
@@ -67,7 +76,7 @@ public sealed class AbsenceEvidence
             double gain = 0;
             for (int y = Math.Max(0, cy - r); y <= Math.Min(_side - 1, cy + r); y++)
                 for (int x = Math.Max(0, cx - r); x <= Math.Min(_side - 1, cx + r); x++)
-                    if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r) gain += weight[y * _side + x] * _missed[y * _side + x];
+                    if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r && _given?[y * _side + x] != true) gain += weight[y * _side + x] * _missed[y * _side + x];
             if (gain > best.Gain * 1.0001) best = (gain, i);
         }
         return best.I < 0 ? null : Spot(best.I);

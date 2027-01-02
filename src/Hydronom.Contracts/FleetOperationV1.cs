@@ -7,6 +7,8 @@ public sealed record FleetSceneV1(string ScenarioId, string Name, string RunId, 
 {
     /// <summary>Sight under water at the start. Records of older versions do not have it.</summary>
     public double? WaterVisibilityM { get; init; }
+    /// <summary>Null for an operation at sea.</summary>
+    public FleetSceneBasinV1? Basin { get; init; }
 }
 
 public sealed record FleetSceneSolidV1(string Id, string Kind, double X, double Y, double RadiusM, double BottomZ, double TopZ, bool Charted);
@@ -28,7 +30,14 @@ public sealed record FleetFrameV1(double T, string Phase, string Outcome, FleetV
     public FleetSensingV1[]? Sensing { get; init; }
     public string[]? ActiveEvents { get; init; }
     public FleetPerformanceV1? Performance { get; init; }
+    public FleetBasinFrameV1? Basin { get; init; }
+    /// <summary>The cases of the station. Those of the vehicles are in their own details.</summary>
+    public FleetSupportV1[]? Supports { get; init; }
+    public FleetDockFrameV1[]? Docks { get; init; }
 }
+
+/// <summary>A deck and the aircraft on or near it, by the true state of both. The energies are sums since the start.</summary>
+public sealed record FleetDockFrameV1(string Boat, string Aircraft, bool Open, bool Clamped, bool Charging, int Feet, double OffM, double EdgeM, double HeightM, double FromWh, double ToWh, double HeatWh);
 
 public sealed record FleetVehicleFrameV1(string Id, Vector3SiV1 Position, Vector3SiV1 Velocity, double RollDeg, double PitchDeg, double YawDeg, bool Online, FleetNodeDetailV1? Detail,
     double? EstimateErrorM, double? CrossTrackM, double DistanceM, double GroundZ);
@@ -77,3 +86,49 @@ public sealed record FleetStreamLineV1(string Type)
     public string? Error { get; init; }
     public string? Folder { get; init; }
 }
+
+// ---- The rescue in the basin ----
+
+/// <summary>What the map of the basin shows besides heights: cover, roads, bridges, places. Cover codes as in <see cref="FleetLandChartV1"/>.</summary>
+public sealed record FleetSceneBasinV1(int Seed, string Variant, double StartHour, double CoverStepM, int CoverColumns, byte[] Cover, FleetSceneBridgeV1[] Bridges, FleetSceneRoadV1[] Roads, FleetScenePlaceV1[] Places, FleetSceneBuildingV1[] Buildings, string ReliefMode);
+public sealed record FleetSceneBridgeV1(string Id, string Name, double X, double Y, double AlongX, double AlongY, double HalfLengthM, double HalfWidthM, double DeckZ, double HeadZ);
+public sealed record FleetSceneRoadV1(string Id, string Kind, double WidthM, double[][] Line);
+public sealed record FleetScenePlaceV1(string Id, string Name, double X, double Y);
+public sealed record FleetSceneBuildingV1(string Id, double X, double Y, double RadiusM, double HeightM, double BaseZ);
+
+/// <summary>Weather, water and people of the simulated world now. No vehicle and no station receives any of it.</summary>
+public sealed record FleetBasinFrameV1(double RiseM, double RainMmPerHour, double SoilWater, double VisibilityM, double WaterVisibilityM, double SunElevationDeg, double SunAzimuthDeg, double LightLux, double CloudShare,
+    FleetPersonFrameV1[] People, string[] BridgesDown, string[] Slides)
+{
+    /// <summary>Water in the rivers against an ordinary day. Null in records from before.</summary>
+    public double? FlowFactor { get; init; }
+}
+/// <summary>The land of a basin as a picture needs it: finer than the grid of a scene, with the mountains around it. The seed makes it, so records do not carry it.</summary>
+/// <param name="Flow">On an ordinary day. The speeds grow with the power 0.4 of the flow factor of a frame.</param>
+public sealed record FleetLandV1(int Seed, FleetLandGridV1 Near, FleetLandGridV1 Far, FleetFlowGridV1 Flow);
+/// <param name="HeightsCm">Little-endian 32-bit numbers, row by row from the south-west.</param>
+public sealed record FleetLandGridV1(double MinM, double StepM, int N, byte[] HeightsCm, byte[] Cover);
+/// <param name="EastNorthMmps">Little-endian 16-bit pairs: mean flow over the depth on an ordinary day.</param>
+public sealed record FleetFlowGridV1(double MinM, double StepM, int N, byte[] EastNorthMmps);
+public sealed record FleetPersonFrameV1(string Id, double X, double Y, double Z, bool Drifts, double? SuppliedS);
+
+/// <summary>One request for support with the offers that came and the state it is in, as the one who asked knows it.</summary>
+public sealed record FleetSupportV1(string Id, long Revision, string Caller, string Kind, double X, double Y, double Urgency, string State, string? Helper, string Reason, double OpenedS, double UntilS, double Progress, FleetSupportOfferV1[] Offers);
+/// <param name="Cost">What the caller compares. Less is better. Null for a refusal.</param>
+public sealed record FleetSupportOfferV1(string Helper, string Reason, double ArrivesInS, double WorkS, double EnergyWh, double ReserveAfterWh, double OwnImportance, double Confidence, double? Cost);
+public sealed record FleetKnownPersonV1(string Id, double X, double Y, double StdM, double LogOdds, double SpeedMps, bool Supplied, string[] SeenBy);
+public sealed record FleetKnownWayV1(string Id, string Kind, string For, double X, double Y, double RadiusM, double WidthM, string SeenBy);
+/// <summary>What a vehicle itself knows and has in a rescue.</summary>
+public sealed record FleetReliefDetailV1(int Kits, double RiseM, bool SeeksGround, long Relayed, string? Queued, FleetKnownPersonV1[] People, FleetKnownWayV1[] Ways, FleetSupportV1[] Calls)
+{
+    public FleetDockingV1? Docking { get; init; }
+}
+
+/// <summary>Energy from boat to aircraft as one of the two sees it. Values that this side has not measured are null.</summary>
+/// <param name="Role">aircraft or boat.</param>
+/// <param name="Want">What the aircraft wants from the boat now.</param>
+public sealed record FleetDockingV1(string CallId, string Boat, string Aircraft, string Role, string State, double SinceS, int Attempts, string Want, string Reason, double? OffM, double? RelativeMps, double? UpM, int? LooksIn2S,
+    double? DeckTurnDegS, double? DeckRollDeg, double? DeckPitchDeg, double GivenWh, FleetEnergyOptionV1[]? Options, FleetDockStepV1[]? Steps);
+/// <param name="Kind">base, boat, handover, less or stop.</param>
+public sealed record FleetEnergyOptionV1(string Kind, bool Possible, string Reason, double? ReadyInS, double EnergyWh, double GainWh);
+public sealed record FleetDockStepV1(double AtS, string State, string Reason, Dictionary<string, double>? Figures);

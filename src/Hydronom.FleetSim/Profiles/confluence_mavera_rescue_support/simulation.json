@@ -1,0 +1,12 @@
+{
+  "medium": "SurfaceWater",
+  "physicsModel": "surface_catamaran_6dof_v1",
+  "defaultTimeStepSeconds": 0.02,
+  "maxSimulationSpeedMps": 3.4,
+  "maxSimulationAngularSpeedDegps": 60.0,
+  "enableGravity": true,
+  "enableBuoyancy": true,
+  "enableHydrodynamicDrag": true,
+  "enableCollision": true,
+  "enableTetherSimulation": false
+}

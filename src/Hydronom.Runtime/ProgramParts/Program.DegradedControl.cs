@@ -50,7 +50,7 @@ partial class Program
             var hull = new PlanarHull(m.MassKg, m.InertiaKgM2.Z, h.LinearDrag.X, h.QuadraticDrag.X, h.LinearDrag.Y, h.QuadraticDrag.Y, h.AngularLinearDrag.Z, h.AngularQuadraticDrag.Z);
             if (!hull.IsKnown) return;
             (_planarHull, _levelThrusters) = (hull, [.. thrusters.Select(t => new LevelThruster(t.Position.X, t.Position.Y, t.ForceDir.X, t.ForceDir.Y, t.CanReverse ? -t.MaxReverseThrustN : 0, t.MaxForwardThrustN))]);
-            _driveEstimate = new(hull, _levelThrusters);
+            _driveEstimate = new(hull, _levelThrusters) { FlowChangeMps = ReadDouble(_config, "Control:FlowChangeMps", 0) };
             (_driveShares, _driveStuck) = ([.. thrusters.Select(_ => 1.0)], new double[thrusters.Count]);
             _levelAuthority = LevelAuthority.Of(_levelThrusters, _driveShares);
         }

@@ -1,0 +1,11 @@
+{
+  "profileId": "confluence_arazi_logistics",
+  "vehicleId": "cf-arazi",
+  "displayName": "ARAZİ Logistics (experimental)",
+  "manufacturer": "Hydronom",
+  "model": "ARAZI-UGV-Ref",
+  "revision": "2026.1",
+  "platformKind": "GroundVehicle",
+  "role": "ground_vehicle",
+  "description": "Simulation profile of P12: the Arazi reference vehicle with a rack for four supply kits and a camera. No measurement of a real vehicle."
+}

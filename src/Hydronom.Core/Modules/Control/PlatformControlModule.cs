@@ -28,6 +28,13 @@ namespace Hydronom.Core.Modules.Control
         private const double MaxTyNm = 7.0;
         private const double MaxTzNm = 8.0;
 
+        /// <summary>
+        /// The moment range is made for light boats as well. A heavy hull may use what a turn of 20 degrees a second costs it in the water, and what brings it into that
+        /// turn within three seconds. What its drives can give stays the limit, and every hull that needs less keeps the general bound.
+        /// </summary>
+        private double MaxTurnNm => DynamicsModel.YawDragLinear > 0.0 && DynamicsModel.YawInertiaKgM2 > 0.0
+            ? Math.Max(MaxTzNm, 0.35 * DynamicsModel.YawDragLinear + 0.1225 * DynamicsModel.YawDragQuadratic + 0.117 * DynamicsModel.YawInertiaKgM2) : MaxTzNm;
+
         private const double HeadingKp = 0.028;
         private const double HeadingKd = 0.010;
 
@@ -93,9 +100,12 @@ namespace Hydronom.Core.Modules.Control
             dt = SanitizeDt(dt);
 
             var capability = CapabilityProfile.Sanitized();
-            ObserveDrift(state, dt);
+            bool hovers = Hover is not null && InAir && intent.Kind is not (ControlIntentKind.Idle or ControlIntentKind.EmergencyStop or ControlIntentKind.Manual);
+            if (hovers) intent = intent with { HoldDepth = true, DesiredDepthMeters = Hover!.Value.Position.Z };
+            else ForgetHover();
+            if (!hovers) ObserveDrift(state, dt); // Over a deck the rotors lean, and that push is not in the model of the drift.
             // Pressed below the ground is the order to touch down. A way that only runs at the height of the ground is none, and keeps its thrust ahead.
-            _touchesDown = InAir && intent.HoldDepth && intent.DesiredDepthMeters < -0.05;
+            _touchesDown = InAir && intent.HoldDepth && intent.DesiredDepthMeters < GroundZ - 0.05;
 
             if (intent.Kind is ControlIntentKind.Idle or ControlIntentKind.EmergencyStop or ControlIntentKind.Manual)
                 _depthIntegralN = 0.0;
@@ -120,6 +130,7 @@ namespace Hydronom.Core.Modules.Control
                 _ => ControlOutput.Zero
             };
 
+            if (hovers) output = Lean(output, Hover!.Value, state, dt, capability);
             LastOutput = output;
             return output;
         }
@@ -166,7 +177,7 @@ namespace Hydronom.Core.Modules.Control
                 fz: Math.Clamp(Safe(command.Fz), -MaxFzN, maxPosFz),
                 tx: Math.Clamp(Safe(command.Tx), -MaxTxNm, MaxTxNm),
                 ty: Math.Clamp(Safe(command.Ty), -MaxTyNm, MaxTyNm),
-                tz: Math.Clamp(Safe(command.Tz), -MaxTzNm, MaxTzNm)
+                tz: Math.Clamp(Safe(command.Tz), -MaxTurnNm, MaxTurnNm)
             );
         }
 

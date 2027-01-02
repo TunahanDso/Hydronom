@@ -49,7 +49,8 @@ public sealed class RuntimeWorldModel
             {
                 Id = h.ObstacleId, Kind = "obstacle", Name = h.ObstacleId, Layer = h.IsStatic ? "chart" : "perception",
                 X = h.PositionWorldM.X, Y = h.PositionWorldM.Y, Z = h.PositionWorldM.Z, Radius = h.EffectiveRadiusM,
-                VelocityX = h.VelocityWorldMps.X, VelocityY = h.VelocityWorldMps.Y, ObservedUtc = h.ObservedUtc, IsBlocking = true,
+                // An expired observation says that something may be there. How it moves nobody knows any more, so nothing is predicted from it.
+                VelocityX = h.ExpiresUtc > now ? h.VelocityWorldMps.X : 0, VelocityY = h.ExpiresUtc > now ? h.VelocityWorldMps.Y : 0, ObservedUtc = h.ObservedUtc, IsBlocking = true,
                 Tags = new(StringComparer.OrdinalIgnoreCase) { ["observationSource"] = h.Source.ToString(), ["lifecycle"] = h.LifecycleState.ToString() }
             })));
     }

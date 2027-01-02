@@ -15,7 +15,7 @@ public enum FleetLayers
 }
 
 /// <summary>What one viewport shows of a frame.</summary>
-public sealed record FleetPicture(byte[] SceneUtf8, IReadOnlyList<byte[]> Paths, IReadOnlyList<SceneLabel> Labels);
+public sealed record FleetPicture(byte[] SceneUtf8, IReadOnlyList<byte[]> Paths, IReadOnlyList<SceneLabel> Labels, byte[]? Weather = null);
 
 /// <summary>
 /// Turns frames of an operation into scenes of the renderer. Positions, routes, forecasts and returns are the reported ones;
@@ -31,8 +31,10 @@ public sealed class FleetSceneBuilder
     private readonly FleetSceneV1 _scene;
     private readonly IReadOnlyList<VehicleProfileSummary?> _profiles;
     private readonly VizObstacleNodeV1[] _still;
+    private readonly HashSet<string> _houses;
     private readonly byte[] _zones;
     private readonly Dictionary<string, List<(double T, double X, double Y)>> _boatWakes = [];
+    private const double RecentTrailS = 150;
     private byte[] _trails = NoPaths;
     private (int From, int To) _trailRange = (-1, -1);
     private long _sequence;
@@ -46,8 +48,10 @@ public sealed class FleetSceneBuilder
         Models = _profiles.OfType<VehicleProfileSummary>().Select(p => p.RenderModelUtf8).ToArray();
         Ground = new(scene.GridMinX, scene.GridMinY, scene.GridStepM, scene.GridColumns, scene.GridRows, scene.GroundZ);
         _still = [.. scene.Solids.Select(Solid), .. scene.Sites.Where(s => s.ObjectKind != "none").Select(s => new VizObstacleNodeV1("object-" + s.Id, s.X, s.Y, s.GroundZ, 1.1, 1.3, s.ObjectKind)), .. Places()];
+        _houses = [.. scene.Solids.Where(s => s.Kind == "building").Select(s => s.Id)];
         _zones = Encode(w =>
         {
+            if (scene.Basin is null)
             foreach (var z in scene.Zones)
             {
                 double x = z.WidthM / 2, y = z.HeightM / 2;
@@ -60,6 +64,8 @@ public sealed class FleetSceneBuilder
     /// <summary>Word for a kind of object in the language of the operator.</summary>
     public Func<string, string> NameOf { get; set; } = kind => kind;
     public SceneGround Ground { get; }
+    /// <summary>The whole valley, once it is there. It draws the houses itself.</summary>
+    public SceneLand? Land { get; set; }
     public IReadOnlyList<byte[]> Models { get; }
     public double LengthOf(int vehicle) => _profiles[vehicle]?.LengthM ?? 1.2;
     public VehicleProfileSummary? ProfileOf(int vehicle) => _profiles[vehicle];
@@ -91,10 +97,18 @@ public sealed class FleetSceneBuilder
         if (frame.Sea.Waves is { } waves) _waves = waves;
         UpdateWakes(frame);
         var nodes = new List<VizObstacleNodeV1>(_still.Length + frame.Boats.Length);
-        nodes.AddRange(_still);
+        nodes.AddRange(Land is null ? _still : _still.Where(s => !_houses.Contains(s.ObstacleId)));
         foreach (var b in frame.Boats)
             if (Array.Find(_scene.Boats, s => s.Id == b.Id) is { } boat)
                 nodes.Add(new("boat-" + b.Id, b.X, b.Y, 0, boat.LengthM / 2, boat.HeightM, "boat_" + boat.Kind) { WidthM = boat.BeamM, YawDeg = b.YawDeg });
+        foreach (var p in frame.Basin?.People ?? [])
+        {
+            nodes.Add(new("person-" + p.Id, p.X, p.Y, p.Z, 0.42, 1.75, "person") { YawDeg = Math.Abs(p.Id.Sum(c => c * 37)) % 360 });
+            // Whoever drifts holds on to what is left of their boat.
+            if (p.Drifts) nodes.Add(new("raft-" + p.Id, p.X, p.Y, p.Z - 0.2, 1.25, 0.42, "raft") { WidthM = 1.5, YawDeg = Math.Abs(p.Id.Sum(c => c * 37)) % 360 });
+            // The kit stays with them.
+            if (p.SuppliedS is { } at && at <= frame.T) nodes.Add(new("kit-" + p.Id, p.X + 0.9, p.Y + 0.3, p.Z, 0.35, 0.4, "kit"));
+        }
         var overlays = new Dictionary<string, VizOverlayV1>();
         for (int i = 0; i < frame.Vehicles.Length; i++) overlays[frame.Vehicles[i].Id] = OverlayOf(frame, frame.Vehicles[i], layers);
         var scene = new VizSceneDeltaV1
@@ -104,12 +118,19 @@ public sealed class FleetSceneBuilder
             Vehicles = [.. frame.Vehicles.Select(v => new VizVehicleNodeV1(v.Id, ProfileId(v.Id), v.Position.X, v.Position.Y, v.Position.Z, v.RollDeg, v.PitchDeg, v.YawDeg, 0, IsSimulated: true))],
             Obstacles = nodes, VehicleOverlays = overlays, FocusVehicleId = focus >= 0 && focus < _scene.Vehicles.Length ? _scene.Vehicles[focus].Id : null,
             Waves = [.. _waves.Where(w => w.AmplitudeM > 0).Take(16).Select(w => new VizWaveV1(w.AmplitudeM, w.WavelengthM, w.DirectionRad, w.PhaseRad))],
-            WaterVisibilityM = waterVisibilityM
+            WaterVisibilityM = frame.Basin?.WaterVisibilityM ?? waterVisibilityM
         };
         return new(scene.ToCanonicalUtf8(),
-            [layers.HasFlag(FleetLayers.Zones) ? _zones : NoPaths, layers.HasFlag(FleetLayers.Trails) ? Trails(history, index) : NoPaths, Moving(frame, history, index, layers, focus)],
-            layers.HasFlag(FleetLayers.Labels) ? LabelsOf(frame, layers, focus) : []);
+            [layers.HasFlag(FleetLayers.Zones) ? _zones : NoPaths, layers.HasFlag(FleetLayers.Trails) ? Trails(history, index, focus >= 0) : NoPaths, Moving(frame, history, index, layers, focus)],
+            layers.HasFlag(FleetLayers.Labels) ? LabelsOf(frame, layers, focus) : [], WeatherOf(frame));
     }
+
+    /// <summary>What the sky and the river of a basin look like now.</summary>
+    private static byte[]? WeatherOf(FleetFrameV1 frame) => frame.Basin is not { } b ? null : JsonSerializer.SerializeToUtf8Bytes(new
+    {
+        riseM = b.RiseM, rainMmPerHour = b.RainMmPerHour, cloudShare = b.CloudShare, flowFactor = b.FlowFactor ?? 1, soilWater = b.SoilWater,
+        windEast = frame.Sea.WindEast, windNorth = frame.Sea.WindNorth, bridgesDown = b.BridgesDown
+    });
 
     private string ProfileId(string vehicle) => Array.Find(_scene.Vehicles, v => v.Id == vehicle)?.ProfileId is { Length: > 0 } p ? p : "generic";
     private int IndexOf(string vehicle) => Array.FindIndex(_scene.Vehicles, v => v.Id == vehicle);
@@ -123,7 +144,7 @@ public sealed class FleetSceneBuilder
         var actuators = i >= 0 ? _profiles[i]?.Actuators : null;
         return new()
         {
-            VelocityWorldMps = P(v.Velocity),
+            VelocityWorldMps = P(v.Velocity), Kits = d?.Relief?.Kits,
             Estimate = layers.HasFlag(FleetLayers.Estimates) && d?.Estimate is { } e ? new(P(e), v.RollDeg, v.PitchDeg, d.EstimateYawDeg ?? v.YawDeg, d.PositionStdM) : null,
             // The forecast has no heading of its own, so the ghost keeps the present one.
             Twin = layers.HasFlag(FleetLayers.Twin) && d?.Twin.Forecast is { } f ? new(P(f), v.RollDeg, v.PitchDeg, v.YawDeg, d.Twin.PositionStdM ?? 0) : null,
@@ -135,13 +156,16 @@ public sealed class FleetSceneBuilder
 
     // ---- Paths ----------------------------------------------------------------------------------------------------
 
-    private byte[] Trails(FleetHistory history, int index)
+    /// <param name="recent">Close to a vehicle only the last minutes are drawn: the lines of an hour would hide the picture.</param>
+    private byte[] Trails(FleetHistory history, int index, bool recent)
     {
         if (index < 0) return NoPaths;
         // A long trail is sent again only when it grew by a visible piece.
         int shown = index - index % Math.Max(1, history.T.Count > 20_000 ? 10 : history.T.Count > 4000 ? 4 : 1);
-        if (_trailRange == (0, shown)) return _trails;
-        _trailRange = (0, shown);
+        int first = recent ? Math.Max(0, history.T.FindIndex(t => t >= history.T[index] - RecentTrailS)) : 0;
+        first -= first % 20;
+        if (_trailRange == (first, shown)) return _trails;
+        _trailRange = (first, shown);
         return _trails = Encode(w =>
         {
             for (int k = 0; k < history.Tracks.Count; k++)
@@ -149,7 +173,7 @@ public sealed class FleetSceneBuilder
                 var t = history.Tracks[k];
                 var points = new List<double>();
                 double lx = double.NaN, ly = 0, lz = 0;
-                for (int i = 0; i <= shown; i++)
+                for (int i = first; i <= shown; i++)
                 {
                     if (double.IsNaN(t.X[i])) continue;
                     if (!double.IsNaN(lx) && Math.Abs(t.X[i] - lx) + Math.Abs(t.Y[i] - ly) + Math.Abs(t.Z[i] - lz) < 0.8) continue;
@@ -177,12 +201,13 @@ public sealed class FleetSceneBuilder
         if (layers.HasFlag(FleetLayers.Marks))
             foreach (var s in _scene.Sites)
             {
+                if (s.MarkKind == "person") continue; // They stand there themselves.
                 if (s.AppearsWith is { } cause && !history.Events.Exists(e => e.Kind == "event" && e.Subject == cause && e.T <= frame.T)) continue;
                 var (color, fill) = s.MarkKind switch
                 {
-                    "sheen" => ("#B9A7D9", 0.34f), "algae" => ("#4F8A3A", 0.42f), "bubbles" => ("#D8F1F5", 0.38f), "foam" => ("#F4F7F8", 0.5f), _ => ("#7C5A34", 0.36f)
+                    "tarpaulin" => ("#C9582B", 0.9f), "sheen" => ("#B9A7D9", 0.34f), "algae" => ("#4F8A3A", 0.42f), "bubbles" => ("#D8F1F5", 0.38f), "foam" => ("#F4F7F8", 0.5f), _ => ("#7C5A34", 0.36f)
                 };
-                Draw(w, Circle(s.X, s.Y, 0, s.MarkRadiusM, 28), color, 0, 0, fill: fill);
+                Draw(w, Circle(s.X, s.Y, Math.Max(0, s.GroundZ + 0.1), s.MarkRadiusM, 28), color, 0, 0, fill: fill);
             }
         foreach (var b in frame.Boats)
             if (_boatWakes.TryGetValue(b.Id, out var past) && past.Count > 2 && Array.Find(_scene.Boats, s => s.Id == b.Id) is { } boat)
@@ -206,7 +231,7 @@ public sealed class FleetSceneBuilder
                 past.AddRange([p.X, p.Y, 0]);
                 if (past.Count > 9) Draw(w, past, "#FFFFFF", 1, 1, wakeBeam: _profiles[i]?.WidthM ?? 0.7, wakeStrength: Math.Min(1, speed / 1.2));
             }
-            if (layers.HasFlag(FleetLayers.Beams) && i != focus) Draw(w, [p.X, p.Y, p.Z + 1.2, p.X, p.Y, p.Z + 26], color, 0.8f, 2.4f, through: true);
+            if (layers.HasFlag(FleetLayers.Beams) && i != focus && (focus < 0 || Math.Pow(frame.Vehicles[focus].Position.X - p.X, 2) + Math.Pow(frame.Vehicles[focus].Position.Y - p.Y, 2) > 225)) Draw(w, [p.X, p.Y, p.Z + 1.2, p.X, p.Y, p.Z + 26], color, 0.8f, 2.4f, through: true);
             if (d is null) continue;
             if (layers.HasFlag(FleetLayers.Plans))
             {

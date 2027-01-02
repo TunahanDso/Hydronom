@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using Hydronom.Core.Domain;
 using Hydronom.Core.Vehicles;
+using Hydronom.Core.Vehicles.Physics;
 using Hydronom.Core.Vehicles.Views;
 
 namespace Hydronom.AI.SystemId;
@@ -70,6 +71,13 @@ public sealed record DynamicsModelParameters(
     bool FallbackToNominalTriggered = false,
     string? FallbackReason = null)
 {
+    /// <summary>Buoyancy less weight of a submerged vehicle by its profile. 0 for all others and when its volume is unknown.</summary>
+    public double NetBuoyancyN { get; init; }
+    /// <summary>Moment that drags the tyres of a wheeled vehicle sideways. Learned from its turns. 0 = no wheels.</summary>
+    public double TyreScrubNm { get; init; }
+    public double WheelHalfBaseM { get; init; }
+    public double WheelHalfTrackM { get; init; }
+
     public static DynamicsModelParameters FromNominalProfile(VehicleProfile profile, string label = "Nominal")
     {
         ArgumentNullException.ThrowIfNull(profile);
@@ -101,6 +109,9 @@ public sealed record DynamicsModelParameters(
             double.IsFinite(v) && v > 0.0
                 ? v : fallback;
 
+        // The mass is found from how the vehicle speeds up. That says nothing about its weight in water, which stays that of the data sheet.
+        var body = VehiclePlantProfile.Model(profile, massKg, inertia, linDrag, quadDrag, angLinDrag, angQuadDrag, addedVolumeM3: VehiclePlantProfile.CarriedWaterM3(profile, massKg));
+        var gear = body.Medium == PlantMedium.Ground ? body.Gear : null;
         return new DynamicsModelParameters(
             ModelLabel: label,
             MassKg: massKg,
@@ -128,7 +139,12 @@ public sealed record DynamicsModelParameters(
             IdentificationResidualRms: double.NaN,
             SailAreaM2: ParseTag("sailAreaM2", 1.65),
             KeelAreaM2: ParseTag("keelAreaM2", 0.24),
-            NoGoHalfAngleDeg: ParseTag("noGoHalfAngleDeg", 40.0));
+            NoGoHalfAngleDeg: ParseTag("noGoHalfAngleDeg", 40.0))
+        {
+            NetBuoyancyN = body is { Medium: PlantMedium.Underwater, Hull: { } hull } ? (hull.FluidDensityKgM3 * hull.DisplacedVolumeM3 - massKg) * body.GravityMps2 : 0.0,
+            TyreScrubNm = gear is null ? 0.0 : SkidSteer.ScrubMomentNm(SkidSteer.PlannedGrip * massKg * body.GravityMps2, gear.HalfBaseM, gear.HalfTrackM),
+            WheelHalfBaseM = gear?.HalfBaseM ?? 0.0, WheelHalfTrackM = gear?.HalfTrackM ?? 0.0
+        };
     }
 }
 
@@ -179,6 +195,7 @@ public sealed class DynamicsSystemIdentifier
         // Surge (Fx -> vx) is ONLY physically identifiable when horizontal velocity is observable (GPS/DVL)!
         bool effectiveSurgeAllowed = allowSurgeIdentification && hasHorizontalVelocityObservability;
 
+        bool wheels = prior.TyreScrubNm > 0.0;
         var surgeRows = new List<(double P0, double P1, double P2, double Y)>();
         var heaveRows = new List<(double P0, double P1, double P2, double Y)>();
         var yawRows = new List<(double P0, double P1, double P2, double Y)>();
@@ -286,7 +303,7 @@ public sealed class DynamicsSystemIdentifier
                             observations[j].AppliedForceBodyY,
                             observations[j].AppliedForceBodyZ)).Z;
                         if (!double.IsFinite(vzMid) || !double.IsFinite(fzWorldJ)) { windowOk = false; break; }
-                        intFz += fzWorldJ * stepDt;
+                        intFz += (fzWorldJ + prior.NetBuoyancyN) * stepDt;
                         intVz += vzMid * stepDt;
                         intVzQuad += Math.Abs(vzMid) * vzMid * stepDt;
                     }
@@ -308,7 +325,11 @@ public sealed class DynamicsSystemIdentifier
             double wzCurrRad = wzCurrDeg * DegToRad;
             double alphaZ = (wzCurrRad - wzPrevRad) / dt;
             double tz = curr.AppliedTorqueBodyZ;
-            if (!angSaturated && double.IsFinite(alphaZ) && double.IsFinite(tz) &&
+            if (wheels)
+            {
+                if (TurnOnWheels(prior, observations, i) is { } row) yawRows.Add(row);
+            }
+            else if (!angSaturated && double.IsFinite(alphaZ) && double.IsFinite(tz) &&
                 (Math.Abs(tz) > 0.01 || Math.Abs(wzPrevRad) > 0.005))
             {
                 yawRows.Add((tz, -wzPrevRad, -Math.Abs(wzPrevRad) * wzPrevRad, alphaZ));
@@ -330,7 +351,7 @@ public sealed class DynamicsSystemIdentifier
         double priorQzLinOverM = prior.QuadraticDragBody.Z / prior.MassKg;
         double priorInvIz = 1.0 / prior.Inertia.Z;
         double priorDzOverIz = prior.AngularLinearDragBody.Z / prior.Inertia.Z;
-        double priorQzOverIz = prior.AngularQuadraticDragBody.Z / prior.Inertia.Z;
+        double priorQzOverIz = (wheels ? prior.TyreScrubNm : prior.AngularQuadraticDragBody.Z) / prior.Inertia.Z;
 
         double priorQxStd = Math.Max(0.05, 0.50 * priorQxOverM);
         double priorQzLinStd = Math.Max(0.05, 0.50 * priorQzLinOverM);
@@ -411,7 +432,8 @@ public sealed class DynamicsSystemIdentifier
         double learnedAngDragZ = yawRows.Count >= 4
             ? Math.Clamp(Math.Max(0.0, yTheta[1]) * learnedIz, prior.AngularLinearDragBody.Z * 0.1, prior.AngularLinearDragBody.Z * 10.0)
             : prior.AngularLinearDragBody.Z;
-        double learnedAngQuadDragZ = yawRows.Count >= 4
+        double learnedScrub = wheels && yawRows.Count >= 4 ? Math.Clamp(yTheta[2] * learnedIz, prior.TyreScrubNm * 0.1, prior.TyreScrubNm * 3.0) : prior.TyreScrubNm;
+        double learnedAngQuadDragZ = yawRows.Count >= 4 && !wheels
             ? Math.Clamp(Math.Max(0.0, yTheta[2]) * learnedIz, prior.AngularQuadraticDragBody.Z * 0.1, prior.AngularQuadraticDragBody.Z * 10.0)
             : prior.AngularQuadraticDragBody.Z;
 
@@ -453,7 +475,8 @@ public sealed class DynamicsSystemIdentifier
             SurgeExcitationSamples = surgeRows.Count,
             HeaveExcitationSamples = heaveRows.Count,
             YawExcitationSamples = yawRows.Count,
-            IdentificationResidualRms = combinedRms
+            IdentificationResidualRms = combinedRms,
+            TyreScrubNm = learnedScrub
         };
 
         // Safe nominal fallback gate: if candidate model degrades trajectory fit on observed data vs trusted nominal
@@ -667,6 +690,10 @@ public sealed class DynamicsSystemIdentifier
                     angularLinearDragBody: Vec3.Zero, angularQuadraticDragBody: Vec3.Zero,
                     maxLinearSpeed: model.MaxLinearSpeedMps, maxAngularSpeedDeg: model.MaxAngularSpeedDegPerSec);
             }
+            else if (model.TyreScrubNm > 0.0)
+            {
+                simState = RollAhead(model, simState, obs.AppliedForceBodyX, obs.AppliedTorqueBodyZ, dt);
+            }
             else
             {
                 var fBody = isSurfaceWaterMedium
@@ -675,6 +702,8 @@ public sealed class DynamicsSystemIdentifier
                 var tBody = isSurfaceWaterMedium
                     ? new Vec3(0.0, 0.0, obs.AppliedTorqueBodyZ)
                     : new Vec3(obs.AppliedTorqueBodyX, obs.AppliedTorqueBodyY, obs.AppliedTorqueBodyZ);
+
+                if (model.NetBuoyancyN != 0.0 && !isSurfaceWaterMedium) fBody += simState.Orientation.WorldToBody(new Vec3(0.0, 0.0, model.NetBuoyancyN));
 
                 var linearDrag = model.LinearDragBody;
                 if (enableAerialGravity)
@@ -742,6 +771,50 @@ public sealed class DynamicsSystemIdentifier
 
         return new HeldOutTrajectoryMetrics(
             model.ModelLabel, evaluated, posRmse, velRmse, yawRmse, accuracy, totalEnergyWh);
+    }
+
+    /// <summary>
+    /// One equation for the turn of a wheeled vehicle over 0.4 s, where the third part is not the water but the tyres. The moment first spins up the wheels
+    /// and bends the treads, so over a single step the turn lags behind it and the inertia looks three times too large. Null while a tyre still sticks, which
+    /// takes every moment without a turn, and while the wheels are locked.
+    /// </summary>
+    private static (double P0, double P1, double P2, double Y)? TurnOnWheels(DynamicsModelParameters prior, IReadOnlyList<SystemIdObservationSample> seen, int from)
+    {
+        const int Window = 8;
+        if (from + Window >= seen.Count) return null;
+        double moment = 0, turned = 0, scrub = 0;
+        for (int j = from; j <= from + Window; j++)
+        {
+            var o = seen[j];
+            double rate = o.EstYawRateDegPerSec * DegToRad, dt = j == from ? 0.0 : o.SimTimeSec - seen[j - 1].SimTimeSec;
+            if (!double.IsFinite(rate) || Math.Abs(rate) < 0.05 || Math.Abs(o.EstYawRateDegPerSec) >= 0.92 * prior.MaxAngularSpeedDegPerSec) return null;
+            if (o.AppliedTorqueBodyZ == 0.0 && o.AppliedForceBodyX == 0.0) return null;
+            if (j == from) continue;
+            if (!double.IsFinite(dt) || dt <= 1e-4 || dt > 0.25) return null;
+            double yaw = o.EstYawDeg * DegToRad, ahead = o.EstVxWorld * Math.Cos(yaw) + o.EstVyWorld * Math.Sin(yaw);
+            moment += o.AppliedTorqueBodyZ * dt;
+            turned += rate * dt;
+            scrub += Math.Sign(rate) * SkidSteer.ScrubShare(rate, ahead, prior.WheelHalfBaseM, prior.WheelHalfTrackM) * dt;
+        }
+        double change = (seen[from + Window].EstYawRateDegPerSec - seen[from].EstYawRateDegPerSec) * DegToRad;
+        return double.IsFinite(moment + turned + scrub + change) ? (moment, -turned, -scrub, change) : null;
+    }
+
+    /// <summary>One step of a wheeled vehicle that follows its track: the tyres let it neither slide sideways nor turn freely, and lock when nothing is asked.</summary>
+    private static VehicleState RollAhead(DynamicsModelParameters model, VehicleState state, double forceN, double momentNm, double dt)
+    {
+        double yaw = state.Orientation.YawDeg * DegToRad, speed = state.LinearVelocity.X * Math.Cos(yaw) + state.LinearVelocity.Y * Math.Sin(yaw), rate = state.AngularVelocity.Z * DegToRad;
+        double gripN = SkidSteer.PlannedGrip * model.MassKg * AerialFlightPhysics.StandardGravityMps2;
+        double next = Math.Abs(forceN) < 1e-9 && Math.Abs(momentNm) < 1e-9
+            ? Math.Sign(speed) * Math.Max(0.0, Math.Abs(speed) - gripN / model.MassKg * dt)
+            : speed + (Math.Clamp(forceN, -gripN, gripN) - (model.LinearDragBody.X + model.QuadraticDragBody.X * Math.Abs(speed)) * speed) / model.MassKg * dt;
+        double turned = SkidSteer.YawRateAfter(rate, momentNm, model.Inertia.Z, model.TyreScrubNm, model.AngularLinearDragBody.Z, next, model.WheelHalfBaseM, model.WheelHalfTrackM, dt);
+        double heading = yaw + 0.5 * (rate + turned) * dt, way = 0.5 * (speed + next) * dt, middle = 0.5 * (yaw + heading);
+        return state with
+        {
+            Position = state.Position + new Vec3(way * Math.Cos(middle), way * Math.Sin(middle), 0.0), LinearVelocity = new Vec3(next * Math.Cos(heading), next * Math.Sin(heading), 0.0),
+            Orientation = new Orientation(0.0, 0.0, heading / DegToRad), AngularVelocity = new Vec3(0.0, 0.0, turned / DegToRad)
+        };
     }
 
     private static void ComputeNominalSailAndRudder(

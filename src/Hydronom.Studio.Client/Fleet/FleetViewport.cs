@@ -13,6 +13,7 @@ public sealed class FleetViewport(FleetViewModel fleet, Localizer text) : IScene
     private FleetSceneBuilder? _builder;
     private FleetFrameV1? _drawn;
     private FleetLayers _drawnLayers;
+    private SceneLand? _drawnLand;
     private int _drawnFocus = -2;
     private FleetPicture? _picture;
     private double _zoom = 1, _distance;
@@ -30,6 +31,8 @@ public sealed class FleetViewport(FleetViewModel fleet, Localizer text) : IScene
     public byte[]? VehicleModel => null;
     public IReadOnlyList<byte[]> VehicleModels => _builder?.Models ?? [];
     public SceneGround? Ground => _builder?.Ground;
+    public SceneLand? Land => _builder?.Land;
+    public byte[]? Weather => _picture?.Weather;
     public IReadOnlyList<byte[]> Paths => _picture?.Paths ?? [];
     public IReadOnlyList<SceneLabel> Labels => _picture?.Labels ?? [];
     public string EmptyText => fleet.State is FleetState.Starting or FleetState.Loading ? text["fleet.state." + fleet.State] : fleet.IsAvailable ? text["fleet.empty"] : text["fleet.missing"];
@@ -72,9 +75,9 @@ public sealed class FleetViewport(FleetViewModel fleet, Localizer text) : IScene
             _drawn = null;
             Select(Kind, Math.Min(Vehicle, builder.Scene.Vehicles.Length - 1));
         }
-        if (!ReferenceEquals(frame, _drawn) || Shown != _drawnLayers || Vehicle != _drawnFocus)
-            (_picture, _drawn, _drawnLayers, _drawnFocus) = (builder.Build(frame, history, fleet.Index, Shown, Kind is FleetCamera.Fleet or FleetCamera.Top ? -1 : Vehicle, builder.Scene.WaterVisibilityM), frame, Shown, Vehicle);
-        Atmosphere = Atmosphere with { VisibilityM = frame.Sea.VisibilityM };
+        if (!ReferenceEquals(frame, _drawn) || Shown != _drawnLayers || Vehicle != _drawnFocus || !ReferenceEquals(builder.Land, _drawnLand))
+            (_drawnLand, _picture, _drawn, _drawnLayers, _drawnFocus) = (builder.Land, builder.Build(frame, history, fleet.Index, Shown, Kind is FleetCamera.Fleet or FleetCamera.Top ? -1 : Vehicle, builder.Scene.WaterVisibilityM), frame, Shown, Vehicle);
+        Atmosphere = frame.Basin is { } b ? Atmosphere with { VisibilityM = b.VisibilityM, SunElevationDeg = b.SunElevationDeg, SunAzimuthDeg = b.SunAzimuthDeg } : Atmosphere with { VisibilityM = frame.Sea.VisibilityM };
         return new(_picture!.SceneUtf8, frame.T, 0, [], null) { Subject = Kind == FleetCamera.Fleet ? Together(frame) : Of(frame) };
     }
 

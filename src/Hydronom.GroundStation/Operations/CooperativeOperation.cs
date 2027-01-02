@@ -104,7 +104,7 @@ public sealed record OperationEvent(double AtS, string Kind, string Subject, str
 /// Leads a joint operation of unlike vehicles. It knows only what messages told it. Work arises from what the vehicles observed: a mark seen from the air
 /// becomes a check at the surface, and only a confirmed mark becomes an inspection under water. Each task belongs to one live vehicle at a time.
 /// </summary>
-public sealed class CooperativeOperation
+public sealed class CooperativeOperation : IFleetOperation
 {
     private const int MaxGapFlights = 3;
     /// <summary>Time that haze gets to pass before the same place is flown again.</summary>
@@ -150,6 +150,8 @@ public sealed class CooperativeOperation
     public IReadOnlyList<OperationEvent> Events => _events;
     public IReadOnlyCollection<FleetTaskLease> Leases => _fleet.ActiveLeases;
     public ObservationStore Knowledge => _knowledge;
+    public long StationDuplicates => _knowledge.DuplicateCount;
+    public long StationExpired => _knowledge.ExpiredCount;
     public GroundStationEngine Ground => _ground;
     public int Reassignments { get; private set; }
     public int Refusals { get; private set; }

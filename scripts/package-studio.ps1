@@ -14,11 +14,13 @@ function Invoke-Tool([string]$Name, [string[]]$Arguments, [string]$Folder = $rep
     finally { Pop-Location }
 }
 
-# The Rust configuration in visualization/.cargo links the C runtime statically.
-Invoke-Tool cargo @('build', '--locked', '--release') (Join-Path $repo 'visualization')
-# hydrust-host has no third-party crates. It gets the same static C runtime.
-$flags = $env:RUSTFLAGS
-try { $env:RUSTFLAGS = '-C target-feature=+crt-static'; Invoke-Tool cargo @('build', '--locked', '--release', '-p', 'hydrust-host') (Join-Path $repo 'hydrust') } finally { $env:RUSTFLAGS = $flags }
+# Both workspaces link the C runtime statically. Panic messages name source files: the home folder of the builder must not stand in a package.
+$flags = $env:CARGO_ENCODED_RUSTFLAGS
+try {
+    $env:CARGO_ENCODED_RUSTFLAGS = '-C', 'target-feature=+crt-static', "--remap-path-prefix=$HOME=home" -join [char]0x1f
+    Invoke-Tool cargo @('build', '--locked', '--release') (Join-Path $repo 'visualization')
+    Invoke-Tool cargo @('build', '--locked', '--release', '-p', 'hydrust-host') (Join-Path $repo 'hydrust')
+} finally { $env:CARGO_ENCODED_RUSTFLAGS = $flags }
 $publish = @('-c', 'Release', '-r', 'win-x64', '--self-contained', 'true', '-p:DebugType=none', '-p:DebugSymbols=false', '-p:SatelliteResourceLanguages=en', '--nologo', '-v', 'quiet')
 Invoke-Tool dotnet (@('publish', 'src/Hydronom.Studio', '-o', $Output) + $publish)
 Invoke-Tool dotnet (@('publish', 'src/Hydronom.Runtime', '-o', (Join-Path $Output 'sil')) + $publish)

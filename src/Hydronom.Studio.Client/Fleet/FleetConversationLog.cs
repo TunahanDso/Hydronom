@@ -12,7 +12,9 @@ public sealed record FleetTalkRow(string Key, double T, string Time, string From
 {
     public string? Exchange { get; init; }
     public string MessageType { get; init; } = "";
-    public bool IsAid => MessageType is "AidRequest" or "AidAnswer" or "TrackQuery" or "TrackAnswer";
+    public string MessageId { get; init; } = "";
+    public double SentS => T;
+    public bool IsAid => MessageType is "AidRequest" or "AidAnswer" or "TrackQuery" or "TrackAnswer" || MessageType.StartsWith("Support", StringComparison.Ordinal) || MessageType == "DeckRequest";
     public string StateColor => Tone switch { FleetTalkTone.Good => "#3FB37F", FleetTalkTone.Waiting => "#E0A93B", FleetTalkTone.Bad => "#E5605B", _ => "#93A1B1" };
 }
 
@@ -50,6 +52,7 @@ public static class FleetConversationLog
         var rows = new List<Entry>();
         var known = new Dictionary<(string, string), Entry>();
         var requests = new Dictionary<string, List<Entry>>(StringComparer.Ordinal);
+        var contents = new Dictionary<string, string>(StringComparer.Ordinal); // It stands in the first step of a message only.
         for (int i = 0; i < until; i++)
         {
             var e = events[i];
@@ -68,6 +71,8 @@ public static class FleetConversationLog
             }
             // A message that takes two ways is two rows: one can arrive while the other is lost.
             var key = (talk.MessageId, talk.Link + "/" + talk.Via);
+            if (talk.AidPayload is { } content) contents[talk.MessageId] = content;
+            else if (contents.TryGetValue(talk.MessageId, out string? before)) talk = talk with { AidPayload = before };
             if (!known.TryGetValue(key, out var row))
             {
                 known[key] = row = new() { Talk = talk, T = e.T };
@@ -82,6 +87,9 @@ public static class FleetConversationLog
             // An order or a request for help is taken or refused at the moment when the answer arrives.
             if (talk is { State: "delivered", Verdict: { } said, Exchange: { } about, Type: "FleetCommandResult" or "AidAnswer" })
                 foreach (var asked in requests[about].Where(q => q.Talk.From == talk.To)) (asked.State, asked.Verdict) = (said == "accepted" ? "accepted" : "refused", said);
+            // In a rescue several vehicles answer one call. What counts is the word of the one that was given the work.
+            if (talk is { State: "delivered", Verdict: { } answered, Exchange: { } work, Type: "SupportAnswer" })
+                foreach (var asked in requests[work].Where(q => q.Talk.Type == "SupportAward" && q.Talk.From == talk.To && q.Talk.To == talk.From)) (asked.State, asked.Verdict) = (answered == "accepted" ? "accepted" : "refused", answered);
         }
         var shown = new List<FleetTalkRow>();
         for (int i = rows.Count - 1; i >= 0 && shown.Count < Longest; i--)
@@ -108,8 +116,11 @@ public static class FleetConversationLog
             : text.Find("fleet.talk.say." + t.Type) is { } yes ? string.Format(CultureInfo.InvariantCulture, yes, about, verdict ?? "") : about;
         if (t.Type == "AidAnswer" && t.Verdict == "accepted" && t.About.Length > 0)
             words += " · " + text.Format("fleet.talk.eta", t.About);
+        if (ReliefText.Words(t, scene, text) is { } told) words = told;
+        else if (ReliefText.IsRescue(t.Type)) words = ReliefText.Call(t.About, scene, text) ?? t.About;
+        string Because(string code) => scene.Basin is null ? Reason(code, text) : ReliefText.Reason(code, scene, text);
         string state = e.State == "relayed" ? text.Format("fleet.talk.state.relayed", Name(e.Relay!)) : text["fleet.talk.state." + e.State];
-        if (e.State == "refused" && e.Verdict is { } why) state += ": " + Reason(why, text);
+        if (e.State == "refused" && e.Verdict is { } why) state += ": " + Because(why);
         if (e.LatencyMs is { } ms && e.State == "delivered") state += FormattableString.Invariant($" · {ms / 1000:F1} s");
         if (t.To == "BROADCAST" && !e.Old && e.Got.Count + e.Missed.Count > 0)
             state = (e.Got.Count > 0 ? text.Format("fleet.talk.got", string.Join(", ", e.Got.Select(Name))) : "") + (e.Missed.Count > 0 ? (e.Got.Count > 0 ? " · " : "") + text.Format("fleet.talk.missed", string.Join(", ", e.Missed.Select(Name))) : "");
@@ -122,7 +133,7 @@ public static class FleetConversationLog
         string from = Name(t.From) + (t.Via is { } via ? $" ({Name(via)})" : "");
         string tip = string.Join('\n', new[] { t.Type, t.MessageId, t.Exchange, t.WireBytes is { } bytes ? $"{bytes} B" : null, e.Verdict, t.AidPayload }.Where(s => !string.IsNullOrEmpty(s)));
         return new($"{t.MessageId}/{t.Link}/{t.Via}/{(e.Old ? $"{e.T}/{t.Type}/{t.Sequence}" : "")}", e.T, FleetViewModel.Clock(e.T), from, Name(t.To), t.Link.Length > 0 ? text.Find("fleet.talk.link." + t.Link) ?? t.Link : "—", kind,
-            t.Sequence is { } n ? "#" + n.ToString(CultureInfo.InvariantCulture) : "", words, state, tone, tip, vehicle >= 0 ? FleetSceneBuilder.ColorOf(vehicle) : "#93A1B1") { MessageType = t.Type, Exchange = t.Exchange };
+            t.Sequence is { } n ? "#" + n.ToString(CultureInfo.InvariantCulture) : "", words, state, tone, tip, vehicle >= 0 ? FleetSceneBuilder.ColorOf(vehicle) : "#93A1B1") { MessageType = t.Type, Exchange = t.Exchange, MessageId = t.MessageId };
     }
 
     private static string Said(string about, Localizer text) => string.Join(' ', about.Split(' ').Select(w => w.Contains(':') ? FleetViewModel.TaskName(w, text) : text.Find("fleet.talk.word." + w) ?? text.Find("fleet.activity." + w) ?? w));

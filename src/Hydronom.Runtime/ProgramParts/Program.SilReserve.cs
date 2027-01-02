@@ -4,6 +4,7 @@ using System.Globalization;
 using Hydronom.Contracts;
 using Hydronom.Core.Control;
 using Hydronom.Core.Domain;
+using Hydronom.Core.Vehicles.Physics;
 using Hydronom.Core.State;
 using Hydronom.Core.Vehicles;
 using Hydronom.Runtime.DigitalTwin;
@@ -57,6 +58,12 @@ partial class Program
             // Only a vehicle in the water has this drag. The profile of a ground vehicle holds values that its physics does not use.
             var waterDrag = !aerialGravity && profile.Simulation.EnableHydrodynamicDrag && profile.Physical.Hydrodynamics is { Enabled: true } water ? water : null;
 
+            // What the vehicle knows about its own body from its data sheet.
+            var known = VehiclePlantProfile.Model(profile, profile.Physical.Mass.MassKg, profile.Physical.Mass.InertiaKgM2, Vec3.Zero, Vec3.Zero, Vec3.Zero, Vec3.Zero, _world.GravityMps2, _world.WaterDensityKgM3);
+            double? weightInWater = known is { Medium: PlantMedium.Underwater, Hull: { } hull } ? (known.MassKg - hull.FluidDensityKgM3 * hull.DisplacedVolumeM3) * _world.GravityMps2 : null;
+            var wheels = known is { Medium: PlantMedium.Ground, Gear: { } gear } ? gear : null;
+            double gripN = wheels is null ? 0.0 : SkidSteer.PlannedGrip * known.MassKg * _world.GravityMps2;
+
             bool enabled = ReadBool(_config, "ActiveDigitalTwin:AdaptiveControlFromActiveTwin", false);
             if (!enabled || _digitalTwinSession?.Mode != TwinModeV1.PredictiveAdvisory)
             {
@@ -74,7 +81,8 @@ partial class Program
                     SurgeDragLinear = waterDrag?.LinearDrag.X ?? 0.0,
                     SurgeDragQuadratic = waterDrag?.QuadraticDrag.X ?? 0.0,
                     YawDragLinear = waterDrag?.AngularLinearDrag.Z ?? 0.0,
-                    YawDragQuadratic = waterDrag?.AngularQuadraticDrag.Z ?? 0.0
+                    YawDragQuadratic = waterDrag?.AngularQuadraticDrag.Z ?? 0.0,
+                    WeightInWaterN = weightInWater, WheelGripN = gripN, WheelHalfBaseM = wheels?.HalfBaseM ?? 0.0, WheelHalfTrackM = wheels?.HalfTrackM ?? 0.0
                 };
             }
 
@@ -105,7 +113,8 @@ partial class Program
                 SurgeDragQuadratic = aerialGravity ? 0.0 : model.QuadraticDragBody.X,
                 YawInertiaKgM2 = model.InertiaKgM2.Z,
                 YawDragLinear = aerialGravity ? 0.0 : model.AngularLinearDragBody.Z,
-                YawDragQuadratic = aerialGravity ? 0.0 : model.AngularQuadraticDragBody.Z
+                YawDragQuadratic = aerialGravity ? 0.0 : model.AngularQuadraticDragBody.Z,
+                WeightInWaterN = weightInWater, WheelGripN = gripN, WheelHalfBaseM = wheels?.HalfBaseM ?? 0.0, WheelHalfTrackM = wheels?.HalfTrackM ?? 0.0
             };
         }
 
@@ -217,7 +226,7 @@ partial class Program
                 double.IsFinite(north) && Math.Abs(north) <= 30 ? north : null;
         }
 
-        private PhysicsOptions ApplySailEnvironment(
+        private void ApplySailEnvironment(
             SimulationActuationResult gated,
             ref Vec3 force,
             ref Vec3 torque,
@@ -227,9 +236,9 @@ partial class Program
             if (!_runtime.SimMode ||
                 _activeVehicleContext.Profile is not { } p || p.Actuation.HasAnyActiveThruster ||
                 !p.Actuation.HasSailAuthority || !p.Actuation.HasRudderAuthority)
-                return _physics;
+                return;
             if (ReadSimulatedWindNorthMps() is not { } north)
-                return _physics;
+                return;
             LastWindNorthMps = north;
             var baseSpec = SailboatPhysicalSpec.FromProfile(p);
             double sailEffScale = ReadBoundedScale(_config, "Simulation:HiddenPlant:SailEfficiencyScale", 0.25, 3.0);
@@ -256,88 +265,11 @@ partial class Program
             LastSailRudderDeflectionDeg = rudderDeflDeg;
             double curE = DynamicCurrentEastOverride ?? ReadDoubleOrZero(_config, "Simulation:CurrentEastMps");
             double curN = DynamicCurrentNorthOverride ?? ReadDoubleOrZero(_config, "Simulation:CurrentNorthMps");
-            var eval = model.ComputeWrench(state, new Vec3(0, north, 0), 40, rudderDeflDeg, new Vec3(curE, curN, 0.0));
+            var eval = model.ComputeWrench(state, new Vec3(0, north, 0), 40, rudderDeflDeg, new Vec3(curE, curN, 0.0), includeRollHeelTorque: true);
             sailEvaluation = eval;
             var wrench = eval.WrenchWorld;
             force = _state.Orientation.WorldToBody(wrench.ForceWorldN);
             torque = wrench.TorqueBodyNm;
-            // The sail model has already applied hull, keel and yaw damping.
-            return _physics with { LinearDragBody = Vec3.Zero, QuadraticDragBody = Vec3.Zero,
-                AngularLinearDragBody = Vec3.Zero, AngularQuadraticDragBody = Vec3.Zero };
-        }
-
-        private void ApplyEnvironmentalDisturbance(
-            ref Vec3 forceBody,
-            out EnvironmentalDisturbanceStepBreakdown disturbanceBreakdown)
-        {
-            disturbanceBreakdown = default;
-            if (!_runtime.SimMode)
-                return;
-
-            GroundTirePhysics.GroundTireForceBreakdown? groundBreakdown = null;
-            AerialFlightPhysics.AerialFlightForceBreakdown? aerialBreakdown = null;
-            Vec3 flowDisturbanceBody = Vec3.Zero;
-
-            // Ground vehicle tire physics: lateral cornering grip resists unphysical sideways ice-skating,
-            // while terrain wheel-slip factor (e.g. gravel/mud patches) degrades both tractive and lateral tire grip.
-            double slip = Math.Clamp(DynamicGroundSlipFactor, 0.0, 0.75);
-            bool isGroundMedium = _activeVehicleContext.DigitalTwinView?.Simulation.Medium ==
-                Hydronom.Core.Simulation.Environment.SimMediumKind.Ground;
-            if (isGroundMedium)
-            {
-                var velBody = _state.Orientation.WorldToBody(_state.LinearVelocity);
-                double rollCrr = ReadDoubleOrZero(_config, "Simulation:GroundRollingResistanceCoeff");
-                var gb = GroundTirePhysics.ComputeDetailed(forceBody, velBody, slip, _physics.MassKg, rollCrr, _world.GravityMps2);
-                groundBreakdown = gb;
-                forceBody = gb.NetForceBodyN;
-            }
-            else if (slip > 1e-6)
-            {
-                forceBody = new Vec3(forceBody.X * (1.0 - slip), forceBody.Y * (1.0 - slip), forceBody.Z);
-            }
-
-            bool isAerialFlight =
-                _activeVehicleContext.DigitalTwinView?.Simulation.Medium == Hydronom.Core.Simulation.Environment.SimMediumKind.Air &&
-                ReadBool(_config, "Simulation:EnableAerialFlightPhysics", true);
-            if (isAerialFlight)
-            {
-                var ab = AerialFlightPhysics.ComputeDetailed(
-                    forceBody,
-                    _state.Orientation,
-                    _state.LinearVelocity,
-                    _physics.MassKg,
-                    _activeVehicleContext.Profile?.Physical.Hydrodynamics?.LinearDrag);
-                aerialBreakdown = ab;
-                forceBody = ab.NetForceBodyN;
-            }
-
-            double currentEast = DynamicCurrentEastOverride ?? ReadDoubleOrZero(_config, "Simulation:CurrentEastMps");
-            double currentNorth = DynamicCurrentNorthOverride ?? ReadDoubleOrZero(_config, "Simulation:CurrentNorthMps");
-            if (Math.Abs(currentEast) > 1e-6 || Math.Abs(currentNorth) > 1e-6)
-            {
-                // Equivalent opposing hydrodynamic/aerodynamic flow drag on body frame from ambient current/wind.
-                var flowWorld = new Vec3(currentEast, currentNorth, 0.0);
-                var flowBody = _state.Orientation.WorldToBody(flowWorld);
-                var drag = _physics.LinearDragBody;
-                // Aerial profiles with hydro drag disabled still feel aerodynamic wind drag scaled by cross-sectional factor.
-                double effDragX = drag.X > 1e-3 ? drag.X : 1.5;
-                double effDragY = drag.Y > 1e-3 ? drag.Y : 2.0;
-                flowDisturbanceBody = new Vec3(flowBody.X * effDragX, flowBody.Y * effDragY, 0.0);
-                forceBody = new Vec3(
-                    forceBody.X + flowDisturbanceBody.X,
-                    forceBody.Y + flowDisturbanceBody.Y,
-                    forceBody.Z);
-            }
-
-            if (_externalForceWorldN.Length > 0.0)
-                forceBody += _state.Orientation.WorldToBody(_externalForceWorldN);
-
-            disturbanceBreakdown = new EnvironmentalDisturbanceStepBreakdown(
-                GroundTire: groundBreakdown,
-                AerialFlight: aerialBreakdown,
-                FlowDisturbanceBodyN: flowDisturbanceBody,
-                WaterCurrentWorldMps: new Vec3(currentEast, currentNorth, 0.0),
-                GroundSlipFactor: slip);
         }
 
         private static double ReadDoubleOrZero(Microsoft.Extensions.Configuration.IConfiguration config, string key) =>
@@ -366,7 +298,17 @@ partial class Program
             return state =>
             {
                 var c = control.Update(intent, state.ToVehicleState(), 0.05).Command;
-                if (weightN <= 0.0) return new RolloutAction(new Vec3(c.Fx, c.Fy, c.Fz), new Vec3(c.Tx, c.Ty, c.Tz));
+                var body = state.Orientation.WorldToBody(state.LinearVelocityWorldMps);
+                if (dynamics.WheelGripN > 0.0)
+                {
+                    // Tyres hold the vehicle in its track and against the turn.
+                    double w = state.AngularVelocityBodyRadPerSec.Z, scrub = SkidSteer.ScrubMomentNm(dynamics.WheelGripN, dynamics.WheelHalfBaseM, dynamics.WheelHalfTrackM);
+                    double after = SkidSteer.YawRateAfter(w, c.Tz, model.InertiaKgM2.Z, scrub, 0, body.X, dynamics.WheelHalfBaseM, dynamics.WheelHalfTrackM, 0.05);
+                    double hold = Math.Clamp(-model.MassKg * body.Y / 0.05, -dynamics.WheelGripN, dynamics.WheelGripN);
+                    return new RolloutAction(new Vec3(c.Fx, 0, 0), new Vec3(0, 0, c.Tz), new Vec3(0, hold, 0)) { PassiveTorqueBodyNm = new Vec3(0, 0, model.InertiaKgM2.Z * (after - w) / 0.05 - c.Tz) };
+                }
+                if (weightN <= 0.0)
+                    return new RolloutAction(new Vec3(c.Fx, c.Fy, c.Fz), new Vec3(c.Tx, c.Ty, c.Tz), state.Orientation.WorldToBody(new Vec3(0, 0, -(dynamics.WeightInWaterN ?? 0.0))));
                 // The model of the twin has water drag only, so weight and air drag are added here.
                 double forward = state.Orientation.WorldToBody(state.LinearVelocityWorldMps - control.DriftWorldMps).X;
                 return new RolloutAction(new Vec3(c.Fx, c.Fy, c.Fz), new Vec3(c.Tx, c.Ty, c.Tz),

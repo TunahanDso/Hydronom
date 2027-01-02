@@ -13,7 +13,8 @@ partial class Program
         AerialFlightPhysics.AerialFlightForceBreakdown? AerialFlight,
         Vec3 FlowDisturbanceBodyN,
         Vec3 WaterCurrentWorldMps,
-        double GroundSlipFactor);
+        double GroundSlipFactor,
+        PlantStepReport? Plant = null);
 
     internal sealed record RuntimePhysicsStepDiagnostics(
         VehicleState PreStepState,
@@ -98,7 +99,14 @@ partial class Program
             Vec3 buoyWorld = Vec3.Zero;
             double? submersionFraction = null;
 
-            if (diag?.EnvironmentDisturbance.AerialFlight is { } af)
+            var plant = diag?.EnvironmentDisturbance.Plant;
+            if (plant is not null && medium is "SurfaceWater" or "Underwater" && plant?.GravityWorldN.Length > 0)
+            {
+                (gravWorld, buoyWorld, submersionFraction) = (plant.GravityWorldN, plant.BuoyancyWorldN, Math.Min(1.0, plant.SubmergedShare));
+                componentKinds["GravityForceWorldN"] = TelemetryValueKindV1.Computed;
+                componentKinds["BuoyancyForceWorldN"] = TelemetryValueKindV1.Computed;
+            }
+            else if (diag?.EnvironmentDisturbance.AerialFlight is { } af)
             {
                 gravWorld = ori.BodyToWorld(af.GravityForceBodyN);
                 componentKinds["GravityForceWorldN"] = TelemetryValueKindV1.Computed;
@@ -163,12 +171,12 @@ partial class Program
             double rollingLossW = 0.0;
             double? dragEnergyJ = diag?.Integration.DragDissipationEnergyJ;
             double? rollingEnergyJ = null;
-            string physicsModelName = "RuntimeSyntheticMarineRK2";
+            string physicsModelName = "VehiclePlant";
 
             // Sailboat dynamics (exact outputs from SailboatDynamicsModel.ComputeWrench)
             if (diag?.SailEvaluation is { } sail)
             {
-                physicsModelName = "SailboatDynamicsModel+AdaptiveRK2Midpoint";
+                physicsModelName = "SailboatDynamicsModel+VehiclePlant";
                 sailForceWorld = ori.BodyToWorld(new Vec3(sail.SailDriveForceBodyN, sail.SailHeelForceBodyN, 0.0));
                 Vec3 hullKeelDragWorld = ori.BodyToWorld(new Vec3(sail.HullSurgeDragBodyN, sail.KeelLateralForceBodyN, 0.0));
                 dragWorld += hullKeelDragWorld;
@@ -187,11 +195,11 @@ partial class Program
             }
             else if (diag?.EnvironmentDisturbance.GroundTire is { } ground)
             {
-                physicsModelName = "GroundTirePhysics+AdaptiveRK2Midpoint";
+                physicsModelName = "VehiclePlant.Ground";
                 tractionWorld = ori.BodyToWorld(ground.EffectiveTractionForceBodyN);
                 Vec3 lateralWorld = ori.BodyToWorld(ground.LateralCorneringForceBodyN);
                 rollingResistanceWorld = ori.BodyToWorld(ground.RollingResistanceForceBodyN);
-                groundReactionWorld = new Vec3(0.0, 0.0, massKg * g);
+                groundReactionWorld = plant?.GroundReactionWorldN ?? new Vec3(0.0, 0.0, massKg * g);
                 groundContactWorld = groundReactionWorld.Value + lateralWorld;
                 rollingLossW = ground.RollingResistancePowerLossW;
                 rollingEnergyJ = rollingLossW * diag.Integration.DeltaTimeSec;
@@ -199,7 +207,7 @@ partial class Program
                 dragEnergyJ = (dragEnergyJ ?? 0.0) + ground.LateralSlipPowerLossW * diag.Integration.DeltaTimeSec;
 
                 componentKinds["GroundContactForceWorldN"] = TelemetryValueKindV1.Computed;
-                componentKinds["GroundReactionForceWorldN"] = TelemetryValueKindV1.Estimated;
+                componentKinds["GroundReactionForceWorldN"] = plant is null ? TelemetryValueKindV1.Estimated : TelemetryValueKindV1.Computed;
                 componentKinds["TractionForceWorldN"] = TelemetryValueKindV1.Computed;
                 componentKinds["RollingResistanceForceWorldN"] = TelemetryValueKindV1.Computed;
                 componentKinds["HydroAeroDragForceWorldN"] = TelemetryValueKindV1.Computed;
@@ -210,7 +218,7 @@ partial class Program
             }
             else if (diag?.EnvironmentDisturbance.AerialFlight is { } aerial)
             {
-                physicsModelName = "AerialFlightPhysics+AdaptiveRK2Midpoint";
+                physicsModelName = "VehiclePlant.Air";
                 dragWorld += ori.BodyToWorld(aerial.AeroDragForceBodyN);
                 dragLossW += aerial.AeroDragPowerLossW;
                 dragEnergyJ = (dragEnergyJ ?? 0.0) + aerial.AeroDragPowerLossW * diag.Integration.DeltaTimeSec;
@@ -231,7 +239,8 @@ partial class Program
                 componentKinds["SailWindForceWorldN"] = TelemetryValueKindV1.NotApplicable;
                 componentKinds["RudderForceWorldN"] = TelemetryValueKindV1.NotApplicable;
                 componentKinds["LiftForceWorldN"] = TelemetryValueKindV1.NotApplicable;
-                componentKinds["RestoringTorqueBodyNm"] = TelemetryValueKindV1.Unavailable;
+                restoringTorqueBody = plant?.RestoringTorqueBodyNm ?? Vec3.Zero;
+                componentKinds["RestoringTorqueBodyNm"] = plant is null ? TelemetryValueKindV1.Unavailable : TelemetryValueKindV1.Computed;
             }
 
             componentKinds["EnvironmentalDisturbanceForceWorldN"] =
@@ -293,7 +302,7 @@ partial class Program
                     StepWeightedForceWorldN: ToContract(diag.Integration.StepWeightedNetForceWorldN),
                     InstantaneousInitialTorqueBodyNm: ToContract(diag.Integration.InitialInstantaneousTorqueBodyNm),
                     StepWeightedTorqueBodyNm: ToContract(diag.Integration.StepWeightedNetTorqueBodyNm),
-                    AggregationSemantics: "substep_time_averaged_rk2_midpoint; initial_derivative_preserved_separately")
+                    AggregationSemantics: "substep_time_averaged_rk4_stages; initial_derivative_preserved_separately")
                 : null;
 
             return new PhysicsTelemetryV1(

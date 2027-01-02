@@ -12,12 +12,17 @@ using Hydronom.Core.Time;
 using Hydronom.Core.Vehicles;
 using Hydronom.FleetSim.Evaluation;
 using Hydronom.GroundStation.Operations;
+using Hydronom.Simulation.Basin;
 using Hydronom.Simulation.Fleet;
 
 namespace Hydronom.FleetSim;
 
 internal sealed record RunOptions(string ScenarioPath, int Seed, string TwinMode, string LearningMode, string OutFolder, double RecordHz, double? StopAtS, string RuntimePath, string HydRustPath,
-    string ProfilesRoot, string RunId, string ExperimentId, Dictionary<string, Dictionary<string, string>> VehicleSettings, FleetEvent[] ExtraEvents, string[] SkipEvents, bool RecordMessages, bool AuthorizeNext = false, bool NearestFirst = false);
+    string ProfilesRoot, string RunId, string ExperimentId, Dictionary<string, Dictionary<string, string>> VehicleSettings, FleetEvent[] ExtraEvents, string[] SkipEvents, bool RecordMessages, bool AuthorizeNext = false, bool NearestFirst = false)
+{
+    /// <summary>How much the vehicles do together in a rescue in the basin.</summary>
+    public ReliefMode Relief { get; init; } = ReliefMode.Energy;
+}
 
 /// <summary>
 /// One operation: three Runtime processes in lock step with one shared world, one channel and one station. The step is always 50 ms; only the speed at which
@@ -31,7 +36,10 @@ internal sealed class FleetRun : IAsyncDisposable
     private readonly FleetScenario _scenario;
     private readonly SharedMarineWorld _world;
     private readonly FleetChannel _channel;
-    private readonly CooperativeOperation _operation;
+    private readonly IFleetOperation _operation;
+    /// <summary>The same operation when it is a rescue in the basin.</summary>
+    private readonly ReliefOperation? _relief;
+    private int _callsTaken, _deliveriesSeen;
     private readonly List<Member> _members = [];
     private readonly List<(double Due, Member To, FleetReturnV1[] Returns, string[] Swept, double At)> _late = [];
     private readonly StreamWriter _frames, _events, _messages;
@@ -60,8 +68,13 @@ internal sealed class FleetRun : IAsyncDisposable
         public required VehicleProfile Profile;
         public required VehicleProcess Process;
         public required string[] Sensors;
-        public bool TraceWritten;
+        public bool TraceWritten, ReliefWritten;
         public required string Medium;
+        /// <summary>What a charger gives or takes in the step to come.</summary>
+        public double ChargeWh;
+        public string[] Orders => Gone is null ? Report.Orders ?? [] : [];
+        public BodyPose Pose => new(V3(Report.TruePosition), V3(Report.TrueVelocity), new(Report.RollDeg, Report.PitchDeg, Report.YawDeg));
+        public double StoredWh => Detail?.Energy.RemainingWh ?? Spec.StartWh ?? Spec.BatteryWh;
         public FleetNodeReportV1 Report = null!;
         public FleetNodeDetailV1? Detail;
         public List<FleetInboxV1> Inbox = [];
@@ -73,6 +86,8 @@ internal sealed class FleetRun : IAsyncDisposable
         public Vec3 LegFrom, LegTo;
         public double? Cross, Error;
         public GeometricReturn[] Returns = [];
+        /// <summary>The last sweep of each sensor since the last frame. A camera that looks between two frames would never be in the record otherwise.</summary>
+        public readonly SortedDictionary<string, GeometricReturn[]> Looks = new(StringComparer.Ordinal);
         public string[] Swept = [];
         public double ComputeMax, ComputeSum;
         public Dictionary<string, double> ActivityS = [];
@@ -107,39 +122,88 @@ internal sealed class FleetRun : IAsyncDisposable
         (_frames, _events, _messages) = (Open("frames.jsonl"), Open("events.jsonl"), Open("messages.jsonl"));
         var profiles = new VehicleProfileJsonLoader().LoadProfilesFromRoot(options.ProfilesRoot, failOnInvalid: true);
         // The chart that everybody plans with is not the world: it is rounded and has its own error.
-        double Chart(double x, double y) => Math.Round(_scenario.GroundZ(x, y) + 0.5 * Math.Sin(x / 17 + options.Seed) * Math.Cos(y / 19), 1);
-        const double cell = 10;
+        var land = _scenario.Land;
+        double Chart(double x, double y) => Math.Round(_scenario.GroundZ(x, y) + (land is null ? 0.5 : 0.25) * Math.Sin(x / 17 + options.Seed) * Math.Cos(y / 19), 1);
+        double cell = land is null ? 10 : 5;
         int columns = (int)Math.Ceiling(2 * _scenario.AreaHalfM / cell) + 1;
         var depths = new FleetDepthChartV1(-_scenario.AreaHalfM, -_scenario.AreaHalfM, cell, columns,
             [.. Enumerable.Range(0, columns * columns).Select(i => Chart(-_scenario.AreaHalfM + i % columns * cell, -_scenario.AreaHalfM + i / columns * cell))]);
+        FleetLandChartV1? landChart = null;
+        if (land is not null)
+        {
+            const double grid = 4;
+            int across = (int)Math.Ceiling(2 * _scenario.AreaHalfM / grid);
+            static FleetBridgeV1 B(Hydronom.Simulation.Basin.BasinBridge b) => new(b.Id, b.Name, Math.Round(b.X - b.AlongX * b.HalfLengthM, 1), Math.Round(b.Y - b.AlongY * b.HalfLengthM, 1), Math.Round(b.X + b.AlongX * b.HalfLengthM, 1), Math.Round(b.Y + b.AlongY * b.HalfLengthM, 1), b.HeadZ, b.DeckZ) { HalfWidthM = b.HalfWidthM };
+            // What is known to be broken when the operation begins. A bridge that falls later is on the chart like every other.
+            bool Broken(string id) => _scenario.Events.Any(e => e is { Kind: "BridgeDown", Trigger: "time", DelayS: 0 } && e.Target == id);
+            byte Cover(double x, double y)
+            {
+                foreach (var b in land.Bridges) if (b.Deck(x, y, -0.6) is not null) return Broken(b.Id) ? LandTravel.Water : LandTravel.Bridge;
+                return (byte)land.CoverAt(x, y);
+            }
+            landChart = new(-_scenario.AreaHalfM, -_scenario.AreaHalfM, grid, across, [.. Enumerable.Range(0, across * across).Select(i => Cover(-_scenario.AreaHalfM + (i % across + 0.5) * grid, -_scenario.AreaHalfM + (i / across + 0.5) * grid))])
+            { Bridges = [.. land.Bridges.Where(b => !Broken(b.Id)).Select(B)], Doubtful = [.. land.Bridges.Where(b => Broken(b.Id)).Select(B)] };
+        }
         ulong session = 9000 + (ulong)(uint)options.Seed % 1000 * 10;
         foreach (var spec in _scenario.Vehicles)
         {
             var profile = profiles.Single(p => p.Identity.ProfileId == spec.ProfileId);
             var medium = profile.Simulation.Medium;
-            string where = medium == SimMediumKind.Air ? "air" : medium == SimMediumKind.Underwater ? "underwater" : "surface";
+            string where = medium == SimMediumKind.Air ? "air" : medium == SimMediumKind.Underwater ? "underwater" : medium == SimMediumKind.Ground ? "ground" : "surface";
             bool Has(string k) => profile.Sensors.Sensors.Any(q => q.IsEnabled && q.Kind.ToString() == k);
             var sensors = new List<string>();
             if (Has("Lidar")) sensors.Add("lidar");
             if (Has("ImagingSonar")) sensors.Add("sonar");
-            if (Has("Camera")) sensors.Add(where == "air" ? "aerial-camera" : where == "surface" ? "surface-camera" : "underwater-camera");
+            if (Has("Camera")) sensors.Add(where == "air" ? "aerial-camera" : where == "surface" ? "surface-camera" : where == "ground" ? "ground-camera" : "underwater-camera");
             if (where == "surface" && spec.Links.Contains("acoustic")) sensors.Add("transponder");
-            var home = where == "air" ? P(_scenario.Pad) : where == "surface" ? P(_scenario.Dock) : P(_scenario.RecoveryPoint);
+            if (where == "surface" && Has("Altimeter")) sensors.Add("sounder");
+            var home = spec.HomeIsStart ? new(spec.X, spec.Y, spec.Z) : where == "air" ? P(_scenario.Pad) : where == "surface" ? P(_scenario.Dock) : where == "ground" ? new(spec.X, spec.Y, spec.Z) : P(_scenario.RecoveryPoint);
             var chart = _scenario.Solids.Where(o => o.Charted).Select(o => new FleetChartObjectV1(o.Id, o.Kind, o.X, o.Y, o.RadiusM, o.BottomZ, o.TopZ)).ToArray();
             var config = new FleetNodeConfigV1(spec.Id, spec.Name, options.ProfilesRoot, spec.ProfileId, options.RunId, _scenario.Id, options.Seed * 101 + _members.Count, new(spec.X, spec.Y, spec.Z), spec.YawDeg,
                 spec.BatteryWh, spec.CruiseMps, spec.SurgeForceShare, spec.HalfHeightM, spec.Links, home, chart, _scenario.AreaHalfM, options.TwinMode, options.LearningMode, options.HydRustPath, session + (ulong)_members.Count, Ground)
-            { Settings = options.VehicleSettings.GetValueOrDefault(spec.Id), Depths = depths };
+            { Settings = Settings(spec, where), StartWh = spec.StartWh, Depths = depths, Land = landChart, Kits = _world.KitsOf(spec.Id),
+                Deck = spec.Deck is { } sheet ? new(sheet.LengthM, sheet.WidthM, sheet.HeightM, sheet.PowerW, sheet.Efficiency) { MaxLoadKg = sheet.MaxLoadKg } : null,
+                HomeChargerW = where == "air" && _scenario.Chargers.FirstOrDefault(q => Math.Sqrt(Math.Pow(q.X - home.X, 2) + Math.Pow(q.Y - home.Y, 2)) < q.RadiusM) is { } pad ? pad.PowerW * pad.Efficiency : 0 };
             _members.Add(new() { Spec = spec, Profile = profile, Medium = where, Sensors = [.. sensors], Process = new(config, options.RuntimePath, options.OutFolder) });
         }
-        _operation = new(new(_scenario.Id, [.. _scenario.Vehicles.Select(v => v.Id)], _scenario.NominalSeconds, _scenario.MaxSeconds - 480, [.. _scenario.Zones.Select(z => new SurveyArea(z.Id, z.X, z.Y, z.WidthM, z.HeightM))], 40,
+        foreach (var carrier in _members.Where(m => m.Spec.Deck is not null))
+            foreach (var guest in _members.Where(m => m.Medium == "air"))
+            {
+                var gear = Body(guest.Profile).Gear!;
+                _docks.Add((new(carrier.Spec.Id, guest.Spec.Id, carrier.Spec.Deck!, gear.HalfBaseM, gear.HalfTrackM, Body(carrier.Profile).CenterOfMassM), carrier, guest));
+            }
+        var homes = _members.ToDictionary(m => m.Spec.Id, m => new Vec3(m.Process.Config.Home.X, m.Process.Config.Home.Y, m.Process.Config.Home.Z));
+        if (land is not null)
+        {
+            _channel.LandLossDb = _world.LinkLossDb;
+            _operation = _relief = new(new(_scenario.Id, options.Relief, [.. _scenario.Vehicles.Select(v => v.Id)], homes, _scenario.NominalSeconds, _scenario.MaxSeconds, [.. _scenario.Zones.Select(z => new SurveyArea(z.Id, z.X, z.Y, z.WidthM, z.HeightM))],
+                [.. landChart!.Doubtful.Select(b => (B: b, L: Math.Sqrt(Math.Pow(b.BX - b.AX, 2) + Math.Pow(b.BY - b.AY, 2)))).Select(b => new DoubtfulPassage(b.B.Id, b.B.Name, (b.B.AX + b.B.BX) / 2, (b.B.AY + b.B.BY) / 2, (b.B.BX - b.B.AX) / b.L, (b.B.BY - b.B.AY) / b.L, b.L / 2))]) { Current = land.MeanFlow },
+                DeterministicSimulationClock.DefaultEpochUtc, Ground);
+        }
+        else _operation = new CooperativeOperation(new(_scenario.Id, [.. _scenario.Vehicles.Select(v => v.Id)], _scenario.NominalSeconds, _scenario.MaxSeconds - 480, [.. _scenario.Zones.Select(z => new SurveyArea(z.Id, z.X, z.Y, z.WidthM, z.HeightM))], 40,
             V(_scenario.SurfaceStage), V(_scenario.UnderwaterStage), V(_scenario.RecoveryPoint), Chart)
-        { Independent = independent, Advanced = advanced, AuthorizeNext = options.AuthorizeNext, PlanWholeTour = !options.NearestFirst, EndSeconds = _scenario.MaxSeconds, Homes = _members.ToDictionary(m => m.Spec.Id, m => new Vec3(m.Process.Config.Home.X, m.Process.Config.Home.Y, m.Process.Config.Home.Z)) }, DeterministicSimulationClock.DefaultEpochUtc, Ground);
+        { Independent = independent, Advanced = advanced, AuthorizeNext = options.AuthorizeNext, PlanWholeTour = !options.NearestFirst, EndSeconds = _scenario.MaxSeconds, Homes = homes }, DeterministicSimulationClock.DefaultEpochUtc, Ground);
         _conversation = new(options.RunId);
         _channel.Trace = (what, f, to) =>
         {
             Said(_conversation.Of(f, what, to), Time);
+            // The words themselves once, when they go out; whatever becomes of them follows by the same message id.
+            if (options.RecordMessages && what == "sent" && _relief is not null) _messages.WriteLine(JsonSerializer.Serialize(new { t = Math.Round(Time, 2), what, f.From, f.To, f.Link, f.Type, f.Bytes, f.MessageId, raw = f.Text }));
             if (options.RecordMessages && what is not ("queued" or "sent")) _messages.WriteLine(JsonSerializer.Serialize(new { t = Math.Round(Time, 2), what, f.From, f.To, at = to, f.Link, f.Type, f.Bytes, f.MessageId }));
         };
+    }
+
+    /// <summary>In the basin everybody knows by its settings how much the group does together, and how near its body may come to things.</summary>
+    private Dictionary<string, string>? Settings(FleetVehicleSpec spec, string medium)
+    {
+        var given = _o.VehicleSettings.GetValueOrDefault(spec.Id);
+        if (_scenario.Land is null) return given;
+        var s = new Dictionary<string, string> { ["Fleet:Relief"] = _o.Relief.ToString(), ["Fleet:PeerAssistance"] = "false" };
+        if (medium == "ground") s["Planning:SafetyMarginMeters"] = "0.8";
+        if (medium == "surface") s["Planning:SafetyMarginMeters"] = "2.0";
+        if (medium == "underwater") s["Planning:SafetyMarginMeters"] = "2.0";
+        foreach (var (key, value) in given ?? []) s[key] = value;
+        return s;
     }
 
     private static Vector3SiV1 P(double[] v) => new(v[0], v[1], v.Length > 2 ? v[2] : 0);
@@ -151,6 +215,8 @@ internal sealed class FleetRun : IAsyncDisposable
     public string? Failure { get; private set; }
     /// <summary>The judgement of the finished run. The word of the operation is OperationOutcome and stays apart from it.</summary>
     public MissionEvaluation? Evaluation { get; private set; }
+    /// <summary>The same for a rescue in the basin, which has criteria of its own.</summary>
+    public ReliefEvaluation? Relieved { get; private set; }
     public string Folder => _o.OutFolder;
     public IEnumerable<int> ProcessIds => _members.SelectMany(m => m.Process.HydRustPid is { } h ? new[] { m.Process.Pid, h } : [m.Process.Pid]);
 
@@ -165,7 +231,7 @@ internal sealed class FleetRun : IAsyncDisposable
         File.WriteAllText(Path.Combine(_o.OutFolder, "manifest.json"), JsonSerializer.Serialize(new
         {
             _o.ExperimentId, _o.RunId, ScenarioId = _scenario.Id, _scenario.Version, ScenarioSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(_o.ScenarioPath))), GitCommit = _commit, _o.Seed,
-            DigitalTwinMode = _o.TwinMode, _o.LearningMode, _o.AuthorizeNext, Settings = _o.VehicleSettings, StepSeconds = StepS, _scenario.MaxSeconds, StartedUtc = DateTime.UtcNow, MissionEvaluator = MissionEvaluator.Version, _scenario.Acceptance, _scenario.Events
+            DigitalTwinMode = _o.TwinMode, _o.LearningMode, _o.AuthorizeNext, Settings = _o.VehicleSettings, StepSeconds = StepS, _scenario.MaxSeconds, StartedUtc = DateTime.UtcNow, MissionEvaluator = MissionEvaluator.Version, ReliefMode = _relief is null ? null : _o.Relief.ToString(), Variant = _scenario.Basin?.Variant, _scenario.Acceptance, _scenario.Events
         }, Indented));
         File.WriteAllText(Path.Combine(_o.OutFolder, "scene.json"), JsonSerializer.Serialize(Scene()));
     }
@@ -183,8 +249,77 @@ internal sealed class FleetRun : IAsyncDisposable
             [.. _scenario.Sites.Select(q => new FleetSceneSiteV1(q.Id, q.Zone, q.X, q.Y, Math.Round(_scenario.GroundZ(q.X, q.Y), 2), q.MarkKind, q.ObjectKind, q.MarkRadiusM, q.SurfaceSignature < 0) { AppearsWith = q.AppearsWith })],
             [.. _scenario.Zones.Select(q => new FleetSceneZoneV1(q.Id, q.X, q.Y, q.WidthM, q.HeightM))],
             [.. _members.Select(m => new FleetSceneVehicleV1(m.Spec.Id, m.Spec.Name, m.Medium, m.Spec.ProfileId, m.Profile.Physical.CollisionRadiusM, m.Sensors))],
-            new(_scenario.BaseX, _scenario.BaseY, _scenario.BaseMastZ), P(_scenario.Pad), P(_scenario.Dock), P(_scenario.RecoveryPoint), _o.TwinMode, _o.LearningMode, _commit) { WaterVisibilityM = _scenario.Sea.WaterVisibilityM };
+            new(_scenario.BaseX, _scenario.BaseY, _scenario.BaseMastZ), P(_scenario.Pad), P(_scenario.Dock), P(_scenario.RecoveryPoint), _o.TwinMode, _o.LearningMode, _commit) { WaterVisibilityM = _scenario.Sea.WaterVisibilityM, Basin = SceneBasin() };
     }
+
+    private FleetSceneBasinV1? SceneBasin()
+    {
+        if (_scenario.Land is not { } land || _scenario.Basin is not { } spec) return null;
+        const double step = 6;
+        double half = _scenario.AreaHalfM + 60;
+        int n = (int)(2 * half / step) + 1;
+        static double R(double v) => Math.Round(v, 2);
+        return new(spec.Seed, spec.Variant, spec.StartHour, step, n, [.. Enumerable.Range(0, n * n).Select(i => (byte)land.CoverAt(-half + i % n * step, -half + i / n * step))],
+            [.. land.Bridges.Where(b => Math.Abs(b.X) < half && Math.Abs(b.Y) < half).Select(b => new FleetSceneBridgeV1(b.Id, b.Name, R(b.X), R(b.Y), Math.Round(b.AlongX, 5), Math.Round(b.AlongY, 5), R(b.HalfLengthM), R(b.HalfWidthM), R(b.DeckZ), R(b.HeadZ)))],
+            [.. land.Roads.Select((r, i) => new FleetSceneRoadV1(r.Id, r.Asphalt ? "asphalt" : "dirt", r.Asphalt ? 6 : 4, [.. r.Line.Where(p => Math.Abs(p[0]) < 1.6 * half && Math.Abs(p[1]) < 1.6 * half).Select(p => new[] { R(p[0]), R(p[1]) })])).Where(r => r.Line.Length > 1)],
+            [.. land.Places.Select(p => new FleetScenePlaceV1(p.Id, p.Name, R(p.X), R(p.Y)))], [.. land.Buildings.Select(b => new FleetSceneBuildingV1(b.Id, R(b.X), R(b.Y), R(b.RadiusM), R(b.HeightM), R(b.BaseZ)))], _o.Relief.ToString());
+    }
+
+    private FleetBasinFrameV1? BasinFrame()
+    {
+        if (_world.Basin is not { } b) return null;
+        return new(Math.Round(b.RiseM, 3), Math.Round(b.RainMmPerHour, 1), Math.Round(b.SoilWater, 3), Math.Round(b.VisibilityM), Math.Round(b.WaterVisibilityM, 2), Math.Round(b.SunElevationDeg, 2), Math.Round(b.SunAzimuthDeg, 1), Math.Round(b.LightLux), Math.Round(b.CloudShare, 2),
+            [.. _scenario.Sites.Where(q => q.Person && _world.Present(q)).Select(q => (Q: q, P: _world.SiteAt(q))).Select(q => new FleetPersonFrameV1(q.Q.Id, Math.Round(q.P.X, 2), Math.Round(q.P.Y, 2), Math.Round(q.P.Z, 2), q.Q.Drifts, _world.Deliveries.Find(d => d.PersonId == q.Q.Id)?.AtS))],
+            [.. _scenario.Land!.Bridges.Where(q => !_world.Stands(q.Id)).Select(q => q.Id)], [.. _world.Started.Where(e => e.Event.Kind == "Landslide").Select(e => e.Event.Id)]) { FlowFactor = Math.Round(b.FlowFactor, 3) };
+    }
+
+    // ---- Decks and chargers ----
+
+    private readonly List<(DeckDock Dock, Member Carrier, Member Guest)> _docks = [];
+    private readonly Dictionary<string, (double From, double To, double Heat)> _pads = new(StringComparer.Ordinal);
+    /// <summary>When each vehicle stood on the contacts last. A gear that settles a little does not open them.</summary>
+    private readonly Dictionary<string, double> _padBusy = new(StringComparer.Ordinal);
+
+    /// <summary>Only its gear and the middle of its mass matter here.</summary>
+    private static VehiclePlantModel Body(VehicleProfile p) => Hydronom.Core.Vehicles.Physics.VehiclePlantProfile.Model(p, p.Physical.Mass.MassKg, p.Physical.Mass.InertiaKgM2, Vec3.Zero, Vec3.Zero, Vec3.Zero, Vec3.Zero);
+
+    /// <summary>What the clamps and the chargers do in this step. What one battery gets another one, or the station, has given.</summary>
+    private void Energise(double t)
+    {
+        foreach (var m in _members) m.ChargeWh = 0;
+        foreach (var (dock, carrier, guest) in _docks)
+        {
+            dock.Move(carrier.Pose, StepS);
+            var moved = dock.Work(t, StepS, guest.Pose, guest.Report.FeetOnDeck, carrier.Orders, guest.Orders, carrier.StoredWh, guest.StoredWh, guest.Spec.BatteryWh);
+            carrier.ChargeWh -= moved.FromWh;
+            guest.ChargeWh += moved.ToWh;
+            foreach (var e in dock.New()) Log(new(e.AtS, "world", "deck", e.Aircraft, string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"{e.Kind} on {e.Boat}: {e.OffM:F2} m off the middle, {e.EdgeM:F2} m to the edge, {e.DownMps:F2} m/s down, {e.SideMps:F2} m/s sideways, deck {e.TiltDeg:F1}°{(e.Note.Length > 0 ? ", " + e.Note : "")}")));
+        }
+        foreach (var pad in _scenario.Chargers)
+            foreach (var m in _members)
+            {
+                var p = m.Pose;
+                bool stands = m.Medium == "air" && m.Orders.Contains("charge") && m.Report.FeetOnDeck == 0 && p.Velocity.Length < 0.1 && Math.Sqrt(Math.Pow(p.Position.X - pad.X, 2) + Math.Pow(p.Position.Y - pad.Y, 2)) <= pad.RadiusM &&
+                    p.Position.Z - _world.Support(p.Position, out _) < 0.1;
+                bool was = _padBusy.TryGetValue(m.Spec.Id, out double lately);
+                if (stands) _padBusy[m.Spec.Id] = t;
+                else if (was && t - lately < 1 && m.Orders.Contains("charge")) stands = true;
+                else _padBusy.Remove(m.Spec.Id);
+                var moved = stands ? EnergyTransfer.Step(pad.PowerW, pad.Efficiency, double.PositiveInfinity, m.StoredWh, m.Spec.BatteryWh, StepS) : default;
+                if (stands != was)
+                {
+                    Log(new(Math.Round(t, 2), "world", stands ? "charge-begin" : "charge-end", m.Spec.Id, $"{pad.Id}, {m.StoredWh:F1} Wh stored"));
+                }
+                if (moved.ToWh <= 0) continue;
+                m.ChargeWh += moved.ToWh;
+                var sum = _pads.GetValueOrDefault(pad.Id);
+                _pads[pad.Id] = (sum.From + moved.FromWh, sum.To + moved.ToWh, sum.Heat + moved.HeatWh);
+            }
+    }
+
+    private FleetDockFrameV1 View(DeckDock d, Member guest) => new(d.Boat, d.Aircraft, d.Open, d.Clamped, d.Charges, guest.Report.FeetOnDeck,
+        Math.Round(Flat(guest.Pose.Position - d.Deck.CenterM), 2), Math.Round(d.EdgeM(guest.Pose), 2), Math.Round(guest.Pose.Position.Z - d.Deck.CenterM.Z, 2), Math.Round(d.FromWh, 3), Math.Round(d.ToWh, 3), Math.Round(d.HeatWh, 3));
 
     // ---- One step of 50 ms ----
 
@@ -193,8 +328,14 @@ internal sealed class FleetRun : IAsyncDisposable
         long began = Stopwatch.GetTimestamp();
         _tick++;
         double t = Time;
-        _world.Advance(t, _members.ToDictionary(m => m.Spec.Id, m => new VehicleTruth(V3(m.Report.TruePosition), V3(m.Report.TrueVelocity), m.Report.YawDeg, m.Profile.Physical.CollisionRadiusM, m.Spec.HalfHeightM, m.Medium == "air")));
+        Energise(t);
+        _world.Advance(t, _members.ToDictionary(m => m.Spec.Id, m => new VehicleTruth(V3(m.Report.TruePosition), V3(m.Report.TrueVelocity), m.Report.YawDeg, m.Profile.Physical.CollisionRadiusM, m.Spec.HalfHeightM, m.Medium == "air")
+        { Wheels = m.Medium == "ground", MassKg = m.Profile.Physical.Mass.MassKg, TiltDeg = Math.Acos(Math.Clamp(Math.Cos(m.Report.RollDeg * Math.PI / 180) * Math.Cos(m.Report.PitchDeg * Math.PI / 180), -1, 1)) * 180 / Math.PI,
+            OnDeckOf = _docks.Find(q => q.Guest == m && q.Dock.Stands).Dock?.Boat, DeckOpen = m.Orders.Contains("deck-open"),
+            // The older sea missions are judged by the middle of the hull, and their records have to stay comparable.
+            HalfLengthM = _scenario.Land is not null && m.Medium == "surface" ? m.Profile.Physical.LengthM / 2 : 0, HalfBeamM = _scenario.Land is not null && m.Medium == "surface" ? m.Profile.Physical.WidthM / 2 : 0 }));
         ApplyDisturbances();
+        if (_relief is not null) Relief(t);
         Exchange(t);
         foreach (var e in _world.Active)
             if (e.Event.Kind == "RuntimeCrash" && _members.Find(m => m.Spec.Id == e.Event.Target) is { Gone: null } victim)
@@ -202,11 +343,15 @@ internal sealed class FleetRun : IAsyncDisposable
                 victim.GoneOnPurpose = true;
                 victim.Process.Process.Kill();
             }
-        await Task.WhenAll(_members.Where(m => m.Gone is null).Select(async m =>
+        // The orders read the last reports of the others (the load on a deck). They are all made before the first one is sent: on a busy computer an early
+        // answer would otherwise reach the order of the next vehicle, and the same seed would fly another way.
+        var steps = _members.Where(m => m.Gone is null).Select(m => (Member: m, Step: StepFor(m, t))).ToArray();
+        await Task.WhenAll(steps.Select(async q =>
         {
+            var m = q.Member;
             try
             {
-                m.Process.Send(StepFor(m, t));
+                m.Process.Send(q.Step);
                 var r = await m.Process.ReadAsync(TimeSpan.FromSeconds(60));
                 if (r.Tick != _tick) throw new InvalidDataException($"{m.Spec.Id} answered step {r.Tick} instead of {_tick}");
                 m.Report = r;
@@ -244,7 +389,9 @@ internal sealed class FleetRun : IAsyncDisposable
     private void ApplyDisturbances()
     {
         _channel.Disturbance.Clear();
-        foreach (var shadow in _scenario.Shadows)
+        _channel.RangeShare.Clear();
+        // In the mountains a shadow belongs to the way between two antennas, and the world adds it there.
+        foreach (var shadow in _scenario.Basin is null ? _scenario.Shadows : [])
             foreach (var member in _members)
             {
                 var p = member.Report.TruePosition;
@@ -253,11 +400,29 @@ internal sealed class FleetRun : IAsyncDisposable
                 _channel.Disturbance[route] = Math.Max(_channel.Disturbance.GetValueOrDefault(route), shadow.Loss);
             }
         foreach (var e in _world.Active)
-            if (e.Event.Kind is "RfOutage" or "AcousticNoise")
+            if (e.Event is { Kind: "WeakAntenna", Target: { } node }) _channel.RangeShare[node] = e.Event.A;
+            else if (e.Event.Kind is "RfOutage" or "AcousticNoise")
             {
                 string link = e.Event.Kind == "RfOutage" ? "rf" : "acoustic", key = e.Event.Target is { } who ? $"{link}/{who}" : link;
                 _channel.Disturbance[key] = Math.Max(_channel.Disturbance.GetValueOrDefault(key), e.Event.A > 0 ? e.Event.A : 1);
             }
+    }
+
+    /// <summary>What reaches the station from outside, and what happens to the supplies.</summary>
+    private void Relief(double t)
+    {
+        for (; _callsTaken < _scenario.Calls.Length && _scenario.Calls[_callsTaken] is var c && t >= c.AtS; _callsTaken++) _relief!.Take(new(c.Id, c.X, c.Y, c.StdM, c.Text, c.People, c.Urgency, c.Adrift), t);
+        if (_tick % 100 == 1 && _world.Basin is { } b)
+        {
+            var wind = _world.Air.Sample(new(_scenario.BaseX, _scenario.BaseY, 10), t).TotalWindWorldMps;
+            _relief!.Read(new(Math.Round(t, 1), Math.Round(b.RiseM, 2), Math.Round(b.RainMmPerHour, 1), Math.Round(wind.X, 1), Math.Round(wind.Y, 1)) { SoilWater = Math.Round(b.SoilWater, 2) }, t);
+        }
+        foreach (var m in _members) if (m.Spec.Id is var id && _world.KitsOf(id) > 0) _world.HandOver(id, m.Report.Orders);
+        for (; _deliveriesSeen < _world.Deliveries.Count; _deliveriesSeen++)
+        {
+            var d = _world.Deliveries[_deliveriesSeen];
+            Log(new(d.AtS, "world", "supplied", d.PersonId, $"{d.VehicleId} handed a kit over at {d.DistanceM:F1} m for {d.Order}{(d.Again ? ", the second one for the same person" : "")}"));
+        }
     }
 
     private void Exchange(double t)
@@ -303,7 +468,7 @@ internal sealed class FleetRun : IAsyncDisposable
             {
                 if (FleetWire.Decode(d.Frame.Text) is { } envelope) _operation.Receive(envelope, t);
             }
-            else if (_members.Find(m => m.Spec.Id == d.Receiver) is { } to) to.Inbox.Add(new(d.Frame.Link, d.Frame.Text, d.Duplicate));
+            else if (_members.Find(m => m.Spec.Id == d.Receiver) is { } to) to.Inbox.Add(new(d.Frame.Link, d.Frame.Text, d.Duplicate) { Via = _relief is null ? null : d.Frame.From });
         }
     }
 
@@ -313,7 +478,8 @@ internal sealed class FleetRun : IAsyncDisposable
         var around = _world.Surroundings(id, m.Sensors);
         double at = t - StepS; // The world saw the vehicle after its last step.
         if (around.Swept.Length > 0) (m.Returns, m.Swept) = (around.Returns, around.Swept);
-        var returns = around.Returns.Select(r => new FleetReturnV1(r.Sensor, r.Kind, Math.Round(r.RangeM, 3), Math.Round(r.BearingDeg, 2), Math.Round(r.ElevationDeg, 2), Math.Round(r.WidthM, 2), Math.Round(r.Score, 3), r.Label)).ToArray();
+        if (_relief is not null) foreach (string s in around.Swept) m.Looks[s] = [.. around.Returns.Where(r => r.Sensor == s)];
+        var returns = around.Returns.Select(r => new FleetReturnV1(r.Sensor, r.Kind, Math.Round(r.RangeM, 3), Math.Round(r.BearingDeg, 2), Math.Round(r.ElevationDeg, 2), Math.Round(r.WidthM, 2), Math.Round(r.Score, 3), r.Label) { TurnDeg = r.TurnDeg is { } turn ? Math.Round(turn, 1) : null }).ToArray();
         string[] swept = around.Swept;
         var delay = _world.Active.FirstOrDefault(e => e.Event.Kind == "DelayedSensor" && e.Event.Target == id);
         if (delay is not null || _late.Exists(l => l.To == m))
@@ -331,6 +497,13 @@ internal sealed class FleetRun : IAsyncDisposable
             DeadThrusters = gnss.Where(e => e.Event.Kind == "ActuatorLoss").Select(e => (int)e.Event.A).ToArray() is { Length: > 0 } dead ? dead : null,
             DriveFaults = gnss.Where(e => e.Event.Kind is "ActuatorWeak" or "ActuatorStuck" or "ActuatorSlow")
                 .Select(e => new FleetDriveFaultV1((int)e.Event.A, e.Event.Kind[8..], e.Event.Kind == "ActuatorStuck" && e.Event.C != 0 ? null : e.Event.B)).ToArray() is { Length: > 0 } faulty ? faulty : null,
+            Ground = around.Tyre is { } g ? new(Math.Round(g.SlopeEast, 4), Math.Round(g.SlopeNorth, 4), Math.Round(g.Grip, 3), Math.Round(g.Rolling, 4)) : null,
+            Surface = around.Surface is { } w ? new(Math.Round(w.Z, 4), Math.Round(w.SlopeEast, 4), Math.Round(w.SlopeNorth, 4), Math.Round(w.Rate, 4)) : null,
+            KitsLeft = m.Process.Config.Kits > 0 ? _world.KitsOf(id) : null, ChargeWh = Math.Round(m.ChargeWh, 9),
+            DeckFeet = _docks.Where(q => q.Carrier == m).Sum(q => q.Guest.Report.FeetOnDeck), DeckClamped = _docks.Exists(q => q.Carrier == m && q.Dock.Clamped),
+            Deck = _docks.Find(q => q.Guest == m && q.Dock.Near(m.Pose)).Dock?.Deck is { } k ? new(Raw(k.CenterM), k.Orientation.RollDeg, k.Orientation.PitchDeg, k.Orientation.YawDeg, Raw(k.VelocityWorldMps), Raw(k.AngularVelocityWorldRad), k.HalfLengthM, k.HalfWidthM, k.Friction, k.ClampHoldN) : null,
+            DeckLoad = _docks.Find(q => q.Carrier == m && q.Guest.Report.OnDeck is not null) is { Dock: { } under } on && on.Guest.Report.OnDeck is { } press &&
+                under.OnBoat(m.Pose, V3(press.ForceWorldN), V3(press.TorqueBodyNm)) is var load ? new(Raw(load.ForceWorldN), Raw(load.TorqueBodyNm)) : null,
             EnergyLossWh = gnss.Where(e => e.Event.Kind == "EnergyDrop").Sum(e => e.Event.A * StepS / Math.Max(1, e.EndS - e.StartS))
         };
         m.Inbox.Clear();
@@ -369,8 +542,10 @@ internal sealed class FleetRun : IAsyncDisposable
         double span = StepS * m.Process.Config.DetailEvery;
         if (d.SensorHealth is { } sensors) _recovery.Observe(m.Spec.Id, t, sensors);
         // A chain comes once a second. The record takes fewer reports than there are, so the chain waits for the next frame that is written.
-        m.Detail = d.Trace is null && m.Detail?.Trace is { } waiting && !m.TraceWritten ? d with { Trace = waiting } : d;
+        // What a vehicle knows and asked for in a rescue comes every few seconds and waits in the same way.
+        m.Detail = d with { Trace = d.Trace ?? (m.TraceWritten ? null : m.Detail?.Trace), Relief = d.Relief ?? (m.ReliefWritten ? null : m.Detail?.Relief) };
         if (d.Trace is not null) m.TraceWritten = false;
+        if (d.Relief is not null) m.ReliefWritten = false;
         m.DetailCount++;
         m.ActivityS[d.Activity] = m.ActivityS.GetValueOrDefault(d.Activity) + span;
         if (d.TaskId is not null) m.TaskS += span;
@@ -404,6 +579,7 @@ internal sealed class FleetRun : IAsyncDisposable
         }
     }
 
+    private static Vector3SiV1 Raw(Vec3 v) => new(Math.Round(v.X, 5), Math.Round(v.Y, 5), Math.Round(v.Z, 5));
     private static double Flat(Vec3 v) => Math.Sqrt(v.X * v.X + v.Y * v.Y);
 
     private double Progress()
@@ -424,6 +600,7 @@ internal sealed class FleetRun : IAsyncDisposable
             if (_startedEvents.Add(e.Event.Id)) Log(new(Math.Round(e.StartS, 2), "world", "event", e.Event.Id, $"{e.Event.Kind} begins{(e.Event.Target is { } to ? " for " + to : "")}"));
             if (t >= e.EndS && _startedEvents.Add(e.Event.Id + "/end")) Log(new(Math.Round(t, 2), "world", "event-end", e.Event.Id, $"{e.Event.Kind} ends"));
         }
+        foreach (var m in _members) if (m.Report?.Docking is { } dock) _world.Signal("dock:" + dock);
         if (_operation.Phase != _phase) _world.Signal("phase:" + (_phase = _operation.Phase));
         foreach (var task in _operation.Tasks)
         {
@@ -438,7 +615,7 @@ internal sealed class FleetRun : IAsyncDisposable
         if (_tick % every == 0)
         {
             _frames.WriteLine(JsonSerializer.Serialize(Frame(full: _tick % 20 == 0, takeEvents: false)));
-            foreach (var m in _members) m.TraceWritten = true;
+            foreach (var m in _members) { m.TraceWritten = m.ReliefWritten = true; m.Looks.Clear(); }
         }
     }
 
@@ -471,7 +648,9 @@ internal sealed class FleetRun : IAsyncDisposable
                 _operation.Candidates.Count(c => c.Status == "FalsePositive"), _operation.Candidates.Count(c => c.Status is "Inspected" or "NothingBelow"), _operation.Candidates.Count, Math.Round(Progress(), 3)))
         {
             Events = _pendingEvents.Count > 0 ? [.. _pendingEvents] : null, ActiveEvents = [.. _world.Active.Select(e => e.Event.Id)],
-            Sensing = [.. _members.Where(m => m.Swept.Length > 0).Select(m => new FleetSensingV1(m.Spec.Id, [.. m.Returns.Select(r => new FleetReturnV1(r.Sensor, r.Kind, Math.Round(r.RangeM, 2), Math.Round(r.BearingDeg, 1), Math.Round(r.ElevationDeg, 1), Math.Round(r.WidthM, 2), Math.Round(r.Score, 2), r.Label))], m.Swept))]
+            Sensing = [.. _members.Where(m => m.Swept.Length > 0).Select(m => new FleetSensingV1(m.Spec.Id, [.. (_relief is null ? m.Returns : m.Looks.Values.SelectMany(r => r)).Select(r => new FleetReturnV1(r.Sensor, r.Kind, Math.Round(r.RangeM, 2), Math.Round(r.BearingDeg, 1), Math.Round(r.ElevationDeg, 1), Math.Round(r.WidthM, 2), Math.Round(r.Score, 2), r.Label))], _relief is null ? m.Swept : [.. m.Looks.Keys]))],
+            Basin = BasinFrame(), Supports = full && _relief is not null ? [.. _relief.Supports.Select(View)] : null,
+            Docks = _docks.Count > 0 ? [.. _docks.Select(q => View(q.Dock, q.Guest))] : null
         };
         if (full)
         {
@@ -487,6 +666,10 @@ internal sealed class FleetRun : IAsyncDisposable
         if ((takeEvents || full) && !keepEvents) _pendingEvents.Clear();
         return frame;
     }
+
+    /// <summary>A case for a viewer. The runtime writes its own calls in the same form.</summary>
+    private static FleetSupportV1 View(SupportCase c) => new(c.Call.CallId, c.Call.Revision, c.Call.Caller, c.Call.Kind, c.Call.X, c.Call.Y, c.Call.Urgency, c.State.ToString(), c.Helper, c.Reason, Math.Round(c.OpenedS, 1), Math.Round(c.UntilS, 1), Math.Round(c.Progress, 2),
+        [.. c.Offers.Select(o => new FleetSupportOfferV1(o.Helper, o.Reason, o.ArrivesInS, o.WorkS, o.EnergyWh, o.ReserveAfterWh, o.OwnImportance, o.Confidence, o.Possible ? Math.Round(SupportDesk.Weight(c.Call, o), 1) : null))]);
 
     private void Measure()
     {
@@ -518,10 +701,22 @@ internal sealed class FleetRun : IAsyncDisposable
             // The evaluator gets the record and nothing else, so an old record can be judged again in the same way.
             _frames.Flush();
             string closing = JsonSerializer.Serialize(Frame(full: true, takeEvents: false));
+            if (_relief is not null)
+            {
+                _frames.WriteLine(closing);
+                _frames.Flush();
+                _events.Flush();
+                Relieved = ReliefEvaluator.Evaluate(_o.OutFolder, JsonSerializer.Serialize(Summary()), _scenario);
+                ResultClass = Relieved.Result;
+                File.WriteAllText(Path.Combine(_o.OutFolder, "evaluation.json"), JsonSerializer.Serialize(Relieved, Indented));
+            }
+            else
+            {
             using (var written = new StreamReader(new FileStream(Path.Combine(_o.OutFolder, "frames.jsonl"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite)))
                 Evaluation = MissionEvaluator.Evaluate(RunEvidence.Read(JsonSerializer.Serialize(Summary()), Lines(written).Append(closing), _scenario));
             ResultClass = Evaluation.Result;
             File.WriteAllText(Path.Combine(_o.OutFolder, "evaluation.json"), JsonSerializer.Serialize(Evaluation, Indented));
+            }
         }
         Log(new(Math.Round(Time, 2), "result", ResultClass, _o.RunId, Failure ?? (Evaluation is { } e ? $"declared {e.Declared}{(e.FailedCriteria.Count > 0 ? "; not met: " + string.Join(", ", e.FailedCriteria) : "")}" : "no evaluation")));
         if (began)
@@ -547,7 +742,7 @@ internal sealed class FleetRun : IAsyncDisposable
         var stats = _channel.Stats;
         return new
         {
-            _o.ExperimentId, _o.RunId, ScenarioId = _scenario.Id, GitCommit = _commit, _o.Seed, DigitalTwinMode = _o.TwinMode, _o.LearningMode, _o.AuthorizeNext, Order = _o.NearestFirst ? "nearest" : "tour", TerminalStatus = ResultClass, OperationOutcome = _operation.Outcome, Evaluation, Failure,
+            _o.ExperimentId, _o.RunId, ScenarioId = _scenario.Id, GitCommit = _commit, _o.Seed, DigitalTwinMode = _o.TwinMode, _o.LearningMode, _o.AuthorizeNext, Order = _o.NearestFirst ? "nearest" : "tour", TerminalStatus = ResultClass, OperationOutcome = _operation.Outcome, ReliefMode = _relief is null ? null : _o.Relief.ToString(), Variant = _scenario.Basin?.Variant, Evaluation, Relieved, Failure,
             SimSeconds = Math.Round(Time, 2), WallSeconds = Math.Round(_wall.Elapsed.TotalSeconds, 1), StepSeconds = StepS, Phase = _operation.Phase,
             Phases = _operation.Events.Where(e => e.Kind == "phase").Select(e => new { e.Subject, e.AtS }).ToArray(),
             Vehicles = _members.Select(m => new
@@ -568,11 +763,15 @@ internal sealed class FleetRun : IAsyncDisposable
             Tasks = _operation.Tasks.Select(q => new { q.Id, State = q.State.ToString(), q.Owner, q.Revision, q.Reason, q.CreatedS, q.StartedS, q.EndedS, q.Handovers, q.Result }).ToArray(),
             Fleet = new
             {
-                _operation.Reassignments, _operation.Refusals, _operation.DuplicateOwnershipCount, StationDuplicates = _operation.Knowledge.DuplicateCount, StationExpired = _operation.Knowledge.ExpiredCount,
+                _operation.Reassignments, _operation.Refusals, _operation.DuplicateOwnershipCount, _operation.StationDuplicates, _operation.StationExpired,
                 Collisions = _world.Contacts.Count(c => c.Kind is "Collision" or "Grounding"), NearMisses = _world.Contacts.Count(c => c.Kind == "NearMiss"), HardLandings = _world.Contacts.Count(c => c.Kind == "HardLanding"),
                 MinVehicleSeparationM = double.IsFinite(_world.MinVehicleSeparationM) ? Math.Round(_world.MinVehicleSeparationM, 2) : (double?)null, MinObstacleSeparationM = double.IsFinite(_world.MinObstacleSeparationM) ? Math.Round(_world.MinObstacleSeparationM, 2) : (double?)null
             },
             Contacts = _world.Contacts,
+            Deliveries = _relief is null ? null : _world.Deliveries,
+            Decks = _docks.Count == 0 ? null : _docks.Select(q => new { q.Dock.Boat, q.Dock.Aircraft, FromWh = Math.Round(q.Dock.FromWh, 3), ToWh = Math.Round(q.Dock.ToWh, 3), HeatWh = Math.Round(q.Dock.HeatWh, 3), q.Dock.Events }).ToArray(),
+            Chargers = _pads.Count == 0 ? null : _pads.Select(q => new { Id = q.Key, FromWh = Math.Round(q.Value.From, 3), ToWh = Math.Round(q.Value.To, 3), HeatWh = Math.Round(q.Value.Heat, 3) }).ToArray(),
+            Supports = _relief?.Supports.Select(c => new { c.Call, State = c.State.ToString(), c.Helper, c.Reason, c.OpenedS, c.AwardedS, c.EndedS, c.Awards, c.Result, Steps = c.Steps.Select(q => new { q.AtS, State = q.State.ToString(), q.By, q.Reason }) }).ToArray(),
             Communication = new
             {
                 stats.Offered, stats.Transmitted, stats.Delivered, stats.Lost, stats.OutOfRange, stats.Duplicates, stats.QueueDrops, stats.OutOfOrder, stats.BytesSent,

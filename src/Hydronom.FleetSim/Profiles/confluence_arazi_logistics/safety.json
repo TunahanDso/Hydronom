@@ -1,0 +1,28 @@
+{
+  "enabled": true,
+  "requiresEmergencyStop": true,
+  "requiresLeakSensor": false,
+  "requiresDepthSensor": false,
+  "requiresBatteryMonitor": true,
+  "stopThrustersOnCommsLoss": true,
+  "surfaceOnCommsLoss": false,
+  "holdPositionOnCommsLoss": true,
+  "commsLossTimeoutSeconds": 1.5,
+  "operationalLimits": {
+    "maxForwardSpeedMps": 3.5,
+    "maxReverseSpeedMps": 1.8,
+    "maxLateralSpeedMps": 0.0,
+    "maxVerticalSpeedMps": 0.0,
+    "maxYawRateDegps": 90.0,
+    "maxRollDeg": 30.0,
+    "maxPitchDeg": 30.0,
+    "maxDepthM": 0.0,
+    "minDepthM": 0.0,
+    "maxOperatingTimeSeconds": 7200,
+    "minBatteryPercent": 15.0
+  },
+  "tags": {
+    "platform": "ground",
+    "failsafe": "brake_and_stop"
+  }
+}

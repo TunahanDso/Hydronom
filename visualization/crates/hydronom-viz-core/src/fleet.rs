@@ -138,6 +138,14 @@ pub enum Scenery {
     Net,
     Drum,
     Cable,
+    /// Slabs, beams and bent bars of a bridge that fell.
+    Wreck(u8),
+    /// Earth, boulders and torn trees of a slide.
+    Slide(u8),
+    Person,
+    /// One metre long, wide and high.
+    Kit,
+    Raft,
     /// Boats are 1 m long, 1 m wide and 1 m high from the waterline, so that the declared sizes scale them.
     Boat(BoatKind),
 }
@@ -150,6 +158,8 @@ pub enum BoatKind {
     Rib,
     Coaster,
     Small,
+    /// A trunk that the flood carries.
+    Log,
 }
 
 impl Scenery {
@@ -173,6 +183,12 @@ impl Scenery {
             "sunken-net" => Self::Net,
             "drum" => Self::Drum,
             "cable-end" => Self::Cable,
+            "wreck" => Self::Wreck(pick % 4),
+            "landslide" => Self::Slide(pick % 4),
+            "person" => Self::Person,
+            "kit" => Self::Kit,
+            "raft" => Self::Raft,
+            "boat_log" => Self::Boat(BoatKind::Log),
             "boat_ferry" => Self::Boat(BoatKind::Ferry),
             "boat_trawler" => Self::Boat(BoatKind::Trawler),
             "boat_sailboat" => Self::Boat(BoatKind::Sail),
@@ -310,6 +326,72 @@ impl Scenery {
                     last = Some(p);
                 }
             }
+            Self::Wreck(seed) => {
+                let s = seed as f32 * 5.3;
+                for i in 0..7 {
+                    let q = i as f32 + s;
+                    let (a, r) = (hash(q) * std::f32::consts::TAU, 0.55 * hash(q + 3.).sqrt());
+                    let z = 0.12 + 0.72 * i as f32 / 6.;
+                    let c = 0.44 + 0.12 * hash(q + 1.);
+                    let turn = hash(q + 7.) * std::f32::consts::TAU;
+                    slab(&mut b, [r * a.cos(), r * a.sin(), z], [0.62 - 0.05 * i as f32, 0.30, 0.09], turn, (hash(q + 9.) - 0.5) * 1.1, [c, c * 0.98, c * 0.93, 0.08]);
+                    for k in 0..3 {
+                        let (sn, cs) = turn.sin_cos();
+                        let from = [r * a.cos() + cs * 0.55, r * a.sin() + sn * 0.55, z];
+                        b.cylinder(from, add(from, [cs * 0.22, sn * 0.22 + 0.06 * k as f32, 0.05 * k as f32 - 0.02]), 0.012, [0.36, 0.20, 0.12, 0.3]);
+                    }
+                }
+            }
+            Self::Slide(seed) => {
+                let s = seed as f32 * 7.7;
+                let earth = [0.36, 0.27, 0.18, 0.05];
+                mound(&mut b, s, earth);
+                for i in 0..16 {
+                    let q = i as f32 * 1.7 + s;
+                    let (a, r) = (hash(q) * std::f32::consts::TAU, 0.85 * hash(q + 3.).sqrt());
+                    let size = 0.07 + 0.11 * hash(q + 5.);
+                    let c = 0.34 + 0.14 * hash(q + 2.);
+                    stone(&mut b, [r * a.cos(), r * a.sin(), (1. - r * r) * 0.72 + 0.05], [size, size * 0.8, size * 0.5], q, [c, c * 0.95, c * 0.86, 0.05]);
+                }
+                for i in 0..2 {
+                    let a = hash(s + i as f32) * std::f32::consts::TAU;
+                    let (sn, cs) = a.sin_cos();
+                    b.cone([-0.7 * cs, -0.7 * sn, 0.38], [0.8 * cs, 0.8 * sn, 0.66], 0.06, 0.03, [0.33, 0.24, 0.16, 0.05]);
+                }
+            }
+            Self::Person => {
+                // In a bright vest, one arm up.
+                let (skin, vest, cloth) = ([0.76, 0.57, 0.45, 0.1], [0.98, 0.42, 0.06, 0.2], [0.14, 0.18, 0.28, 0.1]);
+                for s in [-1., 1.] {
+                    b.cone([0., s * 0.28, 0.], [0., s * 0.18, 0.48], 0.14, 0.2, cloth);
+                }
+                b.sphere([0., 0., 0.63], [0.3, 0.46, 0.19], vest);
+                b.cylinder([-0.02, 0., 0.60], [-0.02, 0., 0.64], 0.44, [0.90, 0.92, 0.80, 0.6]);
+                b.cone([0., 0.42, 0.75], [0.1, 0.66, 1.04], 0.12, 0.09, vest);
+                b.sphere([0.1, 0.68, 1.06], [0.1, 0.1, 0.04], skin);
+                b.cone([0., -0.42, 0.75], [0.12, -0.56, 0.48], 0.12, 0.09, vest);
+                b.sphere([0., 0., 0.91], [0.24, 0.24, 0.085], skin);
+                b.sphere([-0.04, 0., 0.94], [0.26, 0.26, 0.07], [0.12, 0.08, 0.05, 0.1]);
+            }
+            Self::Raft => {
+                // What is left of a wooden boat: planks of the side, two ribs and a fuel can that keeps it up.
+                let wood = [0.40, 0.27, 0.15, 0.1];
+                for i in 0..6 {
+                    let (y, l) = ((i as f32 - 2.5) * 0.165, 0.86 + 0.14 * hash(i as f32 + 3.));
+                    let c = 0.8 + 0.35 * hash(i as f32);
+                    b.cuboid([0.06 * (hash(i as f32 + 9.) - 0.5), y, 0.45], [l, 0.15, 0.3], [wood[0] * c, wood[1] * c, wood[2] * c, 0.1]);
+                }
+                for x in [-0.28, 0.3] {
+                    b.cuboid([x, 0., 0.72], [0.07, 1., 0.3], [0.27, 0.18, 0.1, 0.1]);
+                }
+                b.cylinder([-0.44, -0.3, 0.55], [-0.44, 0.3, 0.55], 0.2, [0.15, 0.30, 0.52, 0.3]);
+            }
+            Self::Kit => {
+                b.cuboid([0., 0., 0.5], [1., 1., 1.], [0.86, 0.33, 0.08, 0.2]);
+                b.cuboid([0., 0., 0.5], [1.02, 0.16, 1.02], [0.92, 0.92, 0.88, 0.2]);
+                b.cuboid([0., 0., 1.012], [0.6, 0.2, 0.02], [0.95, 0.95, 0.95, 0.2]);
+                b.cuboid([0., 0., 1.013], [0.2, 0.6, 0.02], [0.95, 0.95, 0.95, 0.2]);
+            }
             Self::Boat(kind) => boat(&mut b, kind),
         }
         b.vertices
@@ -359,6 +441,42 @@ fn stone(b: &mut MeshBuilder, at: V3, r: V3, seed: f32, c: [f32; 4]) {
     for f in [[4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]] {
         b.triangle(v[f[0]], v[f[1]], v[f[2]], c);
         b.triangle(v[f[0]], v[f[2]], v[f[3]], c);
+    }
+}
+
+/// A box that is turned around the vertical and tilted along its length.
+fn slab(b: &mut MeshBuilder, at: V3, half: V3, turn: f32, tilt: f32, c: [f32; 4]) {
+    let ((s, cs), (st, ct)) = (turn.sin_cos(), tilt.sin_cos());
+    let p = |x: f32, y: f32, z: f32| {
+        let (x, y, z) = (x * half[0], y * half[1], z * half[2]);
+        let (u, h) = (x * ct - z * st, (x * st + z * ct) * 0.6);
+        [at[0] + u * cs - y * s, at[1] + u * s + y * cs, (at[2] + h).clamp(0., 1.)]
+    };
+    let v = [p(-1., -1., -1.), p(1., -1., -1.), p(1., 1., -1.), p(-1., 1., -1.), p(-1., -1., 1.), p(1., -1., 1.), p(1., 1., 1.), p(-1., 1., 1.)];
+    for f in [[4, 5, 6, 7], [3, 2, 1, 0], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]] {
+        b.triangle(v[f[0]], v[f[1]], v[f[2]], c);
+        b.triangle(v[f[0]], v[f[2]], v[f[3]], c);
+    }
+}
+
+/// A low heap whose foot is the declared circle.
+fn mound(b: &mut MeshBuilder, seed: f32, c: [f32; 4]) {
+    const A: usize = 28;
+    const L: usize = 7;
+    let at = |i: usize, k: usize| -> V3 {
+        let a = (i % A) as f32 / A as f32 * std::f32::consts::TAU;
+        let r = 1. - k as f32 / L as f32;
+        let bump = 0.10 * (a * 3. + seed).sin() + 0.07 * (a * 7. + seed * 2. + r * 5.).sin();
+        [r * a.cos() * (1. + bump * r), r * a.sin() * (1. + bump * r), (1. - r * r) * 0.72 + if k > 0 { bump * 0.5 * r } else { 0. }]
+    };
+    for k in 0..L {
+        for i in 0..A {
+            let (p, q, r, s) = (at(i, k), at(i + 1, k), at(i + 1, k + 1), at(i, k + 1));
+            let shade = 0.85 + 0.3 * hash(i as f32 * 2.3 + k as f32 * 5.9 + seed);
+            let col = [c[0] * shade, c[1] * shade, c[2] * shade, c[3]];
+            b.triangle(p, q, r, col);
+            b.triangle(p, r, s, col);
+        }
     }
 }
 
@@ -419,6 +537,22 @@ fn boat(b: &mut MeshBuilder, kind: BoatKind) {
             b.cylinder([-0.40, 0., 0.7], [-0.40, 0., 0.92], 0.03, [0.2, 0.25, 0.5, 0.3]);
             b.cylinder([0.40, 0., 0.3], [0.40, 0., 0.8], 0.006, DARK);
             b.cylinder([-0.33, 0., 0.74], [-0.33, 0., 1.], 0.005, DARK);
+        }
+        BoatKind::Log => {
+            // Mostly under water. The declared sizes scale it.
+            let bark = [0.30, 0.22, 0.15, 0.05];
+            for i in 0..8 {
+                let (x0, x1) = (-0.5 + i as f32 / 8., -0.5 + (i + 1) as f32 / 8.);
+                let r = |x: f32| 0.40 - 0.16 * (x + 0.5);
+                b.cone([x0, 0.05 * (x0 * 7.).sin(), 0.1], [x1, 0.05 * (x1 * 7.).sin(), 0.1], r(x0), r(x1), bark);
+            }
+            for (x, y, z) in [(-0.2, 0.42, 0.9), (0.12, -0.45, 0.7), (0.3, 0.3, 0.95)] {
+                b.cone([x, 0., 0.2], [x + 0.08, y, z], 0.05, 0.015, bark);
+            }
+            for k in 0..5 {
+                let a = k as f32 * 1.26;
+                b.cone([-0.48, 0., 0.1], [-0.56, 0.5 * a.cos(), 0.1 + 0.6 * a.sin()], 0.07, 0.02, bark);
+            }
         }
         BoatKind::Small => {
             hull(0.42, -0.2, [0.55, 0.33, 0.17, 0.3]);

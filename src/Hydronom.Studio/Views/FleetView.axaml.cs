@@ -34,7 +34,8 @@ public sealed partial class FleetView : UserControl, IDisposable
         LinkDiagram.SizeChanged += (_, _) => { if (_fleet is { } model) PaintNetwork(model); };
         // On a small screen the map and the foot give room, never the list of events: an alarm must be in sight.
         SizeChanged += (_, e) => (TalkPanel.Height, Charts.Height) = e.NewSize.Height < 800 ? (242, 110) : (305, 150);
-        RightSide.SizeChanged += (_, e) => RightRows.RowDefinitions[0].Height = new(Math.Clamp(e.NewSize.Height - 260, 80, 320));
+        RightSide.SizeChanged += (_, _) => ArrangeBody();
+        SizeChanged += (_, _) => ArrangeBody();
         Timeline.Seek += t => _fleet?.Seek(t);
         foreach (var metric in new[] { FleetMetric.Energy, FleetMetric.Speed, FleetMetric.Height, FleetMetric.EstimateError })
         {
@@ -65,9 +66,9 @@ public sealed partial class FleetView : UserControl, IDisposable
         base.OnDataContextChanged(e);
         if (DataContext is not FleetViewModel fleet || ReferenceEquals(fleet, _fleet)) return;
         _fleet = fleet;
-        Map.Fleet = Timeline.Fleet = fleet;
+        Map.Fleet = BasinMini.Fleet = Timeline.Fleet = fleet;
         foreach (var c in _charts) c.Fleet = fleet;
-        fleet.SceneChanged += () => { FillChoices(); Label(); };
+        fleet.SceneChanged += () => { FillChoices(); Label(); AttachPage(); };
         ArrangePanes(1);
         FillChoices();
     }
@@ -154,8 +155,8 @@ public sealed partial class FleetView : UserControl, IDisposable
     public void ShowPanels(bool on)
     {
         PanelsButton.IsChecked = on;
-        LeftSide.IsVisible = RightSide.IsVisible = Foot.IsVisible = on;
-        Body.ColumnDefinitions = new(on ? "336,4,*,4,330" : "0,0,*,0,0");
+        PageBar.IsVisible = RightSide.IsVisible = Foot.IsVisible = on;
+        if (!on && _page != OperationPage.Live) ShowPage(OperationPage.Live); else ArrangeBody();
     }
 
     // ---- Choices ---------------------------------------------------------------------------------------------------
@@ -168,6 +169,7 @@ public sealed partial class FleetView : UserControl, IDisposable
         _filling = false;
         SyncChoices();
         FillLayers();
+        FillPages();
         Label();
     }
 
@@ -363,7 +365,9 @@ public sealed partial class FleetView : UserControl, IDisposable
         if (Environment.TickCount64 - _plotsAt < 100 && (f.IsPlaying || f.State == FleetState.Running)) return;
         _plotsAt = Environment.TickCount64;
         Map.InvalidateVisual();
+        BasinMini.InvalidateVisual();
         Timeline.InvalidateVisual();
+        ShowPageNow();
         foreach (var c in _charts) c.InvalidateVisual();
     }
 

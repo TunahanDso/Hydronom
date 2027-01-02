@@ -128,6 +128,7 @@ partial class Program
 
         private RuntimeTaskSnapshot _loopTask = null!;
         private long _chainTaskRevision = -1, _chainWorldRevision = -1;
+        private readonly GuardHeight _guardHeight = new();
         private bool _externalPoseApplied, _needsPoweredLift, _autoIntentIsHover;
         private (double HeightM, DateTime SinceUtc)? _hover;
         private PlatformCapabilityReport? _platformCapability;
@@ -198,6 +199,8 @@ partial class Program
         public int? ExternalHydRustHostPid => _externalHydRustExecutor?.HostProcessId;
         /// <summary>Upper limit of the speed from a forecast above the single vehicle. Null for none.</summary>
         public double? AdvisedSpeedLimitMps { get; set; }
+        /// <summary>Water below the keel at a place, by the chart and the soundings of the vehicle. Null where depth is no limit.</summary>
+        public Func<double, double, double>? WaterBelowM { get => _planningHost.WaterBelowM; set => _planningHost.WaterBelowM = value; }
         public LiveDigitalTwinRuntime DigitalTwinRuntime => _digitalTwinRuntime;
         public LiveDigitalTwinSession? DigitalTwinSession => _digitalTwinSession;
         public TwinSnapshotV1? LastTwinSnapshot => _lastTwinSnapshot;
@@ -828,13 +831,14 @@ partial class Program
                         var decisionInsights = unmappedObstacle ? insights : insights with { HasObstacleAhead = false };
                         var intent = advancedDecision.DecideIntent(decisionInsights, taskForDecision, decisionState, _currentDtSeconds, approach);
 
+                        if (IsSetOnto(decisionState, geometrySnapshot)) geometrySnapshot = geometrySnapshot with { CollisionCandidate = true };
                         if (EscapeFromMovingObstacle(decisionState, geometrySnapshot, nowUtc) is { } away)
                             intent = away;
                         else if (geometrySnapshot.CollisionCandidate)
                         {
                             intent = BuildGeometryEscapeIntent(
                                 decisionState, geometrySnapshot, finalRiskScore, planningRiskScore, planningSnapshot,
-                                _controlModule.CapabilityProfile);
+                                _controlModule.CapabilityProfile, WaterBelowM, _activeVehicleContext.Profile?.Physical.CollisionRadiusM ?? 0.75, DriftWorldMps);
                         }
                         else if (routeBlocked is not null)
                         {
@@ -855,7 +859,7 @@ partial class Program
                         {
                             intent = BuildGeometryEscapeIntent(
                                 decisionState, geometrySnapshot, finalRiskScore, planningRiskScore, planningSnapshot,
-                                _controlModule.CapabilityProfile);
+                                _controlModule.CapabilityProfile, WaterBelowM, _activeVehicleContext.Profile?.Physical.CollisionRadiusM ?? 0.75, DriftWorldMps);
                         }
                         else if (hardBlocked)
                         {
@@ -896,7 +900,13 @@ partial class Program
                             };
                         }
 
+                        // An aircraft under the orders of a guard: see GuardHeight.
+                        bool leavesSomething = geometrySnapshot.CollisionCandidate || geometryHardBlocked || intent.Reason?.StartsWith(EscapeReason, StringComparison.Ordinal) == true;
+                        if (_needsPoweredLift && decisionState.Position.Z >= MinAirborneHeightM && !StandsOnItsGear && (leavesSomething || routeBlocked is not null || hardBlocked))
+                            intent = intent with { HoldDepth = true, DesiredDepthMeters = _guardHeight.Keep((nowUtc - DateTime.UnixEpoch).TotalSeconds, decisionState.Position.Z, leavesSomething) };
+
                         intent = ApplySailGuidance(intent, decisionState, nowUtc);
+                        intent = KeepToTheLine(intent, taskSnapshot, decisionState);
                         if (taskSnapshot.Task is { } route)
                             intent = intent with { DistanceToStopM = ArrivalRule.DistanceToStopM(route, taskSnapshot.WaypointIndex, decisionState.Position) };
                         if (taskSnapshot.Task?.Spatial.MinSpeedMps is { } needed && intent.Kind == ControlIntentKind.Navigate && intent.DesiredForwardSpeedMps < needed
@@ -907,6 +917,7 @@ partial class Program
                             intent = intent with { DesiredForwardSpeedMps = allowed };
                         if (AdvisedSpeedLimitMps is { } advised && intent.DesiredForwardSpeedMps > advised)
                             intent = intent with { DesiredForwardSpeedMps = advised };
+                        if (taskSnapshot.Task?.Spatial.Backwards == true) intent = intent with { Backwards = true };
                         intent = KeepClearOfObstacles(intent, decisionState, routeKeepsClear, nowUtc);
 
                         if (!hardBlocked && !geometryHardBlocked && taskForDecision != null)
@@ -1120,7 +1131,7 @@ partial class Program
         private bool TryHoldHeightWithoutMission(RuntimeTaskSnapshot ended, bool completed, out RuntimeTaskSnapshot standby)
         {
             standby = ended;
-            if (!_needsPoweredLift || AutonomyState is not { } state || state.Position.Z < MinAirborneHeightM) return false;
+            if (!_needsPoweredLift || AutonomyState is not { } state || state.Position.Z < MinAirborneHeightM || StandsOnItsGear) return false;
             double height = completed && _loopTask.Task?.Target is { } reached ? reached.Z : state.Position.Z;
             return _tasks.TryEnterStandby(ended.Revision, new Vec3(state.Position.X, state.Position.Y, height), out standby);
         }
@@ -1136,7 +1147,7 @@ partial class Program
         /// </summary>
         private bool TryHoldHeight(string reason, PerceptionEvidence evidence, long epoch, long nowTick, DateTime nowUtc)
         {
-            if (!_needsPoweredLift || AutonomyState is not { } state || state.Position.Z < MinAirborneHeightM ||
+            if (!_needsPoweredLift || AutonomyState is not { } state || state.Position.Z < MinAirborneHeightM || StandsOnItsGear ||
                 _activeVehicleContext.Profile is not { } profile || _runtimeTelemetryRuntime is not { } telemetry ||
                 !MissionObservabilityGate.Evaluate(MissionObservabilityRequirement.ForObjective(MissionObjectiveKind.DepthHold), profile,
                     telemetry.Pipeline.StateStore.Current, nowUtc).IsAuthorized)
@@ -1352,13 +1363,8 @@ partial class Program
                 var (rawActuatorForceBody, rawActuatorTorqueBody) = ThroughSimulatedDrives(gated, _currentDtSeconds);
                 var force = rawActuatorForceBody;
                 var torque = rawActuatorTorqueBody;
-                var physics = ApplySailEnvironment(gated, ref force, ref torque, out var sailEval);
-                ApplyEnvironmentalDisturbance(ref force, out var envDisturbance);
-                torque += HydrostaticRightingBodyNm();
-                var candidate = IntegrateSyntheticStateIfNeeded(
-                    _state, force, torque,
-                    _currentDtSeconds, physics, _world, _runtime, externalApplied,
-                    ref _loopState, out syntheticIntegrated, out var marineDiag, isPlanarSurfaceOrGround, isAerialMedium);
+                ApplySailEnvironment(gated, ref force, ref torque, out var sailEval);
+                syntheticIntegrated = StepPlant(force, torque, _currentDtSeconds, externalApplied, out var candidate, out var envDisturbance, out var marineDiag);
                 if (syntheticIntegrated)
                 {
                     RecordLastPhysicsStepDiagnostics(
@@ -1578,7 +1584,8 @@ partial class Program
             return waits && requirement.RequiredAxes.HasFlag(RequiredMotionAxes.HorizontalPosition) ? requirement with { RequiresStationKeeping = true } : requirement;
         }
 
-        private static bool AsksForHeight(TaskDefinition? task) => task is not null &&
+        private bool AsksForHeight(TaskDefinition? task) => task is not null &&
+            !(task.Spatial.HeightsAreGround && _activeVehicleContext.Profile?.Manifest.PlatformKind == Hydronom.Core.Vehicles.VehiclePlatformKind.GroundVehicle) &&
             (Math.Abs(task.Spatial.DesiredDepthM ?? 0.0) > 1e-3 || Math.Abs(task.Target?.Z ?? 0.0) > 1e-3 || task.Waypoints.Any(p => Math.Abs(p.Z) > 1e-3));
 
         public async ValueTask DisposeAsync()

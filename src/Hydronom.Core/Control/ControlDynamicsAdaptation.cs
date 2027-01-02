@@ -42,6 +42,12 @@ public sealed record ControlDynamicsAdaptation(
     public double YawDragQuadratic { get; init; }
     /// <summary>Yaw inertia of a flying vehicle: the air hardly damps its turn. 0 = unknown.</summary>
     public double AirYawInertiaKgM2 { get; init; }
+    /// <summary>Weight less buoyancy of a submerged vehicle by its profile. Negative when it floats up. Null when its volume is unknown.</summary>
+    public double? WeightInWaterN { get; init; }
+    /// <summary>Force that the tyres of a wheeled vehicle can pass to the ground, as far as it is known beforehand. 0 = no wheels.</summary>
+    public double WheelGripN { get; init; }
+    public double WheelHalfBaseM { get; init; }
+    public double WheelHalfTrackM { get; init; }
 
     public static ControlDynamicsAdaptation Disabled { get; } = new(
         Enabled: false,
@@ -63,6 +69,7 @@ public sealed record ControlDynamicsAdaptation(
     {
         static double Pos(double v, double fb) => double.IsFinite(v) && v > 1e-6 ? v : fb;
         static double NonNeg(double v) => double.IsFinite(v) && v >= 0.0 ? v : 0.0;
+        static double? Known(double? v) => v is { } x && double.IsFinite(x) ? x : null;
 
         if (!Enabled)
             return Disabled with
@@ -78,7 +85,8 @@ public sealed record ControlDynamicsAdaptation(
                 SurgeDragQuadratic = NonNeg(SurgeDragQuadratic),
                 YawInertiaKgM2 = NonNeg(YawInertiaKgM2),
                 YawDragLinear = NonNeg(YawDragLinear),
-                YawDragQuadratic = NonNeg(YawDragQuadratic)
+                YawDragQuadratic = NonNeg(YawDragQuadratic),
+                WeightInWaterN = Known(WeightInWaterN), WheelGripN = NonNeg(WheelGripN), WheelHalfBaseM = NonNeg(WheelHalfBaseM), WheelHalfTrackM = NonNeg(WheelHalfTrackM)
             };
 
         return new ControlDynamicsAdaptation(
@@ -105,7 +113,8 @@ public sealed record ControlDynamicsAdaptation(
             SurgeDragQuadratic = NonNeg(SurgeDragQuadratic),
             YawInertiaKgM2 = NonNeg(YawInertiaKgM2),
             YawDragLinear = NonNeg(YawDragLinear),
-            YawDragQuadratic = NonNeg(YawDragQuadratic)
+            YawDragQuadratic = NonNeg(YawDragQuadratic),
+            WeightInWaterN = Known(WeightInWaterN), WheelGripN = NonNeg(WheelGripN), WheelHalfBaseM = NonNeg(WheelHalfBaseM), WheelHalfTrackM = NonNeg(WheelHalfTrackM)
         };
     }
 

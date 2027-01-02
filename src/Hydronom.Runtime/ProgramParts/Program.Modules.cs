@@ -190,13 +190,29 @@ partial class Program
                 configuredFzRate = Math.Max(limiter.ThrottleRatePerSec * 0.85, maxPosHeaveN * 1.1);
         }
 
+        // Geared wheel motors reach their force within a fraction of a second. The rates for small thrusters would leave a turn half begun.
+        double? configuredFxRate = ReadNullableDouble(config, "Control:Limiter:AxisRates:Fx"), configuredTzRate = ReadNullableDouble(config, "Control:Limiter:AxisRates:Tz");
+        if (activeVehicleContext?.Profile is { Simulation.Medium: Hydronom.Core.Simulation.Environment.SimMediumKind.Ground } rover)
+        {
+            var capability = PlatformCapabilityEvaluator.EvaluateStatic(rover);
+            configuredFxRate ??= Math.Max(limiter.ThrottleRatePerSec, capability.MaxPositiveSurgeN);
+            configuredTzRate ??= Math.Max(limiter.RudderRatePerSec, 2.0 * capability.MaxYawAuthorityNm);
+        }
+        else if (activeVehicleContext?.Profile is { Simulation.Medium: Hydronom.Core.Simulation.Environment.SimMediumKind.SurfaceWater } boat)
+        {
+            // The drives of a heavy boat go through their range in a few seconds like those of a light one. In Newtons that is a faster change.
+            var capability = PlatformCapabilityEvaluator.EvaluateStatic(boat);
+            if (0.5 * capability.MaxPositiveSurgeN > limiter.ThrottleRatePerSec) configuredFxRate ??= 0.5 * capability.MaxPositiveSurgeN;
+            if (capability.MaxYawAuthorityNm > limiter.RudderRatePerSec) configuredTzRate ??= capability.MaxYawAuthorityNm;
+        }
+
         limiter.SetAxisRates(
-            fx: ReadNullableDouble(config, "Control:Limiter:AxisRates:Fx"),
+            fx: configuredFxRate,
             fy: ReadNullableDouble(config, "Control:Limiter:AxisRates:Fy"),
             fz: configuredFzRate,
             tx: ReadNullableDouble(config, "Control:Limiter:AxisRates:Tx"),
             ty: ReadNullableDouble(config, "Control:Limiter:AxisRates:Ty"),
-            tz: ReadNullableDouble(config, "Control:Limiter:AxisRates:Tz")
+            tz: configuredTzRate
         );
 
         limiter.SetAxisDeadbands(

@@ -15,7 +15,7 @@ namespace Hydronom.Core.Planning.Planners
     /// </summary>
     public sealed class ObstacleAwareGlobalPlanner : IGlobalPlanner
     {
-        private const double MovingMps = 0.05, EncounterHorizonS = 12.0, SweepS = 12.0, SweepStepS = 1.0, PaceMemoryS = 10.0;
+        private const double MovingMps = 0.05, EncounterHorizonS = 12.0, SweepS = 12.0, SweepStepS = 1.0, PaceMemoryS = 10.0, LeastWaterM = 0.4;
 
         private readonly DirectGlobalPlanner _direct = new();
         private IReadOnlyList<(double X, double Y)>? _route;
@@ -42,6 +42,7 @@ namespace Hydronom.Core.Planning.Planners
             // Better behind a moving obstacle than ahead of it. That is a preference: it never makes a target unreachable.
             var found = Find(ahead.Count > 0 ? [.. obstacles, .. ahead] : obstacles);
             if (!found.Found && ahead.Count > 0) found = Find(obstacles);
+            if (found.Status == RouteStatus.Around && safe.WaterBelowM is { } water) found = AroundWithWater(found, water, start, target.Position, obstacles, Find);
             bool another = found.Status == RouteStatus.Around ? _route is null || !ObstacleRouteFinder.SameWay((start.X, start.Y), _route, found.Points, obstacles) : !found.Found && _status != found.Status;
             if (another) _revision++;
             found = found with { Revision = _revision };
@@ -95,6 +96,46 @@ namespace Hydronom.Core.Planning.Planners
                 Summary = found.Status == RouteStatus.Direct ? direct.Summary
                     : FormattableString.Invariant($"GLOBAL_ROUTE points={found.Points.Count} length={total:F1}m clear={found.ClearanceM:F2}m margin={found.MarginM:F2}m")
             };
+        }
+
+        /// <summary>
+        /// A way around an obstacle leaves the way that the mission chose, and with it the water that was chosen. Where it comes over ground that is known to be too shallow,
+        /// that ground is one more obstacle, and the way is searched again. Without such a way the shorter one stays: the vehicle still measures the depth itself.
+        /// Negative infinity stands for a place where it cannot go at all, such as the river beside a bridge for wheels. Then there is no way around.
+        /// </summary>
+        private static ObstacleRoute AroundWithWater(ObstacleRoute found, Func<double, double, double> water, Vec3 start, Vec3 target, List<RouteObstacle> obstacles, Func<IReadOnlyList<RouteObstacle>, ObstacleRoute> find)
+        {
+            var those = new List<RouteObstacle>(obstacles);
+            var way = found;
+            for (int round = 0; round < 6; round++)
+            {
+                var shallow = Shallow(way.Points, water, start, target);
+                if (shallow is not { } at) return way;
+                those.Add(new($"shoal-{round}", at.X, at.Y, 0.5));
+                way = find(those);
+                if (!way.Found) break;
+            }
+            return Shallow(found.Points, water, start, target) is { } closed && double.IsNegativeInfinity(water(closed.X, closed.Y))
+                ? new(RouteStatus.NoRoute, [], double.NaN, found.MarginM, obstacles.MinBy(o => Flat(start, o.X, o.Y)).Id) : found;
+        }
+
+        /// <summary>The shallowest place on a way that has too little water. Close to its ends nothing can be chosen: there the vehicle is, or was sent.</summary>
+        private static (double X, double Y)? Shallow(IReadOnlyList<(double X, double Y)> points, Func<double, double, double> water, Vec3 start, Vec3 target)
+        {
+            (double X, double Y)? worst = null;
+            double least = LeastWaterM, x = start.X, y = start.Y;
+            foreach (var p in points)
+            {
+                double length = Math.Sqrt((p.X - x) * (p.X - x) + (p.Y - y) * (p.Y - y));
+                for (double s = 1.5; s <= length + 1.4; s += 1.5)
+                {
+                    double u = Math.Min(1, s / Math.Max(1e-6, length)), qx = x + (p.X - x) * u, qy = y + (p.Y - y) * u;
+                    if (Flat(start, qx, qy) < 4 || Flat(target, qx, qy) < 4) continue;
+                    if (water(qx, qy) is var w && w < least) (least, worst) = (w, (qx, qy));
+                }
+                (x, y) = p;
+            }
+            return worst;
         }
 
         /// <summary>Machine-readable reason of a missing route.</summary>

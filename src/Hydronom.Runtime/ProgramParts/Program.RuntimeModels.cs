@@ -36,7 +36,11 @@ partial class Program
         Vec3 AngularQuadraticDragBody,
         double MaxSyntheticLinearSpeed,
         double MaxSyntheticAngularSpeedDeg
-    );
+    )
+    {
+        /// <summary>Water that the simulated body displaces beyond its profile.</summary>
+        public double AddedVolumeM3 { get; init; }
+    }
 
     /// <summary>
     /// External pose reconciliation ayarları.
@@ -74,7 +78,6 @@ partial class Program
         public long TickIndex;
         public long PeriodTicks;
         public long NextLoopTicks;
-        public bool LoggedSyntheticStateNotice;
         public string? LastTaskSignature;
 
         public static LoopRuntimeState Create(int tickMs)
@@ -84,7 +87,6 @@ partial class Program
                 TickIndex = 0,
                 PeriodTicks = ComputePeriodTicks(tickMs),
                 NextLoopTicks = Stopwatch.GetTimestamp(),
-                LoggedSyntheticStateNotice = false,
                 LastTaskSignature = null
             };
         }

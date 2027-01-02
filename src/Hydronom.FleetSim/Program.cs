@@ -8,17 +8,23 @@ using Hydronom.FleetSim.Evaluation;
 using Hydronom.Simulation.Fleet;
 
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-if (args.Length == 0 || args[0] is not ("run" or "serve" or "evaluate" or "compare" or "scene" or "trace" or "campaign"))
+if (args.Length == 0 || args[0] is not ("run" or "serve" or "evaluate" or "compare" or "scene" or "trace" or "campaign" or "causes" or "land"))
 {
     Console.Error.WriteLine("""
         Hydronom.FleetSim run   [options]   runs one operation as fast as the computer allows
         Hydronom.FleetSim serve [options]   runs it for a viewer: commands on the input, scene and frames as JSON lines on the output
         Hydronom.FleetSim evaluate <folder> [--scenario <file>] [--out <file>]   judges the records in a folder again; writes evaluation.csv beside them
         Hydronom.FleetSim compare <folder> --out <folder>   pairs missions with and without the vehicles helping each other: runs.csv, pairs.csv, comparison.json
+        Hydronom.FleetSim causes <folder>   follows each person of the rescue records in a folder and writes causes.csv: which link of the chain did not hold
         Hydronom.FleetSim scene [--scenario <file>]   prints the map and starts nothing
+        Hydronom.FleetSim land [--seed 1] [--out <file>]   prints the whole land of a basin for a viewer
         Hydronom.FleetSim campaign missions --out <folder> [--seeds 1,2,3] [--twins Disabled,Shadow] [--groups nominal] [--learning <mode>] [--models <folder>] [--parallel 4]
         Hydronom.FleetSim campaign drive-faults --out <folder> [--seeds 3,5]   one drive of the boat fails in each way; writes drive-faults.csv
         Hydronom.FleetSim campaign landings --out <folder> [--seeds 1,2,3,4,5]   the aircraft lands in wind, without satellites, radio or energy; writes landings.csv
+        Hydronom.FleetSim campaign confluence --out <folder> [--seeds 1,2,3] [--variants normal,storm,torrent] [--groups A,B,C,D]   the rescue in the basin; writes operations.csv
+        Hydronom.FleetSim campaign mixed-faults|basin-sensors|basin-energy --out <folder> [--seeds 1,2,3]   the rescue with five to seven more faults, one failed sensor, or one weak battery; writes operations.csv
+        Hydronom.FleetSim campaign decks --out <folder> [--seeds 1,2,3,4] [--conditions calm,wind-9]   the aircraft takes energy from the boat; writes decks.csv
+        Hydronom.FleetSim campaign relays --out <folder> [--seeds 1,2,3,4] [--conditions mast] [--groups B,C]   somebody has to pass a word on; writes relays.csv
         Hydronom.FleetSim campaign energy|sensors --out <folder> [--seeds 3,5]   whole missions with one battery loss, or with one failed sensor
         Hydronom.FleetSim trace <record> --vehicle <id> --at <s> --seconds <s>   the chain from the sensors to the drives
           --order <tour|nearest>  marks are visited by the cost of the whole tour (default), or always the nearest first
@@ -65,6 +71,17 @@ try
         if (args.Length < 2 || !Directory.Exists(args[1])) throw new DirectoryNotFoundException("compare needs a folder with records");
         return AssistanceComparison.Compare(Path.GetFullPath(args[1]), Path.GetFullPath(Opt("--out") ?? throw new ArgumentException("compare needs --out <folder>")));
     }
+    if (args[0] == "land")
+    {
+        string land = JsonSerializer.Serialize(FleetLand.Of((int)Num("--seed", 1)));
+        if (Opt("--out") is { } file) File.WriteAllText(file, land); else Console.WriteLine(land);
+        return 0;
+    }
+    if (args[0] == "causes")
+    {
+        if (args.Length < 2 || !Directory.Exists(args[1])) throw new DirectoryNotFoundException("causes needs a folder with records");
+        return ReliefCauses.Write(Path.GetFullPath(args[1]), Console.Out);
+    }
     if (args[0] == "trace")
     {
         if (args.Length < 2 || !File.Exists(Path.Combine(args[1], "frames.jsonl"))) throw new FileNotFoundException("trace needs the folder of one record");
@@ -82,11 +99,17 @@ try
             "landings" => Campaign.Landings(seeds.Length > 0 ? seeds : [1, 2, 3, 4, 5]),
             "energy" => Campaign.Energy(seeds.Length > 0 ? seeds : [3, 5]),
             "sensors" => Campaign.Sensors(seeds.Length > 0 ? seeds : [3, 5]),
-            _ => throw new ArgumentException("campaign needs a plan: missions, drive-faults, landings, energy or sensors")
+            "confluence" => ConfluenceCampaigns.Operations(seeds.Length > 0 ? seeds : [1, 2, 3], Names("--variants"), Names("--groups")),
+            "mixed-faults" => ConfluenceCampaigns.Mixed(seeds.Length > 0 ? seeds : [1, 2, 3, 4, 5], Names("--variants")),
+            "basin-sensors" => ConfluenceCampaigns.Sensors(seeds.Length > 0 ? seeds : [1, 2, 3, 4]),
+            "basin-energy" => ConfluenceCampaigns.Scarce(seeds.Length > 0 ? seeds : [1, 2, 3, 4]),
+            "decks" => ConfluenceCampaigns.Decks(seeds.Length > 0 ? seeds : [1, 2, 3, 4], Names("--conditions")),
+            "relays" => ConfluenceCampaigns.Relays(seeds.Length > 0 ? seeds : [1, 2, 3, 4], Names("--conditions"), Names("--groups")),
+            _ => throw new ArgumentException("campaign needs a plan: missions, drive-faults, landings, energy, sensors, confluence, mixed-faults, basin-sensors, basin-energy, decks or relays")
         };
         string[] passOn = [.. ((string[])["--runtime", "--hydrust", "--profiles", "--record-hz", "--scenario", "--order"]).Where(o => Opt(o) is not null).SelectMany(o => new[] { o, Opt(o)! })];
         int bad = await Campaign.FlyAsync(runs, goal, (int)Num("--parallel", 4), passOn, Console.Out);
-        if (plan is not ("drive-faults" or "landings")) RecordedRuns.Evaluate(goal, Path.Combine(home, "Scenarios"), Opt("--scenario"), null);
+        if (plan is not ("drive-faults" or "landings" or "confluence" or "mixed-faults" or "basin-sensors" or "basin-energy" or "decks" or "relays")) RecordedRuns.Evaluate(goal, Path.Combine(home, "Scenarios"), Opt("--scenario"), null);
         return bad > 0 ? 1 : 0;
     }
     bool Order() => (Opt("--order") ?? "tour") switch { "tour" => false, "nearest" => true, var o => throw new ArgumentException($"--order is tour or nearest, not {o}") };
@@ -112,13 +135,24 @@ try
         if (learning != "Active") throw new ArgumentException("--models needs --learning Active");
         LearnedModels.AddTo(settings, models);
     }
-    var options = new RunOptions(Opt("--scenario") ?? Path.Combine(home, "Scenarios", "operation_blue_horizon_v1.json"), seed, twin, learning, Path.GetFullPath(Opt("--out") ?? Path.Combine(Path.GetTempPath(), "hydronom-fleet", runId)),
+    string? ground = Opt("--scenario");
+    if (Opt("--variant") is { } variant || (Opt("--deck-trial") ?? Opt("--relay-trial")) is { } && (variant = "") is { })
+    {
+        // The basin comes from its seed. What was made is kept with the record, so the run can be repeated and judged without this program.
+        var made = Opt("--deck-trial") is { } trial ? Hydronom.Simulation.Fleet.DeckTrialScenario.Build((int)Num("--basin", seed), trial)
+            : Opt("--relay-trial") is { } chain ? Hydronom.Simulation.Fleet.RelayTrialScenario.Build((int)Num("--basin", seed), chain) : Hydronom.Simulation.Fleet.ConfluenceScenario.Build((int)Num("--basin", seed), variant);
+        string folder = Path.GetFullPath(Opt("--out") ?? Path.Combine(Path.GetTempPath(), "hydronom-fleet", runId));
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(ground = Path.Combine(folder, "scenario.json"), JsonSerializer.Serialize(made, new JsonSerializerOptions { WriteIndented = true }));
+    }
+    var options = new RunOptions(ground ?? Path.Combine(home, "Scenarios", "operation_blue_horizon_v1.json"), seed, twin, learning, Path.GetFullPath(Opt("--out") ?? Path.Combine(Path.GetTempPath(), "hydronom-fleet", runId)),
         Num("--record-hz", 2), Opt("--stop-at") is null ? null : Num("--stop-at", 0),
         Find(Opt("--runtime"), "Hydronom.Runtime", "../sil/Hydronom.Runtime.exe", "runtime/Hydronom.Runtime.exe", "runtime/Hydronom.Runtime", "runtime/Hydronom.Runtime.dll", repo + "src/Hydronom.Runtime/bin/Release/net8.0/Hydronom.Runtime.dll", repo + "src/Hydronom.Runtime/bin/Debug/net8.0/Hydronom.Runtime.dll"),
         Find(Opt("--hydrust"), "hydrust-host", "../sil/hydrust-host.exe", "hydrust/hydrust-host.exe", "hydrust/hydrust-host", repo + "hydrust/target/release/hydrust-host.exe", repo + "hydrust/target/release/hydrust-host", repo + "hydrust/target/debug/hydrust-host.exe", repo + "hydrust/target/debug/hydrust-host"),
         Path.GetFullPath(Opt("--profiles") ?? Path.Combine(home, "Profiles")), runId, Opt("--experiment") ?? "adhoc",
         settings,
-        Opt("--events") is { } e ? JsonSerializer.Deserialize<FleetEvent[]>(File.ReadAllText(e), json)! : [], (Opt("--skip-events") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries), !args.Contains("--no-messages"), args.Contains("--authorize-next"), Order());
+        Opt("--events") is { } e ? JsonSerializer.Deserialize<FleetEvent[]>(File.ReadAllText(e), json)! : [], (Opt("--skip-events") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries), !args.Contains("--no-messages"), args.Contains("--authorize-next"), Order())
+    { Relief = Enum.Parse<Hydronom.GroundStation.Operations.ReliefMode>(Opt("--relief") ?? "Energy", true) };
     string? port = Opt("--publish") ?? Environment.GetEnvironmentVariable("HYDRONOM_FLEET_PUBLISH");
     using var publisher = string.IsNullOrEmpty(port) ? null : new FleetPublisher(int.Parse(port, CultureInfo.InvariantCulture));
     if (args[0] == "scene")

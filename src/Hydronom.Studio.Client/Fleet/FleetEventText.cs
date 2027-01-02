@@ -38,7 +38,7 @@ public static class FleetEventText
     }.Select(p => (new Regex(p.Item1, RegexOptions.CultureInvariant | RegexOptions.Compiled), "fleet.text." + p.Item2))];
 
     /// <summary>Messages that come every few seconds and tell an operator nothing new.</summary>
-    public static bool IsRoutine(FleetEventV1 e) => e.Kind is "offered" or "accepted" or "message" || e.Kind == "vehicle" && (e.Text.StartsWith("position fix", StringComparison.Ordinal) && e.Text.Contains("accepted", StringComparison.Ordinal)
+    public static bool IsRoutine(FleetEventV1 e, FleetSceneV1? scene = null) => scene?.Basin is not null && ReliefText.IsRoutine(e) || e.Kind is "offered" or "accepted" or "message" || e.Kind == "vehicle" && (e.Text.StartsWith("position fix", StringComparison.Ordinal) && e.Text.Contains("accepted", StringComparison.Ordinal)
         || e.Text.StartsWith("task ", StringComparison.Ordinal) || e.Text.StartsWith("acoustic ", StringComparison.Ordinal) || e.Text.StartsWith("learned of", StringComparison.Ordinal));
 
     public static string Of(string message, FleetSceneV1 scene, Localizer text)

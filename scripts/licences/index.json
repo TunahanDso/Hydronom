@@ -99,6 +99,10 @@
     "folder": "rspirv",
     "source": "https://github.com/gfx-rs/rspirv/tree/e91a5debc10c395b36db7721dfff6326d697a1e2"
   },
+  "Tmds.DBus.Protocol-0.21.3": {
+    "folder": "Tmds.DBus",
+    "source": "https://github.com/tmds/Tmds.DBus/tree/8cb04f66c330b64244e996ff68f685f27f7381a0"
+  },
   "Tmds.DBus.Protocol-0.95.2": {
     "folder": "Tmds.DBus",
     "source": "https://github.com/tmds/Tmds.DBus/tree/5557e043025de2251128ab8048c9d3f0cf50495e"

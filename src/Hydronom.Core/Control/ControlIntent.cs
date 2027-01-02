@@ -43,6 +43,9 @@ namespace Hydronom.Core.Control
         /// </summary>
         public bool? TurnKeepsClear { get; init; }
 
+        /// <summary>The stern leads. Only for wheels, which roll back as easily as ahead.</summary>
+        public bool Backwards { get; init; }
+
         public static ControlIntent Idle { get; } =
             new(
                 Kind: ControlIntentKind.Idle,

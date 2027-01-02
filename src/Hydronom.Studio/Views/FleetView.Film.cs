@@ -203,6 +203,8 @@ public sealed partial class FleetView
         Localizer.Instance.Use(shot.Language ?? plan.Language);
         ShowPanels(shot.Panels);
         Bar.IsVisible = shot.Panels;
+        ShowPage(shot.Panels && Enum.TryParse(shot.Page, true, out OperationPage page) ? page : OperationPage.Live);
+        if (shot.Choice is { } choice) OpenPage?.Choose(choice);
         if ((_panes.Count > 1) != shot.Split) Split(shot.Split);
         _fleet!.Conversation = shot.Conversation;
         ShowLayers(shot.ShownLayers ?? FleetLayers.Default);
@@ -225,7 +227,7 @@ public sealed partial class FleetView
         {
             File = Path.GetRelativePath(Path.GetDirectoryName(index)!, file).Replace('\\', '/'), f.Scene!.RunId, f.Scene.ScenarioId, f.Scene.Seed, f.Scene.TwinMode, f.Scene.LearningMode, SourceCommit = f.Scene.Commit,
             SimSeconds = Math.Round(f.HeadSeconds, 2), From = shot.File is null ? shot.From : (double?)null, To = shot.File is null ? Math.Round(f.HeadSeconds, 2) : (double?)null, Speed = shot.File is null ? job.Live?.Speed ?? shot.Speed : (double?)null,
-            FilmSeconds = shot.File is null ? Math.Round(start, 3) : (double?)null, Camera = shot.Camera.ToString(), Vehicle = shot.Vehicle, Phase = f.Frame?.Phase, shot.Split, Language = Localizer.Instance.Language, shot.Title, job.Width, job.Height,
+            FilmSeconds = shot.File is null ? Math.Round(start, 3) : (double?)null, Camera = shot.Camera.ToString(), Vehicle = shot.Vehicle, Phase = f.Frame?.Phase, shot.Split, shot.Page, Language = Localizer.Instance.Language, shot.Title, job.Width, job.Height,
             RepeatedPictures = repeated, CreatedUtc = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture), Method = method
         };
         File.AppendAllText(index, JsonSerializer.Serialize(line, IndexText) + "\n", new UTF8Encoding(false));
@@ -233,6 +235,8 @@ public sealed partial class FleetView
 
     private async Task Draw(double seconds)
     {
+        BasinMini.InvalidateVisual();
+        ShowPageNow(true);
         foreach (var p in _panes) await p.View.DrawAsync(seconds);
         Map.InvalidateVisual();
         Timeline.InvalidateVisual();
@@ -249,8 +253,9 @@ public sealed partial class FleetView
         var watch = Stopwatch.StartNew();
         foreach (var shot in job.Shots)
         {
+            if (shot.Card is not null) { await FilmCard(shot, job, film!, size, index, path!, stop); continue; }
             string folder = Path.GetFullPath(shot.Record ?? job.Record!);
-            if (_fleet!.Recording?.Folder is not { } open || !string.Equals(Path.GetFullPath(open), folder, StringComparison.OrdinalIgnoreCase)) await _fleet.OpenAsync(folder);
+            if (_fleet!.Recording?.Folder is not { } open || !string.Equals(Path.GetFullPath(open), folder, StringComparison.OrdinalIgnoreCase)) { await _fleet.OpenAsync(folder); await _fleet.Land; }
             if (_fleet.Recording is not { } record) throw new InvalidDataException($"{folder}: {_fleet.Message}");
             _fleet.Seek(shot.From);
             Arrange(shot, plan, job, shot.File is null ? shot.Speed : 1);
@@ -284,11 +289,37 @@ public sealed partial class FleetView
         report($"{path} {film.Pictures}");
     }
 
+    /// <summary>A card comes out of the dark and goes back into it.</summary>
+    private static async Task FilmCard(CaptureShot shot, CaptureJob job, Film film, PixelSize size, string index, string path, CancellationToken stop)
+    {
+        const double fade = 0.5;
+        using var picture = new Bitmap(shot.Card!);
+        var image = new Image { Source = picture, Stretch = Stretch.Uniform };
+        var card = new Border { Background = Brushes.Black, Child = image, Width = size.Width / job.Scale, Height = size.Height / job.Scale };
+        var room = new Size(card.Width, card.Height);
+        double begin = (double)film.Pictures / job.Fps, length = shot.To - shot.From;
+        int count = (int)Math.Round(length * job.Fps);
+        for (int i = 0; i < count; i++)
+        {
+            stop.ThrowIfCancellationRequested();
+            double t = (double)i / job.Fps;
+            image.Opacity = Math.Clamp(Math.Min(t, length - t) / fade, 0, 1);
+            card.Measure(room);
+            card.Arrange(new Rect(room));
+            film.Take(card, 1);
+            if (i % 30 == 0) await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        }
+        var line = new { File = Path.GetFileName(path), Card = Path.GetFileName(shot.Card), FilmSeconds = Math.Round(begin, 3), Seconds = length, shot.Title, job.Width, job.Height, CreatedUtc = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture), Method = "Prepared card, not a picture of a record" };
+        File.AppendAllText(index, JsonSerializer.Serialize(line, IndexText) + "\n", new UTF8Encoding(false));
+    }
+
     /// <summary>Flies an operation and films the screen against the wall clock at the same time.</summary>
     private async Task FilmLive(CapturePlan plan, CaptureJob job, CaptureLive live, string index, Action<string> report, CancellationToken stop)
     {
         var fleet = _fleet!;
         (fleet.Seed, fleet.Speed) = (live.Seed, live.Speed);
+        if (live.Scenario is { } map) fleet.Scenario = fleet.Scenarios.First(c => c.Value == map);
+        if (live.Relief is { } together) fleet.Relief = fleet.ReliefModes.First(c => c.Value == together);
         fleet.Twin = fleet.TwinModes.First(c => c.Value == live.Twin);
         fleet.Learning = fleet.LearningModes.First(c => c.Value == live.Learning);
         fleet.Condition = fleet.Conditions.First(c => c.Value == live.Condition);

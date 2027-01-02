@@ -126,7 +126,11 @@ public sealed record RolloutCandidateHypothesis(
 }
 
 /// <param name="PassiveForceBodyN">Force that needs no energy, such as the weight.</param>
-public readonly record struct RolloutAction(Vec3 ForceBodyN, Vec3 TorqueBodyNm, Vec3 PassiveForceBodyN = default);
+public readonly record struct RolloutAction(Vec3 ForceBodyN, Vec3 TorqueBodyNm, Vec3 PassiveForceBodyN = default)
+{
+    /// <summary>Moment that needs no energy, such as the one of tyres that are dragged sideways.</summary>
+    public Vec3 PassiveTorqueBodyNm { get; init; }
+}
 
 public sealed record RolloutCandidateOutcome(
     string CandidateId,
@@ -371,6 +375,7 @@ public sealed class PredictiveRolloutEngine
                 var spin = cur.AngularVelocityBodyRadPerSec;
                 var action = cand.Act?.Invoke(cur) ?? new RolloutAction(cand.ConstantForceBodyN, cand.ConstantTorqueBodyNm);
                 var push = action.ForceBodyN + action.PassiveForceBodyN;
+                var turn = action.TorqueBodyNm + action.PassiveTorqueBodyNm;
 
                 // Force on one axis with the drag at the end of the step. With the drag at its start, a light axis with much drag swings up without limit.
                 double Net(double applied, double linear, double quadratic, double speed, double inertiaOrMass)
@@ -380,8 +385,8 @@ public sealed class PredictiveRolloutEngine
                 }
                 Vec3 netForceBody = new(Net(push.X, linDrag.X, quadDrag.X, relVelBody.X, mass.X), Net(push.Y, linDrag.Y, quadDrag.Y, relVelBody.Y, mass.Y),
                     Net(push.Z, linDrag.Z, quadDrag.Z, relVelBody.Z, mass.Z));
-                Vec3 netTorqueBody = new(Net(action.TorqueBodyNm.X, angDrag.X, angQuadDrag.X, spin.X, inertia.X),
-                    Net(action.TorqueBodyNm.Y, angDrag.Y, angQuadDrag.Y, spin.Y, inertia.Y), Net(action.TorqueBodyNm.Z, angDrag.Z, angQuadDrag.Z, spin.Z, inertia.Z));
+                Vec3 netTorqueBody = new(Net(turn.X, angDrag.X, angQuadDrag.X, spin.X, inertia.X),
+                    Net(turn.Y, angDrag.Y, angQuadDrag.Y, spin.Y, inertia.Y), Net(turn.Z, angDrag.Z, angQuadDrag.Z, spin.Z, inertia.Z));
                 var wrench = Wrench6Dof.FromBodyWrench(netForceBody, netTorqueBody, cur.Orientation);
 
                 var after = forkEngine.StepStateOnly(wrench);

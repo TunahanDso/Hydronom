@@ -1,0 +1,11 @@
+{
+  "profileId": "confluence_demirag_rescue_scout",
+  "vehicleId": "cf-demirag",
+  "displayName": "DEMİRAĞ Rescue Scout (experimental)",
+  "manufacturer": "Hydronom",
+  "model": "Demirag-QuadPlane-2026",
+  "revision": "2026.1",
+  "platformKind": "AerialVehicle",
+  "role": "vtol_observation_uav",
+  "description": "Simulation profile of P12: the Demirağ VTOL of Blue Horizon with a rescue camera and a charging contact at its gear. No measurement of a real vehicle."
+}

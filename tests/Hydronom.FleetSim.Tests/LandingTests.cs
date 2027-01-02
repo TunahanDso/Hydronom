@@ -99,6 +99,32 @@ public partial class CooperationTests
         Assert.Equal(0, b.Height);
     }
 
+    /// <summary>
+    /// The satellites are disturbed: the position that the vehicle believes in wanders about 1.5 m around the place. Waiting for one metre took 40 s in the air, and at the
+    /// end the reserve was touched. It comes down within half a minute, and at once when it has energy for nothing else.
+    /// </summary>
+    [Theory]
+    [InlineData(60, 32)]
+    [InlineData(20.8, 20)]
+    public void A_position_that_wanders_does_not_keep_it_in_the_air(double leftWh, double mostS)
+    {
+        var b = new Bird();
+        double over = double.NaN, down = double.NaN;
+        b.Fly(200, () =>
+        {
+            double t = b.Hull.NowS;
+            bool gate = b.Hull.Goals.Count > 0 && b.Hull.Goals[^1].Name == "FleetLandApproach" && b.Height < 5;
+            if (gate) b.Hull.RemainingWh = Math.Min(b.Hull.RemainingWh, leftWh);
+            if (gate && double.IsNaN(over)) over = t;
+            // Held at 1.5 m from the place, on a circle.
+            if (gate || b.Hull.Goals.Count > 0 && b.Hull.Goals[^1].Name == "FleetLand") b.Gust = new Vec3(1.5 * Math.Cos(0.25 * t), 1.5 * Math.Sin(0.25 * t), 0) * (1 / 1.5) + new Vec3(-0.375 * Math.Sin(0.25 * t), 0.375 * Math.Cos(0.25 * t), 0); else b.Gust = Vec3.Zero;
+            if (!double.IsNaN(over) && double.IsNaN(down) && b.Height <= 0) down = t;
+        });
+        Assert.InRange(down - over, 5, mostS);
+        Assert.Equal(("Completed", "LANDED"), (b.Ended[0].Outcome, b.Ended[0].Reason));
+        Assert.True(Math.Sqrt(Math.Pow(b.Hull.Position.X, 2) + Math.Pow(b.Hull.Position.Y, 2)) < 2);
+    }
+
     [Fact]
     public void Without_a_position_it_waits_at_its_height_and_goes_down_when_the_position_is_back()
     {

@@ -1,0 +1,135 @@
+{
+  "enabled": true,
+  "sensors": [
+    {
+      "id": "ugv_imu",
+      "name": "UGV Primary IMU",
+      "kind": "Imu",
+      "positionM": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.12
+      },
+      "rotationDeg": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      "fieldOfViewDeg": 0.0,
+      "rangeM": 0.0,
+      "updateRateHz": 100.0,
+      "isPrimary": true,
+      "isRequiredForAutonomy": true,
+      "isEnabled": true,
+      "sourceName": "ugv.imu",
+      "tags": {
+        "coordinateConvention": "FLU"
+      }
+    },
+    {
+      "id": "ugv_gps",
+      "name": "UGV RTK GNSS",
+      "kind": "Gps",
+      "positionM": {
+        "x": -0.1,
+        "y": 0.0,
+        "z": 0.35
+      },
+      "rotationDeg": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      "fieldOfViewDeg": 0.0,
+      "rangeM": 0.0,
+      "updateRateHz": 10.0,
+      "isPrimary": true,
+      "isRequiredForAutonomy": true,
+      "isEnabled": true,
+      "sourceName": "ugv.gnss",
+      "tags": {
+        "coordinateConvention": "FLU"
+      }
+    },
+    {
+      "id": "ugv_lidar",
+      "name": "UGV 3D LiDAR",
+      "kind": "Lidar",
+      "positionM": {
+        "x": 0.38,
+        "y": 0.0,
+        "z": 0.28
+      },
+      "rotationDeg": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      "fieldOfViewDeg": 270.0,
+      "rangeM": 40.0,
+      "updateRateHz": 10.0,
+      "isPrimary": true,
+      "isRequiredForAutonomy": false,
+      "isEnabled": true,
+      "sourceName": "ugv.lidar",
+      "tags": {
+        "coordinateConvention": "FLU"
+      }
+    },
+    {
+      "id": "ugv_battery",
+      "name": "UGV Traction Battery Monitor",
+      "kind": "BatteryMonitor",
+      "positionM": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      "rotationDeg": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      "fieldOfViewDeg": 0.0,
+      "rangeM": 0.0,
+      "updateRateHz": 2.0,
+      "isPrimary": true,
+      "isRequiredForAutonomy": false,
+      "isEnabled": true,
+      "sourceName": "ugv.battery",
+      "tags": {
+        "coordinateConvention": "FLU"
+      }
+    },
+    {
+      "id": "ugv_camera",
+      "name": "UGV Forward Camera",
+      "kind": "Camera",
+      "positionM": {
+        "x": 0.42,
+        "y": 0,
+        "z": 0.55
+      },
+      "rotationDeg": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "fieldOfViewDeg": 90,
+      "rangeM": 60,
+      "updateRateHz": 5,
+      "isPrimary": true,
+      "isRequiredForAutonomy": false,
+      "isEnabled": true,
+      "sourceName": "ugv.camera",
+      "tags": {
+        "mount": "forward",
+        "basis": "blue-horizon scenario assumption"
+      }
+    }
+  ],
+  "tags": {
+    "sensorSet": "ugv_outdoor_nav",
+    "supportsGpsNavigation": "true"
+  }
+}

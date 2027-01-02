@@ -82,20 +82,6 @@ public static class RuntimeProbe
         return new SailRuntimeSource(fromVehicleState, rawAngularVelocity, note);
     }
 
-    public static bool LiveGroundPathHasSlopeInput(string hydronomRoot)
-    {
-        string runtime = Path.Combine(hydronomRoot, "src", "Hydronom.Runtime");
-        foreach (var file in Directory.EnumerateFiles(runtime, "*.cs", SearchOption.AllDirectories))
-        {
-            string text = File.ReadAllText(file);
-            if (text.Contains("GroundVehicleDynamicsModel", StringComparison.Ordinal) ||
-                text.Contains("TerrainHeightField", StringComparison.Ordinal) ||
-                text.Contains("slopeRad", StringComparison.OrdinalIgnoreCase))
-                return true;
-        }
-        return false;
-    }
-
     public static bool AerialFlightHasWindArgument(string hydronomRoot)
     {
         string path = Path.Combine(hydronomRoot, "src", "Hydronom.Core", "Domain", "AerialFlightPhysics.cs");

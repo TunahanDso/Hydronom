@@ -96,13 +96,13 @@ public sealed class CoordinateAndOrientationTests
         Assert.Equal("INVALID_DT", noStepReport.Reason);
         Assert.Equal(thrustState, noStep);
 
-        // Semi-implicit Euler with default MaxTimeStep=0.05s clamps dt=0.1s -> DtUsed=0.05s:
-        // a = 20 / 10 = 2 m/s^2 -> v = 0.1 m/s, x = 0.005 m.
+        // A step longer than MaxTimeStep = 0.05 s runs as two pieces. Until P12 it was cut to 0.05 s, and half of the asked time was lost (E15-LIVE-ARAZI):
+        // a = 20 / 10 = 2 m/s^2 for 0.1 s -> v = 0.2 m/s; semi-implicit Euler gives x = a h^2 (1 + 2) = 0.015 m, the exact way is 0.01 m.
         var stepped = thrustState.IntegrateWithReport(0.1, body, loads, out var report);
         Assert.True(report.WasIntegrated);
-        Assert.Equal(0.05, report.DtUsed, 12);
-        Assert.Equal(0.1, stepped.LinearVelocity.X, 12);
-        Assert.Equal(0.005, stepped.Position.X, 12);
+        Assert.Equal(0.1, report.DtUsed, 12);
+        Assert.Equal(0.2, stepped.LinearVelocity.X, 12);
+        Assert.Equal(0.015, stepped.Position.X, 12);
 
         // Marine drag must oppose velocity when force is cleared.
         var coasting = stepped.ClearForces().IntegrateMarine(

@@ -18,9 +18,13 @@ public sealed partial class FleetVehicleAgent
     /// <summary>Height of the last look before the ground. It also keeps the vehicle from falling through the whole way at once.</summary>
     private const double FlareHeightM = 1.2;
     private const int MaxGoArounds = 4;
+    /// <summary>So long it waits over the place for a good moment, and in so many seconds more it opens the gate up to nearly the limits of the last metres.</summary>
+    private const double GatePatienceS = 8, GateOpensS = 10, WideGate = 1.8;
+    /// <summary>Seconds from the gate until the gear carries the vehicle.</summary>
+    private const double FromGateToGroundS = 14;
 
     private int _goArounds;
-    private double _gateSince = -1;
+    private double _gateSince = -1, _overPlaceSince = -1;
     private bool _pausesDescent;
     private Vec3 _landAt;
     public int GoArounds { get; private set; }
@@ -34,18 +38,18 @@ public sealed partial class FleetVehicleAgent
         (_goArounds, _landAt) = (0, pad);
         _steps.Add(PadClear("LandingClear"));
         _steps.Add(new("LandApproach", BeginApproach, AtTheGate, 240));
-        _steps.Add(new("Land", () => { (_legSpeed, _touchesDown) = (null, false); _body.Descend("FleetLand", _landAt with { Z = FlareHeightM }); }, OnTheGround, 60));
+        _steps.Add(new("Land", () => { (_legSpeed, _touchesDown) = (null, false); _body.Descend("FleetLand", _landAt with { Z = Floor + FlareHeightM }); }, OnTheGround, 60));
         _steps.Add(new("SettleLanding", _body.Clear, StandsAtPlace, 20, false));
         _steps.Add(new("Landed", () => EndWork("Completed", "LANDED"), () => true));
     }
 
     private void BeginApproach()
     {
-        (_legSpeed, _gateSince, _pausesDescent) = (null, -1, false);
+        (_legSpeed, _gateSince, _overPlaceSince, _pausesDescent) = (null, -1, -1, false);
         // From the ground it goes straight up first: moving sideways there would drag the gear.
         var p = _body.Position;
-        _body.Descend("FleetLandApproach", p.Z < 1.5 ? new(p.X, p.Y, GateHeightM) : _landAt with { Z = GateHeightM });
-        _climbsFirst = p.Z < 1.5;
+        _body.Descend("FleetLandApproach", Up < 1.5 ? new(p.X, p.Y, Floor + GateHeightM) : _landAt with { Z = Floor + GateHeightM });
+        _climbsFirst = Up < 1.5;
     }
 
     private bool _climbsFirst, _touchesDown;
@@ -60,19 +64,22 @@ public sealed partial class FleetVehicleAgent
         double off = Flat(p - _landAt), speed = Flat(_body.Velocity);
         if (_climbsFirst)
         {
-            if (p.Z < GateHeightM - 1) return false;
+            if (Up < GateHeightM - 1) return false;
             _climbsFirst = false;
-            _body.Descend("FleetLandApproach", _landAt with { Z = GateHeightM });
+            _body.Descend("FleetLandApproach", _landAt with { Z = Floor + GateHeightM });
         }
-        bool outside = !_body.KnowsPlace || off > 1.5 + 0.12 * p.Z + (_pausesDescent ? 0 : 1);
-        if (outside != _pausesDescent && (p.Z > GateHeightM + 1.5 || !outside))
+        bool outside = !_body.KnowsPlace || off > 1.5 + 0.12 * Up + (_pausesDescent ? 0 : 1);
+        if (outside != _pausesDescent && (Up > GateHeightM + 1.5 || !outside))
         {
             _pausesDescent = outside;
-            _body.Descend("FleetLandApproach", _landAt with { Z = outside ? p.Z : GateHeightM });
+            _body.Descend("FleetLandApproach", _landAt with { Z = outside ? p.Z : Floor + GateHeightM });
         }
-        // With the reserve touched it takes a wider gate rather than wait for a better moment.
-        double ease = _body.RemainingWh < ReserveWh ? 1.8 : 1;
-        if (!_body.KnowsPlace || Math.Abs(p.Z - GateHeightM) > 0.8 || off > GateOffM * ease || speed > GateSpeedMps * ease) { _gateSince = -1; return false; }
+        // In a gust, or with a position that wanders, the good moment may never come, and every minute over the place takes energy that is meant for the reserve. So the
+        // gate opens with the time, and at once when the way down is all that the battery still has above the reserve.
+        if (Math.Abs(Up - GateHeightM) > 0.8) _overPlaceSince = -1; else if (_overPlaceSince < 0) _overPlaceSince = Now;
+        double waited = _overPlaceSince < 0 ? 0 : Now - _overPlaceSince, down = FromGateToGroundS * Math.Max(Energy.MeasuredMovingW, NominalPowerW()) / 3600;
+        double ease = _body.RemainingWh - down < ReserveWh ? WideGate : 1 + (WideGate - 1) * Math.Clamp((waited - GatePatienceS) / GateOpensS, 0, 1);
+        if (!_body.KnowsPlace || Math.Abs(Up - GateHeightM) > 0.8 || off > GateOffM * ease || speed > GateSpeedMps * ease) { _gateSince = -1; return false; }
         if (_gateSince < 0) _gateSince = Now;
         return Now - _gateSince >= GateHoldS;
     }
@@ -80,15 +87,15 @@ public sealed partial class FleetVehicleAgent
     private bool OnTheGround()
     {
         var p = _body.Position;
-        if (p.Z < 0.12 && Math.Abs(ClimbOverASecond()) < 0.15) return true;
-        if (p.Z < CommitHeightM) return false; // Too low to go up again without touching: straight down is the smaller risk.
+        if ((_relief is null ? p.Z < 0.12 : _body.GearLoaded) && Math.Abs(ClimbOverASecond()) < 0.15) return true;
+        if (Up < CommitHeightM) return false; // Too low to go up again without touching: straight down is the smaller risk.
         double off = Flat(p - _landAt), speed = Flat(_body.Velocity);
         if ((_body.KnowsPlace && off <= LandOffM && speed <= LandSpeedMps) || !MayGoAround)
         {
-            if (!_touchesDown && p.Z < FlareHeightM + 0.4)
+            if (!_touchesDown && Up < FlareHeightM + 0.4)
             {
                 _touchesDown = true;
-                _body.Descend("FleetLand", _landAt with { Z = PressDownM });
+                _body.Descend("FleetLand", _landAt with { Z = Floor + PressDownM });
             }
             return false;
         }
@@ -96,11 +103,30 @@ public sealed partial class FleetVehicleAgent
         return false;
     }
 
+    private double _loadedSince = -1;
+
+    /// <summary>
+    /// The level of the river, from which every height counts here, rises and falls while a vehicle stands on land. Rotors that keep a height then lift it off its
+    /// feet a little and go on burning energy. With the feet light it presses down again, and lets go of everything when they carry it.
+    /// </summary>
+    private void StayDown()
+    {
+        if (!_ability.PoweredLift || !(_work is null || Activity == "SettleLanding") || Up > 1.5 || _docking is not null) { _loadedSince = -1; return; }
+        if (!_body.GearLoaded)
+        {
+            _loadedSince = -1;
+            if (_body.LegName != "FleetStayDown" || !_body.HasLeg) _body.Descend("FleetStayDown", _body.Position with { Z = Floor + PressDownM });
+            return;
+        }
+        if (_loadedSince < 0) _loadedSince = Now;
+        if (Now - _loadedSince > 0.6 && _body.HasLeg) _body.Clear();
+    }
+
     private bool StandsAtPlace()
     {
         if (Rests("Landing", _landAt, 3.5)) return true;
         // It stands, but beside the place. Saying "landed" would be wrong, and staying there helps nobody.
-        if (_body.KnowsPlace && Now - _stepStart > 6 && _body.Position.Z < 0.35 && Flat(_body.Velocity) < 0.2 && Flat(_body.Position - _landAt) > 3.5 && MayGoAround)
+        if (_body.KnowsPlace && Now - _stepStart > 6 && Up < 0.35 && Flat(_body.Velocity) < 0.2 && Flat(_body.Position - _landAt) > 3.5 && MayGoAround)
             GoAround(string.Create(CultureInfo.InvariantCulture, $"stands {Flat(_body.Position - _landAt):F1} m beside the place"));
         return false;
     }

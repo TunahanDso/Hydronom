@@ -14,6 +14,11 @@ namespace Hydronom.Core.Domain
         public const double MaxLateralTireForceN = 120.0;
 
         /// <summary>
+        /// Slip ratio of a driven wheel: kappa = (omega r - v) / max(|v|, eps). The live vehicle plant turns it into grip, see <see cref="VehiclePlant.GripShare"/>.
+        /// </summary>
+        public static double SlipRatio(double wheelSpeedRadPerSec, double wheelRadiusM, double groundSpeedMps) => VehiclePlant.SlipRatio(wheelSpeedRadPerSec * wheelRadiusM, groundSpeedMps);
+
+        /// <summary>
         /// Decomposed ground-tire force breakdown for single-source-of-truth telemetry reporting.
         /// </summary>
         public readonly record struct GroundTireForceBreakdown(

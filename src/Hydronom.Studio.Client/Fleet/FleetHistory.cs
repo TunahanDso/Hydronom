@@ -17,6 +17,28 @@ public sealed class FleetTrack(string id)
     public List<double> TwinErrorM { get; } = [];
     public List<double> Saturation { get; } = [];
     public List<double> ComputeMs { get; } = [];
+    /// <summary>What the vehicle did from when to when, and for which task.</summary>
+    public List<FleetSpan> Spans { get; } = [];
+    /// <summary>What it knew and had asked for in a rescue, as often as it said so.</summary>
+    public List<(double T, FleetReliefDetailV1 Detail)> Knowledge { get; } = [];
+    /// <summary>Changes of what it said about its sensors.</summary>
+    public List<(double T, string[] Health)> Sensors { get; } = [];
+    public (double T, FleetCausalTraceV1 Trace)? LastTrace { get; private set; }
+    internal List<(double T, int Frame)> Traces { get; } = [];
+
+    internal void Note(double t, int frame, FleetNodeDetailV1? d)
+    {
+        if (d is null) return;
+        if (Spans.Count == 0 || Spans[^1].Activity != d.Activity || Spans[^1].Task != d.TaskId)
+        {
+            if (Spans.Count > 0) Spans[^1] = Spans[^1] with { To = t };
+            Spans.Add(new(t, t, d.Activity, d.TaskId));
+        }
+        else Spans[^1] = Spans[^1] with { To = t };
+        if (d.Relief is { } r && (Knowledge.Count == 0 || t - Knowledge[^1].T >= (r.Docking is null ? 4.5 : 0.9))) Knowledge.Add((t, r));
+        if (d.SensorHealth is { } h && (Sensors.Count == 0 || !Sensors[^1].Health.SequenceEqual(h))) Sensors.Add((t, h));
+        if (d.Trace is { } trace) { LastTrace = (t, trace); Traces.Add((t, frame)); }
+    }
 
     internal void Add(FleetVehicleFrameV1? v)
     {
@@ -35,6 +57,24 @@ public sealed class FleetTrack(string id)
     }
 }
 
+public sealed record FleetSpan(double From, double To, string Activity, string? Task);
+
+/// <summary>Columns of the basin and of the radio. Empty for an operation at sea or for a record without them.</summary>
+public sealed class FleetWorldTrack
+{
+    public List<double> T { get; } = [];
+    public List<double> RiseM { get; } = [];
+    public List<double> RainMmPerHour { get; } = [];
+    public List<double> Flow { get; } = [];
+    public List<double> VisibilityM { get; } = [];
+    public List<double> WindMps { get; } = [];
+    /// <summary>Energy from deck to aircraft: what left the boat, and what arrived.</summary>
+    public List<double> FromWh { get; } = [];
+    public List<double> ToWh { get; } = [];
+    public List<double> Lost { get; } = [];
+    public List<double> Delivered { get; } = [];
+}
+
 public enum FleetMetric { Energy, Speed, Height, EstimateError, CrossTrack, TwinError, Power, Saturation, Compute }
 
 /// <summary>Columns of an operation for charts, trails and the event list. It grows during a live run and is complete after loading a record.</summary>
@@ -44,13 +84,29 @@ public sealed class FleetHistory(FleetSceneV1 scene)
     public IReadOnlyList<FleetTrack> Tracks { get; } = scene.Vehicles.Select(v => new FleetTrack(v.Id)).ToArray();
     public List<FleetEventV1> Events { get; } = [];
     public List<(double T, string Phase)> Phases { get; } = [];
+    public FleetWorldTrack World { get; } = new();
     public double EndSeconds => T.Count > 0 ? T[^1] : 0;
 
     public void Add(FleetFrameV1 frame)
     {
         if (T.Count > 0 && frame.T <= T[^1]) return;
         T.Add(frame.T);
-        foreach (var track in Tracks) track.Add(Array.Find(frame.Vehicles, v => v.Id == track.Id));
+        foreach (var track in Tracks)
+        {
+            var v = Array.Find(frame.Vehicles, v => v.Id == track.Id);
+            track.Add(v);
+            track.Note(frame.T, T.Count - 1, v?.Detail);
+        }
+        World.T.Add(frame.T);
+        World.RiseM.Add(frame.Basin?.RiseM ?? double.NaN);
+        World.RainMmPerHour.Add(frame.Basin?.RainMmPerHour ?? double.NaN);
+        World.Flow.Add(frame.Basin?.FlowFactor ?? double.NaN);
+        World.VisibilityM.Add(frame.Basin?.VisibilityM ?? frame.Sea.VisibilityM);
+        World.WindMps.Add(Math.Sqrt(frame.Sea.WindEast * frame.Sea.WindEast + frame.Sea.WindNorth * frame.Sea.WindNorth));
+        World.FromWh.Add(frame.Docks?.Sum(d => d.FromWh) ?? double.NaN);
+        World.ToWh.Add(frame.Docks?.Sum(d => d.ToWh) ?? double.NaN);
+        World.Lost.Add(frame.Links.Lost);
+        World.Delivered.Add(frame.Links.Delivered);
         if (Phases.Count == 0 || Phases[^1].Phase != frame.Phase) Phases.Add((frame.T, frame.Phase));
     }
 

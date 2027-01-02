@@ -6,9 +6,9 @@ Laboratuvar `main` @ `44c663533402305c7f611c56434aad2d34491bf5` tabanlıdır. P0
 
 ## Ne sınanır
 
-- **LIVE Runtime plant:** `VehicleState.IntegrateMarine` / `IntegrateAdvanced`
+- **LIVE vehicle plant (P12):** `Hydronom.Core.Domain.VehiclePlant`. Runtime'ın sim adımı ve filo koşuları araçları yalnız bu yasayla ilerletir. Deneyler onu Runtime'ın kendi profil okuyucusu ve `VehiclePlantProfile` ile kurar.
 - **LIVE family physics:** `GroundTirePhysics`, `AerialFlightPhysics`, `SailboatDynamicsModel`
-- **LIVE Runtime sequence:** Yüzey kelepçesi `Program.ApplyEnvironmentAwareSyntheticPhysicsPostStep` yansıma ile çağrılır. Yelken birimi, `ApplySailEnvironment` örnek metodu kurulamadığı için ağaçtaki `Program.SilReserve.cs` kaynağından türetilir ve öyle etiketlenir.
+- **LIVE integrators:** `VehicleState.IntegrateMarine` / `IntegrateAdvanced` (ikizin ve tanılamanın öngörü yolu)
 - **Hydronom.Simulation library:** `SimulationEngine` RK4 ve `IDynamicsModel` aile modelleri
 
 İki yol aynı denklem değildir. Sonuçlar ayrı etiketlenir.
@@ -27,6 +27,12 @@ dotnet run --project verification/physics-validation/tests/Hydronom.PhysicsValid
 `self-check` yalnız laboratuvar referans matematiğini sınar ve geçmelidir.
 
 `tests` bilinen fizik kusurlarını **başarısız** sayar. Çıkış kodu 1, motor kusurlarının durduğunu gösterir; tolerans gevşetilmez.
+
+## Durum
+
+- `results/`, `plots/` ve `docs/` kökteki ilk ölçümü saklar: `44c66353` üzerinde 13 açık kusur.
+- `results/p12/` P12 düzeltmesinden sonraki ölçümdür: aynı referanslar ve aynı toleranslarla 13 kusurun 13'ü kapandı, 8 yeni deney ve üretim kodunu çağırmayan 12 bağımsız deney (I01–I12) eklendi. Kusur satırları artık eski yolu değil Runtime'ın gerçekten kullandığı gövdeyi sürer. Kök nedenler ve kalan varsayımlar: `docs/confluence/PHYSICS_CORRECTIONS.md`.
+- Referanslarla uyum matematiksel doğrulamadır. Profil katsayıları ve zemin tutunması ölçülmemiş tahminlerdir; fiziksel araç doğrulaması yoktur.
 
 P04 / P06 (salt okunur worktree):
 

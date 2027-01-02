@@ -12,6 +12,20 @@ public sealed class PerceptionObstaclePlanningTests
 {
     private static readonly DateTime EpochUtc = new(2026, 9, 5, 10, 0, 0, DateTimeKind.Utc);
 
+    /// <summary>Something that moved when it was last seen stays an obstacle where it was. Nobody predicts for ever where it goes.</summary>
+    [Fact]
+    public void ExpiredObservation_KeepsItsPlaceButNotItsMotion()
+    {
+        var clock = new DeterministicSimulationClock(EpochUtc, TimeSpan.FromMilliseconds(100));
+        var world = new RuntimeWorldModel(clock);
+        world.UpsertDynamicSensorObstacle(new DynamicObstacleEntry("echo", new Vec3(0, 60, 0), 3.5, 0.4, ObstacleObservationSource.ExternalTrack, EpochUtc, EpochUtc.AddSeconds(6), 0.9, new Vec3(0, -9, 0)));
+        Assert.Equal(-9, world.Capture().ActiveObjects.Single(o => o.Id == "echo").VelocityY);
+        clock.AdvanceTo(EpochUtc.AddSeconds(8));
+        var old = world.Capture().ActiveObjects.Single(o => o.Id == "echo");
+        Assert.True(old.BlocksWay);
+        Assert.Equal((0.0, 0.0, 60.0), (old.VelocityX, old.VelocityY, old.PositionAt(EpochUtc.AddSeconds(300)).Y));
+    }
+
     [Fact]
     public void HydF05_03_DynamicObstacleDetour_ExpiredRemainsUnknownUntilFreshClear_AndWorldRevisionUpdates()
     {

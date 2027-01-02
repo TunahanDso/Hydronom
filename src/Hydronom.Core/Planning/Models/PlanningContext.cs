@@ -28,6 +28,9 @@ namespace Hydronom.Core.Planning.Models
 
         public WorldDiagnostics? Diagnostics { get; init; }
 
+        /// <summary>Water below the keel at a place east and north, by the chart and the soundings of the vehicle. Null where depth is no limit. Negative infinity where the vehicle cannot go at all.</summary>
+        public Func<double, double, double>? WaterBelowM { get; init; }
+
         public double LookAheadMeters { get; init; } = 12.0;
 
         public double SafetyMarginMeters { get; init; } = 1.25;

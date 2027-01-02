@@ -152,12 +152,12 @@ public sealed class EightProfileProductionPhysicsIntegrationTests
 
             // Prove exact production physics model identity per domain!
             string expectedModel = isSail
-                ? "SailboatDynamicsModel+AdaptiveRK2Midpoint"
+                ? "SailboatDynamicsModel+VehiclePlant"
                 : isGround
-                    ? "GroundTirePhysics+AdaptiveRK2Midpoint"
+                    ? "VehiclePlant.Ground"
                     : isAir
-                        ? "AerialFlightPhysics+AdaptiveRK2Midpoint"
-                        : "RuntimeSyntheticMarineRK2";
+                        ? "VehiclePlant.Air"
+                        : "VehiclePlant";
             Assert.Equal(expectedModel, tel.PhysicsModelName);
 
             // Verify medium-specific epistemic kinds (never fake zeros disguised as Computed)
@@ -269,7 +269,7 @@ public sealed class EightProfileProductionPhysicsIntegrationTests
 
         var snap = host.CapturePhysicsTelemetrySnapshot();
         Assert.NotNull(snap);
-        Assert.Equal("RuntimeSyntheticMarineRK2", snap!.PhysicsModelName);
+        Assert.Equal("VehiclePlant", snap!.PhysicsModelName);
         Assert.True(snap.Environment.HydrostaticPressureKPa >= 101.325);
         _output.WriteLine($"[CROSS-PATH] SIL finalX={silFinalX:F3}m maxV={silMaxSpeed:F3}m/s | Host model={snap.PhysicsModelName} tick={snap.TickIndex}");
     }

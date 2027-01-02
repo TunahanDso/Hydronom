@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using Hydronom.Contracts;
@@ -26,14 +27,32 @@ public sealed class FleetRecording : IDisposable
     /// <summary>Frames in a simulated second, from the usual distance between two frames.</summary>
     public double RateHz => Count > 2 ? Math.Round(1 / Math.Max(1e-3, History.T[Count / 2] - History.T[Count / 2 - 1]), 1) : 0;
 
-    public static bool IsRecording(string folder) => File.Exists(Path.Combine(folder, "scene.json")) && File.Exists(Path.Combine(folder, "frames.jsonl"));
+    public static bool IsRecording(string folder) => File.Exists(Path.Combine(folder, "scene.json")) && FramesOf(folder) is not null;
+    /// <summary>The file with the frames, which a campaign packs. Null when there is none.</summary>
+    public static string? FramesOf(string folder) => new[] { "frames.jsonl", "frames.jsonl.gz" }.Select(f => Path.Combine(folder, f)).FirstOrDefault(File.Exists);
+
+    /// <summary>Frames are read at any place of the file. A packed one is unpacked into a file that goes when the record is closed.</summary>
+    private static FileStream OpenFrames(string file, CancellationToken stop)
+    {
+        if (!file.EndsWith(".gz", StringComparison.OrdinalIgnoreCase)) return new(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 20);
+        var plain = new FileStream(Path.Combine(Path.GetTempPath(), $"hydronom-frames-{Guid.NewGuid():N}.jsonl"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 20, FileOptions.DeleteOnClose);
+        try
+        {
+            using var packed = new GZipStream(File.OpenRead(file), CompressionMode.Decompress);
+            var buffer = new byte[1 << 20];
+            for (int n; (n = packed.Read(buffer)) > 0;) { stop.ThrowIfCancellationRequested(); plain.Write(buffer, 0, n); }
+            plain.Position = 0;
+            return plain;
+        }
+        catch { plain.Dispose(); throw; }
+    }
 
     /// <exception cref="InvalidDataException">The folder holds no complete record.</exception>
     public static FleetRecording Load(string folder, CancellationToken stop = default)
     {
         if (!IsRecording(folder)) throw new InvalidDataException($"No fleet record in {folder}");
         var scene = JsonSerializer.Deserialize<FleetSceneV1>(File.ReadAllBytes(Path.Combine(folder, "scene.json"))) ?? throw new InvalidDataException("scene.json is empty");
-        var file = new FileStream(Path.Combine(folder, "frames.jsonl"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 20);
+        var file = OpenFrames(FramesOf(folder)!, stop);
         try
         {
             var offsets = FindLines(file, stop);
@@ -81,7 +100,38 @@ public sealed class FleetRecording : IDisposable
         var frame = Read(index);
         if (frame.Tasks is not null || _lastFull[index] < 0) return frame;
         var full = Read(_lastFull[index]);
-        return frame with { Tasks = full.Tasks, Candidates = full.Candidates, Performance = full.Performance, Sea = frame.Sea with { Waves = full.Sea.Waves } };
+        return frame with { Supports = frame.Supports ?? full.Supports, Tasks = full.Tasks, Candidates = full.Candidates, Performance = full.Performance, Sea = frame.Sea with { Waves = full.Sea.Waves } };
+    }
+
+    /// <summary>The last chain from the sensors to the drives that a vehicle had told at a time.</summary>
+    public (double T, FleetCausalTraceV1 Trace)? TraceAt(string vehicle, double t)
+    {
+        if (History.Tracks.FirstOrDefault(k => k.Id == vehicle) is not { } track) return null;
+        int i = track.Traces.FindLastIndex(x => x.T <= t);
+        return i >= 0 && Array.Find(Read(track.Traces[i].Frame).Vehicles, v => v.Id == vehicle)?.Detail?.Trace is { } trace ? (track.Traces[i].T, trace) : null;
+    }
+
+    /// <summary>The file with every packet that went on the air. Null when the run kept none.</summary>
+    public string? MessagesFile => new[] { "messages.jsonl", "messages.jsonl.gz" }.Select(f => Path.Combine(Folder, f)).FirstOrDefault(File.Exists);
+
+    /// <summary>All lines of the record about one message, as they were written: the packet itself and what became of it.</summary>
+    public IReadOnlyList<string> Packet(string messageId, double sentS, CancellationToken stop = default)
+    {
+        if (MessagesFile is not { } file || messageId.Length == 0) return [];
+        using var raw = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 16);
+        using Stream plain = file.EndsWith(".gz", StringComparison.OrdinalIgnoreCase) ? new GZipStream(raw, CompressionMode.Decompress) : raw;
+        using var reader = new StreamReader(plain, Encoding.UTF8);
+        var found = new List<string>();
+        string part = $"\"MessageId\":\"{messageId}\"";
+        for (string? line; (line = reader.ReadLine()) is not null;)
+        {
+            stop.ThrowIfCancellationRequested();
+            if (line.Contains(part, StringComparison.Ordinal)) found.Add(line);
+            // A packet is on the air for seconds. Long after it was sent nothing more comes about it.
+            if (found.Count > 0 && line.StartsWith("{\"t\":", StringComparison.Ordinal) && line.IndexOf(',') is > 5 and var end
+                && double.TryParse(line.AsSpan(5, end - 5), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double t) && t > sentS + 60) break;
+        }
+        return found;
     }
 
     private (int Index, FleetFrameV1 Frame)[] _recent = [];

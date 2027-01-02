@@ -988,6 +988,30 @@ public partial class CooperationTests
         Assert.DoesNotContain("Talk", System.Text.Json.JsonSerializer.Serialize(new FleetEventV1(1, "a", "vehicle", "b", "c")));
     }
 
+    /// <summary>In a rescue a call is repeated until somebody answers. The record follows it until it has arrived, and the copies after that are no news.</summary>
+    [Fact]
+    public void Record_follows_a_rescue_call_from_the_first_word_to_the_refusal()
+    {
+        var talk = new FleetConversation("run-7");
+        FleetFrame Frame(string from, string to, object payload, string id) =>
+            new(from, to, "rf", 1, 40, FleetWire.Encode(FleetWire.Envelope(from, to, payload, Epoch, id: id)), 5, id, payload.GetType().Name);
+        var call = new SupportCall("ulastir-1", 2, "GROUND", "deliver", 10, 20, 0, 3, 0.9, 100, 900);
+        var first = Frame("GROUND", "BROADCAST", call, "g-1");
+        var asked = talk.Of(first, "queued")!;
+        Assert.Equal(("run-7/ulastir-1", 2L, "ulastir-1"), (asked.Exchange, asked.Sequence, asked.About));
+        Assert.Contains("\"Urgency\":0.9", asked.AidPayload);
+        Assert.Null(talk.Of(first, "lost", "usv")!.AidPayload); // The words stand in the record once.
+        var again = Frame("GROUND", "BROADCAST", call, "g-2");
+        Assert.NotNull(talk.Of(again, "delivered", "usv", 0.1)); // The first one reached nobody.
+        Assert.Null(talk.Of(Frame("GROUND", "BROADCAST", call, "g-3"), "queued"));
+        Assert.NotNull(talk.Of(Frame("GROUND", "BROADCAST", call with { Revision = 3 }, "g-4"), "queued"));
+        SupportOffer No(string why) => new("ulastir-1", 2, "usv", why, 0, 0, 0, 0, 0, 0);
+        var refused = talk.Of(Frame("usv", "GROUND", No("ENERGY_80_NEEDS_101"), "u-1"), "delivered", "GROUND", 0.1)!;
+        Assert.Equal(("ENERGY_80_NEEDS_101", "run-7/ulastir-1"), (refused.Verdict, refused.Exchange));
+        Assert.Null(talk.Of(Frame("usv", "GROUND", No("ENERGY_79_NEEDS_101"), "u-2"), "queued"));
+        Assert.NotNull(talk.Of(Frame("usv", "GROUND", No("BUSY"), "u-3"), "queued"));
+    }
+
     [Fact]
     public void Advanced_aid_requires_a_live_peer_and_dispatches_once_for_two_message_ids()
     {

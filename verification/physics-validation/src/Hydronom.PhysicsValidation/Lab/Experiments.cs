@@ -32,6 +32,8 @@ public static class Experiments
         rows.AddRange(TireSlip(ctx));
         rows.AddRange(RotorThrust(ctx));
         rows.AddRange(FamilyCoverage(ctx));
+        rows.AddRange(PlantExperiments.RunAll(ctx));
+        rows.AddRange(IndependentExperiments.RunAll(ctx));
         return rows;
     }
 
@@ -147,12 +149,10 @@ public static class Experiments
         const double liveDragZ = 4.0; // AerialFlightPhysics MinFuselageLinearDragZ; not a measurement.
         double zDrag = AnalyticReferences.LinearDragForcedPositionZ(T, quad.MassKg, liveDragZ, -quad.MassKg * AnalyticReferences.StandardGravityMps2, z0, 0.0);
 
-        var live = ExperimentFactory.Rest(z0);
         int n = (int)Math.Round(T / dt);
-        for (int i = 0; i < n; i++)
-            live = PlantAdapters.StepLiveRuntimeSequence(live, quad, Vec3.Zero, Vec3.Zero, dt);
+        var live = new LivePlant(ctx, quad, ExperimentFactory.Rest(z0), new() { Ground = new GroundPlane(0, 0, 0) }).Run(T, dt).State;
         yield return ExperimentFactory.Make(ctx, "E03-LIVE-Z", "Serbest düşüş, canlı hava bitkisi",
-            PlantKind.LiveRuntimeSequence, CheckKind.PlantValidation, "Quad UAV",
+            PlantKind.LiveVehiclePlant, CheckKind.PlantValidation, "Quad UAV",
             "m vz' = -m g - c vz; vakum limiti z = z0 - 0.5 g t^2",
             "İtki yok. Canlı AerialFlightPhysics g ve c_z=max(4, 6*profil) uygular. c_z ölçüm değildir.",
             "m, m/s",
@@ -165,21 +165,15 @@ public static class Experiments
             $"z0={z0}; T={T}; dt={dt}; thrust=0; cz={liveDragZ}");
 
         var derun = ctx.Derun;
-        var uuv = ExperimentFactory.Rest(-2.0);
-        for (int i = 0; i < n; i++)
-            uuv = PlantAdapters.IntegrateMarine(uuv, derun, Vec3.Zero, Vec3.Zero, dt, maxSpeed: 50);
         double fNetUuv = AnalyticReferences.BuoyancyNetForceN(derun.MassKg, derun.DisplacedVolumeM3, derun.FluidDensityKgM3);
         const double Tuuv = 5.0;
-        int nUuv = (int)Math.Round(Tuuv / dt);
-        uuv = ExperimentFactory.Rest(-2.0);
-        for (int i = 0; i < nUuv; i++)
-            uuv = PlantAdapters.IntegrateMarine(uuv, derun, Vec3.Zero, Vec3.Zero, dt, maxSpeed: 50);
+        var uuv = new LivePlant(ctx, derun, ExperimentFactory.Rest(-2.0)).Run(Tuuv, dt).State;
         double dzRef = AnalyticReferences.IntegrateVerticalDisplacement(Tuuv, derun.MassKg, fNetUuv, derun.LiveLinearDrag.Z, derun.LiveQuadraticDrag.Z);
         double zRefUuv = -2.0 + dzRef;
         yield return ExperimentFactory.Make(ctx, "E03-LIVE-UUV", "Serbest düşüş, canlı Derun",
-            PlantKind.LiveCoreIntegrator, CheckKind.KnownDefect, "Derun UUV",
+            PlantKind.LiveVehiclePlant, CheckKind.PlantValidation, "Derun UUV",
             "m vz' = (rho V - m) g - c1 vz - c2 vz|vz|; z(T) bağımsız RK4 ile.",
-            "Profil V, rho ve sürükleme varsayımdır, ölçüm değildir. Canlı IntegrateMarine bu kuvveti uygulamaz.",
+            "Profil V, rho ve sürükleme varsayımdır, ölçüm değildir. Canlı adım artık VehiclePlant'tir.",
             "m",
             "İtkisiz Derun net yüzdürme ve heave sürüklemesiyle yükselmelidir.",
             $"z={ErrorMath.Fmt(uuv.Position.Z)} m; vz={ErrorMath.Fmt(uuv.LinearVelocity.Z)} m/s; z_ref={ErrorMath.Fmt(zRefUuv)} m; Fnet={ErrorMath.Fmt(fNetUuv)} N",
@@ -187,7 +181,7 @@ public static class Experiments
             "1 s yükselişte 2 cm, bağımsız RK4 ve canlı yöntem farkı için paydır. Canlı konum referanstan saparsa hidrostatik yoktur.",
             "T=5 s, z0=-2 m, itki 0, tam batık varsayımı.",
             ErrorMath.Compare(uuv.Position.Z, zRefUuv, 0.03, 0.02),
-            "Derun live IntegrateMarine, F=0, T=5 s",
+            "Derun live VehiclePlant, F=0, T=5 s",
             "NEPTUNE-002");
 
         double zRef = zVac;
@@ -240,16 +234,17 @@ public static class Experiments
 
         const double Fcap = 40.0;
         double vTermCap = AnalyticReferences.MixedDragTerminalVelocity(Fcap, c1, c2);
-        var capped = ExperimentFactory.Rest(-1.0);
-        for (int i = 0; i < 1500; i++)
-            capped = PlantAdapters.IntegrateMarine(capped, derun, new Vec3(Fcap, 0, 0), Vec3.Zero, dt, maxSpeed: derun.MaxSimulationSpeedMps);
+        // Deep and trimmed to neutral, so that only surge remains.
+        var free = new LivePlant(ctx, derun, ExperimentFactory.Rest(-50.0));
+        double trim = -AnalyticReferences.BuoyancyNetForceN(derun.MassKg, derun.DisplacedVolumeM3, derun.FluidDensityKgM3);
+        var capped = free.Run(30, dt, new Vec3(Fcap, 0, trim)).State;
         yield return ExperimentFactory.Make(ctx, "E04-LIVE-CAP", "Uç hız ve profil hız tavanı",
-            PlantKind.LiveCoreIntegrator, CheckKind.KnownDefect, "Derun UUV",
+            PlantKind.LiveVehiclePlant, CheckKind.PlantValidation, "Derun UUV",
             "Dinamik denge v_term; tavan ayrı bir doyumdur.",
             "F=40 N seçildi ki sürükleme dengesi 1.2 m/s tavanının üstüne çıksın. Tavan ölçülmüş zarf değildir.",
             "m/s",
             "Tavan, uç hız tavanın üstündeyse dengeyi keser.",
-            $"vx_capped={ErrorMath.Fmt(capped.LinearVelocity.X)}; v_term={ErrorMath.Fmt(vTermCap)}; cap={derun.MaxSimulationSpeedMps}",
+            $"vx={ErrorMath.Fmt(capped.LinearVelocity.X)}; v_term={ErrorMath.Fmt(vTermCap)}; envelope={derun.MaxSimulationSpeedMps}; envelope left reported={free.Last.EnvelopeLeft}",
             vTermCap, capped.LinearVelocity.X, 0.02,
             "Tavan etkinse ölçülen hız v_term olamaz.",
             "F=40 N, profil tavanı açık.",
@@ -331,16 +326,14 @@ public static class Experiments
     {
         var derun = ctx.Derun;
         double fNet = AnalyticReferences.BuoyancyNetForceN(derun.MassKg, derun.DisplacedVolumeM3, derun.FluidDensityKgM3);
-        var live = ExperimentFactory.Rest(-1.5);
         const double dt = 0.02;
-        for (int i = 0; i < 100; i++)
-            live = PlantAdapters.IntegrateMarine(live, derun, Vec3.Zero, Vec3.Zero, dt, maxSpeed: 50);
+        var live = new LivePlant(ctx, derun, ExperimentFactory.Rest(-1.5)).Run(2.0, dt).State;
         double dzLiveRef = AnalyticReferences.IntegrateVerticalDisplacement(2.0, derun.MassKg, fNet, derun.LiveLinearDrag.Z, derun.LiveQuadraticDrag.Z);
         double zLiveRef = -1.5 + dzLiveRef;
         yield return ExperimentFactory.Make(ctx, "E07-LIVE", "Yüzdürme dengesi, canlı Derun",
-            PlantKind.LiveCoreIntegrator, CheckKind.KnownDefect, "Derun UUV",
+            PlantKind.LiveVehiclePlant, CheckKind.PlantValidation, "Derun UUV",
             "F_net = (rho V - m) g; z(T) sürüklemeli bağımsız RK4.",
-            "Profil hacmi ve yoğunluğu varsayımdır. Canlı IntegrateMarine bu kuvveti uygulamaz.",
+            "Profil hacmi ve yoğunluğu varsayımdır. Canlı adım artık VehiclePlant'tir.",
             "m",
             "Net kuvvet ile araç 2 s içinde yükselmelidir.",
             $"z={ErrorMath.Fmt(live.Position.Z)} m; vz={ErrorMath.Fmt(live.LinearVelocity.Z)} m/s; z_ref={ErrorMath.Fmt(zLiveRef)} m; F_net_ref={ErrorMath.Fmt(fNet)} N; V={derun.DisplacedVolumeM3} m^3 (JSON, ölçüm değil)",
@@ -376,13 +369,15 @@ public static class Experiments
         double gm = derun.CenterOfBuoyancyM.Z - derun.CenterOfMassM.Z;
         double heel = 12.0 * Math.PI / 180.0;
         double tauRef = AnalyticReferences.HydrostaticRestoringMomentNm(derun.FluidDensityKgM3, derun.DisplacedVolumeM3, gm, heel);
+        // A difference quotient gives the moment only while the step is short against I / c: over a step h the damping c takes c h / (2 I) of it, 13 % at 0.02 s.
+        const double first = 0.0005;
         var live0 = ExperimentFactory.Rest(-1.5, new Orientation(12.0, 0.0, 0.0));
-        var live = PlantAdapters.IntegrateMarine(live0, derun, Vec3.Zero, Vec3.Zero, 0.02, maxSpeed: 50);
+        var live = new LivePlant(ctx, derun, live0).Run(first, first).State;
         double omega0 = live0.AngularVelocity.X * Math.PI / 180.0;
         double omega1 = live.AngularVelocity.X * Math.PI / 180.0;
-        double tauInferred = derun.InertiaKgM2.X * (omega1 - omega0) / 0.02;
+        double tauInferred = derun.InertiaKgM2.X * (omega1 - omega0) / first;
         yield return ExperimentFactory.Make(ctx, "E08-LIVE", "Hidrostatik doğrultma, canlı Derun",
-            PlantKind.LiveCoreIntegrator, CheckKind.KnownDefect, "Derun UUV",
+            PlantKind.LiveVehiclePlant, CheckKind.PlantValidation, "Derun UUV",
             "tau = -rho V g GM sin(phi); ölçülen moment I * delta(omega) / dt.",
             "GM = CoB_z - CoM_z profil geometrisidir, ölçülmüş GM değildir.",
             "N·m",
@@ -390,9 +385,9 @@ public static class Experiments
             $"tau_inferred={ErrorMath.Fmt(tauInferred)} N·m; tau_ref={ErrorMath.Fmt(tauRef)} N·m; roll={ErrorMath.Fmt(live.Orientation.RollDeg)} deg; GM_profile={ErrorMath.Fmt(gm)} m",
             tauRef, tauInferred, 0.05,
             "İlk adım sonlu farkı 0.05 N·m içinde referansa oturmalıdır. Sıfır moment, doğrultmanın yokluğudur.",
-            "roll0=12 deg, itki/moment 0, dt=0.02.",
+            "roll0=12 deg, itki/moment 0, dt=0.0005.",
             ErrorMath.Compare(tauInferred, tauRef, 0.05, 0.1),
-            "roll0=12 deg; dt=0.02",
+            "roll0=12 deg; dt=0.0005",
             "NEPTUNE-002");
 
         var marine = PlantAdapters.MarineModel(derun, OceanEnvironmentField.CalmFreshwater);
@@ -420,31 +415,31 @@ public static class Experiments
         var mavera = ctx.Mavera;
         const double U = 0.4;
         var state = ExperimentFactory.Rest(0.0, vel: new Vec3(U, 0, 0));
-        var force = PlantAdapters.ApplyLiveCurrentForce(Vec3.Zero, state.Orientation, mavera.LiveLinearDrag, new Vec3(U, 0, 0));
-        var next = PlantAdapters.IntegrateMarine(state, mavera, force, Vec3.Zero, 0.02, maxSpeed: 50);
+        var stream = new PlantSurroundings { FlowWorldMps = new Vec3(U, 0, 0) };
+        var drifting = new LivePlant(ctx, mavera, state, stream).Run(0.02, 0.02);
+        var (force, next) = (drifting.Last.DragWorldN, drifting.State);
         double ax = (next.LinearVelocity.X - U) / 0.02;
         yield return ExperimentFactory.Make(ctx, "E09-LIVE", "Bağıl akıntı, canlı Runtime kuvveti",
-            PlantKind.LiveRuntimeSequence, CheckKind.KnownDefect, "Mavera USV",
+            PlantKind.LiveVehiclePlant, CheckKind.PlantValidation, "Mavera USV",
             "v = U iken F_drag(v - U) = 0",
-            "Canlı yol F += D_linear * U ekler; IntegrateMarine ayrıca -D_linear v uygular. Karesel bağıl terim yoktur.",
+            "Canlı gövde suya göre hızla sürüklenir.",
             "m/s^2",
             "Araç akıntıyla birlikte giderken ivme ~0 olmalıdır.",
-            $"applied current force Fx={ErrorMath.Fmt(force.X)} N; ax={ErrorMath.Fmt(ax)} m/s^2; vx={ErrorMath.Fmt(next.LinearVelocity.X)}",
+            $"drag Fx={ErrorMath.Fmt(force.X)} N; ax={ErrorMath.Fmt(ax)} m/s^2; vx={ErrorMath.Fmt(next.LinearVelocity.X)}",
             0.0, ax, 1e-3,
-            "Bağıl yasa 1e-3 m/s^2 içinde sıfır ivme ister. Canlı model karesel terimi kaçırır; v=U doğrusal durumda tesadüfen yakın olabilir.",
+            "Bağıl yasa 1e-3 m/s^2 içinde sıfır ivme ister.",
             "U=0.4 m/s doğu, yaw=0.",
             Math.Abs(ax) <= 1e-3 ? Outcome.Pass : Outcome.Fail,
             $"U={U}; DlinX={mavera.LiveLinearDrag.X}; DquadX={mavera.LiveQuadraticDrag.X}",
             "NEPTUNE-007");
 
-        // Quadratic residual: vehicle at rest, current U. Relative law has quadratic term; live law does not.
         var rest = ExperimentFactory.Rest(0.0);
-        var liveForce = PlantAdapters.ApplyLiveCurrentForce(Vec3.Zero, rest.Orientation, mavera.LiveLinearDrag, new Vec3(U, 0, 0));
+        var liveForce = new LivePlant(ctx, mavera, rest, stream).Run(0.02, 0.02).Last.InitialForceWorldN;
         double relativeQuad = mavera.LiveLinearDrag.X * U + mavera.LiveQuadraticDrag.X * U * U;
         yield return ExperimentFactory.Make(ctx, "E09-LIVE-QUAD", "Duran araçta karesel bağıl akıntı",
-            PlantKind.LiveRuntimeSequence, CheckKind.KnownDefect, "Mavera USV",
+            PlantKind.LiveVehiclePlant, CheckKind.PlantValidation, "Mavera USV",
             "F = c1 U + c2 U |U|",
-            "Canlı ek kuvvet yalnız c1 U kullanır.",
+            "Canlı gövdenin ilk andaki kuvveti.",
             "N",
             "Duran araçta bağıl sürükleme karesel terimi de içermelidir.",
             $"F_live={ErrorMath.Fmt(liveForce.X)} N; F_relative={ErrorMath.Fmt(relativeQuad)} N",
@@ -825,20 +820,23 @@ public static class Experiments
         }
         else
         {
-            var forceMove = AerialFlightPhysics.ApplyGravityAndAerodynamicDrag(
-                new Vec3(0, 0, hover), Orientation.Zero, new Vec3(4, 0, 0), quad.MassKg, PlantAdapters.ToVec(quad.LinearDrag));
+            var with = AerialFlightPhysics.ApplyGravityAndAerodynamicDrag(new Vec3(0, 0, hover), Orientation.Zero, new Vec3(4, 0, 0), quad.MassKg, PlantAdapters.ToVec(quad.LinearDrag), new Vec3(4, 0, 0));
+            var calm = AerialFlightPhysics.ApplyGravityAndAerodynamicDrag(new Vec3(0, 0, hover), Orientation.Zero, new Vec3(4, 0, 0), quad.MassKg, PlantAdapters.ToVec(quad.LinearDrag));
+            var body = new LivePlant(ctx, quad, ExperimentFactory.Rest(20, vel: new Vec3(4, 0, 0)), new() { FlowWorldMps = new Vec3(4, 0, 0) }).Run(0.02, 0.02, new Vec3(0, 0, hover)).Last;
+            double measured = Math.Max(Math.Abs(with.X), Math.Abs(body.DragWorldN.X));
             yield return ExperimentFactory.Make(ctx, "E16-LIVE-GROUNDSPD", "Canlı hava sürüklemesi rüzgâra göre",
-                PlantKind.LiveFamilyPhysics, CheckKind.PlantValidation, "Quad UAV",
+                PlantKind.LiveVehiclePlant, CheckKind.PlantValidation, "Quad UAV",
                 "Sürükleme v - v_wind ile hesaplanır.",
-                "İmza rüzgâr argümanı taşıyor; bu koşuda rüzgâr 0 ve yer hızı 4 m/s.",
+                "Araç ve hava 4 m/s ile birlikte gider; ayrıca aynı hız durgun havada.",
                 "N",
-                "Rüzgâr 0 iken 4 m/s yer hızında sürükleme sıfırdan farklıdır.",
-                $"Fx={ErrorMath.Fmt(forceMove.X)} N",
-                0.0, forceMove.X, 1e-6,
-                "Rüzgâr 0 ve hız varken sürükleme beklenir; bu satır bağıl rüzgâr eşitliğini ayrıca ister.",
-                "Yer hızı 4 m/s, rüzgâr 0.",
-                Math.Abs(forceMove.X) > 1e-6 ? Outcome.Pass : Outcome.Fail,
-                "AerialFlightPhysics with wind argument present");
+                "Rüzgârla birlikte giden araçta sürükleme 0'dır; durgun havada 0 değildir.",
+                $"Fx_wind=v: {ErrorMath.Fmt(with.X)} N, canlı gövde {ErrorMath.Fmt(body.DragWorldN.X)} N; Fx_calm={ErrorMath.Fmt(calm.X)} N",
+                0.0, measured, 1e-6,
+                "Bağıl hız 0 iken kuvvet yuvarlama düzeyindedir.",
+                "Yer hızı 4 m/s, rüzgâr 4 ve 0 m/s.",
+                Math.Abs(calm.X) > 1e-6 ? ErrorMath.Compare(measured, 0, 1e-6, 0) : Outcome.Fail,
+                "AerialFlightPhysics and VehiclePlant",
+                "NEPTUNE-015");
         }
 
         var spec = BuildDemiragSpec();
@@ -924,7 +922,7 @@ public static class Experiments
         var heeled = ExperimentFactory.Rest(0, new Orientation(8, 0, 0));
         var after = RuntimeProbe.ApplyEnvironmentPostStep(heeled, surfaceWater: true, aerial: false);
         yield return ExperimentFactory.Make(ctx, "E17-HEEL", "Yelken yatmasının düzlem kelepçesi",
-            PlantKind.LiveRuntimeSequence, CheckKind.KnownDefect, "Yelkin sailboat",
+            PlantKind.LiveRuntimeSequence, CheckKind.PlantValidation, "Yelkin sailboat",
             "Denge yatması durumda kalmalıdır.",
             "Runtime ApplyEnvironmentAwareSyntheticPhysicsPostStep yansıma ile çağrıldı. Model EquilibriumHeelAngleDeg hesaplar.",
             "deg",
@@ -940,39 +938,23 @@ public static class Experiments
 
     private static IEnumerable<ExperimentRecord> GroundSlope(LabContext ctx)
     {
-        bool slopeInput = RuntimeProbe.LiveGroundPathHasSlopeInput(ctx.HydronomRoot);
-        if (!slopeInput)
-        {
-            yield return ExperimentFactory.Make(ctx, "E18-LIVE", "Zemin eğimi, canlı ARAZI",
-                PlantKind.LiveRuntimeSequence, CheckKind.KnownDefect, "ARAZI UGV",
-                "Eğimde F_parallel = m g sin(theta); tan(theta)<mu ise duruş.",
-                "Runtime kaynaklarında GroundVehicleDynamicsModel, TerrainHeightField ve slopeRad yoktur. Eğim girdisi canlı yolda ölçülemez.",
-                "m",
-                "10 deg eğimde araç kaymalı veya sürtünmeyle durmalıdır.",
-                "live slope response unmeasured; Runtime ground path has no slope input",
-                null, null, 0,
-                "Özellik yoksa beklenen ve ölçülen değer yazılmaz.",
-                "Canlı ARAZI.",
-                Outcome.Absent,
-                "source inspection of Hydronom.Runtime",
-                "NEPTUNE-013,NEPTUNE-005");
-        }
-        else
-        {
-            yield return ExperimentFactory.Make(ctx, "E18-LIVE", "Zemin eğimi, canlı ARAZI",
-                PlantKind.LiveRuntimeSequence, CheckKind.KnownDefect, "ARAZI UGV",
-                "Eğimde F_parallel = m g sin(theta).",
-                "Runtime kaynağında eğim girdisi görüldü; bu laboratuvar henüz o girdiyi sürmedi.",
-                "m",
-                "Eğim tepkisi ölçülmelidir.",
-                "slope input present in source but not executed",
-                null, null, 0,
-                "Çalıştırılmayan ölçüm Absent kalır.",
-                "Canlı ARAZI.",
-                Outcome.Absent,
-                "source inspection found slope symbols",
-                "NEPTUNE-013");
-        }
+        double liveSlope = 10.0 * Math.PI / 180.0;
+        var standing = new LivePlant(ctx, ctx.Arazi, ExperimentFactory.Rest(0, new Orientation(0, 10, 0)),
+            new() { Ground = new GroundPlane(0, 0, 0, SlopeX: -Math.Tan(liveSlope), Friction: 0.55, RollingResistance: 0.045) }).Run(2, 0.05);
+        double creep = standing.State.LinearVelocity.Length;
+        yield return ExperimentFactory.Make(ctx, "E18-LIVE", "Zemin eğimi, canlı ARAZI",
+            PlantKind.LiveVehiclePlant, CheckKind.PlantValidation, "ARAZI UGV",
+            "Eğimde F_parallel = m g sin(theta); tan(theta)<mu ise duruş.",
+            "mu=0.55 varsayımdır. Komutsuz araç frenlidir. Kayma durumu E18-LIVE-SLIDE satırındadır.",
+            "m/s",
+            "10 deg ve mu=0.55 için araç durmalıdır; tutunma m g sin(theta) olmalıdır.",
+            $"speed={ErrorMath.Fmt(creep)} m/s; moved={ErrorMath.Fmt(standing.State.Position.Length)} m; traction={ErrorMath.Fmt(standing.Last.TractionWorldN.Length)} N; m g sin={ErrorMath.Fmt(AnalyticReferences.SlopeParallelForceN(ctx.Arazi.MassKg, liveSlope))} N",
+            0.0, creep, 0.15,
+            "E18-LIB ile aynı 0.15 m/s sınırı.",
+            "10 deg, mu=0.55, 2 s, dt=0.05.",
+            ErrorMath.Compare(creep, 0, 0.15, 0) == Outcome.Pass ? ErrorMath.Compare(standing.Last.TractionWorldN.Length, AnalyticReferences.SlopeParallelForceN(ctx.Arazi.MassKg, liveSlope), 0, 0.02) : Outcome.Fail,
+            "slope=10 deg; mu=0.55; T=2 s",
+            "NEPTUNE-013,NEPTUNE-005");
 
         var arazi = ctx.Arazi;
         double slope = 10.0 * Math.PI / 180.0;
@@ -1059,22 +1041,30 @@ public static class Experiments
             cone && oppose && dissipate && fTan <= muN + 0.25 ? Outcome.Pass : Outcome.Fail,
             "GroundVehicleDynamicsModel flat contact");
 
-        string tireSrc = File.ReadAllText(Path.Combine(ctx.HydronomRoot, "src", "Hydronom.Core", "Domain", "GroundTirePhysics.cs"));
-        bool hasSlipRatio = tireSrc.Contains("slip ratio", StringComparison.OrdinalIgnoreCase)
-            || tireSrc.Contains("SlipRatio", StringComparison.Ordinal)
-            || tireSrc.Contains("kappa", StringComparison.OrdinalIgnoreCase);
+        // Half of the grip is asked for on level ground; the closed form of the steady tread gives the slip that this needs.
+        const double mu = 0.55, asked = 0.5;
+        double weight = arazi.MassKg * AnalyticReferences.StandardGravityMps2;
+        var driven = new LivePlant(ctx, arazi, ExperimentFactory.Rest(vel: new Vec3(1, 0, 0)), new() { Ground = new GroundPlane(0, 0, 0, Friction: mu) });
+        driven.Run(0.5, 0.05, new Vec3(asked * mu * weight, 0, 0));
+        double kappa = 0, reference = 0, along = driven.State.LinearVelocity.X;
+        for (int w = 0; w < 4; w++) kappa += (driven.WheelSpeedMps(w) - along) / Math.Max(Math.Abs(along), 0.05) / 4;
+        double pull = driven.Last.TractionWorldN.X, pace = kappa * along;
+        double share = pull / (mu * (0.8 + 0.2 * Math.Exp(-pace)) * weight);
+        const double half = 0.05;
+        reference = share * half / (1 - share * (1 + half));
+        double reported = driven.Last.SlipRatio!.Average();
         yield return ExperimentFactory.Make(ctx, "E19-SLIPRATIO", "Boyuna kayma oranı",
-            PlantKind.LiveFamilyPhysics, CheckKind.KnownDefect, "ARAZI UGV",
-            "kappa = (omega r - v) / max(|v|, eps)",
-            "Kaynak incelemesi: GroundTirePhysics.cs içinde kayma oranı sembolü aranır.",
+            PlantKind.LiveVehiclePlant, CheckKind.PlantValidation, "ARAZI UGV",
+            "kappa = (omega r - v) / max(|v|, eps); durağan diş: F/(mu N) = kappa / (kappa + (1 + kappa) h)",
+            "h=0.05 ve kayan pay 0.8 varsayımdır, lastik ölçümü değildir.",
             "1",
-            "Kayma oranı canlı yolda ölçülebilir olmalıdır.",
-            hasSlipRatio ? "slip-ratio symbol present; value not executed" : "slip ratio unmeasured; GroundTirePhysics source has no slip-ratio symbol",
-            null, null, 0,
-            "Ölçülmeyen değer sıfır yazılmaz.",
-            "Canlı ARAZI.",
-            hasSlipRatio ? Outcome.Unmeasured : Outcome.Absent,
-            "source inspection of GroundTirePhysics.cs",
+            "Çeken tekerlek zeminden hızlı döner; kayma çekiş kuvvetinin istediği kadardır.",
+            $"kappa={ErrorMath.Fmt(kappa)}; reported={ErrorMath.Fmt(reported)}; reference={ErrorMath.Fmt(reference)}; traction={ErrorMath.Fmt(pull)} N; v={ErrorMath.Fmt(along)} m/s",
+            reference, kappa, 0.005,
+            "Hızlanan araçta diş sehimi tam durağan değildir; 0.005 kayma payı.",
+            "Düz zemin, mu=0.55, çekiş mu N'in yarısı, 0.5 s.",
+            Math.Abs(kappa - reported) < 1e-4 ? ErrorMath.Compare(kappa, reference, 0.005, 0.05) : Outcome.Fail,
+            "VehiclePlant wheels",
             "NEPTUNE-013");
     }
 
@@ -1107,13 +1097,11 @@ public static class Experiments
     {
         var quad = ctx.Quad;
         double T = AnalyticReferences.HoverThrustN(quad.MassKg);
-        var live = ExperimentFactory.Rest(2.0);
-        for (int i = 0; i < 100; i++)
-            live = PlantAdapters.StepLiveRuntimeSequence(live, quad, new Vec3(0, 0, T), Vec3.Zero, 0.02);
+        var live = new LivePlant(ctx, quad, ExperimentFactory.Rest(2.0), new() { Ground = new GroundPlane(0, 0, 0) }).Run(2, 0.02, new Vec3(0, 0, T)).State;
         yield return ExperimentFactory.Make(ctx, "E20-LIVE", "Rotor itki dengesi, canlı Quad",
-            PlantKind.LiveRuntimeSequence, CheckKind.PlantValidation, "Quad UAV",
+            PlantKind.LiveVehiclePlant, CheckKind.PlantValidation, "Quad UAV",
             "T = m g iken az = 0",
-            "AerialFlightPhysics + IntegrateMarine. Sürükleme hız 0 iken 0.",
+            "Canlı gövde (VehiclePlant). Sürükleme hız 0 iken 0.",
             "m, m/s",
             "Hover'da irtifa ve dikey hız korunur. Zemin kelepçesi z>=0.",
             $"z={ErrorMath.Fmt(live.Position.Z)}; vz={ErrorMath.Fmt(live.LinearVelocity.Z)}; T={ErrorMath.Fmt(T)} N",
@@ -1143,11 +1131,9 @@ public static class Experiments
 
         var dem = ctx.Demirag;
         double Td = AnalyticReferences.HoverThrustN(dem.MassKg);
-        var liveD = ExperimentFactory.Rest(3.0);
-        for (int i = 0; i < 50; i++)
-            liveD = PlantAdapters.StepLiveRuntimeSequence(liveD, dem, new Vec3(0, 0, Td), Vec3.Zero, 0.02);
+        var liveD = new LivePlant(ctx, dem, ExperimentFactory.Rest(3.0), new() { Ground = new GroundPlane(0, 0, 0) }).Run(1, 0.02, new Vec3(0, 0, Td)).State;
         yield return ExperimentFactory.Make(ctx, "E20-LIVE-VTOL", "Rotor itki dengesi, canlı Demirag",
-            PlantKind.LiveRuntimeSequence, CheckKind.PlantValidation, "Demirag VTOL",
+            PlantKind.LiveVehiclePlant, CheckKind.PlantValidation, "Demirag VTOL",
             "T = m g",
             "Canlı Demirag VtolAerialDynamicsModel çağırmaz; AerialFlightPhysics kullanır.",
             "m",

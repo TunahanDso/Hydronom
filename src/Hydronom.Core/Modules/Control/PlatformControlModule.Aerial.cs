@@ -11,6 +11,9 @@ namespace Hydronom.Core.Modules.Control
         private const double AirYawRateGain = 2.0;
         private const double CalmLayerM = 0.8;
         private bool _touchesDown;
+
+        /// <summary>Height of the ground or the deck below a flying vehicle, as its host knows it. 0 at the coast, where every pad lies at the level of the sea.</summary>
+        public double GroundZ { get; set; }
         private const double MaxAirYawRateRad = 1.0;
 
         /// <summary>
@@ -34,7 +37,7 @@ namespace Hydronom.Core.Modules.Control
             }
 
             // Near the ground the wind falls away, and with it what the push was for. A vehicle that cannot push back must not gain speed there.
-            if (_touchesDown && state.Position.Z < CalmLayerM) (speedMps, driftAheadMps) = (0.0, 0.0);
+            if (_touchesDown && state.Position.Z - GroundZ < CalmLayerM) (speedMps, driftAheadMps) = (0.0, 0.0);
             bool canBrake = allowReverse && capability.HasReverseAuthority && capability.NegativeSurgeAuthority > 0.05;
             if (dynamics.AirSurgeDragNPerMps > 0.0 && !canBrake)
             {

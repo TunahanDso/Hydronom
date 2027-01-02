@@ -245,17 +245,24 @@ partial class Program
             return basePhysics;
 
         double massScale = ReadBoundedScale(config, "Simulation:HiddenPlant:MassScale", 0.25, 4.0);
+        // Three different things make a submerged body heavier than its profile, and only the first of them leaves its weight in water as it was:
+        // MassScale is water that it carries along, LoadKg is a load with the volume LoadVolumeM3 (none for ballast inside the hull), DisplacedVolumeScale changes the hull alone.
+        double loadKg = ReadHidden(config, "Simulation:HiddenPlant:LoadKg", 0, 0, 1000), loadVolume = ReadHidden(config, "Simulation:HiddenPlant:LoadVolumeM3", 0, 0, 1);
+        double volumeScale = ReadBoundedScale(config, "Simulation:HiddenPlant:DisplacedVolumeScale", 0.5, 2.0);
         double inertiaScale = ReadBoundedScale(config, "Simulation:HiddenPlant:InertiaScale", 0.25, 4.0);
         double linDragScale = ReadBoundedScale(config, "Simulation:HiddenPlant:LinearDragScale", 0.1, 10.0);
         double quadDragScale = ReadBoundedScale(config, "Simulation:HiddenPlant:QuadraticDragScale", 0.1, 10.0);
         double angDragScale = ReadBoundedScale(config, "Simulation:HiddenPlant:AngularDragScale", 0.1, 10.0);
 
-        if (massScale == 1.0 && inertiaScale == 1.0 && linDragScale == 1.0 && quadDragScale == 1.0 && angDragScale == 1.0)
+        if (loadKg == 0.0 && loadVolume == 0.0 && volumeScale == 1.0 && massScale == 1.0 && inertiaScale == 1.0 && linDragScale == 1.0 && quadDragScale == 1.0 && angDragScale == 1.0)
             return basePhysics;
 
+        double carried = activeVehicleContext?.Profile is { } body
+            ? Hydronom.Core.Vehicles.Physics.VehiclePlantProfile.CarriedWaterM3(body, basePhysics.MassKg * massScale) + (volumeScale - 1) * (body.Physical.Buoyancy?.DisplacedVolumeM3 ?? 0) : 0;
         return basePhysics with
         {
-            MassKg = basePhysics.MassKg * massScale,
+            MassKg = basePhysics.MassKg * massScale + loadKg,
+            AddedVolumeM3 = carried + loadVolume,
             Inertia = basePhysics.Inertia * inertiaScale,
             LinearDragBody = basePhysics.LinearDragBody * linDragScale,
             QuadraticDragBody = basePhysics.QuadraticDragBody * quadDragScale,
@@ -264,10 +271,12 @@ partial class Program
         };
     }
 
-    private static double ReadBoundedScale(IConfiguration config, string key, double min, double max)
+    private static double ReadBoundedScale(IConfiguration config, string key, double min, double max) => ReadHidden(config, key, 1.0, min, max);
+
+    private static double ReadHidden(IConfiguration config, string key, double unset, double min, double max)
     {
         var raw = config[key];
-        if (string.IsNullOrWhiteSpace(raw)) return 1.0;
+        if (string.IsNullOrWhiteSpace(raw)) return unset;
         if (!double.TryParse(raw, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var val) ||
             !double.IsFinite(val) || val < min || val > max)
         {

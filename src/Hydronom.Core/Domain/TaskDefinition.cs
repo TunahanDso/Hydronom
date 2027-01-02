@@ -490,6 +490,15 @@ namespace Hydronom.Core.Domain
         public double? DesiredDepthM { get; init; }
         public double? DepthToleranceM { get; init; }
 
+        /// <summary>
+        /// The heights of the points are those of the land there, as whoever made the route knows it, and ask for nothing. Only a vehicle that stands on the
+        /// ground may take them so; for every other vehicle a height stays a height.
+        /// </summary>
+        public bool HeightsAreGround { get; init; }
+
+        /// <summary>The way is driven backwards, for example out of mud by the track that led into it. Only vehicles on wheels do that.</summary>
+        public bool Backwards { get; init; }
+
         public double? MaxSpeedMps { get; init; }
 
         /// <summary>

@@ -1,0 +1,29 @@
+{
+  "enabled": true,
+  "requiresEmergencyStop": true,
+  "requiresLeakSensor": false,
+  "requiresDepthSensor": false,
+  "requiresBatteryMonitor": true,
+  "stopThrustersOnCommsLoss": false,
+  "surfaceOnCommsLoss": false,
+  "holdPositionOnCommsLoss": true,
+  "commsLossTimeoutSeconds": 3.0,
+  "operationalLimits": {
+    "maxForwardSpeedMps": 28.0,
+    "maxReverseSpeedMps": 4.0,
+    "maxLateralSpeedMps": 6.0,
+    "maxVerticalSpeedMps": 4.5,
+    "maxYawRateDegps": 90.0,
+    "maxRollDeg": 35.0,
+    "maxPitchDeg": 25.0,
+    "maxDepthM": 0.0,
+    "minDepthM": 0.0,
+    "maxOperatingTimeSeconds": 7200,
+    "minBatteryPercent": 22.0
+  },
+  "tags": {
+    "platform": "vtol_air",
+    "failsafe": "profile_controlled_rtl_or_hover_descend",
+    "blindMotorZeroAllowed": "false"
+  }
+}

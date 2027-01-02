@@ -1,6 +1,7 @@
 use crate::math::{self, Mat4};
 use crate::view::{layer, resolve_camera};
 use crate::fleet::{Scenery, MAX_WAVES};
+use crate::land::{self, Land, Tile};
 use crate::{model, overlay, shaders, SceneWorld, VizError};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -48,6 +49,27 @@ struct Ground {
     group: w::BindGroup,
 }
 
+/// What the shaders look up at a place. A scene without a basin has single points here.
+struct LandMaps {
+    ground: w::TextureView,
+    far: w::TextureView,
+    cover: w::TextureView,
+    far_cover: w::TextureView,
+    flow: w::TextureView,
+    roads: w::TextureView,
+}
+
+/// The land of a basin on the graphics card.
+struct LandGpu {
+    group: w::BindGroup,
+    vertices: w::Buffer,
+    indices: w::Buffer,
+    tiles: Vec<Tile>,
+    plants: w::Buffer,
+    plant_tiles: Vec<(usize, Tile)>,
+    bytes: u64,
+}
+
 /// Buffer that keeps its allocation between frames and only grows.
 struct StreamBuffer {
     buffer: w::Buffer,
@@ -83,6 +105,11 @@ struct Pipelines {
     flat: w::RenderPipeline,
     line: w::RenderPipeline,
     line_through: w::RenderPipeline,
+    land: w::RenderPipeline,
+    plants: w::RenderPipeline,
+    land_shadow: [w::RenderPipeline; 2],
+    plant_shadow: [w::RenderPipeline; 2],
+    rain: w::RenderPipeline,
 }
 
 struct Renderer {
@@ -99,6 +126,13 @@ struct Renderer {
     scenery: HashMap<Scenery, Mesh>,
     /// Ground of the scenes in use, most recently used last.
     grounds: Vec<(u64, Ground)>,
+    lands: Vec<(u64, LandGpu)>,
+    /// Bridges and houses, by the land and the bridges that are down.
+    works: Vec<(u64, Mesh)>,
+    /// Each kind of tree from close by and from far away.
+    trees: [[Mesh; 2]; 2],
+    blank: LandMaps,
+    smooth_sampler: w::Sampler,
     shadow_globals_group: w::BindGroup,
     shadow_views: [w::TextureView; 2],
     object_layout: w::BindGroupLayout,
@@ -149,6 +183,16 @@ struct Globals {
     /// Rows of the ground grid, number of waves, share of the water surface that hides, sight under water.
     more: [f32; 4],
     waves: [[f32; 4]; MAX_WAVES],
+    /// 1 in a river basin, rain in mm/h, share of clouds, silt in the water.
+    basin: [f32; 4],
+    /// Corner of the flow grid, its step and its points per side.
+    stream: [f32; 4],
+    /// Corner of the fine land, rise of the river, its flow against an ordinary day.
+    land: [f32; 4],
+    /// Corner of the wide land, its step and its points per side.
+    far: [f32; 4],
+    /// Wind east and north, water in the soil.
+    air: [f32; 4],
 }
 
 #[repr(C)]
@@ -262,6 +306,12 @@ impl Renderer {
         let layout = |entries: &[w::BindGroupLayoutEntry]| {
             device.create_bind_group_layout(&w::BindGroupLayoutDescriptor { label: None, entries })
         };
+        let map_entry = |binding, sample_type| w::BindGroupLayoutEntry {
+            binding,
+            visibility: w::ShaderStages::FRAGMENT,
+            ty: w::BindingType::Texture { sample_type, view_dimension: w::TextureViewDimension::D2, multisampled: false },
+            count: None,
+        };
         let globals_layout = layout(&[
             uniform_entry(false, globals_size),
             w::BindGroupLayoutEntry {
@@ -290,6 +340,12 @@ impl Renderer {
                 },
                 count: None,
             },
+            map_entry(4, w::TextureSampleType::Float { filterable: false }),
+            map_entry(5, w::TextureSampleType::Uint),
+            map_entry(6, w::TextureSampleType::Uint),
+            map_entry(7, w::TextureSampleType::Float { filterable: false }),
+            map_entry(8, w::TextureSampleType::Float { filterable: true }),
+            w::BindGroupLayoutEntry { binding: 9, visibility: w::ShaderStages::FRAGMENT, ty: w::BindingType::Sampler(w::SamplerBindingType::Filtering), count: None },
         ]);
         let shadow_globals_layout = layout(&[uniform_entry(false, globals_size)]);
         let object_layout = layout(&[uniform_entry(true, object_size)]);
@@ -326,15 +382,23 @@ impl Renderer {
             compare: Some(w::CompareFunction::GreaterEqual),
             ..Default::default()
         });
-        let no_ground = height_texture(&device, &queue, 1, 1, &[0.]);
-        let globals_group = scene_bind_group(&device, &globals_layout, &globals, &shadow_array, &sampler, &no_ground);
+        let smooth_sampler = device.create_sampler(&w::SamplerDescriptor { mag_filter: w::FilterMode::Linear, min_filter: w::FilterMode::Linear, ..Default::default() });
+        let blank = LandMaps {
+            ground: height_texture(&device, &queue, 1, 1, &[0.]),
+            far: height_texture(&device, &queue, 1, 1, &[0.]),
+            cover: map_texture(&device, &queue, 1, w::TextureFormat::R8Uint, &[0]),
+            far_cover: map_texture(&device, &queue, 1, w::TextureFormat::R8Uint, &[0]),
+            flow: map_texture(&device, &queue, 1, w::TextureFormat::Rg32Float, &[0; 8]),
+            roads: map_texture(&device, &queue, 1, w::TextureFormat::Rgba8Unorm, &[0; 4]),
+        };
+        let globals_group = scene_bind_group(&device, &globals_layout, &globals, &shadow_array, &sampler, &blank, None, &smooth_sampler);
         let shadow_globals_group = device.create_bind_group(&w::BindGroupDescriptor {
             label: None,
             layout: &shadow_globals_layout,
             entries: &[w::BindGroupEntry { binding: 0, resource: globals.as_entire_binding() }],
         });
 
-        let [sky, environment, mesh, shadow, flat] = shaders::modules().map(|m| {
+        let [sky, environment, mesh, shadow, flat, land, plants, land_shadow, rain] = shaders::modules().map(|m| {
             device.create_shader_module(w::ShaderModuleDescriptor {
                 label: Some(m.name),
                 source: w::ShaderSource::Wgsl(m.source.into()),
@@ -360,6 +424,11 @@ impl Renderer {
         let grid_attributes = w::vertex_attr_array![0=>Float32x2];
         let grid_buffer =
             w::VertexBufferLayout { array_stride: 8, step_mode: w::VertexStepMode::Vertex, attributes: &grid_attributes };
+
+        let land_attributes = w::vertex_attr_array![0=>Float32x3,1=>Float32x3];
+        let land_buffer = w::VertexBufferLayout { array_stride: 24, step_mode: w::VertexStepMode::Vertex, attributes: &land_attributes };
+        let plant_attributes = w::vertex_attr_array![3=>Float32x3,4=>Float32,5=>Float32,6=>Float32];
+        let plant_buffer = w::VertexBufferLayout { array_stride: 24, step_mode: w::VertexStepMode::Instance, attributes: &plant_attributes };
 
         struct Spec<'a> {
             module: &'a w::ShaderModule,
@@ -396,7 +465,15 @@ impl Renderer {
         };
         use w::CompareFunction::{Always, GreaterEqual};
         let mesh_buffers = [mesh_buffer.clone()];
+        let (land_buffers, plant_buffers) = ([land_buffer], [mesh_buffer.clone(), plant_buffer]);
+        let shadow_scene_layout = pipeline_layout(&[&shadow_globals_layout]);
+        let cast = |vs, buffers| make(Spec { module: &land_shadow, layout: &shadow_scene_layout, vs, fs: None, buffers, blend: false, depth_write: true, compare: GreaterEqual });
         let pipelines = Pipelines {
+            land: make(Spec { module: &land, layout: &scene_layout, vs: "vs_land", fs: Some("fs_land"), buffers: &land_buffers, blend: false, depth_write: true, compare: GreaterEqual }),
+            plants: make(Spec { module: &plants, layout: &scene_layout, vs: "vs_plant", fs: Some("fs_plant"), buffers: &plant_buffers, blend: false, depth_write: true, compare: GreaterEqual }),
+            land_shadow: ["vs_land_shadow_near", "vs_land_shadow_far"].map(|vs| cast(vs, &land_buffers)),
+            plant_shadow: ["vs_plant_shadow_near", "vs_plant_shadow_far"].map(|vs| cast(vs, &plant_buffers)),
+            rain: make(Spec { module: &rain, layout: &scene_layout, vs: "vs_rain", fs: Some("fs_rain"), buffers: &[], blend: true, depth_write: false, compare: Always }),
             sky: make(Spec { module: &sky, layout: &scene_layout, vs: "vs_sky", fs: Some("fs_sky"), buffers: &[], blend: false, depth_write: false, compare: Always }),
             environment: make(Spec { module: &environment, layout: &scene_layout, vs: "vs_env", fs: Some("fs_env"), buffers: &[grid_buffer], blend: true, depth_write: true, compare: GreaterEqual }),
             mesh: make(Spec { module: &mesh, layout: &object_pipeline_layout, vs: "vs_mesh", fs: Some("fs_mesh"), buffers: &mesh_buffers, blend: false, depth_write: true, compare: GreaterEqual }),
@@ -426,6 +503,11 @@ impl Renderer {
             shadow_sampler: sampler,
             scenery: HashMap::new(),
             grounds: Vec::new(),
+            lands: Vec::new(),
+            works: Vec::new(),
+            trees: [land::CONIFER, land::BROADLEAF].map(|kind| [true, false].map(|near| solid(land::tree(kind, near)))),
+            blank,
+            smooth_sampler,
             objects,
             object_group,
             object_layout,
@@ -511,9 +593,57 @@ impl Renderer {
             self.grounds.remove(0);
         }
         let view = height_texture(&self.device, &self.queue, terrain.columns as u32, terrain.rows as u32, &terrain.heights);
-        let group = scene_bind_group(&self.device, &self.globals_layout, &self.globals, &self.shadow_array, &self.shadow_sampler, &view);
+        let group = scene_bind_group(&self.device, &self.globals_layout, &self.globals, &self.shadow_array, &self.shadow_sampler, &self.blank, Some(&view), &self.smooth_sampler);
         let mesh = self.upload(&terrain.mesh());
         self.grounds.push((terrain.key, Ground { mesh, group }));
+    }
+
+    fn ensure_land(&mut self, land: &Land) {
+        if let Some(i) = self.lands.iter().position(|g| g.0 == land.key) {
+            let used = self.lands.remove(i);
+            self.lands.push(used);
+            return;
+        }
+        if self.lands.len() >= MAX_CACHED_GROUNDS {
+            self.lands.remove(0);
+        }
+        let (device, queue) = (&self.device, &self.queue);
+        let flow: Vec<f32> = land.flow.iter().flatten().copied().collect();
+        let roads = land.road_map();
+        let maps = LandMaps {
+            ground: height_texture(device, queue, land.near.n as u32, land.near.n as u32, &land.near.z),
+            far: height_texture(device, queue, land.far.n as u32, land.far.n as u32, &land.far.z),
+            cover: map_texture(device, queue, land.near.n as u32, w::TextureFormat::R8Uint, &land.near.cover),
+            far_cover: map_texture(device, queue, land.far.n as u32, w::TextureFormat::R8Uint, &land.far.cover),
+            flow: map_texture(device, queue, land.flow_n as u32, w::TextureFormat::Rg32Float, bytemuck::cast_slice(&flow)),
+            roads: map_texture(device, queue, roads.0 as u32, w::TextureFormat::Rgba8Unorm, bytemuck::cast_slice(&roads.1)),
+        };
+        let (mesh, plants) = (land.ground(), land.plants(&roads));
+        let init = |contents: &[u8], usage| device.create_buffer_init(&w::util::BufferInitDescriptor { label: Some("land"), contents, usage });
+        let bytes = (mesh.vertices.len() * 24 + mesh.indices.len() * 4 + plants.plants.len() * 24 + roads.1.len() * 4 + flow.len() * 4 + (land.near.z.len() + land.far.z.len()) * 5) as u64;
+        let made = LandGpu {
+            group: scene_bind_group(device, &self.globals_layout, &self.globals, &self.shadow_array, &self.shadow_sampler, &maps, None, &self.smooth_sampler),
+            vertices: init(bytemuck::cast_slice(&mesh.vertices), w::BufferUsages::VERTEX),
+            indices: init(bytemuck::cast_slice(&mesh.indices), w::BufferUsages::INDEX),
+            tiles: mesh.tiles,
+            // An empty buffer cannot be bound.
+            plants: init(if plants.plants.is_empty() { &[0; 24] } else { bytemuck::cast_slice(&plants.plants) }, w::BufferUsages::VERTEX),
+            plant_tiles: plants.tiles,
+            bytes,
+        };
+        self.lands.push((land.key, made));
+    }
+
+    fn ensure_works(&mut self, land: &Land, down: &[String]) -> u64 {
+        let key = works_key(land, down);
+        if !self.works.iter().any(|m| m.0 == key) {
+            if self.works.len() >= 4 {
+                self.works.remove(0);
+            }
+            let mesh = self.upload(&land.works_mesh(down));
+            self.works.push((key, mesh));
+        }
+        key
     }
 
     fn ensure_mesh(&mut self, key: u64, source: &model::VehicleModel) {
@@ -558,7 +688,38 @@ fn height_texture(device: &w::Device, queue: &w::Queue, columns: u32, rows: u32,
         .create_view(&Default::default())
 }
 
-fn scene_bind_group(device: &w::Device, layout: &w::BindGroupLayout, globals: &w::Buffer, shadow: &w::TextureView, sampler: &w::Sampler, ground: &w::TextureView) -> w::BindGroup {
+fn works_key(land: &Land, down: &[String]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (land.key, down).hash(&mut h);
+    h.finish()
+}
+
+/// Square map with one value for each point.
+fn map_texture(device: &w::Device, queue: &w::Queue, n: u32, format: w::TextureFormat, data: &[u8]) -> w::TextureView {
+    device
+        .create_texture_with_data(
+            queue,
+            &w::TextureDescriptor {
+                label: Some("land map"),
+                size: w::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: w::TextureDimension::D2,
+                format,
+                usage: w::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            w::util::TextureDataOrder::LayerMajor,
+            data,
+        )
+        .create_view(&Default::default())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn scene_bind_group(
+    device: &w::Device, layout: &w::BindGroupLayout, globals: &w::Buffer, shadow: &w::TextureView, sampler: &w::Sampler, maps: &LandMaps, ground: Option<&w::TextureView>, smooth: &w::Sampler,
+) -> w::BindGroup {
     device.create_bind_group(&w::BindGroupDescriptor {
         label: None,
         layout,
@@ -566,7 +727,13 @@ fn scene_bind_group(device: &w::Device, layout: &w::BindGroupLayout, globals: &w
             w::BindGroupEntry { binding: 0, resource: globals.as_entire_binding() },
             w::BindGroupEntry { binding: 1, resource: w::BindingResource::TextureView(shadow) },
             w::BindGroupEntry { binding: 2, resource: w::BindingResource::Sampler(sampler) },
-            w::BindGroupEntry { binding: 3, resource: w::BindingResource::TextureView(ground) },
+            w::BindGroupEntry { binding: 3, resource: w::BindingResource::TextureView(ground.unwrap_or(&maps.ground)) },
+            w::BindGroupEntry { binding: 4, resource: w::BindingResource::TextureView(&maps.far) },
+            w::BindGroupEntry { binding: 5, resource: w::BindingResource::TextureView(&maps.cover) },
+            w::BindGroupEntry { binding: 6, resource: w::BindingResource::TextureView(&maps.far_cover) },
+            w::BindGroupEntry { binding: 7, resource: w::BindingResource::TextureView(&maps.flow) },
+            w::BindGroupEntry { binding: 8, resource: w::BindingResource::TextureView(&maps.roads) },
+            w::BindGroupEntry { binding: 9, resource: w::BindingResource::Sampler(smooth) },
         ],
     })
 }
@@ -622,6 +789,7 @@ enum Shape {
     Box,
     Scenery(Scenery),
     Ground,
+    Works(u64),
 }
 
 struct Draw {
@@ -637,7 +805,10 @@ fn collect_draws(world: &SceneWorld, hinge: impl Fn(u64) -> Option<math::V3>) ->
         ghost: false,
         uniform: ObjectUniform { model, tint: [tint[0], tint[1], tint[2], 1.], params: [0.; 4] },
     };
-    if let Some(t) = &world.terrain {
+    if let Some(l) = &world.land {
+        let p = overlay::local(world, crate::Vec3f { x: l.near.min, y: l.near.min, z: -world.weather.rise_m });
+        draws.push(opaque(Shape::Works(works_key(l, &world.weather.bridges_down)), math::pose(p, 0., 0., 0.), [1.; 3]));
+    } else if let Some(t) = &world.terrain {
         let p = overlay::local(world, crate::Vec3f { x: t.min[0], y: t.min[1], z: 0. });
         let mut ground = opaque(Shape::Ground, math::pose(p, 0., 0., 0.), [1.; 3]);
         ground.uniform.params[1] = 1.;
@@ -684,6 +855,10 @@ fn collect_draws(world: &SceneWorld, hinge: impl Fn(u64) -> Option<math::V3>) ->
             // A positive angle asks for a turn to port, which moves the trailing edge to port.
             let angle = -world.overlay_of(index, &v.vehicle_id).and_then(|o| o.rudder_deg).unwrap_or(0.);
             draws.push(opaque(Shape::Rudder(key), math::mul(&pose, &math::pose(hinge, 0., 0., angle)), tint));
+        }
+        let kits = world.overlay_of(index, &v.vehicle_id).and_then(|o| o.kits).unwrap_or(0);
+        for place in world.model_for(&v.profile_id).kit_places().into_iter().take(kits as usize) {
+            draws.push(opaque(Shape::Scenery(Scenery::Kit), math::mul(&pose, &math::mul(&math::pose(place, 0., 0., 0.), &math::scaling([0.16, 0.16, 0.2]))), tint));
         }
     }
     for (index, v) in world.vehicles.values().enumerate() {
@@ -734,21 +909,46 @@ fn globals(world: &SceneWorld) -> Option<Globals> {
     let terms = overlay::wave_terms(world);
     let mut waves = [[0.; 4]; MAX_WAVES];
     waves[..terms.len()].copy_from_slice(&terms);
-    let ground = world.terrain.as_ref().map(|t| [(t.min[0] - o.x) as f32, (t.min[1] - o.y) as f32, t.step_m as f32, t.columns as f32]);
+    let mut ground = world.terrain.as_ref().map(|t| [(t.min[0] - o.x) as f32, (t.min[1] - o.y) as f32, t.step_m as f32, t.columns as f32]);
+    let mut rows = world.terrain.as_ref().map_or(0., |t| t.rows as f32);
+    let (mut basin, mut stream, mut corner, mut far, mut air) = ([0.; 4], [0.; 4], [0.; 4], [0.; 4], [0.; 4]);
+    let mut brightness = (se * 2.4).clamp(0.05, 1.15);
+    if let Some(l) = &world.land {
+        let at = |min: f64, step: f64, n: usize| [(min - o.x) as f32, (min - o.y) as f32, step as f32, n as f32];
+        let sky = &world.weather;
+        ground = Some(at(l.near.min, l.near.step, l.near.n));
+        rows = l.near.n as f32;
+        (stream, far) = (at(l.flow_min, l.flow_step, l.flow_n), at(l.far.min, l.far.step, l.far.n));
+        // Clear water lets one see some metres, a river in flood a few hands.
+        let sight = if world.water_visibility_m > 0. { world.water_visibility_m } else { 1.5 };
+        let silt = (1. - (sight / 0.25).max(1.).log2() / 4.5).clamp(0., 1.);
+        basin = [1., sky.rain_mm_per_hour.max(0.) as f32, sky.cloud_share.clamp(0., 1.) as f32, silt as f32];
+        // Kept from the mean flow of an ordinary day as the simulation does it.
+        corner = [(l.near.min - o.x) as f32, (l.near.min - o.y) as f32, sky.rise_m as f32 + o.z as f32, sky.flow_factor.max(0.01).powf(0.4) as f32];
+        // The map looks through the haze that a picture from the side shows. Who looks at the whole valley from far off would else see only the haze between.
+        let haze = if v.camera == crate::view::ViewCamera::Top { 0.15 } else { (300. / v.distance_m.max(1.)).clamp(0.3, 1.) as f32 };
+        air = [sky.wind_east as f32, sky.wind_north as f32, sky.soil_water as f32, haze];
+        brightness *= 1. - 0.55 * ((sky.cloud_share as f32 - 0.45) / 0.55).clamp(0., 1.);
+    }
     Some(Globals {
         ground: ground.unwrap_or_default(),
         more: [
-            world.terrain.as_ref().map_or(0., |t| t.rows as f32),
+            rows,
             terms.len() as f32,
             if v.has(layer::CLEAR_SEA) { 0.18 } else { 1. },
             world.water_visibility_m as f32,
         ],
         waves,
+        basin,
+        stream,
+        land: corner,
+        far,
+        air,
         view_proj: cam.view_proj,
         inv_view_proj: cam.inv_view_proj,
         light_vp,
         cam_time: [cam.eye[0], cam.eye[1], cam.eye[2], (v.time_s % 3600.) as f32],
-        sun: [sun[0], sun[1], sun[2], (se * 2.4).clamp(0.05, 1.15)],
+        sun: [sun[0], sun[1], sun[2], brightness],
         env: [
             if neutral { 4. } else { world.domain as u8 as f32 },
             amplitude as f32,
@@ -771,7 +971,9 @@ pub fn render(world: &mut SceneWorld, out: &mut [u8]) -> Result<(), VizError> {
     // Resolve and readback plus multisampled colour and depth.
     let imported: usize = world.vehicles.values().filter_map(|v| world.model_for(&v.profile_id).mesh_data.as_ref()).map(|m| m.vertices.len() * 40).sum();
     let ground = world.terrain.as_ref().map_or(0, |t| t.heights.len() as u64 * (6 * 40 + 4));
-    let vram = bytes * (2 + 2 * SAMPLES as u64) + FIXED_VRAM + imported as u64 + ground;
+    // The land is counted before it is made: its grids, the maps and some hundred thousand triangles.
+    let land = world.land.as_ref().map_or(0, |l| l.near.z.len() as u64 * 120 + l.far.z.len() as u64 * 60 + 4 * ((l.near.max() - l.near.min) as u64).pow(2) + 4 * 1024 * 1024);
+    let vram = bytes * (2 + 2 * SAMPLES as u64) + FIXED_VRAM + imported as u64 + ground + land;
     if vram > world.budget.max_vram_bytes as u64 {
         return Err(VizError::VramBudgetExceeded);
     }
@@ -799,7 +1001,12 @@ pub fn render(world: &mut SceneWorld, out: &mut [u8]) -> Result<(), VizError> {
             gpu.ensure_scenery(kind);
         }
     }
-    if let Some(t) = &world.terrain {
+    gpu.ensure_scenery(Scenery::Kit);
+    gpu.ensure_scenery(Scenery::Raft);
+    if let Some(l) = &world.land {
+        gpu.ensure_land(l);
+        gpu.ensure_works(l, &world.weather.bridges_down);
+    } else if let Some(t) = &world.terrain {
         gpu.ensure_ground(t);
     }
 
@@ -823,7 +1030,11 @@ pub fn render(world: &mut SceneWorld, out: &mut [u8]) -> Result<(), VizError> {
     let targets = scene.targets.last().ok_or(VizError::ReadbackFailed)?;
     let mut drawn;
     let mut cmd = scene.device.create_command_encoder(&Default::default());
-    for ((view, pipeline), light) in scene.shadow_views.iter().zip(&scene.pipelines.shadow).zip(&uniform.light_vp) {
+    let land = scene.lands.last().map(|l| &l.1).filter(|_| world.land.is_some());
+    let corner = [uniform.land[0], uniform.land[1], -uniform.land[2]];
+    let eye = [uniform.cam_time[0], uniform.cam_time[1], uniform.cam_time[2]];
+    let is_basin_water = world.domain as u8 == 0 && !world.view.has(layer::NEUTRAL);
+    for (map, ((view, pipeline), light)) in scene.shadow_views.iter().zip(&scene.pipelines.shadow).zip(&uniform.light_vp).enumerate() {
         let mut pass = cmd.begin_render_pass(&w::RenderPassDescriptor {
             label: Some("sun shadow"),
             color_attachments: &[],
@@ -834,6 +1045,12 @@ pub fn render(world: &mut SceneWorld, out: &mut [u8]) -> Result<(), VizError> {
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &scene.shadow_globals_group, &[]);
         draw_objects(&mut pass, scene, &draws, false, light);
+        if let Some(l) = land {
+            pass.set_pipeline(&scene.pipelines.land_shadow[map]);
+            draw_land(&mut pass, l, light, corner);
+            pass.set_pipeline(&scene.pipelines.plant_shadow[map]);
+            draw_plants(&mut pass, scene, l, light, corner, eye, map == 0);
+        }
     }
     {
         let mut pass = cmd.begin_render_pass(&w::RenderPassDescriptor {
@@ -848,11 +1065,17 @@ pub fn render(world: &mut SceneWorld, out: &mut [u8]) -> Result<(), VizError> {
             occlusion_query_set: None,
         });
         let ground = scene.grounds.last().filter(|_| world.terrain.is_some());
-        pass.set_bind_group(0, ground.map_or(&scene.globals_group, |g| &g.1.group), &[]);
+        pass.set_bind_group(0, land.map(|l| &l.group).or(ground.map(|g| &g.1.group)).unwrap_or(&scene.globals_group), &[]);
         pass.set_pipeline(&scene.pipelines.sky);
         pass.draw(0..3, 0..1);
         pass.set_pipeline(&scene.pipelines.mesh);
         drawn = draw_objects(&mut pass, scene, &draws, false, &uniform.view_proj);
+        if let Some(l) = land {
+            pass.set_pipeline(&scene.pipelines.land);
+            draw_land(&mut pass, l, &uniform.view_proj, corner);
+            pass.set_pipeline(&scene.pipelines.plants);
+            draw_plants(&mut pass, scene, l, &uniform.view_proj, corner, eye, true);
+        }
         pass.set_pipeline(&scene.pipelines.environment);
         pass.set_vertex_buffer(0, scene.grid_vertices.slice(..));
         pass.set_index_buffer(scene.grid_indices.slice(..), w::IndexFormat::Uint32);
@@ -871,6 +1094,10 @@ pub fn render(world: &mut SceneWorld, out: &mut [u8]) -> Result<(), VizError> {
         }
         pass.set_pipeline(&scene.pipelines.ghost);
         drawn += draw_objects(&mut pass, scene, &draws, true, &uniform.view_proj);
+        if land.is_some() && is_basin_water && uniform.basin[1] > 0.2 {
+            pass.set_pipeline(&scene.pipelines.rain);
+            pass.draw(0..3, 0..1);
+        }
     }
     cmd.copy_texture_to_buffer(
         targets.resolve.as_image_copy(),
@@ -902,10 +1129,33 @@ pub fn render(world: &mut SceneWorld, out: &mut [u8]) -> Result<(), VizError> {
     targets.output.unmap();
     world.stats.frame_count += 1;
     world.stats.last_frame_time_us = start.elapsed().as_micros() as u64;
-    world.stats.allocated_vram_bytes = vram;
+    world.stats.allocated_vram_bytes = vram.max(land.map_or(0, |l| l.bytes));
     world.stats.drawn_objects = drawn;
     world.stats.objects_out_of_view = draws.len() as u32 - drawn;
     Ok(())
+}
+
+fn draw_land<'a>(pass: &mut w::RenderPass<'a>, land: &'a LandGpu, view_proj: &Mat4, corner: math::V3) {
+    pass.set_vertex_buffer(0, land.vertices.slice(..));
+    pass.set_index_buffer(land.indices.slice(..), w::IndexFormat::Uint32);
+    for t in land.tiles.iter().filter(|t| in_view(view_proj, math::add(t.center, corner), t.radius)) {
+        pass.draw_indexed(t.first..t.first + t.count, 0, 0..1);
+    }
+}
+
+/// Trees close to the eye have more faces than those far away.
+fn draw_plants<'a>(pass: &mut w::RenderPass<'a>, scene: &'a Renderer, land: &'a LandGpu, view_proj: &Mat4, corner: math::V3, eye: math::V3, fine: bool) {
+    pass.set_vertex_buffer(1, land.plants.slice(..));
+    for (kind, t) in &land.plant_tiles {
+        let center = math::add(t.center, corner);
+        if !in_view(view_proj, center, t.radius) {
+            continue;
+        }
+        let close = fine && math::length(math::sub(center, eye)) < t.radius + 110.;
+        let tree = &scene.trees[*kind][usize::from(!close)];
+        pass.set_vertex_buffer(0, tree.buffer.slice(..));
+        pass.draw(0..tree.count, t.first..t.first + t.count);
+    }
 }
 
 fn depth_attachment(view: &w::TextureView, store: w::StoreOp) -> w::RenderPassDepthStencilAttachment<'_> {
@@ -931,6 +1181,10 @@ fn draw_objects<'a>(pass: &mut w::RenderPass<'a>, scene: &'a Renderer, draws: &[
             },
             Shape::Ground => match scene.grounds.last() {
                 Some((_, g)) => &g.mesh,
+                None => continue,
+            },
+            Shape::Works(key) => match scene.works.iter().find(|m| m.0 == key) {
+                Some((_, m)) => m,
                 None => continue,
             },
             Shape::Vehicle(key) => match scene.meshes.get(&key) {

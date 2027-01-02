@@ -1,0 +1,29 @@
+{
+  "schema": "hydronom.vehicle-profile.v1",
+  "profileId": "confluence_derun_survey",
+  "name": "DERUN Survey (experimental)",
+  "version": "1.0.0",
+  "platformKind": "UnderwaterVehicle",
+  "includes": [
+    "identity.json",
+    "physical.json",
+    "buoyancy.json",
+    "hydrodynamics.json",
+    "actuation.json",
+    "sensors.json",
+    "simulation.json",
+    "communication.json",
+    "safety.json",
+    "fleet.json"
+  ],
+  "tags": {
+    "domain": "underwater",
+    "competition": "TEKNOFEST 2026",
+    "category": "advanced",
+    "role": "main_uuv",
+    "package": "vehicle_profile",
+    "derivedFrom": "hydronom_uuv_main_2026",
+    "experimental": "true",
+    "project": "operation-confluence-p12"
+  }
+}

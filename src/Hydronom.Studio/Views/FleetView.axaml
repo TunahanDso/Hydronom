@@ -38,23 +38,26 @@
         <WrapPanel Grid.Row="1" Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
           <TextBlock Classes="tag" Text="{c:Tr fleet.map}" VerticalAlignment="Center"/>
           <ComboBox Name="ScenarioBox" ItemsSource="{Binding Scenarios}" SelectedItem="{Binding Scenario}" IsEnabled="{Binding CanConfigure}" MinWidth="170"/>
-          <TextBlock Classes="tag" Text="{c:Tr fleet.condition}" VerticalAlignment="Center"/>
-          <ComboBox ItemsSource="{Binding Conditions}" SelectedItem="{Binding Condition}" IsEnabled="{Binding CanConfigure}" MinWidth="170"/>
+          <TextBlock Classes="tag" Text="{c:Tr fleet.relief.label}" VerticalAlignment="Center" IsVisible="{Binding IsBasinChosen}"/>
+          <ComboBox ItemsSource="{Binding ReliefModes}" SelectedItem="{Binding Relief}" IsEnabled="{Binding CanConfigure}" IsVisible="{Binding IsBasinChosen}" MinWidth="170"/>
+          <TextBlock Classes="tag" Text="{c:Tr fleet.condition}" VerticalAlignment="Center" IsVisible="{Binding !IsBasinChosen}"/>
+          <ComboBox IsVisible="{Binding !IsBasinChosen}" ItemsSource="{Binding Conditions}" SelectedItem="{Binding Condition}" IsEnabled="{Binding CanConfigure}" MinWidth="170"/>
           <TextBlock Classes="tag" Text="{c:Tr fleet.seed}" VerticalAlignment="Center"/>
           <NumericUpDown Value="{Binding Seed}" Minimum="1" Maximum="99999" FormatString="0" IsEnabled="{Binding CanConfigure}" Width="70"/>
           <TextBlock Classes="tag" Text="{c:Tr fleet.twinModeLabel}" VerticalAlignment="Center"/>
           <ComboBox ItemsSource="{Binding TwinModes}" SelectedItem="{Binding Twin}" IsEnabled="{Binding CanConfigure}" MinWidth="130"/>
           <TextBlock Classes="tag" Text="{c:Tr fleet.learningLabel}" VerticalAlignment="Center"/>
           <ComboBox ItemsSource="{Binding LearningModes}" SelectedItem="{Binding Learning}" IsEnabled="{Binding CanConfigure}" MinWidth="110"/>
-          <CheckBox Content="P11" IsChecked="{Binding Advanced}" IsEnabled="{Binding CanConfigure}" MinHeight="0"/>
-          <CheckBox Content="{c:Tr fleet.authorizeNext}" IsChecked="{Binding AuthorizeNext}" IsEnabled="{Binding CanConfigure}" ToolTip.Tip="{c:Tr fleet.authorizeNextTip}" MinHeight="0" VerticalAlignment="Center"/>
+          <CheckBox IsVisible="{Binding !IsBasinChosen}" Content="P11" IsChecked="{Binding Advanced}" IsEnabled="{Binding CanConfigure}" MinHeight="0"/>
+          <CheckBox IsVisible="{Binding !IsBasinChosen}" Content="{c:Tr fleet.authorizeNext}" IsChecked="{Binding AuthorizeNext}" IsEnabled="{Binding CanConfigure}" ToolTip.Tip="{c:Tr fleet.authorizeNextTip}" MinHeight="0" VerticalAlignment="Center"/>
           <TextBlock Text="{Binding StateText}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="10,0,0,0" MaxWidth="700" TextTrimming="CharacterEllipsis"/>
         </WrapPanel>
       </Grid>
     </Border>
 
-    <Grid Grid.Row="1" Name="Body" ColumnDefinitions="336,4,*,4,330">
-      <Border Name="LeftSide" Classes="panel">
+    <Grid Grid.Row="1" Name="Body" ColumnDefinitions="336,4,*,4,330" RowDefinitions="Auto,*">
+      <Border Grid.ColumnSpan="5" Name="PageBar" Classes="panel" Padding="10,0,10,4"><StackPanel Name="PageTabs" Orientation="Horizontal" Spacing="2"/></Border>
+      <Border Grid.Row="1" Name="LeftSide" Classes="panel">
         <ScrollViewer>
           <ItemsControl ItemsSource="{Binding Cards}" Margin="8,8,8,0">
             <ItemsControl.ItemTemplate>
@@ -87,9 +90,11 @@
           </ItemsControl>
         </ScrollViewer>
       </Border>
-      <GridSplitter Grid.Column="1" ResizeDirection="Columns"/>
-      <Grid Grid.Column="2" Name="Pictures">
+      <GridSplitter Grid.Row="1" Grid.Column="1" ResizeDirection="Columns"/>
+      <Border Grid.Row="1" Grid.Column="2" Name="PageHost" IsVisible="False" Padding="2" Background="{StaticResource HsBackground}"/>
+      <Grid Grid.Row="1" Grid.Column="2" Name="Pictures">
         <Grid Name="Panes"/>
+        <Grid Name="Overlays">
         <Border Classes="hud" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10" IsHitTestVisible="False" IsVisible="{Binding !ShowsBrief}">
           <StackPanel Spacing="1">
             <StackPanel Orientation="Horizontal" Spacing="10"><TextBlock Text="{Binding ClockText}" FontSize="20" FontWeight="SemiBold" FontFeatures="tnum"/><TextBlock Text="{Binding PhaseText}" FontSize="14" VerticalAlignment="Center"/></StackPanel>
@@ -132,12 +137,13 @@
             </ItemsControl>
           </StackPanel>
         </Border>
+        </Grid>
       </Grid>
-      <GridSplitter Grid.Column="3" ResizeDirection="Columns"/>
-      <Border Grid.Column="4" Name="RightSide" Classes="panel">
+      <GridSplitter Grid.Row="1" Grid.Column="3" ResizeDirection="Columns"/>
+      <Border Grid.Row="1" Grid.Column="4" Name="RightSide" Classes="panel">
         <Grid Name="RightRows" RowDefinitions="320,Auto,*,Auto,*,Auto" Margin="8">
           <StackPanel Grid.Row="5" IsVisible="{Binding HasResult}" Spacing="2" Margin="0,6,0,0"><TextBlock Classes="small" FontWeight="SemiBold" Text="{Binding ResultText}"/><TextBlock Classes="tag" Text="{Binding DeclaredText}" TextWrapping="Wrap"/></StackPanel>
-          <c:FleetMap Name="Map"/>
+          <Panel Name="MapArea"><c:FleetMap Name="Map" IsVisible="{Binding !IsBasin}"/><c:BasinMap Name="BasinMini" Small="True" IsVisible="{Binding IsBasin}"/></Panel>
           <TextBlock Grid.Row="1" Classes="section" Text="{c:Tr fleet.tasks}"/>
           <ListBox Grid.Row="2" ItemsSource="{Binding Tasks}" Background="Transparent">
             <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>

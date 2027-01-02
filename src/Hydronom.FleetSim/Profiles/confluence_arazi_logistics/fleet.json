@@ -1,0 +1,18 @@
+{
+  "role": "ground_vehicle",
+  "canLeadMission": true,
+  "canReceiveMission": true,
+  "canRelayMessages": false,
+  "canCarryChildVehicle": false,
+  "canBeCarriedByParent": false,
+  "priority": 75,
+  "supportedMissionTypes": [
+    "ground_corridor_navigation",
+    "gps_waypoint_navigation",
+    "terrain_patrol"
+  ],
+  "tags": {
+    "fleetRole": "standalone",
+    "platform": "ground"
+  }
+}

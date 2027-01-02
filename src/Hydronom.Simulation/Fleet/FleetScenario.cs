@@ -4,7 +4,11 @@ namespace Hydronom.Simulation.Fleet;
 
 /// <summary>One upright solid of the shared world: rock, buoy, pier pile, mast. It reaches from <see cref="BottomZ"/> to <see cref="TopZ"/>.</summary>
 /// <param name="Charted">True when it stands in the chart that the vehicles get before the mission. Others must be found by a sensor.</param>
-public sealed record FleetSolid(string Id, string Kind, double X, double Y, double RadiusM, double BottomZ, double TopZ, bool Charted);
+public sealed record FleetSolid(string Id, string Kind, double X, double Y, double RadiusM, double BottomZ, double TopZ, bool Charted)
+{
+    /// <summary>Id of the event that brings it, such as a landslide. Null: it is there from the start.</summary>
+    public string? AppearsWith { get; init; }
+}
 
 /// <summary>A civil boat on a closed or open course. It does not react to the vehicles.</summary>
 public sealed record FleetBoat(string Id, string Kind, double LengthM, double BeamM, double HeightM, double DraftM, double SpeedMps, double[][] Course, bool Loop = true, double StartS = 0, bool Ais = true);
@@ -15,7 +19,23 @@ public sealed record FleetBoat(string Id, string Kind, double LengthM, double Be
 /// </summary>
 /// <param name="AppearsAtS">Simulation second from which the mark is there. 0 = from the start.</param>
 public sealed record FleetSite(string Id, string Zone, double X, double Y, string MarkKind, string ObjectKind, double AerialSignature, double SurfaceSignature,
-    double UnderwaterSignature, double MarkRadiusM, double AppearsAtS = 0, string? AppearsWith = null);
+    double UnderwaterSignature, double MarkRadiusM, double AppearsAtS = 0, string? AppearsWith = null)
+{
+    /// <summary>Somebody who needs help is there. Only the world and the referee know it.</summary>
+    public bool Person { get; init; }
+    /// <summary>Drifts with the water, or walks: way per second to the east and to the north, from the time it appears.</summary>
+    public bool Drifts { get; init; }
+    public double WalksEastMps { get; init; }
+    public double WalksNorthMps { get; init; }
+    public double WalksForS { get; init; }
+}
+
+/// <summary>A call for help as it reaches the station: somebody saw or heard something, about there. It may be wrong.</summary>
+/// <param name="SiteId">What the call is really about. Only the referee reads it. Null: there is nothing.</param>
+/// <param name="Adrift">The caller sees that it drifts on the river.</param>
+public sealed record FleetCall(string Id, double AtS, double X, double Y, double StdM, string Text, int People, double Urgency, string? SiteId = null, string? With = null, bool Adrift = false);
+
+public sealed record FleetSupply(string VehicleId, int Kits);
 
 public sealed record FleetZone(string Id, double X, double Y, double WidthM, double HeightM);
 
@@ -28,11 +48,19 @@ public sealed record FleetBump(double X, double Y, double HeightM, double SigmaM
 /// <param name="Trigger">"time", "phase:Name", "task-completed:prefix", "task-active:prefix" or "progress:0.4".</param>
 /// <param name="Kind">Wind, Current, Waves, Visibility, RfOutage, AcousticNoise, GnssDegraded, GnssLost, DelayedSensor, ActuatorLoss, EnergyDrop, SensorLost, RuntimeCrash, Site.
 /// Drives that fail without a report: ActuatorWeak (A channel, B share of the order that is left), ActuatorStuck (A channel, B thrust in N, C other than 0 keeps the last thrust), ActuatorSlow (A channel, B delay in s).</param>
+/// WeakAntenna leaves its target (a vehicle or GROUND) the share A of the range of its radio; the latest one that is active counts.
 /// <param name="Target">Vehicle id, site id or link, as the kind needs it.</param>
 public sealed record FleetEvent(string Id, string Kind, string Trigger, double DelayS, double DurationS, string? Target = null, double A = 0, double B = 0, double C = 0);
 
 public sealed record FleetVehicleSpec(string Id, string Name, string ProfileId, double X, double Y, double Z, double YawDeg, double BatteryWh, string BatterySource,
-    double CruiseMps, double SurgeForceShare, double HalfHeightM, double WindAreaM2, string[] Links);
+    double CruiseMps, double SurgeForceShare, double HalfHeightM, double WindAreaM2, string[] Links)
+{
+    public FleetDeckSpec? Deck { get; init; }
+    /// <summary>What the battery holds at the start. Null: it is full.</summary>
+    public double? StartWh { get; init; }
+    /// <summary>Its home is where it begins, not the dock of the station: it has its post there. The referee measures the way home from there too.</summary>
+    public bool HomeIsStart { get; init; }
+}
 
 public sealed record FleetSeaState(double WindEastMps, double WindNorthMps, double CurrentEastMps, double CurrentNorthMps, double SignificantWaveM, double WavePeriodS,
     double WaveDirectionDeg, double VisibilityM, double WaterVisibilityM);
@@ -99,12 +127,22 @@ public sealed record FleetScenario(string Id, string Name, int Version, double N
 
     public FleetShadow[] Shadows { get; init; } = [];
 
+    /// <summary>The mountain basin that takes the place of the sea and its bumps. Null for the operations at sea.</summary>
+    public Basin.BasinSpec? Basin { get; init; }
+    public FleetCall[] Calls { get; init; } = [];
+    public FleetSupply[] Supplies { get; init; } = [];
+    public FleetCharger[] Chargers { get; init; } = [];
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, Lazy<Basin.RiverBasin>> Built = [];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Basin.RiverBasin? Land => Basin is { } b ? Built.GetOrAdd(b.Seed, s => new(() => new(s))).Value : null;
+
     /// <summary>True where an aircraft that comes down meets the sea and neither land nor its pad.</summary>
     public bool IsSea(double x, double y) => GroundZ(x, y) < -0.05 && Math.Sqrt(Math.Pow(x - Pad[0], 2) + Math.Pow(y - Pad[1], 2)) > PadRadiusM;
 
     /// <summary>Height of the ground: land south of the shore, the sea bed north of it.</summary>
     public double GroundZ(double x, double y)
     {
+        if (Land is { } land) return land.GroundZ(x, y);
         double d = y - Shore(x);
         if (d <= 0) return Math.Min(14, -d * 0.16); // Beach and low land.
         double z = -DeepestM * (1 - Math.Exp(-d / 150)) + 0.6 * Math.Sin(x / 23) * Math.Sin(y / 31);

@@ -8,6 +8,7 @@ public enum PlantKind
     LiveCoreIntegrator,
     LiveFamilyPhysics,
     LiveRuntimeSequence,
+    LiveVehiclePlant,
     SimulationLibrary
 }
 

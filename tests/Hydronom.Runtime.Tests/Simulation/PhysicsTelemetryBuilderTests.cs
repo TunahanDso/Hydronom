@@ -143,7 +143,7 @@ public sealed class PhysicsTelemetryBuilderTests
         Assert.NotNull(rt);
         Assert.Equal(snap.TickIndex, rt!.TickIndex);
         Assert.NotNull(rt.Integrator);
-        Assert.Equal("AdaptiveRK2Midpoint", rt.Integrator!.Method);
+        Assert.Equal("VehiclePlantRK4", rt.Integrator!.Method);
         Assert.Equal(rt.Integrator.StepWeightedForceWorldN, rt.ForcesAndMoments.TotalForceWorldN);
         Assert.Equal(rt.Integrator.StepWeightedTorqueBodyNm, rt.ForcesAndMoments.TotalTorqueBodyNm);
         Assert.Equal(TelemetryValueKindV1.NotApplicable, rt.ForcesAndMoments.ComponentKinds!["SailWindForceWorldN"]);
@@ -187,7 +187,7 @@ public sealed class PhysicsTelemetryBuilderTests
 
             var snap = sailHost.CapturePhysicsTelemetrySnapshot();
             Assert.NotNull(snap);
-            Assert.Equal("SailboatDynamicsModel+AdaptiveRK2Midpoint", snap!.PhysicsModelName);
+            Assert.Equal("SailboatDynamicsModel+VehiclePlant", snap!.PhysicsModelName);
             double sailMag = Math.Sqrt(
                 snap.ForcesAndMoments.SailWindForceWorldN.X * snap.ForcesAndMoments.SailWindForceWorldN.X +
                 snap.ForcesAndMoments.SailWindForceWorldN.Y * snap.ForcesAndMoments.SailWindForceWorldN.Y);
@@ -229,7 +229,7 @@ public sealed class PhysicsTelemetryBuilderTests
 
             var snap = ugvHost.CapturePhysicsTelemetrySnapshot();
             Assert.NotNull(snap);
-            Assert.Equal("GroundTirePhysics+AdaptiveRK2Midpoint", snap!.PhysicsModelName);
+            Assert.Equal("VehiclePlant.Ground", snap!.PhysicsModelName);
             Assert.Equal(TelemetryValueKindV1.Computed, snap.ForcesAndMoments.ComponentKinds!["GroundContactForceWorldN"]);
             Assert.Equal(TelemetryValueKindV1.Computed, snap.ForcesAndMoments.ComponentKinds!["RollingResistanceForceWorldN"]);
             Assert.Equal(TelemetryValueKindV1.Computed, snap.EnergyAndLosses.EnergyKinds!["RollingResistanceLossW"]);

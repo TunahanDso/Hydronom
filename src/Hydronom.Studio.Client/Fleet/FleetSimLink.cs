@@ -9,6 +9,8 @@ namespace Hydronom.Studio.Client.Fleet;
 public sealed record FleetRunRequest(int Seed, string TwinMode, string LearningMode, double Speed, string OutFolder, double RecordHz = 20, string? Scenario = null, string? Events = null, string? RunId = null, bool AuthorizeNext = false)
 {
     public bool Advanced { get; init; }
+    /// <summary>How the vehicles of a rescue work together: Independent, Sharing, Support or Energy. Null for an operation at sea.</summary>
+    public string? Relief { get; init; }
 }
 
 /// <summary>
@@ -72,22 +74,27 @@ public sealed class FleetSimLink : IAsyncDisposable
         [
             "serve", "--seed", Number(request.Seed), "--twin", request.TwinMode, "--learning", request.LearningMode, "--speed", Number(request.Speed),
             "--out", request.OutFolder, "--record-hz", Number(request.RecordHz),
-            .. request.Scenario is { } s ? new[] { "--scenario", s } : [], .. request.Events is { } e ? new[] { "--events", e } : [], .. request.RunId is { } r ? new[] { "--run-id", r } : [], .. request.Advanced ? new[] { "--advanced" } : [], .. request.AuthorizeNext ? new[] { "--authorize-next" } : []
+            .. request.Scenario is { } s ? Map(s, request.Seed) : [], .. request.Relief is { } mode ? new[] { "--relief", mode } : [], .. request.Events is { } e ? new[] { "--events", e } : [], .. request.RunId is { } r ? new[] { "--run-id", r } : [], .. request.Advanced ? new[] { "--advanced" } : [], .. request.AuthorizeNext ? new[] { "--authorize-next" } : []
         ];
         foreach (string? option in options) info.ArgumentList.Add(option!);
         var process = Process.Start(info) ?? throw new InvalidOperationException("The fleet simulator did not start");
         return new(process, received, ended);
     }
 
+    /// <summary>A basin has no file: the simulator makes it from its seed and its weather.</summary>
+    public const string Made = "variant:";
+    private static string[] Map(string scenario, int seed) => scenario.StartsWith(Made, StringComparison.Ordinal)
+        ? ["--variant", scenario[Made.Length..], "--basin", seed.ToString(CultureInfo.InvariantCulture)] : ["--scenario", scenario];
+
     /// <summary>The map of a scenario, without a run. Null when the simulator does not give it.</summary>
-    public static async Task<FleetStreamLineV1?> PreviewAsync(string program, string scenario, CancellationToken stop)
+    public static async Task<FleetStreamLineV1?> PreviewAsync(string program, string scenario, int seed, CancellationToken stop)
     {
         bool managed = program.EndsWith(".dll", StringComparison.OrdinalIgnoreCase);
         var info = new ProcessStartInfo(managed ? "dotnet" : program)
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, WorkingDirectory = Path.GetDirectoryName(program)!
         };
-        foreach (string a in (string[])[.. managed ? new[] { program } : [], "scene", "--scenario", scenario]) info.ArgumentList.Add(a);
+        foreach (string a in (string[])[.. managed ? new[] { program } : [], "scene", .. Map(scenario, seed), "--seed", seed.ToString(CultureInfo.InvariantCulture), "--run-id", "studio-preview"]) info.ArgumentList.Add(a);
         using var process = Process.Start(info) ?? throw new InvalidOperationException("The fleet simulator did not start");
         var problems = process.StandardError.ReadToEndAsync(stop);
         try

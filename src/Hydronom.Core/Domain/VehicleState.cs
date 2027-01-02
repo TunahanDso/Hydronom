@@ -195,10 +195,21 @@ namespace Hydronom.Core.Domain
                 return this;
             }
 
-            double safeDt = Math.Min(dt, safeOptions.MaxTimeStep);
+            // A long step is taken in pieces. Cutting it short would lose simulated time.
+            int pieces = Math.Max(1, (int)Math.Ceiling(dt / safeOptions.MaxTimeStep - 1e-9));
+            if (pieces > 1)
+            {
+                var state = this;
+                PhysicsStepReport last = default!;
+                for (int i = 0; i < pieces; i++) state = state.IntegrateAdvanced(dt / pieces, safeBody, safeLoads, safeOptions, out last);
+                report = last with { DtRequested = dt, DtUsed = dt, StateBefore = Sanitized() };
+                return state;
+            }
+
+            double safeDt = dt;
             var current = Sanitized();
 
-            double invMass = 1.0 / Math.Max(safeBody.MassKg, DefaultMassKg);
+            double invMass = 1.0 / safeBody.MassKg;
 
             var forceWorld = ClampMagnitude(safeLoads.ForceWorld, safeOptions.MaxForceMagnitude);
             var linearAccWorld = forceWorld * invMass;
@@ -247,8 +258,13 @@ namespace Hydronom.Core.Domain
             }
             else
             {
-                newOmegaRad = oldOmegaRad + angularAccRad * safeDt;
-                integrationOmegaRad = newOmegaRad;
+                // Euler's equations in fourth order. A first-order step feeds energy into a body that turns freely.
+                Vec3 Acceleration(Vec3 w) => ComponentDivide(safeOptions.EnableGyroscopicTerm ? torqueBody - Cross(w, ComponentMultiply(inertia, w)) : torqueBody, inertia);
+                var a2 = Acceleration(oldOmegaRad + angularAccRad * (0.5 * safeDt));
+                var a3 = Acceleration(oldOmegaRad + a2 * (0.5 * safeDt));
+                var a4 = Acceleration(oldOmegaRad + a3 * safeDt);
+                newOmegaRad = oldOmegaRad + (angularAccRad + a2 * 2.0 + a3 * 2.0 + a4) * (safeDt / 6.0);
+                integrationOmegaRad = (oldOmegaRad + newOmegaRad) * 0.5;
             }
 
             double maxAngularSpeedRad = safeBody.MaxAngularSpeedDeg * DegToRad;

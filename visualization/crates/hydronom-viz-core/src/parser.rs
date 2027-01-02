@@ -151,6 +151,8 @@ struct WireOverlay {
     #[serde(default)]
     rudder_deg: Option<f64>,
     #[serde(default)]
+    kits: Option<u32>,
+    #[serde(default)]
     torque_body_nm: Option<WireVec>,
     #[serde(default)]
     requested_force_body_n: Option<WireVec>,
@@ -195,6 +197,7 @@ fn overlay(w: WireOverlay) -> SceneOverlayV1 {
         twin_path: w.twin_path.unwrap_or_default().into_iter().map(|p| Vec3f { x: p.x, y: p.y, z: p.z }).collect(),
         force_scale_m_per_n: w.force_scale_m_per_n.unwrap_or(0.),
         rudder_deg: w.rudder_deg,
+        kits: w.kits,
         velocity_world_mps: w.velocity_world_mps.map(a),
         force_body_n: w.force_body_n.map(a),
         thrust_n: thrusters.into_iter().map(|t| (t.id, t.thrust_n)).collect(),

@@ -19,6 +19,9 @@ public sealed record VehicleTrack(string VehicleId, double AtSeconds, Vec3 Posit
 {
     public SensorBulletin? SensorReport { get; init; }
     public AssistanceOffer? Offer { get; init; }
+    /// <summary>It has not heard the station itself for a while. Whoever hears both may pass words on.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SeeksGround { get; init; }
 
     /// <summary>Where the vehicle is expected at a time: on its way while that is known, otherwise straight on.</summary>
     public Vec3 At(double seconds)
@@ -74,7 +77,10 @@ public static class FleetWire
         [nameof(SharedObservation)] = typeof(SharedObservation), [nameof(VehicleTrack)] = typeof(VehicleTrack),
         [nameof(HazardNotice)] = typeof(HazardNotice), [nameof(AidRequest)] = typeof(AidRequest), [nameof(AidAnswer)] = typeof(AidAnswer),
         [nameof(TrackQuery)] = typeof(TrackQuery), [nameof(TrackAnswer)] = typeof(TrackAnswer),
-        [nameof(NavigationFix)] = typeof(NavigationFix), [nameof(TaskReceipt)] = typeof(TaskReceipt), [nameof(FleetTaskReport)] = typeof(FleetTaskReport)
+        [nameof(NavigationFix)] = typeof(NavigationFix), [nameof(TaskReceipt)] = typeof(TaskReceipt), [nameof(FleetTaskReport)] = typeof(FleetTaskReport),
+        [nameof(SupportCall)] = typeof(SupportCall), [nameof(SupportOffer)] = typeof(SupportOffer), [nameof(SupportAward)] = typeof(SupportAward), [nameof(SupportAnswer)] = typeof(SupportAnswer),
+        [nameof(SupportUpdate)] = typeof(SupportUpdate), [nameof(SupportCancel)] = typeof(SupportCancel), [nameof(SupportReceipt)] = typeof(SupportReceipt),
+        [nameof(PersonReport)] = typeof(PersonReport), [nameof(WayNotice)] = typeof(WayNotice), [nameof(BasinBulletin)] = typeof(BasinBulletin), [nameof(DeckBeacon)] = typeof(DeckBeacon), [nameof(DeckRequest)] = typeof(DeckRequest)
     };
 
     private static readonly JsonSerializerOptions Options = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };

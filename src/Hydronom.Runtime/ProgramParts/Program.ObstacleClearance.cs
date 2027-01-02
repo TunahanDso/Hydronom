@@ -64,6 +64,16 @@ partial class Program
             return contact is { } way ? intent with { DistanceToStopM = Math.Min(way, intent.DistanceToStopM ?? way) } : intent;
         }
 
+        /// <summary>The water carries a boat without side thrust onto the nearest obstacle, see <see cref="WayOutRule.BeginsNow"/>.</summary>
+        private bool IsSetOnto(VehicleState state, RuntimeScenarioGeometrySnapshot geometry)
+        {
+            if (WaterBelowM is null || _controlCapability.CanGenerateLateralForce || !_controlCapability.CanGenerateYawMoment || !geometry.SoftBlocked || geometry.CollisionCandidate) return false;
+            double x = geometry.NearestObstacleX - state.Position.X, y = geometry.NearestObstacleY - state.Position.Y, d = Math.Sqrt(x * x + y * y);
+            if (d < 1e-3) return false;
+            Vec3 drift = DriftWorldMps, v = state.LinearVelocity;
+            return WayOutRule.BeginsNow(geometry.NearestClearanceMeters, (drift.X * x + drift.Y * y) / d, (v.X * x + v.Y * y) / d, Math.Sqrt(v.X * v.X + v.Y * v.Y));
+        }
+
         private const string EscapeReason = "GEOMETRY_MOVING_OBSTACLE_ESCAPE";
         private double? _escapeCourseDeg;
 

@@ -91,6 +91,9 @@ public sealed record VizOverlayV1
     public IReadOnlyList<VizForecastV1>? Forecast { get; init; }
     /// <summary>Reported rudder angle; positive turns the vehicle to port.</summary>
     public double? RudderDeg { get; init; }
+    /// <summary>Relief kits that the vehicle still has on its rack.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Kits { get; init; }
 }
 
 /// <summary>One regular wave. The phase belongs to the world origin at time zero.</summary>

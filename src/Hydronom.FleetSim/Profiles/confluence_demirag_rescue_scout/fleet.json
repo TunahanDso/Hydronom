@@ -1,0 +1,18 @@
+{
+  "role": "aerial_vehicle",
+  "canLeadMission": true,
+  "canReceiveMission": true,
+  "canRelayMessages": true,
+  "canCarryChildVehicle": false,
+  "canBeCarriedByParent": false,
+  "priority": 90,
+  "supportedMissionTypes": [
+    "civil_observation_flight",
+    "vtol_corridor_survey",
+    "hover_inspection"
+  ],
+  "tags": {
+    "fleetRole": "vtol_observer",
+    "platform": "vtol_air"
+  }
+}
