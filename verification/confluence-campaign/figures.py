@@ -326,14 +326,14 @@ def live(b):
     fig, axs = b.begin("Gerçek zamanlı görevde hesap yükü", "Studio, FleetSim, dört Runtime ve dört HydRust aynı bilgisayarda. Kesikli çizgi 50 ms sınırı.", nrows=2, sharex=True, h=7.4)
     for ax, k, n, c in ((axs[0], "step_p95_ms", "adım süresi P95, ms", CRAFT["cf-demirag"][1]), (axs[1], "real_time_factor", "gerçek zaman katsayısı", CRAFT["cf-mavera"][1])):
         y = np.array([np.nan if num(x[k]) is None else num(x[k]) for x in r]); ax.plot(t[keep], y[keep], color=c, lw=1.5); ax.set_title(n, loc="left")
-    axs[0].axhline(50, color=BAD, ls="--", lw=1.5); axs[1].set_xlabel("görev dakikası"); b.end(fig, "gercek_zaman", "Gerçek zamanlı hesap yükü", "ms; katsayı", int(keep.sum()), pathlib.Path(b.src["live"]).name, b.src.get("commit", ""))
+    axs[0].axhline(50, color=BAD, ls="--", lw=1.5); axs[0].set_yscale("log"); axs[0].set_yticks([1, 5, 10, 50, 100, 300], ["1", "5", "10", "50", "100", "300"]); axs[0].minorticks_off(); axs[1].set_xlabel("görev dakikası"); b.end(fig, "gercek_zaman", "Gerçek zamanlı hesap yükü", "ms; katsayı", int(keep.sum()), pathlib.Path(b.src["live"]).name, b.src.get("commit", ""))
 
 
 def load(b):
     r = rows(b.src["load"]); t = np.array([num(x["wall_s"]) or 0 for x in r]) / 60; of = lambda k: np.array([np.nan if num(x[k]) is None else num(x[k]) for x in r]); fig, axs = b.begin("Gerçek zamanlı görevde bilgisayarın yükü", "Studio (3B çizim ve film kaydı), benzetim, Runtime ve HydRust süreçleri, Gateway aynı bilgisayarda", nrows=3, sharex=True, h=8.6)
     for ax, ks, n in ((axs[0], (("cpu_percent", "bütün bilgisayar", MUTED), ("studio_cpu_percent", "Studio", CRAFT["cf-demirag"][1]), ("fleet_cpu_percent", "filo", CRAFT["cf-mavera"][1])), "işlemci, %"), (axs[1], (("studio_mb", "Studio", CRAFT["cf-demirag"][1]), ("fleet_mb", "filo", CRAFT["cf-mavera"][1]), ("gateway_mb", "Gateway", CRAFT["cf-derun"][1])), "bellek, MB"), (axs[2], (("gpu_percent", "ekran kartı", CRAFT["cf-arazi"][1]),), "ekran kartı, %")):
         for k, l, c in ks: ax.plot(t, of(k), color=c, lw=1.5, label=l)
-        ax.set_title(n, loc="left"); ax.set_ylim(0, None)
+        ax.set_title(n, loc="left"); ax.set_ylim(0, 1.3 * max(np.nanmax(of(k)) for k, _, _ in ks))
         if len(ks) > 1: ax.legend(ncol=3, loc="upper right")
     axs[2].set_xlabel("dakika"); b.end(fig, "bilgisayar_yuku", "Gerçek zamanlı görevde bilgisayarın yükü", "%; MB", len(r), pathlib.Path(b.src["load"]).name, b.src.get("commit", ""))
 
