@@ -99,3 +99,4 @@ Taban `e924d630`. Kampanyaların uçtuğu donmuş sürüm `1eb1b445`; sonrasınd
 | `1362d819` | P12-15: orders of a step are made before the first is sent, so a busy computer flies the same seed the same way (F-85) |
 | `26e5f041` | P12-16: state documents from the archive; the report compares the mission at two speeds |
 | `01a10fde` | P12-16: the mission at real time against its accelerated twin, Studio load (F-86), all reproduction commands |
+| `d9ad14a0` | P12-17: Arazi swings on slippery ground (F-87), the race of F-85 also without load, state at the end of P12, no Python outside research, no home folder in packages |

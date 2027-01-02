@@ -4,6 +4,26 @@
  "note": "Big files stay outside git. Every file of the delivery stands in the list with its SHA-256.",
  "artifacts": [
   {
+   "folder": "00_START_HERE",
+   "files": 6,
+   "megabytes": 0.0
+  },
+  {
+   "folder": "01_STUDIO",
+   "files": 1052,
+   "megabytes": 281.7
+  },
+  {
+   "folder": "02_SCENARIOS",
+   "files": 9,
+   "megabytes": 0.3
+  },
+  {
+   "folder": "03_WORLD",
+   "files": 9,
+   "megabytes": 4.7
+  },
+  {
    "folder": "04_SCREENSHOTS",
    "files": 109,
    "megabytes": 175.8
@@ -19,19 +39,64 @@
    "megabytes": 396.7
   },
   {
+   "folder": "07_TELEMETRY",
+   "files": 95,
+   "megabytes": 1474.6
+  },
+  {
    "folder": "08_GRAPHS",
    "files": 71,
    "megabytes": 11.4
   },
   {
+   "folder": "09_EXPERIMENTS",
+   "files": 21,
+   "megabytes": 0.7
+  },
+  {
    "folder": "10_TECHNICAL_REPORT",
-   "files": 2,
-   "megabytes": 31.5
+   "files": 20,
+   "megabytes": 32.0
   },
   {
    "folder": "11_MISSION_STORY",
    "files": 12,
    "megabytes": 0.2
+  },
+  {
+   "folder": "12_FAILURE_ANALYSIS",
+   "files": 2,
+   "megabytes": 0.1
+  },
+  {
+   "folder": "13_HARDWARE_READINESS",
+   "files": 1,
+   "megabytes": 0.0
+  },
+  {
+   "folder": "14_REPRODUCTION",
+   "files": 16,
+   "megabytes": 0.2
+  },
+  {
+   "folder": "15_PUBLICATION_ASSETS",
+   "files": 89,
+   "megabytes": 298.3
+  },
+  {
+   "folder": "16_TEST_RESULTS",
+   "files": 35,
+   "megabytes": 6.0
+  },
+  {
+   "folder": "17_MANIFEST",
+   "files": 2,
+   "megabytes": 0.2
+  },
+  {
+   "folder": "18_P09_HISTORICAL",
+   "files": 4,
+   "megabytes": 0.3
   }
  ]
 }
